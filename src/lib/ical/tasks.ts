@@ -412,6 +412,12 @@ export function taskTree(tasks: readonly Task[]): { roots: Task[]; childrenOf: M
 export function sortTasks(tasks: Task[]): Task[] {
   return [...tasks].sort((a, b) => {
     if (a.completed !== b.completed) return a.completed ? 1 : -1;
+    // Daybook: completed tasks newest first, by when they were completed (as Google Tasks lists them).
+    if (a.completed) {
+      const at = (a.completedAt ?? a.modified)?.getTime() ?? 0;
+      const bt = (b.completedAt ?? b.modified)?.getTime() ?? 0;
+      if (at !== bt) return bt - at;
+    }
     const ad = a.due?.getTime() ?? Infinity;
     const bd = b.due?.getTime() ?? Infinity;
     if (ad !== bd) return ad - bd;

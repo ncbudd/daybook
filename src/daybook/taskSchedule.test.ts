@@ -83,3 +83,12 @@ describe('dropOnDay', () => {
     expect(dropOnDay(task(), at(2026, 11, 12, 9))).toEqual({ due: at(2026, 11, 12), allDay: true });
   });
 });
+
+describe('completed tasks in the list (Daybook)', () => {
+  it('come newest first, by when they were completed', async () => {
+    const { sortTasks } = await import('@/lib/ical/tasks');
+    const done = (title: string, completedAt: Date, due?: Date) => task({ title, completed: true, status: 'COMPLETED', completedAt, due });
+    const sorted = sortTasks([done('Old', at(2026, 10, 1), at(2026, 12, 1)), task({ title: 'Open' }), done('Weight', at(2026, 11, 5, 12), at(2026, 11, 5)), done('Mid', at(2026, 11, 2))]);
+    expect(sorted.map((x) => x.title)).toEqual(['Open', 'Weight', 'Mid', 'Old']);
+  });
+});
