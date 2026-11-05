@@ -6,7 +6,8 @@ import { useFormat } from '@/hooks/useFormat';
 import { useNow } from '@/hooks/useNow';
 import { usePeriodTransition } from '@/hooks/usePeriodTransition';
 import { isSameDay, viewRange } from '@/lib/date';
-import { openEditTask, toggleTask } from '@/lib/actions';
+import { toggleTask } from '@/lib/actions';
+import { openTaskCard } from '@/daybook/TaskCard';
 import { taskItemKey, tasksInRange } from '@/lib/ical/tasks';
 import type { Occurrence, Task } from '@/lib/ical/types';
 import { useSettings } from '@/store/settings';
@@ -50,10 +51,10 @@ export function AgendaView() {
       } while (d < occ.end && d < range.end && guard++ < 60);
     }
     if (settings.showTasksInCalendar) {
-      for (const task of tasksInRange(tasks, range.start, range.end, settings.showCompletedTasks)) push(task.due!, { kind: 'task', task });
+      for (const task of tasksInRange(tasks, range.start, range.end, true)) push(task.due!, { kind: 'task', task });
     }
     return [...map.entries()].sort((a, b) => a[0] - b[0]);
-  }, [occurrences, tasks, range, settings.showTasksInCalendar, settings.showCompletedTasks]);
+  }, [occurrences, tasks, range, settings.showTasksInCalendar]);
 
   if (!groups.length) {
     return (
@@ -104,7 +105,7 @@ export function AgendaView() {
                         >
                           {task.completed && <Check size={7} strokeWidth={4} color={readableText(c)} />}
                         </button>
-                        <button type="button" className="flex min-w-0 flex-1 items-start gap-3 text-left" onClick={() => openEditTask(task)}>
+                        <button type="button" className="flex min-w-0 flex-1 items-start gap-3 text-left" onClick={(e) => openTaskCard(task, e.currentTarget)}>
                           <span className="text-text-weak w-[5.5rem] shrink-0 pt-px text-[0.8125rem] tabular-nums sm:w-28">{task.dueAllDay ? '' : fmt.time(task.due!)}</span>
                           <span className={`block min-w-0 flex-1 truncate font-semibold ${task.completed ? 'text-text-weak line-through' : ''}`}>{task.title || t('grid.noTitle')}</span>
                         </button>

@@ -1,0 +1,212 @@
+// Daybook: a task tapped in the calendar opens a card, as in Google Calendar:
+// the task with its date, list and notes, a button to mark it completed (or
+// not), and edit / delete / close in the corner. The editor is one tap away.
+// On a phone it is a sheet from the bottom; on a wide screen a card beside
+// the task.
+import { useEffect, useMemo, useRef } from 'react';
+import { create } from 'zustand';
+import { autoUpdate, flip, offset, shift, useFloating, FloatingPortal } from '@floating-ui/react';
+import { AlignLeft, CalendarDays, Check, ListTodo, Pencil, Repeat, Trash2, Undo2, X } from 'lucide-react';
+import { useTasks, useCalendarMap } from '@/hooks/useCalendarData';
+import { useFormat } from '@/hooks/useFormat';
+import { useIsMobile } from '@/hooks/useMediaQuery';
+import { deleteTask, openEditTask, toggleTask } from '@/lib/actions';
+import { DEFAULT_TASK_COLOR, calendarColor } from '@/lib/color';
+import type { Task } from '@/lib/ical/types';
+import { useBackdropDismiss } from '@/components/ui/backdrop';
+import { placedStyle, popIn } from '@/components/ui/floating';
+import { IconButton } from '@/components/ui/Button';
+import { useT } from '@/i18n';
+
+interface CardState {
+  /** The task's object URL (the card follows the task through edits). */
+  url: string | null;
+  /** A later date of a repeating task: shown as that date. */
+  shownDue?: Date;
+  anchor: { x: number; y: number; width: number; height: number } | null;
+}
+
+const useTaskCard = create<CardState>(() => ({ url: null, anchor: null }));
+
+/** Opens the card for `task`, beside `from` (the chip tapped) on a wide screen. */
+export function openTaskCard(task: Task, from?: Element | null): void {
+  const base = task.upcomingOf ?? task;
+  const r = from?.getBoundingClientRect();
+  useTaskCard.setState({ url: base.objectUrl, shownDue: task.upcomingOf ? task.due : undefined, anchor: r ? { x: r.left, y: r.top, width: r.width, height: r.height } : null });
+}
+
+export function closeTaskCard(): void {
+  useTaskCard.setState({ url: null, anchor: null, shownDue: undefined });
+}
+
+export function TaskCardHost() {
+  const { url, anchor, shownDue } = useTaskCard();
+  const tasks = useTasks({ includeHidden: true });
+  const task = useMemo(() => (url ? tasks.find((x) => x.objectUrl === url) : undefined), [tasks, url]);
+  // Gone (deleted here or elsewhere): the card goes too.
+  useEffect(() => {
+    if (url && !task) closeTaskCard();
+  }, [url, task]);
+  if (!task) return null;
+  return <TaskCardView task={task} shownDue={shownDue} anchor={anchor} />;
+}
+
+function TaskCardView({ task, shownDue, anchor }: { task: Task; shownDue?: Date; anchor: CardState['anchor'] }) {
+  const t = useT();
+  const mobile = useIsMobile();
+  const backdrop = useBackdropDismiss(closeTaskCard);
+  const { refs, floatingStyles, isPositioned } = useFloating({
+    open: true,
+    placement: 'right-start',
+    middleware: [offset(8), flip({ fallbackPlacements: ['left-start', 'bottom', 'top'] }), shift({ padding: 12 })],
+    whileElementsMounted: autoUpdate,
+    transform: false,
+  });
+  useEffect(() => {
+    const a = anchor ?? { x: window.innerWidth / 2 - 190, y: 120, width: 0, height: 0 };
+    refs.setPositionReference({ getBoundingClientRect: () => ({ x: a.x, y: a.y, left: a.x, top: a.y, width: a.width, height: a.height, right: a.x + a.width, bottom: a.y + a.height }) });
+  }, [anchor, refs]);
+
+  const card = useRef<HTMLDivElement | null>(null);
+  useEffect(() => {
+    const onKey = (e: KeyboardEvent) => e.key === 'Escape' && closeTaskCard();
+    const onDown = (e: PointerEvent) => {
+      const target = e.target as HTMLElement;
+      if (mobile || !card.current || card.current.contains(target) || target.closest('[role="dialog"],[role="menu"],[data-task]')) return;
+      closeTaskCard();
+    };
+    window.addEventListener('keydown', onKey);
+    window.addEventListener('pointerdown', onDown, true);
+    return () => {
+      window.removeEventListener('keydown', onKey);
+      window.removeEventListener('pointerdown', onDown, true);
+    };
+  }, [mobile]);
+
+  const body = <CardBody task={task} shownDue={shownDue} />;
+  if (mobile) {
+    return (
+      <FloatingPortal>
+        <div className="animate-fade fixed inset-0 z-40" style={{ background: 'var(--backdrop)' }} {...backdrop}>
+          <div
+            ref={card}
+            role="dialog"
+            aria-label={task.title || t('grid.noTitle')}
+            className="animate-slide-up bg-bg-elevated pb-safe absolute inset-x-0 bottom-0 max-h-[85%] overflow-y-auto rounded-t-2xl"
+            onClick={(e) => e.stopPropagation()}
+          >
+            <div aria-hidden className="flex h-5 justify-center pt-2">
+              <div className="bg-border h-1 w-10 rounded-full" />
+            </div>
+            {body}
+          </div>
+        </div>
+      </FloatingPortal>
+    );
+  }
+  return (
+    <FloatingPortal>
+      <div
+        ref={(el) => {
+          card.current = el;
+          refs.setFloating(el);
+        }}
+        style={placedStyle(floatingStyles, isPositioned)}
+        className={`${popIn(isPositioned)} bg-bg-elevated border-border-weak shadow-elevated text-text z-40 w-[360px] max-w-[calc(100vw-24px)] overflow-y-auto rounded-2xl border`}
+        role="dialog"
+        aria-label={task.title || t('grid.noTitle')}
+      >
+        {body}
+      </div>
+    </FloatingPortal>
+  );
+}
+
+function CardBody({ task, shownDue }: { task: Task; shownDue?: Date }) {
+  const t = useT();
+  const fmt = useFormat();
+  const calendars = useCalendarMap();
+  const list = calendars.get(task.calendarId);
+  const color = calendarColor(list?.color, DEFAULT_TASK_COLOR);
+  const due = shownDue ?? task.due;
+  const upcoming = !!shownDue;
+  const when = due ? `${fmt.date(due, { weekday: 'long', month: 'long', day: 'numeric' })}${task.dueAllDay ? '' : ` · ${fmt.time(due)}`}` : 'No date';
+
+  return (
+    <div className="px-4 pt-2 pb-4 sm:pt-3">
+      <div className="flex justify-end gap-0.5">
+        <IconButton
+          label={t('event.edit')}
+          onClick={() => {
+            closeTaskCard();
+            openEditTask(task);
+          }}
+        >
+          <Pencil size={18} />
+        </IconButton>
+        <IconButton
+          label={t('editor.delete')}
+          onClick={() => {
+            void deleteTask(task).then((gone) => gone && closeTaskCard());
+          }}
+        >
+          <Trash2 size={18} />
+        </IconButton>
+        <IconButton label={t('common.close')} onClick={closeTaskCard}>
+          <X size={18} />
+        </IconButton>
+      </div>
+      <div className="flex items-start gap-3 pr-2">
+        <span aria-hidden className="mt-1.5 h-3.5 w-3.5 shrink-0 rounded-[4px]" style={{ background: color }} />
+        <div className="min-w-0 flex-1">
+          <h2 className={`text-[1.25rem] leading-snug font-semibold break-words ${task.completed && !upcoming ? 'text-text-weak line-through' : ''}`}>{task.title || t('grid.noTitle')}</h2>
+          <p className="text-text-weak mt-0.5 flex items-center gap-1.5 text-[0.875rem]">
+            <CalendarDays size={14} aria-hidden className="shrink-0" />
+            {when}
+          </p>
+          {task.completed && task.completedAt && !upcoming && (
+            <p className="text-text-weak mt-0.5 flex items-center gap-1.5 text-[0.875rem]">
+              <Check size={14} aria-hidden className="shrink-0" />
+              Completed {fmt.date(task.completedAt, { month: 'short', day: 'numeric' })}
+            </p>
+          )}
+          {task.rrule && (
+            <p className="text-text-weak mt-0.5 flex items-center gap-1.5 text-[0.875rem]">
+              <Repeat size={14} aria-hidden className="shrink-0" />
+              Repeats
+            </p>
+          )}
+        </div>
+      </div>
+      {task.description.trim() && (
+        <div className="mt-3 flex items-start gap-3 text-[0.875rem]">
+          <AlignLeft size={14} aria-hidden className="text-text-weak mt-1 ml-[1px] shrink-0" />
+          <p className="min-w-0 flex-1 break-words whitespace-pre-wrap">{task.description}</p>
+        </div>
+      )}
+      {list && (
+        <div className="text-text-weak mt-3 flex items-center gap-3 text-[0.875rem]">
+          <ListTodo size={14} aria-hidden className="ml-[1px] shrink-0" />
+          {list.name}
+        </div>
+      )}
+      <div className="mt-4 flex justify-end">
+        {upcoming ? (
+          <span className="text-text-hint text-[0.8125rem]">A later date of a repeating task: it can be completed when it is due.</span>
+        ) : (
+          <button
+            type="button"
+            onClick={() => {
+              void toggleTask(task);
+              closeTaskCard();
+            }}
+            className={`flex h-10 items-center gap-2 rounded-full px-5 text-[0.875rem] font-semibold ${task.completed ? 'border-border hover:bg-bg-weak border' : 'bg-primary text-primary-contrast hover:bg-primary-hover'}`}
+          >
+            {task.completed ? <Undo2 size={16} /> : <Check size={16} />}
+            {task.completed ? 'Mark uncompleted' : 'Mark completed'}
+          </button>
+        )}
+      </div>
+    </div>
+  );
+}

@@ -16,6 +16,8 @@ vi.mock('@/hooks/useCalendarData', () => ({
   useTasks: () => data.tasks,
 }));
 const actions = vi.hoisted(() => ({ openEditTask: vi.fn(), toggleTask: vi.fn(() => Promise.resolve()) }));
+const taskCard = vi.hoisted(() => ({ openTaskCard: vi.fn() }));
+vi.mock('@/daybook/TaskCard', () => taskCard);
 vi.mock('@/lib/actions', () => actions);
 
 let width = 360;
@@ -94,7 +96,8 @@ describe('the agenda', () => {
     flushSync(() => row.querySelector<HTMLElement>('[role="checkbox"]')!.click());
     expect(actions.toggleTask).toHaveBeenCalledWith(data.tasks[0]);
     flushSync(() => [...row.querySelectorAll<HTMLElement>('button')].find((b) => b.textContent?.includes('Pay rent'))!.click());
-    expect(actions.openEditTask).toHaveBeenCalledWith(data.tasks[0]);
+    // Daybook: the task's card opens (with Mark completed and the editor a tap away).
+    expect(taskCard.openTaskCard).toHaveBeenCalledWith(data.tasks[0], expect.anything());
   });
 
   it('leaves room under its last day for the new-event button', () => {

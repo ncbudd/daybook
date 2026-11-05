@@ -9,7 +9,8 @@ import { usePeriodTransition } from '@/hooks/usePeriodTransition';
 import { claimSwipe } from '@/hooks/useSwipePager';
 import { isSameDay, minutesOfDay, roundToStep, setMinutesOfDay, wallMinutes, weekNumber } from '@/lib/date';
 import { layoutSpans, layoutTimed } from '@/lib/layout';
-import { moveOccurrence, openEditTask, toggleTask } from '@/lib/actions';
+import { moveOccurrence, toggleTask } from '@/lib/actions';
+import { openTaskCard } from '@/daybook/TaskCard';
 import { taskItemKey, tasksInRange } from '@/lib/ical/tasks';
 import type { Occurrence, Task } from '@/lib/ical/types';
 import { useSettings } from '@/store/settings';
@@ -54,7 +55,7 @@ function rangeOfDays(days: Date[]) {
 }
 
 /** The all-day items of `days` laid out in lanes, and the timed ones of each day side by side. */
-function layoutDays(occurrences: Occurrence[], tasks: Task[], days: Date[], showTasks: boolean, showCompleted: boolean) {
+function layoutDays(occurrences: Occurrence[], tasks: Task[], days: Date[], showTasks: boolean) {
   const range = rangeOfDays(days);
   const allDay: Laid[] = [];
   const timed: Laid[] = [];
@@ -64,7 +65,8 @@ function layoutDays(occurrences: Occurrence[], tasks: Task[], days: Date[], show
     else timed.push({ item: { kind: 'event', occ }, start: occ.start, end: occ.end });
   }
   if (showTasks) {
-    for (const task of tasksInRange(tasks, range.start, range.end, showCompleted)) {
+    // Daybook: completed tasks stay in the calendar, struck through (as in Google Calendar); the setting is the task list's.
+    for (const task of tasksInRange(tasks, range.start, range.end, true)) {
       const due = task.due!;
       if (task.dueAllDay) allDay.push({ item: { kind: 'task', task }, start: due, end: addDays(due, 1) });
       else timed.push({ item: { kind: 'task', task }, start: due, end: addMinutes(due, 30) });
@@ -146,8 +148,8 @@ export function TimeGridView({ days, peers = null }: { days: Date[]; peers?: { b
   const allTasks = useTasks();
 
   const { allDayItems, timedByDay } = useMemo(
-    () => layoutDays(occurrences, allTasks, days, settings.showTasksInCalendar, settings.showCompletedTasks),
-    [occurrences, allTasks, days, settings.showTasksInCalendar, settings.showCompletedTasks],
+    () => layoutDays(occurrences, allTasks, days, settings.showTasksInCalendar),
+    [occurrences, allTasks, days, settings.showTasksInCalendar],
   );
 
   // The days beside these during a swipe; without `peers` nothing is read for them.
@@ -155,9 +157,9 @@ export function TimeGridView({ days, peers = null }: { days: Date[]; peers?: { b
   const afterOccurrences = useOccurrences(peers ? rangeOfDays(peers.after) : null);
   const peerLayouts = useMemo(() => {
     if (!peers) return null;
-    const lay = (side: -1 | 1, peerDays: Date[], occs: Occurrence[]) => ({ side, days: peerDays, ...layoutDays(occs, allTasks, peerDays, settings.showTasksInCalendar, settings.showCompletedTasks) });
+    const lay = (side: -1 | 1, peerDays: Date[], occs: Occurrence[]) => ({ side, days: peerDays, ...layoutDays(occs, allTasks, peerDays, settings.showTasksInCalendar) });
     return [lay(-1, peers.before, beforeOccurrences), lay(1, peers.after, afterOccurrences)];
-  }, [peers, beforeOccurrences, afterOccurrences, allTasks, settings.showTasksInCalendar, settings.showCompletedTasks]);
+  }, [peers, beforeOccurrences, afterOccurrences, allTasks, settings.showTasksInCalendar]);
 
   const [allDayExpanded, setAllDayExpanded] = useState(false);
   /** Day columns being selected in the all-day strip (drag to span several days). */
@@ -540,7 +542,7 @@ export function TimeGridView({ days, peers = null }: { days: Date[]; peers?: { b
                 if (b.item.kind === 'task') {
                   const task = b.item.task;
                   return (
-                    <div key={taskItemKey(task)} data-task className="absolute cursor-pointer" style={style} onClick={() => openEditTask(task)}>
+                    <div key={taskItemKey(task)} data-task className="absolute cursor-pointer" style={style} onClick={(e) => openTaskCard(task, e.currentTarget)}>
                       <TaskChip title={task.title || t('grid.noTitle')} color={calendars.get(task.calendarId)?.color ?? DEFAULT_TASK_COLOR} completed={task.completed} onToggle={() => void toggleTask(task)} dense={phone} />
                     </div>
                   );
@@ -688,7 +690,7 @@ export function TimeGridView({ days, peers = null }: { days: Date[]; peers?: { b
                       if (box.item.kind === 'task') {
                         const task = box.item.task;
                         return (
-                          <div key={taskItemKey(task)} data-task className="absolute z-[1] cursor-pointer" style={{ ...style, height: Math.min(height, 22) }} onClick={() => openEditTask(task)}>
+                          <div key={taskItemKey(task)} data-task className="absolute z-[1] cursor-pointer" style={{ ...style, height: Math.min(height, 22) }} onClick={(e) => openTaskCard(task, e.currentTarget)}>
                             <TaskChip title={task.title || t('grid.noTitle')} color={calendars.get(task.calendarId)?.color ?? DEFAULT_TASK_COLOR} completed={task.completed} onToggle={() => void toggleTask(task)} dense={phone} />
                           </div>
                         );

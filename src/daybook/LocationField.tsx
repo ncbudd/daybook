@@ -14,6 +14,7 @@ export function LocationField({ value, onChange, placeholder, label }: { value: 
   const [focused, setFocused] = useState(false);
   const [typed, setTyped] = useState(false);
   const [found, setFound] = useState<PlaceSuggestion[]>([]);
+  const [searching, setSearching] = useState(false);
   const timer = useRef<ReturnType<typeof setTimeout> | undefined>(undefined);
   const abort = useRef<AbortController | null>(null);
 
@@ -25,15 +26,18 @@ export function LocationField({ value, onChange, placeholder, label }: { value: 
     abort.current?.abort();
     if (!focused || !typed || value.trim().length < 3) {
       setFound([]);
+      setSearching(false);
       return;
     }
+    setSearching(true);
     timer.current = setTimeout(() => {
       const ctl = new AbortController();
       abort.current = ctl;
-      void searchPlaces(value, ctl.signal).then((r) => {
-        if (!ctl.signal.aborted) setFound(r);
+      // Exact addresses come in first (a fraction of a second), map results after.
+      void searchPlaces(value, ctl.signal, (r) => setFound(r)).finally(() => {
+        if (!ctl.signal.aborted) setSearching(false);
       });
-    }, 350);
+    }, 250);
     return () => clearTimeout(timer.current);
   }, [value, focused, typed]);
 
@@ -42,7 +46,7 @@ export function LocationField({ value, onChange, placeholder, label }: { value: 
     return [...local, ...found.filter((f) => !seen.has(f.value.toLowerCase()))].slice(0, 9);
   }, [local, found]);
   const items: SuggestionItem[] = all.map((s, i) => ({ key: String(i), title: s.title, detail: s.detail, icon: ICONS[s.source] }));
-  const open = focused && typed && items.length > 0;
+  const open = focused && typed && (items.length > 0 || searching);
   const pick = (key: string) => {
     const s = all[Number(key)];
     if (!s) return;
@@ -81,7 +85,7 @@ export function LocationField({ value, onChange, placeholder, label }: { value: 
         listId={keys.listId}
         active={keys.active}
         setActive={keys.setActive}
-        footer={found.length ? 'Addresses: © OpenStreetMap contributors' : undefined}
+        footer={searching ? 'Searching addresses…' : found.length ? 'Addresses: US Census Bureau, © OpenStreetMap contributors' : undefined}
       />
     </div>
   );

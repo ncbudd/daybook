@@ -1,4 +1,4 @@
-import { useEffect, useState } from 'react';
+import { useEffect, useRef, useState } from 'react';
 import { App as CapApp } from '@capacitor/app';
 import { useApp } from '@/store/app';
 import { useData } from '@/store/data';
@@ -25,6 +25,8 @@ import { PermissionNotice } from '@/components/settings/PermissionNotice';
 import { CalendarView } from '@/components/views/CalendarView';
 import { SyncActivity } from '@/components/views/SyncActivity';
 import { EventPopover } from '@/components/events/EventPopover';
+import { TaskCardHost } from '@/daybook/TaskCard';
+import { PullToRefresh } from '@/daybook/PullToRefresh';
 import { QuickCreate } from '@/components/events/QuickCreate';
 import { EventEditor } from '@/components/events/EventEditor';
 import { TasksPanel } from '@/components/tasks/TasksPanel';
@@ -186,6 +188,7 @@ function Root() {
 /** The calendar: layout, shortcuts, background sync, reminders. */
 function Shell() {
   const narrow = useIsNarrow();
+  const mainRef = useRef<HTMLElement>(null);
   const surface = useSettings((s) => s.surface);
   const sidebarCollapsed = useSettings((s) => s.sidebarCollapsed);
   useTabTitle();
@@ -215,8 +218,9 @@ function Shell() {
           <div className="flex min-w-0 flex-1 flex-col">
             <PermissionNotice className={narrow ? 'mx-2' : ''} />
             <OutboxNotice className={narrow ? 'mx-2' : ''} />
-            <main className={`bg-bg text-text border-border-weak relative min-h-0 min-w-0 flex-1 overflow-hidden border-t ${panel}`}>
+            <main ref={mainRef} className={`bg-bg text-text border-border-weak relative min-h-0 min-w-0 flex-1 overflow-hidden border-t ${panel}`}>
               <SyncActivity />
+              <PullToRefresh root={mainRef} />
               <CalendarView />
             </main>
           </div>
@@ -229,6 +233,7 @@ function Shell() {
       <Fab />
 
       <EventPopover />
+      <TaskCardHost />
       <QuickCreate />
       <EventEditor />
       <TaskEditor />

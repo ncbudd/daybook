@@ -38,6 +38,7 @@ export interface DaybookOptions {
   attemptGapMs?: number;
   busyGapMs?: number;
   placesUrl?: string;
+  addressUrl?: string;
   fetchPlaces?: (url: string) => Promise<unknown>;
 }
 
@@ -63,3 +64,6 @@ export interface Place {
   lon: number | null;
 }
 export function placesFrom(answer: unknown): Place[];
+export function censusFrom(answer: unknown): Place[];
+export function titleCaseAddress(text: string): string;
+export function looksLikeStreetAddress(q: string): boolean;

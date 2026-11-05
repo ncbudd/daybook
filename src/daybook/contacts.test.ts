@@ -84,3 +84,33 @@ describe('suggestions', () => {
     expect(toSuggestions(places)).toEqual([{ value: 'Panera Bread, 2100 Henderson Mill Road, Tucker, Georgia 30345', title: 'Panera Bread', detail: '2100 Henderson Mill Road, Tucker, Georgia 30345', source: 'search' }]);
   });
 });
+
+describe('exact addresses and house numbers', () => {
+  it('reads the Census geocoder: title case, state code and ZIP kept', async () => {
+    const { censusPlaces } = await import('./places');
+    const answer = { result: { addressMatches: [{ matchedAddress: '4414 W AZEELE ST, TAMPA, FL, 33609' }, { matchedAddress: 'broken' }] } };
+    expect(censusPlaces(answer)).toEqual([{ name: '', address: '4414 W Azeele St, Tampa, FL 33609', label: '4414 W Azeele St, Tampa, FL 33609', exact: true }]);
+    expect(censusPlaces(null)).toEqual([]);
+  });
+
+  it('shows an exact address as street over town', async () => {
+    const { censusPlaces } = await import('./places');
+    const [s] = toSuggestions(censusPlaces({ result: { addressMatches: [{ matchedAddress: '4414 W AZEELE ST, TAMPA, FL, 33609' }] } }));
+    expect(s).toEqual({ value: '4414 W Azeele St, Tampa, FL 33609', title: '4414 W Azeele St', detail: 'Tampa, FL 33609', source: 'search' });
+  });
+
+  it('keeps the typed house number on a street without one, and one of each address', async () => {
+    const { withHouseNumber, looksLikeStreetAddress } = await import('./places');
+    const street = { name: '', address: 'West Azeele Street, Tampa, Florida 33609', label: 'West Azeele Street, Tampa, Florida 33609' };
+    const shop = { name: 'Azeele Deli', address: 'West Azeele Street, Tampa', label: 'Azeele Deli, West Azeele Street, Tampa' };
+    expect(withHouseNumber([street, street, shop], '4414 west azeele').map((p) => p.label)).toEqual(['4414 West Azeele Street, Tampa, Florida 33609', 'Azeele Deli, West Azeele Street, Tampa']);
+    expect(withHouseNumber([street], 'azeele').map((p) => p.label)).toEqual(['West Azeele Street, Tampa, Florida 33609']);
+    expect(looksLikeStreetAddress('4414 w azeele')).toBe(true);
+    expect(looksLikeStreetAddress('panera')).toBe(false);
+  });
+
+  it('does not suggest what is typed back as a past place', () => {
+    const history = [{ value: '4414 w azeele', count: 1, last: 1 }];
+    expect(suggestLocalPlaces('4414 w azeele', [], history as never)).toEqual([]);
+  });
+});

@@ -1,12 +1,13 @@
 // @vitest-environment jsdom
 import { createElement as h } from 'react';
+import { flushSync } from 'react-dom';
 import { createRoot, type Root } from 'react-dom/client';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { useSettings } from '@/store/settings';
 import { Fab } from './Fab';
 import { ViewBar } from './ViewBar';
 
-const actions = vi.hoisted(() => ({ openNewEvent: vi.fn() }));
+const actions = vi.hoisted(() => ({ openNewEvent: vi.fn(), openNewTask: vi.fn() }));
 vi.mock('@/lib/actions', () => actions);
 
 let root: Root | null = null;
@@ -40,13 +41,24 @@ async function show(element: Parameters<typeof h>[0], props: Record<string, unkn
 }
 
 describe('Fab', () => {
-  it('starts a new event at the next free slot on a phone', async () => {
+  it('opens a menu (event, task, quick add) and starts a new event at the next free slot', async () => {
     await show(Fab);
-    const button = host.querySelector('button')!;
+    const button = host.querySelector<HTMLButtonElement>('button[aria-haspopup]')!;
     expect(button.getAttribute('aria-label')).toBe('New event');
-    button.click();
+    flushSync(() => button.click());
+    const items = [...host.querySelectorAll<HTMLButtonElement>('[role="menuitem"]')];
+    expect(items.map((b) => b.textContent)).toEqual(['Quick add event', 'New task', 'New event']);
+    flushSync(() => items[2].click());
     expect(actions.openNewEvent).toHaveBeenCalledTimes(1);
     expect(actions.openNewEvent.mock.calls[0][0]).toBeInstanceOf(Date);
+    expect(host.querySelector('[role="menu"]')).toBeNull();
+  });
+
+  it('starts a new task from the menu', async () => {
+    await show(Fab);
+    flushSync(() => host.querySelector<HTMLButtonElement>('button[aria-haspopup]')!.click());
+    flushSync(() => [...host.querySelectorAll<HTMLButtonElement>('[role="menuitem"]')][1].click());
+    expect(actions.openNewTask).toHaveBeenCalledTimes(1);
   });
 
   it('is not there on a wide screen, where the sidebar has the button', async () => {

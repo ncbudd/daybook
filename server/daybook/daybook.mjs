@@ -189,6 +189,41 @@ export function placesFrom(answer) {
   return out;
 }
 
+/** "W AZEELE ST" → "W Azeele St": words in title case, compass points and state codes kept. */
+export function titleCaseAddress(text) {
+  return String(text)
+    .toLowerCase()
+    .replace(/\b([a-z])([a-z']*)/g, (_, a, b) => a.toUpperCase() + b)
+    .replace(/\b(Ne|Nw|Se|Sw)\b/g, (m) => m.toUpperCase());
+}
+
+/**
+ * The US Census geocoder's answer as places: exact street addresses with the
+ * house number and ZIP code (OpenStreetMap often has the street only).
+ * "4414 W AZEELE ST, TAMPA, FL, 33609" → "4414 W Azeele St, Tampa, FL 33609".
+ */
+export function censusFrom(answer) {
+  const matches = Array.isArray(answer?.result?.addressMatches) ? answer.result.addressMatches.slice(0, 4) : [];
+  const out = [];
+  for (const m of matches) {
+    const c = m?.addressComponents ?? {};
+    const raw = typeof m?.matchedAddress === 'string' ? m.matchedAddress.slice(0, 200) : '';
+    const parts = raw.split(',').map((x) => x.trim()).filter(Boolean);
+    if (parts.length < 4) continue;
+    const [street, city, state, zip] = parts;
+    const address = `${titleCaseAddress(street)}, ${titleCaseAddress(city)}, ${state.toUpperCase()} ${zip}`;
+    const lon = Number(m?.coordinates?.x);
+    const lat = Number(m?.coordinates?.y);
+    out.push({ name: '', address, label: address, lat: Number.isFinite(lat) ? lat : null, lon: Number.isFinite(lon) ? lon : null, exact: true, zip: c.zip ?? zip });
+  }
+  return out.map(({ zip, ...p }) => p);
+}
+
+/** Whether a search looks like a street address with a house number ("4414 w azeele"). */
+export function looksLikeStreetAddress(q) {
+  return /^\d{1,6}[a-z]?\s+[a-z]/i.test(String(q).trim());
+}
+
 /**
  * Checks a Fastmail login with one PROPFIND on the CalDAV root: true when the
  * server takes it, false when it refuses it, an error when it cannot be asked.
@@ -253,6 +288,7 @@ export function createDaybook(options = {}) {
   const testCredentials = options.testCredentials ?? ((username, password) => testDavCredentials(davOrigin, username, password));
   const attemptGapMs = options.attemptGapMs ?? ATTEMPT_GAP_MS;
   const placesUrl = (options.placesUrl ?? env.DAYBOOK_PLACES_URL ?? 'https://photon.komoot.io/api/').trim();
+  const addressUrl = (options.addressUrl ?? env.DAYBOOK_ADDRESS_URL ?? 'https://geocoding.geo.census.gov/geocoder/locations/onelineaddress').trim();
   const fetchPlaces = options.fetchPlaces ?? ((url) => fetch(url, { headers: { 'user-agent': 'Daybook (self-hosted calendar)' }, signal: AbortSignal.timeout(6000) }).then((r) => (r.ok ? r.json() : Promise.reject(new Error(`Search answered ${r.status}`)))));
   /** Recent searches: the same few letters typed again cost nothing. */
   const placeCache = new Map();
@@ -549,6 +585,22 @@ export function createDaybook(options = {}) {
       if (used >= 60) throw new HttpError(429, 'busy', 'Too many address searches; wait a moment.', MINUTE);
       placeBudget.set(session.id, { minute, used: used + 1 });
       if (placeBudget.size > 1000) placeBudget.delete(placeBudget.keys().next().value);
+      // Daybook: exact US street addresses (with house number) from the Census geocoder.
+      if (params.get('source') === 'census') {
+        if (!looksLikeStreetAddress(q) || !addressUrl || /^off$/i.test(addressUrl)) return sendJson(res, 200, { places: [] });
+        const curl = `${addressUrl}?address=${encodeURIComponent(q)}&benchmark=Public_AR_Current&format=json`;
+        const hit = placeCache.get(curl);
+        if (hit && hit.at > now() - 10 * MINUTE) return sendJson(res, 200, { places: hit.places });
+        let found = [];
+        try {
+          found = censusFrom(await fetchPlaces(curl));
+        } catch {
+          found = [];
+        }
+        placeCache.set(curl, { at: now(), places: found });
+        if (placeCache.size > 300) placeCache.delete(placeCache.keys().next().value);
+        return sendJson(res, 200, { places: found });
+      }
       const lat = Number(params.get('lat'));
       const lon = Number(params.get('lon'));
       const bias = Number.isFinite(lat) && Number.isFinite(lon) && Math.abs(lat) <= 90 && Math.abs(lon) <= 180 ? `&lat=${lat.toFixed(2)}&lon=${lon.toFixed(2)}` : '';

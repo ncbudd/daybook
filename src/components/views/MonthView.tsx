@@ -8,7 +8,8 @@ import { useTextScale } from '@/hooks/useTextScale';
 import { usePeriodTransition } from '@/hooks/usePeriodTransition';
 import { isSameDay, viewRange, weekNumber } from '@/lib/date';
 import { layoutSpans, type SpanBox } from '@/lib/layout';
-import { moveOccurrence, openEditTask, toggleTask } from '@/lib/actions';
+import { moveOccurrence, toggleTask } from '@/lib/actions';
+import { openTaskCard } from '@/daybook/TaskCard';
 import { taskItemKey, tasksInRange } from '@/lib/ical/tasks';
 import type { Occurrence, Task } from '@/lib/ical/types';
 import { useSettings } from '@/store/settings';
@@ -135,11 +136,11 @@ const MonthGrid = memo(function MonthGrid({ month, height, peer }: { month: Date
   // On their own: a drag to create an event changes `ghost` at every move, which must not repeat the tasks again.
   const taskItems = useMemo(() => {
     if (!settings.showTasksInCalendar) return [];
-    return tasksInRange(tasks, range.start, range.end, settings.showCompletedTasks).map((task): { item: Item; start: Date; end: Date } => {
+    return tasksInRange(tasks, range.start, range.end, true).map((task): { item: Item; start: Date; end: Date } => {
       const s = startOfDay(task.due!);
       return { item: { kind: 'task', task }, start: s, end: addDays(s, 1) };
     });
-  }, [tasks, range, settings.showTasksInCalendar, settings.showCompletedTasks]);
+  }, [tasks, range, settings.showTasksInCalendar]);
 
   const items = useMemo(() => {
     const list: { item: Item; start: Date; end: Date }[] = occurrences.map((occ) => ({ item: { kind: 'event', occ }, start: occ.start, end: occ.end }));
@@ -243,7 +244,7 @@ const MonthGrid = memo(function MonthGrid({ month, height, peer }: { month: Date
     if (b.item.kind === 'task') {
       const task = b.item.task;
       return (
-        <div data-item className="h-full cursor-pointer" onClick={() => openEditTask(task)}>
+        <div data-item className="h-full cursor-pointer" onClick={(e) => openTaskCard(task, e.currentTarget)}>
           <TaskChip title={task.title || t('grid.noTitle')} color={calendars.get(task.calendarId)?.color ?? DEFAULT_TASK_COLOR} completed={task.completed} onToggle={() => void toggleTask(task)} dense={compact} />
         </div>
       );

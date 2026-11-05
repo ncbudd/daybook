@@ -302,7 +302,8 @@ export function suggestLocalPlaces(query: string, contacts: Contact[] = useConta
   const seen = new Set<string>();
   for (const h of history) {
     if (out.length >= limit) break;
-    if (!matchScore(h.value, query) || seen.has(norm(h.value))) continue;
+    // What is typed is not suggested back to itself.
+    if (!matchScore(h.value, query) || seen.has(norm(h.value)) || norm(h.value) === norm(query)) continue;
     seen.add(norm(h.value));
     out.push({ value: h.value, title: h.value, source: 'history' });
   }

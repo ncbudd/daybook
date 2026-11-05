@@ -465,6 +465,23 @@ describe('address search for the Where field', () => {
     expect((await api('places?q=pa', { cookie })).json).toEqual({ places: [] });
   });
 
+  it('finds exact US addresses through the Census geocoder for searches with a house number', async () => {
+    const { censusFrom } = await import('./daybook.mjs');
+    const CENSUS = { result: { addressMatches: [{ matchedAddress: '4414 W AZEELE ST, TAMPA, FL, 33609', coordinates: { x: -82.51, y: 27.94 } }] } };
+    expect(censusFrom(CENSUS)).toEqual([{ name: '', address: '4414 W Azeele St, Tampa, FL 33609', label: '4414 W Azeele St, Tampa, FL 33609', lat: 27.94, lon: -82.51, exact: true }]);
+    await writeAuth();
+    const asked: string[] = [];
+    await start({ fetchPlaces: async (url) => (asked.push(url), CENSUS) });
+    const cookie = await signIn();
+    expect((await api('places?q=4414%20w%20azeele&source=census')).status).toBe(401);
+    const res = await api('places?q=4414%20w%20azeele&source=census', { cookie });
+    expect(res.json.places[0].label).toBe('4414 W Azeele St, Tampa, FL 33609');
+    expect(asked[0]).toBe('https://geocoding.geo.census.gov/geocoder/locations/onelineaddress?address=4414%20w%20azeele&benchmark=Public_AR_Current&format=json');
+    // Not an address with a number: the geocoder is not asked.
+    expect((await api('places?q=panera&source=census', { cookie })).json).toEqual({ places: [] });
+    expect(asked).toHaveLength(1);
+  });
+
   it('says so when the search is out of reach or switched off', async () => {
     await writeAuth();
     await start({ fetchPlaces: async () => Promise.reject(new Error('down')) });
