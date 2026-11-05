@@ -9,8 +9,9 @@
 // handlers), or from a ?webcal= start URL.
 import { create } from 'zustand';
 import { useUi } from '@/store/ui';
+import { startNewEvent } from '@/lib/actions';
 
-export type Incoming = { kind: 'ics'; text: string; name?: string } | { kind: 'webcal'; url: string };
+export type Incoming = { kind: 'ics'; text: string; name?: string } | { kind: 'webcal'; url: string } | { kind: 'action'; action: 'new-event' };
 
 interface IncomingState {
   ics: { text: string; name?: string } | null;
@@ -39,6 +40,11 @@ export function feedUrl(link: string): string | null {
 export const MAX_ICS_BYTES = 10 * 1024 * 1024;
 
 export function handleIncoming(item: Incoming): void {
+  // The widget's + (AgendaWidgetProvider.java): a new event, as the + in the app makes one.
+  if (item.kind === 'action') {
+    if (item.action === 'new-event') startNewEvent();
+    return;
+  }
   if (item.kind === 'ics') {
     if (!/BEGIN:VCALENDAR/i.test(item.text) || item.text.length > MAX_ICS_BYTES) {
       useUi.getState().toast('That file is not a calendar file Daybook can read.', 'error');

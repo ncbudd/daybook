@@ -1,0 +1,78 @@
+import { describe, expect, it } from 'vitest';
+import type { Task } from '@/lib/ical/types';
+import { dropOnDay, movedTaskData, snoozeChoices } from './taskSchedule';
+
+function task(over: Partial<Task> = {}): Task {
+  return {
+    uid: 'u',
+    title: 'Weight',
+    description: '',
+    dueAllDay: true,
+    completed: false,
+    status: 'NEEDS-ACTION',
+    priority: 0,
+    percent: 0,
+    categories: [],
+    alarms: [],
+    objectUrl: '/t.ics',
+    calendarId: 'c',
+    etag: '',
+    isRecurring: false,
+    ...over,
+  };
+}
+
+const at = (y: number, m: number, d: number, h = 0, min = 0) => new Date(y, m - 1, d, h, min);
+
+describe('snoozeChoices', () => {
+  it('offers later today, tomorrow, the weekend and next week on a weekday morning', () => {
+    // Thursday 5 November 2026, 10:10
+    const c = snoozeChoices(task({ due: at(2026, 11, 5) }), at(2026, 11, 5, 10, 10));
+    expect(c.map((x) => x.id)).toEqual(['later', 'tomorrow', 'weekend', 'nextWeek']);
+    expect(c[0]).toMatchObject({ due: at(2026, 11, 5, 13, 30), allDay: false });
+    expect(c[1]).toMatchObject({ due: at(2026, 11, 6), allDay: true });
+    expect(c[2]).toMatchObject({ due: at(2026, 11, 7), allDay: true });
+    expect(c[3]).toMatchObject({ due: at(2026, 11, 9), allDay: true });
+  });
+
+  it('keeps the time of day of a timed task', () => {
+    const c = snoozeChoices(task({ due: at(2026, 11, 5, 8, 0), dueAllDay: false }), at(2026, 11, 5, 21, 0));
+    expect(c.map((x) => x.id)).toEqual(['tomorrow', 'weekend', 'nextWeek']);
+    expect(c[0]).toMatchObject({ due: at(2026, 11, 6, 8, 0), allDay: false });
+  });
+
+  it('has no weekend from Friday on, and next week is the coming Monday', () => {
+    const fri = snoozeChoices(task(), at(2026, 11, 6, 9));
+    expect(fri.map((x) => x.id)).toEqual(['later', 'tomorrow', 'nextWeek']);
+    expect(fri[2].due).toEqual(at(2026, 11, 9));
+    const sun = snoozeChoices(task(), at(2026, 11, 8, 9));
+    expect(sun[2].due).toEqual(at(2026, 11, 9));
+    const mon = snoozeChoices(task(), at(2026, 11, 9, 9));
+    expect(mon.find((x) => x.id === 'nextWeek')!.due).toEqual(at(2026, 11, 16));
+  });
+});
+
+describe('movedTaskData', () => {
+  it('moves the start with the due date', () => {
+    const t = task({ start: at(2026, 11, 3), due: at(2026, 11, 5) });
+    const moved = movedTaskData(t, at(2026, 11, 10), true);
+    expect(moved.start).toEqual(at(2026, 11, 8));
+    expect(moved.due).toEqual(at(2026, 11, 10));
+  });
+
+  it('turns a day-long task into a timed one', () => {
+    const moved = movedTaskData(task({ due: at(2026, 11, 5) }), at(2026, 11, 6, 15, 0), false);
+    expect(moved).toMatchObject({ due: at(2026, 11, 6, 15, 0), dueAllDay: false, start: undefined });
+  });
+
+  it('gives a task without a date one', () => {
+    expect(movedTaskData(task(), at(2026, 11, 6), true)).toMatchObject({ due: at(2026, 11, 6), dueAllDay: true });
+  });
+});
+
+describe('dropOnDay', () => {
+  it('keeps the time of a timed task and makes an undated one day-long', () => {
+    expect(dropOnDay(task({ due: at(2026, 11, 5, 14, 15), dueAllDay: false }), at(2026, 11, 12))).toEqual({ due: at(2026, 11, 12, 14, 15), allDay: false });
+    expect(dropOnDay(task(), at(2026, 11, 12, 9))).toEqual({ due: at(2026, 11, 12), allDay: true });
+  });
+});

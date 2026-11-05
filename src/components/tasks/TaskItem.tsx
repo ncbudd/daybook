@@ -6,6 +6,8 @@ import type { Task } from '@/lib/ical/types';
 import { canDeleteItems, type Calendar } from '@/store/data';
 import { useFormat } from '@/hooks/useFormat';
 import { useT } from '@/i18n';
+import { useIsMobile } from '@/hooks/useMediaQuery';
+import { startTaskDrag } from '@/daybook/taskSchedule';
 
 function priorityColor(p: number): string | undefined {
   if (!p) return undefined;
@@ -57,6 +59,8 @@ export function TaskItem({
   const now = new Date();
   const overdue = !task.completed && task.due && (task.dueAllDay ? task.due < new Date(now.getFullYear(), now.getMonth(), now.getDate()) : task.due < now);
   const pColor = priorityColor(task.priority);
+  // Daybook: with a mouse, a task is dragged from the list onto a day or an hour of the calendar.
+  const draggable = !useIsMobile() && !task.completed && !task.upcomingOf && !calendar?.readOnly;
 
   let dueLabel: string | undefined;
   if (task.due) {
@@ -72,6 +76,9 @@ export function TaskItem({
       role="button"
       tabIndex={0}
       onClick={() => openEditTask(task)}
+      draggable={draggable || undefined}
+      onDragStart={draggable ? (e) => startTaskDrag(e, task) : undefined}
+      title={draggable ? 'Drag onto the calendar to schedule' : undefined}
       onKeyDown={(e) => {
         // Not for Enter on the checkbox or the buttons inside the row.
         if (e.key === 'Enter' && e.target === e.currentTarget) openEditTask(task);

@@ -1,0 +1,87 @@
+// Daybook: moving a task to another day or time — the snooze choices on the
+// task card, and a task dragged from the task list (or from its place in the
+// calendar) onto a day or an hour.
+import { addDays, startOfDay } from 'date-fns';
+import { minutesOfDay, setMinutesOfDay } from '@/lib/date';
+import type { DragEvent } from 'react';
+import type { Task, TaskData } from '@/lib/ical/types';
+
+export interface SnoozeChoice {
+  id: 'later' | 'tomorrow' | 'weekend' | 'nextWeek';
+  label: string;
+  due: Date;
+  allDay: boolean;
+}
+
+/** "Later today" is three hours from now, on the next half hour… */
+const LATER_MS = 3 * 3600000;
+/** …and is not offered after this time of day (it would fall at night). */
+const LATER_UNTIL_MIN = 20 * 60;
+
+/** The same task, due at `due` (a day when `allDay`); its start moves with it, so it stays before the due date. */
+export function movedTaskData(task: TaskData, due: Date, allDay: boolean): TaskData {
+  let start = task.start;
+  if (start && task.due) start = new Date(start.getTime() + (due.getTime() - task.due.getTime()));
+  if (start && start > due) start = due;
+  return { ...task, due, dueAllDay: allDay, start };
+}
+
+/** On `day`: a day-long task stays day-long, a timed one keeps its time of day. */
+function onDay(task: Task, day: Date): { due: Date; allDay: boolean } {
+  if (!task.due || task.dueAllDay) return { due: startOfDay(day), allDay: true };
+  return { due: setMinutesOfDay(startOfDay(day), minutesOfDay(task.due)), allDay: false };
+}
+
+/**
+ * The snooze choices for `task` now: later today (until 8 PM), tomorrow,
+ * this weekend (Saturday; Monday to Thursday only) and next week (Monday).
+ * A day-long task stays day-long; a timed one keeps its time of day.
+ */
+export function snoozeChoices(task: Task, now = new Date()): SnoozeChoice[] {
+  const out: SnoozeChoice[] = [];
+  const today = startOfDay(now);
+  if (minutesOfDay(now) < LATER_UNTIL_MIN) {
+    const halfHour = 30 * 60000;
+    const later = new Date(Math.ceil((now.getTime() + LATER_MS) / halfHour) * halfHour);
+    out.push({ id: 'later', label: 'Later today', due: later, allDay: false });
+  }
+  const tomorrow = onDay(task, addDays(today, 1));
+  out.push({ id: 'tomorrow', label: 'Tomorrow', ...tomorrow });
+  const dow = now.getDay(); // 0 Sunday … 6 Saturday
+  if (dow >= 1 && dow <= 4) out.push({ id: 'weekend', label: 'This weekend', ...onDay(task, addDays(today, 6 - dow)) });
+  const toMonday = ((8 - dow) % 7) || 7;
+  out.push({ id: 'nextWeek', label: 'Next week', ...onDay(task, addDays(today, toMonday)) });
+  return out;
+}
+
+// -----------------------------------------------------------------------------
+// Drag and drop (mouse; a phone moves tasks with the snooze choices)
+
+export const TASK_DRAG_TYPE = 'application/x-daybook-task';
+
+/** Puts `task` on a drag that starts at its row or chip. A later date of a repeating task does not move. */
+export function startTaskDrag(e: DragEvent, task: Task): void {
+  if (task.upcomingOf) {
+    e.preventDefault();
+    return;
+  }
+  e.dataTransfer.setData(TASK_DRAG_TYPE, task.objectUrl);
+  e.dataTransfer.setData('text/plain', task.title);
+  e.dataTransfer.effectAllowed = 'move';
+  e.stopPropagation();
+}
+
+/** Whether a drag carries a task (its data can only be read on the drop). */
+export function carriesTask(e: DragEvent): boolean {
+  return Array.from(e.dataTransfer.types).includes(TASK_DRAG_TYPE);
+}
+
+/** The object URL of the task dropped, if a task was. */
+export function droppedTaskUrl(e: DragEvent): string | undefined {
+  return e.dataTransfer.getData(TASK_DRAG_TYPE) || undefined;
+}
+
+/** Where a task dropped on a day (month view, the all-day row) goes: that day, keeping a time it had. */
+export function dropOnDay(task: Task, day: Date): { due: Date; allDay: boolean } {
+  return onDay(task, day);
+}

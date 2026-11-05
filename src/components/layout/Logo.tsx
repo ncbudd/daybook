@@ -1,6 +1,8 @@
 import { useT } from '@/i18n';
 import { useDarkTheme } from '@/hooks/useDarkTheme';
 import { logoDataUri } from '@/theme/logo';
+import { useSettings } from '@/store/settings';
+import { useUi } from '@/store/ui';
 
 /** The logo by palette, small drawing first: Paper in the light themes, Ink in the dark ones. */
 const LOGOS = {
@@ -18,12 +20,21 @@ export function LogoMark({ size = 28 }: { size?: number }) {
   return <img src={src} width={size} height={size} alt="" className="shrink-0" />;
 }
 
+/** Daybook: the logo takes you home: today, in the default view (the week unless changed), with anything open closed. */
+export function goHome(): void {
+  const ui = useUi.getState();
+  ui.closeSettings();
+  ui.setSearch(false);
+  ui.openPopover(null);
+  ui.goTo(new Date(), useSettings.getState().defaultView);
+}
+
 export function Logo() {
   const t = useT();
   return (
-    <div className="flex min-w-0 items-center gap-2.5">
+    <button type="button" onClick={goHome} title="Back to today" className="hover:bg-frame-hover -ml-1.5 flex min-w-0 items-center gap-2.5 rounded-lg px-1.5 py-1">
       <LogoMark />
       <span className="db-serif truncate text-[1.0625rem] font-semibold tracking-tight">{t('app.name')}</span>
-    </div>
+    </button>
   );
 }

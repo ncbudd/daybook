@@ -2,11 +2,11 @@
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import { createEventIcs, eventDataFor, expandEvent } from '@/lib/ical/events';
 import { parseObject } from '@/lib/ical/parse';
-import { emptyTask } from '@/lib/ical/tasks';
+import { createTaskIcs, emptyTask, readTask } from '@/lib/ical/tasks';
 import { useData } from '@/store/data';
 import { useSettings } from '@/store/settings';
 import { useUi } from '@/store/ui';
-import { saveEvent, saveTask, syncNow } from './actions';
+import { saveEvent, saveTask, syncNow, toggleTask } from './actions';
 
 afterEach(() => {
   useSettings.getState().update({ language: 'en' });
@@ -57,6 +57,33 @@ describe('a refresh by hand', () => {
       expect(useUi.getState().toasts.at(-1)).toMatchObject({ kind: 'error', message: expect.stringContaining('Server down') });
     } finally {
       useData.setState({ accounts: [], syncAccount: original });
+    }
+  });
+});
+
+describe('completing a repeating task (Daybook)', () => {
+  it('moves the task to its next date and keeps the date done as a completed task', async () => {
+    const due = new Date();
+    due.setHours(0, 0, 0, 0);
+    const data = emptyTask({ uid: 'weight', title: 'Weight', due, dueAllDay: true, rrule: { freq: 'WEEKLY', interval: 1 } });
+    const url = 'local://tasks/weight.ics';
+    const ics = createTaskIcs(data);
+    const applyOps = vi.fn(() => Promise.resolve([url, 'local://tasks/done.ics']));
+    const original = useData.getState().applyOps;
+    useData.setState({ objects: { 'local|tasks': { [url]: { url, etag: '"1"', calendarId: 'local|tasks', data: ics } } }, applyOps });
+    try {
+      const task = readTask(parseObject({ url, etag: '"1"', calendarId: 'local|tasks', data: ics })!)!;
+      expect(task.isRecurring).toBe(true);
+      await toggleTask(task);
+      const ops = (applyOps.mock.calls[0] as unknown as [{ type: string; data: string }[]])[0];
+      expect(ops.map((o) => o.type)).toEqual(['update', 'create']);
+      expect(ops[0].data).not.toMatch(/STATUS:COMPLETED/);
+      expect(ops[0].data).toMatch(/RRULE:FREQ=WEEKLY/);
+      expect(ops[1].data).toMatch(/STATUS:COMPLETED/);
+      expect(ops[1].data).toMatch(/SUMMARY:Weight/);
+      expect(ops[1].data).not.toMatch(/RRULE/);
+    } finally {
+      useData.setState({ objects: {}, applyOps: original });
     }
   });
 });

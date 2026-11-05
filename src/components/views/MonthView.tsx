@@ -1,4 +1,4 @@
-import { memo, useEffect, useMemo, useRef, useState } from 'react';
+import { memo, useEffect, useMemo, useRef, useState, type DragEvent as ReactDragEvent } from 'react';
 import { addDays, addMonths, differenceInCalendarDays, isSameMonth, startOfDay } from 'date-fns';
 import { useCalendarMap, useOccurrences, useTasks } from '@/hooks/useCalendarData';
 import { useFormat } from '@/hooks/useFormat';
@@ -10,6 +10,8 @@ import { isSameDay, viewRange, weekNumber } from '@/lib/date';
 import { layoutSpans, type SpanBox } from '@/lib/layout';
 import { moveOccurrence, toggleTask } from '@/lib/actions';
 import { openTaskCard } from '@/daybook/TaskCard';
+import { carriesTask, dropOnDay, startTaskDrag } from '@/daybook/taskSchedule';
+import { dropTaskAt, droppedTask } from '@/daybook/taskDrop';
 import { taskItemKey, tasksInRange } from '@/lib/ical/tasks';
 import type { Occurrence, Task } from '@/lib/ical/types';
 import { useSettings } from '@/store/settings';
@@ -158,6 +160,8 @@ const MonthGrid = memo(function MonthGrid({ month, height, peer }: { month: Date
   const weekCol = mobile ? 22 : 28;
   const columns = monthColumns(mobile, settings.showWeekNumbers);
 
+  /** Daybook: the day a task dragged over the month would go to (its time). */
+  const [taskOver, setTaskOver] = useState<number | null>(null);
   // Drag events between days (mouse only).
   const [dragging, setDragging] = useState<{ occ: Occurrence; fromDay: Date; overDay: Date | null } | null>(null);
   const draggingRef = useRef(dragging);
@@ -244,7 +248,12 @@ const MonthGrid = memo(function MonthGrid({ month, height, peer }: { month: Date
     if (b.item.kind === 'task') {
       const task = b.item.task;
       return (
-        <div data-item className="h-full cursor-pointer" onClick={(e) => openTaskCard(task, e.currentTarget)}>
+        <div
+          data-item
+          className="h-full cursor-pointer"
+          onClick={(e) => openTaskCard(task, e.currentTarget)}
+          {...(mobile || task.upcomingOf || calendars.get(task.calendarId)?.readOnly ? {} : { draggable: true, onDragStart: (e: ReactDragEvent) => startTaskDrag(e, task), onDragEnd: () => setTaskOver(null) })}
+        >
           <TaskChip title={task.title || t('grid.noTitle')} color={calendars.get(task.calendarId)?.color ?? DEFAULT_TASK_COLOR} completed={task.completed} onToggle={() => void toggleTask(task)} dense={compact} />
         </div>
       );
@@ -322,12 +331,28 @@ const MonthGrid = memo(function MonthGrid({ month, height, peer }: { month: Date
             {days.map((d) => {
               const today = isSameDay(d, now);
               const inMonth = isSameMonth(d, month);
-              const isOver = (dragging?.overDay && isSameDay(dragging.overDay, d)) || (pendingRange && d >= pendingRange.start && d < pendingRange.end);
+              const isOver = (dragging?.overDay && isSameDay(dragging.overDay, d)) || (pendingRange && d >= pendingRange.start && d < pendingRange.end) || (taskOver !== null && taskOver === d.getTime());
               return (
                 <div
                   key={d.toISOString()}
                   data-day={peer ? undefined : d.getTime()}
                   className={`border-border-weak min-w-0 border-l first:border-l-0 ${inMonth ? '' : 'bg-bg-weak/60'} ${isOver ? 'bg-primary-weak' : ''}`}
+                  onDragOver={(e) => {
+                    if (peer || !carriesTask(e)) return;
+                    e.preventDefault();
+                    e.dataTransfer.dropEffect = 'move';
+                    if (taskOver !== d.getTime()) setTaskOver(d.getTime());
+                  }}
+                  onDragLeave={(e) => {
+                    if (!e.currentTarget.contains(e.relatedTarget as Node | null)) setTaskOver((cur) => (cur === d.getTime() ? null : cur));
+                  }}
+                  onDrop={(e) => {
+                    setTaskOver(null);
+                    const task = droppedTask(e);
+                    if (!task) return;
+                    const to = dropOnDay(task, d);
+                    dropTaskAt(e, to.due, to.allDay, `${fmt.date(d, { weekday: 'short', month: 'short', day: 'numeric' })}${to.allDay ? '' : `, ${fmt.time(to.due)}`}`);
+                  }}
                   onPointerDown={(e) => {
                     if (mobile || e.pointerType !== 'mouse' || e.button !== 0) return;
                     if ((e.target as HTMLElement).closest('[data-item],[data-more],[data-daynum]')) return;

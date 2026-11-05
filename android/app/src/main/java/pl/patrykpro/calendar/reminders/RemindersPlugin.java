@@ -90,6 +90,21 @@ public class RemindersPlugin extends Plugin {
         });
     }
 
+    /**
+     * Daybook: the agenda of the coming days (the widget, the morning summary),
+     * as the app sees it: {@code items}, each {title, start, end, allDay?,
+     * task?, color?, place?, cal}.
+     */
+    @PluginMethod
+    public void setAgenda(PluginCall call) {
+        JSONArray items = call.getArray("items", new JSArray());
+        Context context = getContext();
+        getBridge().execute(() -> {
+            AgendaStore.write(context, AgendaStore.parse(items));
+            call.resolve();
+        });
+    }
+
     @PluginMethod
     public void setSyncConfig(PluginCall call) {
         JSObject config = call.getObject("config", new JSObject());

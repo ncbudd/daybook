@@ -1,0 +1,16 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <!-- Daybook: the home-screen widget in Hearth, the light theme (values-night: Lamplight). -->
+    <color name="widget_bg">#FFFBF4</color>
+    <color name="widget_header">#EFE6D6</color>
+    <color name="widget_text">#2A231E</color>
+    <color name="widget_text_weak">#5E5247</color>
+    <color name="widget_accent">#9C4219</color>
+    <color name="widget_accent_contrast">#FFFFFF</color>
+    <color name="widget_danger">#B3261E</color>
+    <color name="widget_divider">#E6DBCA</color>
+    <string name="widget_name">Daybook agenda</string>
+    <string name="widget_description">Today and the week ahead</string>
+    <string name="widget_empty">Nothing coming up. Enjoy the open days.</string>
+    <string name="widget_add">New event</string>
+</resources>

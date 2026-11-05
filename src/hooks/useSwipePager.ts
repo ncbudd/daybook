@@ -49,6 +49,27 @@ export const OUT_MS = 180;
 export const EASE_IN = 'cubic-bezier(0.3, 0, 0.8, 0.15)';
 /** How far the new period starts after a swipe. */
 export const SWIPE_SLIDE_PX = 32;
+/**
+ * Daybook: the neighbours are asked for as the finger comes down (they are
+ * drawn by the time a swipe is recognised) and kept this long after the last
+ * touch, so a run of swipes never waits for them to be drawn again.
+ */
+export const PEER_LINGER_MS = 2500;
+/** The glide to the next period: as long as the finger's speed would take, within these. */
+export const GLIDE_MIN_MS = 160;
+export const GLIDE_MAX_MS = 320;
+/** A glide decelerates from the finger's speed to rest. */
+export const GLIDE_EASE = 'cubic-bezier(0.25, 0.8, 0.25, 1)';
+
+/**
+ * How long the glide over `remaining` px takes after a release at `speed`
+ * px/ms: what the finger's speed would need, eased out (about twice as long
+ * as at a constant speed), within GLIDE_MIN_MS and GLIDE_MAX_MS.
+ */
+export function glideDuration(remaining: number, speed: number): number {
+  const v = Math.max(Math.abs(speed), 0.6);
+  return Math.round(Math.max(GLIDE_MIN_MS, Math.min(GLIDE_MAX_MS, (2 * Math.abs(remaining)) / v)));
+}
 
 /**
  * What a released swipe does: 1 for the next period (the finger went left),
@@ -163,16 +184,23 @@ export function useSwipePager(ref: RefObject<HTMLElement | null>, { enabled, onS
 
     /** Asks for the neighbours, or for them to go now or `after` ms from now (a later call replaces a waiting one). */
     let peekTimer: ReturnType<typeof setTimeout> | null = null;
+    /** Whether the neighbours are asked for: the view is told of changes only. */
+    let peeking = false;
+    const tell = (on: boolean) => {
+      if (on === peeking) return;
+      peeking = on;
+      peekRef.current?.(on);
+    };
     const peek = (on: boolean, after = 0) => {
       if (peekTimer !== null) clearTimeout(peekTimer);
       peekTimer = null;
       if (on || !after) {
-        peekRef.current?.(on);
+        tell(on);
         return;
       }
       peekTimer = setTimeout(() => {
         peekTimer = null;
-        peekRef.current?.(false);
+        tell(false);
       }, after);
     };
 
@@ -186,7 +214,7 @@ export function useSwipePager(ref: RefObject<HTMLElement | null>, { enabled, onS
         el.style.transform = '';
         if (from) animatePeriod(el, [{ transform: `translateX(${from}px)` }, { transform: 'none' }], { duration: SPRING_MS, easing: EASE_OUT });
       }
-      peek(false, SPRING_MS);
+      peek(false, PEER_LINGER_MS);
     };
 
     /** Ends tracking; `release` says how (spring back or nothing). */
@@ -196,6 +224,7 @@ export function useSwipePager(ref: RefObject<HTMLElement | null>, { enabled, onS
       if (!gesture) return;
       if (gesture.frame !== null) cancelAnimationFrame(gesture.frame);
       if (springs) springBack(gesture);
+      else peek(false, PEER_LINGER_MS);
     };
 
     const onDown = (e: PointerEvent) => {
@@ -205,8 +234,8 @@ export function useSwipePager(ref: RefObject<HTMLElement | null>, { enabled, onS
       // Caught mid-animation: carry on from where the content is.
       const base = targets.some((el) => el.getAnimations?.().some((a) => a.id === PERIOD_ANIMATION)) ? currentOffset(targets[0]) : 0;
       for (const el of targets) settle(el);
-      // Neighbours that were about to go stay for the new touch.
-      if (base) peek(true);
+      // The neighbours are drawn now, while the finger has yet to show where it goes (and stay a while).
+      if (!prefersReducedMotion()) peek(true);
       const gesture: Gesture = { pointerId: e.pointerId, x: e.clientX, y: e.clientY, base, locked: false, width: root.clientWidth || window.innerWidth, targets, tracker: new VelocityTracker(), offset: base, frame: null };
       if (base) place(gesture, base);
       g = gesture;
@@ -222,7 +251,6 @@ export function useSwipePager(ref: RefObject<HTMLElement | null>, { enabled, onS
         if (Math.hypot(dx, dy) < LOCK_PX) return;
         if (Math.abs(dx) <= LOCK_RATIO * Math.abs(dy)) return end(gesture.base !== 0);
         gesture.locked = true;
-        if (!prefersReducedMotion()) peek(true);
       }
       gesture.tracker.add(e.clientX, e.timeStamp);
       if (prefersReducedMotion()) return;
@@ -252,10 +280,11 @@ export function useSwipePager(ref: RefObject<HTMLElement | null>, { enabled, onS
         const from = gesture.offset;
         const to = -dir * gesture.width;
         const carried = peersShown(gesture.targets, dir);
-        const duration = Math.max(60, Math.min(OUT_MS, (Math.abs(to - from) / gesture.width) * 240));
+        // With the neighbour there, it glides in at the finger's speed and comes to rest; without, the old period leaves quickly.
+        const duration = carried ? glideDuration(to - from, gesture.tracker.velocity()) : Math.max(60, Math.min(OUT_MS, (Math.abs(to - from) / gesture.width) * 240));
         const outs = gesture.targets.map((el) => {
           el.style.transform = '';
-          const out = animatePeriod(el, [{ transform: `translateX(${from}px)` }, { transform: `translateX(${to}px)` }], { duration, easing: carried ? EASE_OUT : EASE_IN, fill: 'forwards' });
+          const out = animatePeriod(el, [{ transform: `translateX(${from}px)` }, { transform: `translateX(${to}px)` }], { duration, easing: carried ? GLIDE_EASE : EASE_IN, fill: 'forwards' });
           // Should the new period never come (nothing to draw), the old one comes back rather than staying away.
           void out?.finished.then(
             () => setTimeout(() => out.playState === 'finished' && out.cancel(), 800),
@@ -270,7 +299,8 @@ export function useSwipePager(ref: RefObject<HTMLElement | null>, { enabled, onS
             () => {
               arriveInPlace();
               stepRef.current(dir);
-              peek(false);
+              // The neighbours of the new period are drawn while it rests, ready for the next swipe.
+              peek(false, PEER_LINGER_MS);
             },
             () => {},
           );
@@ -281,7 +311,7 @@ export function useSwipePager(ref: RefObject<HTMLElement | null>, { enabled, onS
       // Drawn after a frame, so the slide has started on the compositor before the drawing holds the main thread.
       afterFrame(() => {
         stepRef.current(dir);
-        peek(false);
+        peek(false, PEER_LINGER_MS);
       });
     };
 

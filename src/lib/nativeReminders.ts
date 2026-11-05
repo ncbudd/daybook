@@ -1,5 +1,6 @@
 // Bridge to the native reminder engine (android/app/src/main/java/pl/patrykpro/calendar/reminders).
 import { registerPlugin } from '@capacitor/core';
+import type { AgendaItem } from '@/daybook/agenda';
 
 export interface NativeReminder {
   key: string;
@@ -35,6 +36,8 @@ export interface SyncCalendarConfig {
   components: string[];
   /** Daybook: the calendar's colour, for its copy in the phone's calendar. */
   color?: string;
+  /** Daybook: shown in the app, so in the widget and the morning summary. */
+  shown?: boolean;
 }
 
 export interface ReminderStatus {
@@ -57,7 +60,11 @@ export interface ReminderStatus {
 
 interface RemindersPlugin {
   setReminders(options: { sets: Record<string, NativeReminder[]>; enabled: boolean }): Promise<{ scheduled: number }>;
-  setSyncConfig(options: { config: { enabled: boolean; horizonDays: number; calendars: SyncCalendarConfig[]; phoneCalendar?: boolean } }): Promise<void>;
+  setSyncConfig(options: {
+    config: { enabled: boolean; horizonDays: number; calendars: SyncCalendarConfig[]; phoneCalendar?: boolean; summary?: { enabled: boolean; minutes: number } };
+  }): Promise<void>;
+  /** Daybook: the coming days, for the home-screen widget and the morning summary (src/daybook/agenda.ts). */
+  setAgenda(options: { items: AgendaItem[] }): Promise<void>;
   runBackgroundSync(): Promise<void>;
   getStatus(): Promise<ReminderStatus>;
   /**

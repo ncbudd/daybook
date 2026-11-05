@@ -200,6 +200,30 @@ export function NotificationsSection() {
         </div>
       )}
       {isNative && s.notificationsEnabled && <NativeHealth />}
+      {isNative && s.notificationsEnabled && (
+        <>
+          <ToggleRow
+            label="Morning summary"
+            hint="A notification each morning with the day's events and the tasks due."
+            checked={s.morningSummary}
+            onChange={(v) => changeSettings({ morningSummary: v })}
+          />
+          {s.morningSummary && (
+            <label className="flex items-center justify-between gap-3 py-2 text-[0.875rem]">
+              <span>Summary time</span>
+              <input
+                type="time"
+                className="field w-32"
+                value={`${String(Math.floor(s.morningSummaryMinutes / 60)).padStart(2, '0')}:${String(s.morningSummaryMinutes % 60).padStart(2, '0')}`}
+                onChange={(e) => {
+                  const m = /^(\d{1,2}):(\d{2})/.exec(e.target.value);
+                  if (m) changeSettings({ morningSummaryMinutes: Math.min(1439, Number(m[1]) * 60 + Number(m[2])) });
+                }}
+              />
+            </label>
+          )}
+        </>
+      )}
       {s.notificationsEnabled && (
         <div className="flex flex-wrap items-center gap-3 pt-4">
           <Button

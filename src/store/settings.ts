@@ -108,6 +108,10 @@ export interface Settings {
   notificationsEnabled: boolean;
   /** Daybook (Android): a read-only copy of the calendars in the phone's own calendar, for Android Auto. */
   phoneCalendar: boolean;
+  /** Daybook (Android): a notification each morning with the day's events and tasks. */
+  morningSummary: boolean;
+  /** Its time, in minutes past midnight. */
+  morningSummaryMinutes: number;
   dayStartHour: number;
 }
 
@@ -166,6 +170,8 @@ export const DEFAULT_SETTINGS: Settings = {
   syncIntervalMinutes: 5,
   notificationsEnabled: true,
   phoneCalendar: false,
+  morningSummary: true,
+  morningSummaryMinutes: 7 * 60,
   dayStartHour: 7,
 };
 

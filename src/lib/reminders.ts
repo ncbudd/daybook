@@ -26,6 +26,7 @@ import { readTask } from './ical/tasks';
 import { selfEmailsByAccount } from './identity';
 import { isNative } from './platform';
 import { NativeReminders, type NativeReminder } from './nativeReminders';
+import { SUMMARY_SET, computeAgenda, summaryReminders } from '@/daybook/agenda';
 
 export interface Reminder {
   id: number;
@@ -329,7 +330,12 @@ async function scheduleNative(enabled: boolean) {
     // the background worker's keys, which are not these.
     for (const r of computeReminders(new Date(), NATIVE_HORIZON_DAYS * 86400000)) sets[r.calendarId].push(toNativeReminder(r));
   }
+  // Daybook: the morning summary, one reminder a day (src/daybook/agenda.ts).
+  const s = useSettings.getState();
+  sets[SUMMARY_SET] = summaryReminders(enabled && s.morningSummary, s.morningSummaryMinutes, new Date());
   await NativeReminders.setReminders({ sets, enabled });
+  // Daybook: and the coming days, for the home-screen widget and the summary's text.
+  await NativeReminders.setAgenda({ items: computeAgenda(new Date()) });
 }
 
 /** Gives the native background worker what it needs to refresh server calendars. */
@@ -341,10 +347,12 @@ async function pushSyncConfig() {
   const enabled = useSettings.getState().notificationsEnabled;
   // Daybook: the copy in the phone's calendar needs the calendars too.
   const phoneCalendar = useSettings.getState().phoneCalendar;
+  const { morningSummary, morningSummaryMinutes } = useSettings.getState();
   await NativeReminders.setSyncConfig({
     config: {
       enabled,
       phoneCalendar,
+      summary: { enabled: enabled && morningSummary, minutes: morningSummaryMinutes },
       horizonDays: NATIVE_HORIZON_DAYS,
       calendars: calendars.flatMap((c) => {
         // No credentials leave the web layer while neither needs them.
@@ -362,6 +370,7 @@ async function pushSyncConfig() {
             visible: true,
             components: c.components,
             color: c.color,
+            shown: c.visible,
           },
         ];
       }),
@@ -397,7 +406,7 @@ export function startReminders(): () => void {
     if (isNative && (s.accounts !== prev.accounts || s.calendars !== prev.calendars || s.hydrated !== prev.hydrated)) void pushSyncConfig().catch(() => {});
   });
   const unsubSettings = useSettings.subscribe((s, prev) => {
-    if (s.notificationsEnabled !== prev.notificationsEnabled || s.phoneCalendar !== prev.phoneCalendar || s.language !== prev.language || s.deviceLanguage !== prev.deviceLanguage || s.timeFormat !== prev.timeFormat || s.myEmails !== prev.myEmails) {
+    if (s.notificationsEnabled !== prev.notificationsEnabled || s.phoneCalendar !== prev.phoneCalendar || s.language !== prev.language || s.deviceLanguage !== prev.deviceLanguage || s.timeFormat !== prev.timeFormat || s.myEmails !== prev.myEmails || s.morningSummary !== prev.morningSummary || s.morningSummaryMinutes !== prev.morningSummaryMinutes) {
       rescheduleReminders();
       if (isNative) void pushSyncConfig().catch(() => {});
     }

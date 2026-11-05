@@ -11,6 +11,8 @@ import com.getcapacitor.PluginCall;
 import com.getcapacitor.PluginMethod;
 import com.getcapacitor.annotation.CapacitorPlugin;
 
+import pl.patrykpro.calendar.reminders.AgendaWidgetProvider;
+
 import java.io.ByteArrayOutputStream;
 import java.io.InputStream;
 import java.nio.charset.StandardCharsets;
@@ -57,7 +59,13 @@ public class IncomingPlugin extends Plugin {
         String action = intent.getAction();
         JSObject item = null;
         try {
-            if (Intent.ACTION_VIEW.equals(action) && intent.getData() != null) {
+            // Daybook: the widget's + (AgendaWidgetProvider).
+            if (AgendaWidgetProvider.ACTION_NEW_EVENT.equals(intent.getStringExtra(AgendaWidgetProvider.EXTRA_ACTION))) {
+                item = new JSObject();
+                item.put("kind", "action");
+                item.put("action", AgendaWidgetProvider.ACTION_NEW_EVENT);
+                intent.removeExtra(AgendaWidgetProvider.EXTRA_ACTION);
+            } else if (Intent.ACTION_VIEW.equals(action) && intent.getData() != null) {
                 Uri uri = intent.getData();
                 String scheme = uri.getScheme() == null ? "" : uri.getScheme().toLowerCase(Locale.ROOT);
                 if (scheme.equals("webcal") || scheme.equals("webcals")) {

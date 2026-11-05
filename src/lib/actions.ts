@@ -9,9 +9,10 @@ import { refreshNow } from './autoSync';
 import { defaultAlarmsFor } from './calendarAlarms';
 import { createEventIcs, deleteEvent, duplicateEventIcs, eventDataFor, respondToEvent, updateEvent, type WriteOp } from './ical/events';
 import { newUid, type RawObject } from './ical/parse';
-import { createTaskIcs, emptyTask, setTaskCompleted, updateTaskIcs } from './ical/tasks';
+import { completedCopy, createTaskIcs, emptyTask, setTaskCompleted, updateTaskIcs } from './ical/tasks';
 import { localTimezone } from './ical/timezone';
 import { nextSlot } from './date';
+import { movedTaskData } from '@/daybook/taskSchedule';
 import type { EditScope, EventData, Occurrence, PartStat, Task, TaskData } from './ical/types';
 
 const toast = (...args: Parameters<ReturnType<typeof useUi.getState>['toast']>) => useUi.getState().toast(...args);
@@ -312,12 +313,39 @@ export async function toggleTask(task: Task) {
   if (!obj) return;
   try {
     const ics = setTaskCompleted(obj, !task.completed);
-    await applyWithUndo(
-      [{ type: 'update', url: obj.url, etag: obj.etag, data: ics }],
-      task.completed ? t('toast.taskReopened') : t('toast.taskCompleted'),
-    );
+    const ops: WriteOp[] = [{ type: 'update', url: obj.url, etag: obj.etag, data: ics }];
+    // Daybook: a repeating task moves on to its next date when completed; the
+    // date done stays behind as a completed task of its own, struck through in
+    // the calendar and listed under Completed, as in Google Calendar.
+    if (!task.completed && task.isRecurring && task.due && !/^STATUS:COMPLETED/m.test(ics)) {
+      const done = completedCopy(task);
+      ops.push({ type: 'create', calendarId: task.calendarId, uid: done.uid, data: createTaskIcs(done) });
+    }
+    await applyWithUndo(ops, task.completed ? t('toast.taskReopened') : t('toast.taskCompleted'));
   } catch (err) {
     toast(errorMessage(err), 'error');
+  }
+}
+
+/**
+ * Daybook: moves a task to `due` (a day when `allDay`), with Undo: a snooze
+ * on the task card, a task dragged onto the calendar. A later date of a
+ * repeating task is the task itself, which moves.
+ */
+export async function moveTask(shown: Task, due: Date, allDay: boolean, message: string): Promise<boolean> {
+  const task = shown.upcomingOf ?? shown;
+  const obj = getParsedObject(task.objectUrl);
+  if (!obj) {
+    toast(t('data.itemMissing'), 'error');
+    return false;
+  }
+  try {
+    const ics = updateTaskIcs(obj, movedTaskData(task, due, allDay));
+    await applyWithUndo([{ type: 'update', url: obj.url, etag: obj.etag, data: ics }], message);
+    return true;
+  } catch (err) {
+    toast(errorMessage(err), 'error');
+    return false;
   }
 }
 

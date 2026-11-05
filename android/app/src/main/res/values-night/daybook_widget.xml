@@ -1,0 +1,12 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <!-- Daybook: the widget in Lamplight, the dark theme. -->
+    <color name="widget_bg">#201B17</color>
+    <color name="widget_header">#171310</color>
+    <color name="widget_text">#EFE6D8</color>
+    <color name="widget_text_weak">#B9AB99</color>
+    <color name="widget_accent">#E5AB4F</color>
+    <color name="widget_accent_contrast">#1C1612</color>
+    <color name="widget_danger">#F2907F</color>
+    <color name="widget_divider">#332B24</color>
+</resources>

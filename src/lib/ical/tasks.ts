@@ -274,6 +274,28 @@ export function setTaskCompleted(obj: ParsedObject, completed: boolean): string 
   return serialize(root);
 }
 
+/**
+ * Daybook: the record of one date of a repeating task done: the same task on
+ * that date, completed now, without the rule or reminders, under a UID of its
+ * own (the task itself moves on to its next date).
+ */
+export function completedCopy(task: TaskData, now = new Date()): TaskData {
+  return emptyTask({
+    title: task.title,
+    description: task.description,
+    due: task.due,
+    dueAllDay: task.dueAllDay,
+    start: task.start,
+    categories: task.categories,
+    parentUid: task.parentUid,
+    priority: task.priority,
+    completed: true,
+    completedAt: now,
+    status: 'COMPLETED',
+    percent: 100,
+  });
+}
+
 /** Subtasks shown below one another at most this deep; deeper ones are not shown under their parent. */
 export const MAX_TASK_DEPTH = 16;
 

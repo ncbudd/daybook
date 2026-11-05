@@ -1,4 +1,4 @@
-import { useEffect, useLayoutEffect, useMemo, useRef, useState, type MouseEvent as ReactMouseEvent, type PointerEvent as ReactPointerEvent } from 'react';
+import { useEffect, useLayoutEffect, useMemo, useRef, useState, type DragEvent as ReactDragEvent, type MouseEvent as ReactMouseEvent, type PointerEvent as ReactPointerEvent } from 'react';
 import { addDays, addMinutes, differenceInCalendarDays, startOfDay } from 'date-fns';
 import { ChevronDown, ChevronUp } from 'lucide-react';
 import { useCalendarMap, useOccurrences, useTasks } from '@/hooks/useCalendarData';
@@ -11,6 +11,8 @@ import { isSameDay, minutesOfDay, roundToStep, setMinutesOfDay, wallMinutes, wee
 import { layoutSpans, layoutTimed } from '@/lib/layout';
 import { moveOccurrence, toggleTask } from '@/lib/actions';
 import { openTaskCard } from '@/daybook/TaskCard';
+import { carriesTask, startTaskDrag } from '@/daybook/taskSchedule';
+import { dropTaskAt } from '@/daybook/taskDrop';
 import { taskItemKey, tasksInRange } from '@/lib/ical/tasks';
 import type { Occurrence, Task } from '@/lib/ical/types';
 import { useSettings } from '@/store/settings';
@@ -114,6 +116,11 @@ function DayHead({ day, today, fmt }: { day: Date; today: boolean; fmt: ReturnTy
 }
 
 /** The line across today at the time it is now, `top` px down the day. */
+/** Daybook: today's column is shaded from midnight down to the now line, so it fills as the day goes by. */
+function DayProgress({ height }: { height: number }) {
+  return <div aria-hidden className="bg-primary-weak/40 pointer-events-none absolute inset-x-0 top-0" style={{ height }} />;
+}
+
 function NowLine({ top }: { top: number }) {
   return (
     <div className="pointer-events-none absolute right-0 left-0 z-[4]" style={{ top }}>
@@ -373,6 +380,11 @@ export function TimeGridView({ days, peers = null }: { days: Date[]; peers?: { b
     const rect = e.currentTarget.getBoundingClientRect();
     return Math.max(0, Math.min(days.length - 1, Math.floor(((e.clientX - rect.left) / rect.width) * days.length)));
   };
+  /** Daybook: where a task dragged over the calendar would go (a day of the all-day strip, or a time). */
+  const [taskDrop, setTaskDrop] = useState<{ day: number; min: number | null } | null>(null);
+  const taskDragProps = (task: Task) =>
+    phone || task.upcomingOf || calendars.get(task.calendarId)?.readOnly ? {} : { draggable: true, onDragStart: (e: ReactDragEvent) => startTaskDrag(e, task), onDragEnd: () => setTaskDrop(null) };
+  const dropLabel = (day: Date, min: number | null) => `${fmt.date(day, { weekday: 'short', month: 'short', day: 'numeric' })}${min === null ? '' : `, ${fmt.time(setMinutesOfDay(day, min))}`}`;
   /** Where a finger came down on the empty all-day strip: a tap there (not a swipe) creates an all-day event. */
   const stripTouch = useRef<{ x: number; y: number } | null>(null);
   const openAllDay = (first: number, last: number, strip: HTMLElement) => {
@@ -496,6 +508,21 @@ export function TimeGridView({ days, peers = null }: { days: Date[]; peers?: { b
             data-all-day
             className="relative"
             style={{ height: allDayHeight }}
+            onDragOver={(e) => {
+              if (!carriesTask(e)) return;
+              e.preventDefault();
+              e.dataTransfer.dropEffect = 'move';
+              const col = stripColumn(e);
+              if (taskDrop?.day !== col || taskDrop.min !== null) setTaskDrop({ day: col, min: null });
+            }}
+            onDragLeave={(e) => {
+              if (!e.currentTarget.contains(e.relatedTarget as Node | null)) setTaskDrop(null);
+            }}
+            onDrop={(e) => {
+              setTaskDrop(null);
+              const col = stripColumn(e);
+              dropTaskAt(e, startOfDay(days[col]), true, dropLabel(days[col], null));
+            }}
             onPointerDown={(e) => {
               stripTouch.current = null;
               if (e.button !== 0 || (e.target as HTMLElement).closest('[data-occ],[data-task],[data-more]')) return;
@@ -531,8 +558,8 @@ export function TimeGridView({ days, peers = null }: { days: Date[]; peers?: { b
             }}
           >
             <div className="pointer-events-none absolute inset-0 grid" style={{ gridTemplateColumns: `repeat(${days.length}, minmax(0, 1fr))` }}>
-              {days.map((d) => (
-                <div key={d.toISOString()} className="border-border-weak border-l" />
+              {days.map((d, i) => (
+                <div key={d.toISOString()} className={`border-border-weak border-l ${taskDrop?.min === null && taskDrop.day === i ? 'bg-primary-weak' : ''}`} />
               ))}
             </div>
             {allDayItems
@@ -542,7 +569,7 @@ export function TimeGridView({ days, peers = null }: { days: Date[]; peers?: { b
                 if (b.item.kind === 'task') {
                   const task = b.item.task;
                   return (
-                    <div key={taskItemKey(task)} data-task className="absolute cursor-pointer" style={style} onClick={(e) => openTaskCard(task, e.currentTarget)}>
+                    <div key={taskItemKey(task)} data-task className="absolute cursor-pointer" style={style} onClick={(e) => openTaskCard(task, e.currentTarget)} {...taskDragProps(task)}>
                       <TaskChip title={task.title || t('grid.noTitle')} color={calendars.get(task.calendarId)?.color ?? DEFAULT_TASK_COLOR} completed={task.completed} onToggle={() => void toggleTask(task)} dense={phone} />
                     </div>
                   );
@@ -670,6 +697,23 @@ export function TimeGridView({ days, peers = null }: { days: Date[]; peers?: { b
               data-pager
               className="time-grid-bg relative grid h-full"
               style={{ gridTemplateColumns: `repeat(${days.length}, minmax(0, 1fr))`, touchAction: drag ? 'none' : undefined }}
+              onDragOver={(e) => {
+                if (!carriesTask(e)) return;
+                e.preventDefault();
+                e.dataTransfer.dropEffect = 'move';
+                const cell = pointToCell(e.clientX, e.clientY);
+                const min = Math.min(1440 - SNAP, Math.floor(cell.min / SNAP) * SNAP);
+                if (taskDrop?.day !== cell.day || taskDrop.min !== min) setTaskDrop({ day: cell.day, min });
+              }}
+              onDragLeave={(e) => {
+                if (!e.currentTarget.contains(e.relatedTarget as Node | null)) setTaskDrop(null);
+              }}
+              onDrop={(e) => {
+                setTaskDrop(null);
+                const cell = pointToCell(e.clientX, e.clientY);
+                const min = Math.min(1440 - SNAP, Math.floor(cell.min / SNAP) * SNAP);
+                dropTaskAt(e, setMinutesOfDay(days[cell.day], min), false, dropLabel(days[cell.day], min));
+              }}
               onPointerDown={onPointerDown}
               onPointerMove={onPointerMove}
               onPointerUp={(e) => finish(e)}
@@ -683,14 +727,15 @@ export function TimeGridView({ days, peers = null }: { days: Date[]; peers?: { b
               {days.map((day, i) => {
                 const isToday = isSameDay(day, now);
                 return (
-                  <div key={day.toISOString()} className={`border-border-weak relative border-l ${isToday ? 'bg-primary-weak/30' : ''}`}>
+                  <div key={day.toISOString()} className="border-border-weak relative border-l">
+                    {isToday && <DayProgress height={minutesOfDay(now) * pxPerMin} />}
                     {timedByDay[i].map((box) => {
                       const style = timedBox(box, pxPerMin);
                       const height = style.height;
                       if (box.item.kind === 'task') {
                         const task = box.item.task;
                         return (
-                          <div key={taskItemKey(task)} data-task className="absolute z-[1] cursor-pointer" style={{ ...style, height: Math.min(height, 22) }} onClick={(e) => openTaskCard(task, e.currentTarget)}>
+                          <div key={taskItemKey(task)} data-task className="absolute z-[1] cursor-pointer" style={{ ...style, height: Math.min(height, 22) }} onClick={(e) => openTaskCard(task, e.currentTarget)} {...taskDragProps(task)}>
                             <TaskChip title={task.title || t('grid.noTitle')} color={calendars.get(task.calendarId)?.color ?? DEFAULT_TASK_COLOR} completed={task.completed} onToggle={() => void toggleTask(task)} dense={phone} />
                           </div>
                         );
@@ -743,6 +788,14 @@ export function TimeGridView({ days, peers = null }: { days: Date[]; peers?: { b
                     })}
 
                     {/* Drag previews */}
+                    {taskDrop && taskDrop.min !== null && taskDrop.day === i && (
+                      <div
+                        className="border-primary bg-primary-weak text-text pointer-events-none absolute right-1.5 left-px z-[3] truncate rounded-md border-2 border-dashed px-1.5 text-[0.75rem] leading-[18px] font-semibold"
+                        style={{ top: taskDrop.min * pxPerMin + 1, height: 22 }}
+                      >
+                        {fmt.time(setMinutesOfDay(day, taskDrop.min))}
+                      </div>
+                    )}
                     {drag?.kind === 'move' && drag.day === i && (
                       <div className="pointer-events-none absolute right-1.5 left-px z-[3]" style={{ top: drag.min * pxPerMin + 1, height: Math.max(18, drag.duration * pxPerMin - 2) }}>
                         <TimedChipContent
@@ -798,7 +851,8 @@ export function TimeGridView({ days, peers = null }: { days: Date[]; peers?: { b
                   {p.days.map((day, i) => {
                     const isToday = isSameDay(day, now);
                     return (
-                      <div key={day.toISOString()} className={`border-border-weak relative border-l ${isToday ? 'bg-primary-weak/30' : ''}`}>
+                      <div key={day.toISOString()} className="border-border-weak relative border-l">
+                    {isToday && <DayProgress height={minutesOfDay(now) * pxPerMin} />}
                         {p.timedByDay[i].map((box) => {
                           const style = timedBox(box, pxPerMin);
                           if (box.item.kind === 'task') {

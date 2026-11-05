@@ -19,9 +19,11 @@ import org.json.JSONObject;
 
 import java.io.IOException;
 import java.util.ArrayList;
+import java.util.HashMap;
 import java.util.HashSet;
 import java.util.LinkedHashSet;
 import java.util.List;
+import java.util.Map;
 import java.util.Set;
 import java.util.concurrent.TimeUnit;
 import java.util.function.BooleanSupplier;
@@ -118,8 +120,17 @@ public class ReminderSyncWorker extends Worker {
 
         if (calendars != null) {
             String failed = context.getString(R.string.reminder_sync_calendar_failed);
-            refreshed += refreshCalDav(store, calendars, CalDavFetcher::new, now, horizon, untitled, hiddenTitle, failed, this::isStopped, errors, log);
+            // Daybook: the same download also brings the home-screen widget and the morning summary up to date.
+            Map<String, List<AgendaStore.Item>> agenda = new HashMap<>();
+            refreshed += refreshCalDav(store, calendars, CalDavFetcher::new, now, horizon, untitled, hiddenTitle, failed, this::isStopped, errors, log, agenda);
             for (String line : log) Log.w(TAG, line);
+            if (!agenda.isEmpty()) AgendaStore.replaceCalendars(context, agenda);
+            JSONObject summary = config.optJSONObject("summary");
+            try {
+                store.replaceSet(MorningSummary.SET, MorningSummary.reminders(summary != null && summary.optBoolean("enabled"), summary == null ? 420 : summary.optInt("minutes", 420), now), "worker");
+            } catch (VaultException e) {
+                // The summaries already set stay.
+            }
         }
         if (phoneCalendar && !isStopped()) {
             int copied = PhoneCalendarMirror.run(context, config.optJSONArray("calendars"), CalDavFetcher::new, this::isStopped, errors);
@@ -157,6 +168,19 @@ public class ReminderSyncWorker extends Worker {
      */
     static int refreshCalDav(ReminderStore store, JSONArray calendars, CalendarSources sources, long now, long horizon,
                              String untitled, String hiddenTitle, String failed, BooleanSupplier stopped, List<String> errors, List<String> log) {
+        return refreshCalDav(store, calendars, sources, now, horizon, untitled, hiddenTitle, failed, stopped, errors, log, null);
+    }
+
+    /**
+     * As above; Daybook: with {@code agenda}, each calendar the app shows
+     * that was refreshed also puts its items of the coming days there
+     * (AgendaStore), under its key.
+     */
+    static int refreshCalDav(ReminderStore store, JSONArray calendars, CalendarSources sources, long now, long horizon,
+                             String untitled, String hiddenTitle, String failed, BooleanSupplier stopped, List<String> errors, List<String> log,
+                             Map<String, List<AgendaStore.Item>> agenda) {
+        long dayStart = startOfDay(now);
+        long agendaEnd = addDays(dayStart, AgendaStore.DAYS);
         // Look past the horizon by the longest common lead time (4 weeks).
         long to = now + horizon + 28L * 86400000L;
         int refreshed = 0;
@@ -167,6 +191,8 @@ public class ReminderSyncWorker extends Worker {
             try {
                 CalendarSource source = sources.open(cal.optString("username"), cal.optString("password"));
                 List<Reminder> reminders = new ArrayList<>();
+                List<AgendaStore.Item> items = agenda != null && cal.optBoolean("shown", true) ? new ArrayList<>() : null;
+                String color = cal.optString("color");
                 boolean expanded = true;
                 JSONArray comps = cal.optJSONArray("components");
                 boolean events = comps == null || comps.toString().contains("VEVENT");
@@ -174,13 +200,18 @@ public class ReminderSyncWorker extends Worker {
                 if (events) {
                     for (String ics : source.events(cal.optString("url"), now, to)) {
                         if (!collectEvents(key, ics, now, now + horizon, untitled, hiddenTitle, reminders)) expanded = false;
+                        if (items != null) collectAgendaEvents(key, color, ics, dayStart, agendaEnd, untitled, hiddenTitle, items);
                     }
                 }
                 if (tasks) {
-                    for (String ics : source.tasks(cal.optString("url"))) collectTasks(key, ics, now, now + horizon, untitled, reminders);
+                    for (String ics : source.tasks(cal.optString("url"))) {
+                        collectTasks(key, ics, now, now + horizon, untitled, reminders);
+                        if (items != null) collectAgendaTasks(key, color, ics, agendaEnd, untitled, items);
+                    }
                 }
                 if (expanded) {
                     store.replaceSet(key, reminders, "worker");
+                    if (items != null) agenda.put(key, items);
                     refreshed++;
                 } else {
                     // Server ignored <expand>: keep the app's (fully expanded) reminders.
@@ -314,6 +345,91 @@ public class ReminderSyncWorker extends Worker {
             String key = calendarKey + "|" + uid + "|" + dueMs + "|" + (at - dueMs);
             if (!Reminder.keyFits(key)) continue;
             out.add(new Reminder(key, at, title, "", floating && !absoluteTrigger(alarm), dueMs, dueAllDay));
+        }
+    }
+
+    // -------------------------------------------------------------------------
+    // Daybook: the agenda (AgendaStore) of the widget and the morning summary
+
+    static long startOfDay(long millis) {
+        java.util.Calendar c = java.util.Calendar.getInstance();
+        c.setTimeInMillis(millis);
+        c.set(java.util.Calendar.HOUR_OF_DAY, 0);
+        c.set(java.util.Calendar.MINUTE, 0);
+        c.set(java.util.Calendar.SECOND, 0);
+        c.set(java.util.Calendar.MILLISECOND, 0);
+        return c.getTimeInMillis();
+    }
+
+    static long addDays(long dayStart, int days) {
+        java.util.Calendar c = java.util.Calendar.getInstance();
+        c.setTimeInMillis(dayStart);
+        c.add(java.util.Calendar.DAY_OF_MONTH, days);
+        return c.getTimeInMillis();
+    }
+
+    /**
+     * The events in {@code ics} that take place between {@code from} and
+     * {@code to}, as the agenda keeps them: not cancelled ones, a hidden one
+     * (see collectEvents) by {@code hiddenTitle} without its place. The
+     * server expanded the series (else there are no reminders either).
+     */
+    static void collectAgendaEvents(String calendarKey, String color, String ics, long from, long to, String untitled, String hiddenTitle, List<AgendaStore.Item> out) {
+        List<IcsMini.Component> calendars = IcsMini.parse(ics);
+        Set<String> hidden = new HashSet<>();
+        for (IcsMini.Component cal : calendars) {
+            for (IcsMini.Component ev : cal.all("VEVENT")) {
+                String flag = ev.text("X-PATRYKPRO-HIDDEN");
+                if (flag != null && flag.trim().equalsIgnoreCase("TRUE")) hidden.add(String.valueOf(ev.text("UID")));
+            }
+        }
+        for (IcsMini.Component cal : calendars) {
+            for (IcsMini.Component ev : cal.all("VEVENT")) {
+                if (out.size() >= AgendaStore.MAX_ITEMS) return;
+                try {
+                    if ("CANCELLED".equalsIgnoreCase(ev.text("STATUS")) || ev.prop("RRULE") != null) continue;
+                    IcsMini.Time start = IcsMini.parseTime(ev.prop("DTSTART"));
+                    if (start == null) continue;
+                    IcsMini.Time endT = IcsMini.parseTime(ev.prop("DTEND"));
+                    long end;
+                    if (endT != null) end = endT.millis;
+                    else {
+                        Long dur = IcsMini.parseDuration(ev.text("DURATION"));
+                        end = start.millis + (dur != null ? dur : (start.allDay ? 86400000L : 0));
+                    }
+                    if (start.millis >= to || (end <= from && start.millis < from)) continue;
+                    boolean isHidden = hidden.contains(String.valueOf(ev.text("UID")));
+                    String title = ev.text("SUMMARY");
+                    if (title == null || title.isEmpty() || title.length() > MAX_REMINDER_TEXT) title = untitled;
+                    String place = ev.text("LOCATION");
+                    if (place == null || place.length() > MAX_REMINDER_TEXT) place = "";
+                    out.add(new AgendaStore.Item(isHidden ? hiddenTitle : title, start.millis, end, start.allDay, false, color, isHidden ? "" : place, calendarKey));
+                } catch (RuntimeException e) {
+                    // One odd event is left out.
+                }
+            }
+        }
+    }
+
+    /** The open tasks in {@code ics} due (or, without a due date, starting) before {@code to}: overdue ones too. */
+    static void collectAgendaTasks(String calendarKey, String color, String ics, long to, String untitled, List<AgendaStore.Item> out) {
+        for (IcsMini.Component cal : IcsMini.parse(ics)) {
+            for (IcsMini.Component todo : cal.all("VTODO")) {
+                if (out.size() >= AgendaStore.MAX_ITEMS) return;
+                try {
+                    String status = todo.text("STATUS");
+                    if (status != null && (status.equalsIgnoreCase("COMPLETED") || status.equalsIgnoreCase("CANCELLED"))) continue;
+                    if (todo.prop("COMPLETED") != null || todo.prop("RECURRENCE-ID") != null) continue;
+                    IcsMini.Time due = IcsMini.parseTime(todo.prop("DUE"));
+                    if (due == null) due = IcsMini.parseTime(todo.prop("DTSTART"));
+                    if (due == null || due.millis >= to) continue;
+                    String title = todo.text("SUMMARY");
+                    if (title == null || title.isEmpty() || title.length() > MAX_REMINDER_TEXT) title = untitled;
+                    out.add(new AgendaStore.Item(title, due.millis, due.millis, due.allDay, true, color, "", calendarKey));
+                } catch (RuntimeException e) {
+                    // One odd task is left out.
+                }
+            }
         }
     }
 

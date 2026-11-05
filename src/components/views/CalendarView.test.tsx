@@ -7,6 +7,7 @@ import { useSettings } from '@/store/settings';
 import { useUi } from '@/store/ui';
 import { handleBackButton } from '@/components/onboarding/back';
 import { CalendarView } from './CalendarView';
+import { PEER_LINGER_MS } from '@/hooks/useSwipePager';
 
 vi.mock('@/hooks/useCalendarData', () => ({
   useCalendarMap: () => new Map(),
@@ -110,6 +111,8 @@ describe('swiping the calendar', () => {
         vi.advanceTimersByTime(50);
       });
       expect(place()).toEqual(['month', new Date(2026, 10, 16)]);
+      // Daybook: kept a while for the next swipe, then let go.
+      act(() => vi.advanceTimersByTime(PEER_LINGER_MS));
       expect(host.querySelector('[data-pager-peer]')).toBeNull();
     } finally {
       env.IS_REACT_ACT_ENVIRONMENT = false;

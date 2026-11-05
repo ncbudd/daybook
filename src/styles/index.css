@@ -324,3 +324,11 @@ select.field {
 .pb-safe {
   padding-bottom: var(--safe-bottom);
 }
+
+/* Daybook: on a touch screen the pages a swipe moves are layers of their own from the start, so the
+   first frames of a swipe move pixels already drawn rather than drawing them (hooks/useSwipePager.ts). */
+@media (pointer: coarse) {
+  [data-pager] {
+    will-change: transform;
+  }
+}

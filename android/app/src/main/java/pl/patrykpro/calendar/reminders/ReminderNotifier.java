@@ -85,6 +85,8 @@ public final class ReminderNotifier {
      * miss is worse than a vague reminder.
      */
     public static boolean show(Context context, Reminder r, boolean late) {
+        // Daybook: the morning summary is a notification of its own, written when it is shown.
+        if (MorningSummary.isSummary(r.key)) return MorningSummary.show(context, r);
         ensureChannel(context);
         NotificationManagerCompat nm = NotificationManagerCompat.from(context);
         if (!nm.areNotificationsEnabled()) return false;

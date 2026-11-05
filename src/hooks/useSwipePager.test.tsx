@@ -3,8 +3,7 @@ import { act, createElement as h, useRef, useState } from 'react';
 import { flushSync } from 'react-dom';
 import { createRoot, type Root } from 'react-dom/client';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
-import { claimSwipe, peersShown, rubberBand, shouldCommit, SPRING_MS, swipeDecision, useSwipePager, VelocityTracker } from './useSwipePager';
-import { EASE_OUT } from './usePeriodTransition';
+import { claimSwipe, GLIDE_EASE, glideDuration, PEER_LINGER_MS, peersShown, rubberBand, shouldCommit, swipeDecision, useSwipePager, VelocityTracker } from './useSwipePager';
 
 describe('what a released swipe does', () => {
   it('changes the period past 22 % of the width or with a flick', () => {
@@ -218,16 +217,18 @@ describe('the periods beside the current one', () => {
       }
     });
 
-  it('are drawn once a swipe is sideways, and not for a vertical move', () => {
+  it('are drawn as a finger comes down, and go a while after a vertical move', () => {
     act(() => {
       fire('pointerdown', 200, 100, 62);
       fire('pointermove', 195, 120, 62);
       fire('pointermove', 190, 300, 62);
       fire('pointerup', 190, 300, 62);
     });
-    expect(peeks).toEqual([]);
-    pull(180);
     expect(peeks).toEqual([true]);
+    act(() => vi.advanceTimersByTime(PEER_LINGER_MS));
+    expect(peeks).toEqual([true, false]);
+    pull(180);
+    expect(peeks).toEqual([true, false, true]);
     expect(peersShown([content()], 1)).toBe(true);
     expect(peersShown([content()], -1)).toBe(true);
   });
@@ -237,11 +238,14 @@ describe('the periods beside the current one', () => {
     act(() => fire('pointerup', 200));
     const glide = played.find((p) => p.el === content())!;
     expect(glide.keyframes).toEqual([{ transform: 'translateX(-100px)' }, { transform: 'translateX(-360px)' }]);
-    expect(glide.options.easing).toBe(EASE_OUT);
+    expect(glide.options.easing).toBe(GLIDE_EASE);
     act(() => vi.advanceTimersByTime(50));
     expect(steps).toEqual([]);
     await act(async () => glide.animation.finish());
     expect(steps).toEqual([1]);
+    // Kept for the next swipe a while.
+    expect(peeks).toEqual([true]);
+    act(() => vi.advanceTimersByTime(PEER_LINGER_MS));
     expect(peeks).toEqual([true, false]);
   });
 
@@ -267,7 +271,7 @@ describe('the periods beside the current one', () => {
     });
     expect(steps).toEqual([]);
     expect(peeks).toEqual([true]);
-    act(() => vi.advanceTimersByTime(SPRING_MS));
+    act(() => vi.advanceTimersByTime(PEER_LINGER_MS));
     expect(peeks).toEqual([true, false]);
     expect(peersShown([content()], 1)).toBe(false);
   });
@@ -279,5 +283,13 @@ describe('the periods beside the current one', () => {
     act(() => vi.advanceTimersByTime(50));
     expect(steps).toEqual([1]);
     expect(peeks.filter(Boolean)).toEqual([]);
+  });
+});
+
+describe('glideDuration (Daybook)', () => {
+  it('follows the speed of the finger, within bounds', () => {
+    expect(glideDuration(-260, -2)).toBe(260);
+    expect(glideDuration(-260, -10)).toBe(160);
+    expect(glideDuration(-300, 0)).toBe(320);
   });
 });

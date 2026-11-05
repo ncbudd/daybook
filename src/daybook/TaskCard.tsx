@@ -6,11 +6,12 @@
 import { useEffect, useMemo, useRef } from 'react';
 import { create } from 'zustand';
 import { autoUpdate, flip, offset, shift, useFloating, FloatingPortal } from '@floating-ui/react';
-import { AlignLeft, CalendarDays, Check, ListTodo, Pencil, Repeat, Trash2, Undo2, X } from 'lucide-react';
+import { AlarmClock, AlignLeft, CalendarDays, Check, ListTodo, Pencil, Repeat, Trash2, Undo2, X } from 'lucide-react';
 import { useTasks, useCalendarMap } from '@/hooks/useCalendarData';
 import { useFormat } from '@/hooks/useFormat';
 import { useIsMobile } from '@/hooks/useMediaQuery';
-import { deleteTask, openEditTask, toggleTask } from '@/lib/actions';
+import { deleteTask, moveTask, openEditTask, toggleTask } from '@/lib/actions';
+import { snoozeChoices } from './taskSchedule';
 import { DEFAULT_TASK_COLOR, calendarColor } from '@/lib/color';
 import type { Task } from '@/lib/ical/types';
 import { useBackdropDismiss } from '@/components/ui/backdrop';
@@ -190,6 +191,7 @@ function CardBody({ task, shownDue }: { task: Task; shownDue?: Date }) {
           {list.name}
         </div>
       )}
+      {!task.completed && !upcoming && <SnoozeRow task={task} />}
       <div className="mt-4 flex justify-end">
         {upcoming ? (
           <span className="text-text-hint text-[0.8125rem]">A later date of a repeating task: it can be completed when it is due.</span>
@@ -206,6 +208,38 @@ function CardBody({ task, shownDue }: { task: Task; shownDue?: Date }) {
             {task.completed ? 'Mark uncompleted' : 'Mark completed'}
           </button>
         )}
+      </div>
+    </div>
+  );
+}
+
+/** Daybook: snooze — the task moves to later today, tomorrow, the weekend or next week. */
+function SnoozeRow({ task }: { task: Task }) {
+  const fmt = useFormat();
+  const choices = snoozeChoices(task);
+  const describe = (due: Date, allDay: boolean, label: string) =>
+    label === 'Later today' ? fmt.time(due) : `${fmt.date(due, { weekday: 'short' })}${allDay ? '' : ` ${fmt.time(due)}`}`;
+  return (
+    <div className="mt-4">
+      <div className="text-text-weak mb-1.5 flex items-center gap-1.5 text-[0.8125rem]">
+        <AlarmClock size={14} aria-hidden className="ml-[1px] shrink-0" />
+        Snooze
+      </div>
+      <div className="flex flex-wrap gap-1.5">
+        {choices.map((c) => (
+          <button
+            key={c.id}
+            type="button"
+            onClick={() => {
+              closeTaskCard();
+              void moveTask(task, c.due, c.allDay, `Snoozed to ${c.id === 'later' ? fmt.time(c.due) : fmt.date(c.due, { weekday: 'long', month: 'short', day: 'numeric' })}`);
+            }}
+            className="border-border hover:bg-bg-weak flex flex-col items-start rounded-xl border px-3 py-1.5 text-left text-[0.8125rem]"
+          >
+            <span className="font-semibold">{c.label}</span>
+            <span className="text-text-weak text-[0.75rem]">{describe(c.due, c.allDay, c.label)}</span>
+          </button>
+        ))}
       </div>
     </div>
   );

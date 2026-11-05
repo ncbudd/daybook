@@ -65,7 +65,8 @@ function PanelContent() {
   const update = useSettings((s) => s.update);
   const [listFilter, setListFilter] = useState<string>('all');
   const [input, setInput] = useState('');
-  const [collapsed, setCollapsed] = useState<Record<string, boolean>>({});
+  // Daybook: completed tasks start folded each time the panel opens (the panel mounts anew).
+  const [collapsed, setCollapsed] = useState<Record<string, boolean>>({ completed: true });
 
   const filtered = useMemo(() => tasks.filter((x) => listFilter === 'all' || x.calendarId === listFilter), [tasks, listFilter]);
 

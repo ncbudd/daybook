@@ -67,6 +67,23 @@
             </intent-filter>
         </receiver>
 
+        <!-- Daybook: the agenda widget on the home screen and its list. -->
+        <receiver
+            android:name=".reminders.AgendaWidgetProvider"
+            android:label="@string/widget_name"
+            android:exported="false">
+            <intent-filter>
+                <action android:name="android.appwidget.action.APPWIDGET_UPDATE" />
+            </intent-filter>
+            <meta-data
+                android:name="android.appwidget.provider"
+                android:resource="@xml/daybook_widget_info" />
+        </receiver>
+        <service
+            android:name=".reminders.AgendaWidgetService"
+            android:exported="false"
+            android:permission="android.permission.BIND_REMOTEVIEWS" />
+
         <!-- Daybook: the downloaded update, readable by the package installer only (AppUpdatePlugin). -->
         <provider
             android:name="androidx.core.content.FileProvider"
