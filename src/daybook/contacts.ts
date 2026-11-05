@@ -202,7 +202,7 @@ export function loadContacts(force = false): Promise<void> {
       }
       const { fetchedAt, contacts: had } = useContacts.getState();
       // An empty copy (a first try that failed half-way) is tried again sooner.
-      if (!force && Date.now() - fetchedAt < (had.length ? REFRESH_MS : 10 * 60 * 1000)) return;
+      if (!force && Date.now() - fetchedAt < (had.length ? REFRESH_MS : 2 * 60 * 1000)) return;
       if (typeof navigator !== 'undefined' && navigator.onLine === false) return;
       const account = contactsAccount();
       if (!account) return;
