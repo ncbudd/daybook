@@ -71,16 +71,18 @@ describe('OtherTabScreen', () => {
     };
 
     it('is light when nothing was chosen, whatever the system says', () => {
-      expect(themeFor({})).toBe('daylight');
-      expect(themeFor({ themeMode: 'fixed' })).toBe('daylight');
+      expect(themeFor({})).toBe('hearth');
+      expect(themeFor({ themeMode: 'fixed' })).toBe('hearth');
     });
 
     it('takes the theme chosen to be always on', () => {
-      expect(themeFor({ themeMode: 'fixed', theme: 'graphite' })).toBe('graphite');
+      expect(themeFor({ themeMode: 'fixed', theme: 'evergreen' })).toBe('evergreen');
+      // An upstream theme shows as Daybook's of the same lightness.
+      expect(themeFor({ themeMode: 'fixed', theme: 'graphite' })).toBe('lamplight');
     });
 
     it('follows the system only when that was chosen', () => {
-      expect(themeFor({ themeMode: 'system', lightTheme: 'daylight', darkTheme: 'graphite' })).toBe('graphite');
+      expect(themeFor({ themeMode: 'system', lightTheme: 'hearth', darkTheme: 'lamplight' })).toBe('lamplight');
     });
   });
 });

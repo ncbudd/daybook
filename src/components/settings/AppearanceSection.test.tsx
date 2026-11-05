@@ -88,15 +88,15 @@ describe('The text size in Appearance', () => {
 });
 
 describe('The look in Appearance', () => {
-  const cards = () => [...document.querySelectorAll<HTMLButtonElement>('button[aria-pressed]')].map((b) => b.textContent ?? '').filter((name) => /^(Daylight|Linen|Graphite|Night|High contrast)$/.test(name));
+  const cards = () => [...document.querySelectorAll<HTMLButtonElement>('button[aria-pressed]')].map((b) => b.textContent ?? '').filter((name) => /^(Hearth|Pine|Lamplight|Daylight|Linen|Graphite|Night|High contrast)$/.test(name));
 
   it('offers no style presets', () => {
     expect(document.body.textContent).not.toMatch(/Style preset|Focus|Airy/);
   });
 
-  it('offers the five themes when one theme is always on', async () => {
-    useSettings.getState().update({ themeMode: 'fixed', theme: 'daylight' });
-    await vi.waitFor(() => expect(cards()).toEqual(['Daylight', 'Linen', 'Graphite', 'Night', 'High contrast']));
+  it("offers Daybook's three themes when one theme is always on", async () => {
+    useSettings.getState().update({ themeMode: 'fixed', theme: 'hearth' });
+    await vi.waitFor(() => expect(cards()).toEqual(['Hearth', 'Pine', 'Lamplight']));
   });
 
   it('offers the light themes for light and the dark ones for dark when following the system', async () => {
@@ -105,8 +105,8 @@ describe('The look in Appearance', () => {
       const title = [...document.querySelectorAll('div.font-semibold')].find((e) => e.textContent === heading);
       return title ? [...title.nextElementSibling!.querySelectorAll('button')].map((b) => b.textContent) : [];
     };
-    await vi.waitFor(() => expect(under(en['settings.lightTheme'])).toEqual(['Daylight', 'Linen']));
-    expect(under(en['settings.darkTheme'])).toEqual(['Graphite', 'Night', 'High contrast']);
+    await vi.waitFor(() => expect(under(en['settings.lightTheme'])).toEqual(['Hearth', 'Pine']));
+    expect(under(en['settings.darkTheme'])).toEqual(['Lamplight']);
   });
 
   it('draws the theme cards and the event style preview in the palette of today', () => {
@@ -156,7 +156,8 @@ describe('A theme id of an earlier version', () => {
     useSettings.setState({ themeMode: 'fixed', theme: 'paper' });
     await vi.waitFor(() => {
       const chosen = [...document.querySelectorAll<HTMLButtonElement>('button[aria-pressed="true"]')].map((b) => b.textContent);
-      expect(chosen).toContain('Linen');
+      // Daybook: an upstream theme shows as the offered one of its lightness.
+      expect(chosen).toContain('Hearth');
     });
   });
 });

@@ -26,7 +26,7 @@ public final class ReminderNotifier {
     public static final String ACTION_DISMISS = "pl.patrykpro.calendar.REMINDER_DISMISS";
     public static final long SNOOZE_MS = 10 * 60 * 1000L;
     /** The brand ink of the icon: the notification's accent (the system lightens it on a dark shade). */
-    private static final int ACCENT = 0xFF1E2227;
+    private static final int ACCENT = 0xFF2A231E;
     /** The colour of the light: the icon's paper, as an ink light would not show. */
     private static final int LIGHT = 0xFFF5F5F3;
     private static final String EXTRA_TEXT_MISSING = "pl.patrykpro.calendar.textMissing";

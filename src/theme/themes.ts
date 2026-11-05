@@ -44,7 +44,7 @@ export interface ThemeTokens {
   backdrop: string;
 }
 
-export type ThemeId = 'daylight' | 'linen' | 'graphite' | 'night' | 'high-contrast';
+export type ThemeId = 'hearth' | 'evergreen' | 'lamplight' | 'daylight' | 'linen' | 'graphite' | 'night' | 'high-contrast';
 
 export interface ThemeDef {
   /** Stored in the settings. The name shown is the message `theme.<id>`. */
@@ -54,8 +54,18 @@ export interface ThemeDef {
 }
 
 /** The light theme everything starts with, and the dark one "Follow the system" pairs it with. */
-export const DEFAULT_LIGHT_THEME: ThemeId = 'daylight';
-export const DEFAULT_DARK_THEME: ThemeId = 'graphite';
+export const DEFAULT_LIGHT_THEME: ThemeId = 'hearth';
+export const DEFAULT_DARK_THEME: ThemeId = 'lamplight';
+
+/** Daybook: the themes Settings offers. Upstream's stay defined but are not offered. */
+export const PICKABLE_THEME_IDS: readonly ThemeId[] = ['hearth', 'evergreen', 'lamplight'];
+
+/** Daybook: the offered theme of the same lightness as `id` (an upstream theme a setting may still hold). */
+export function pickableThemeId(id: string): ThemeId {
+  const theme = themeById(id);
+  if (PICKABLE_THEME_IDS.includes(theme.id)) return theme.id;
+  return theme.dark ? DEFAULT_DARK_THEME : DEFAULT_LIGHT_THEME;
+}
 
 // What the light themes share: the ink, and the status colours.
 const LIGHT_ACCENTS = {
@@ -83,7 +93,113 @@ const DARK_ACCENTS = {
   nowLine: '#ff6b6b',
 } as const;
 
+// Daybook's own themes: warm paper and ink. They come first, are the only ones
+// offered (PICKABLE_THEMES), and are the defaults; upstream's five below stay
+// defined so that settings and tests that name them keep resolving.
 export const THEMES: ThemeDef[] = [
+  {
+    // Warm paper, dark-brown ink, an ember accent: a well-used planner.
+    id: 'hearth',
+    dark: false,
+    tokens: {
+      frameBg: '#efe6d6',
+      frameText: '#2a231e',
+      frameTextWeak: '#5b4f44',
+      frameHover: 'rgba(42, 35, 30, 0.07)',
+      frameActive: '#e1d4bf',
+      frameBorder: '#ddd0bb',
+      bg: '#fffbf4',
+      bgWeak: '#f5eee2',
+      bgStrong: '#e9dfcd',
+      bgElevated: '#fffdf9',
+      text: '#2a231e',
+      textWeak: '#5e5247',
+      textHint: '#695c50',
+      border: '#d3c5ae',
+      borderWeak: '#e6dbca',
+      fieldBorder: '#93857a',
+      primary: '#9c4219',
+      primaryHover: '#823513',
+      primaryContrast: '#ffffff',
+      primaryWeak: 'rgba(156, 66, 25, 0.1)',
+      danger: '#b3261e',
+      dangerContrast: '#ffffff',
+      success: '#2b6e47',
+      warning: '#935600',
+      nowLine: '#c0451d',
+      shadow: '0 8px 24px rgba(42, 35, 30, 0.14), 0 2px 6px rgba(42, 35, 30, 0.06)',
+      backdrop: 'rgba(42, 35, 30, 0.45)',
+    },
+  },
+  {
+    // Sage paper and deep pine green: a cabin in the woods. Shown as "Pine";
+    // the id "pine" belongs to a retired upstream theme (legacy.ts).
+    id: 'evergreen',
+    dark: false,
+    tokens: {
+      frameBg: '#e3e9df',
+      frameText: '#1c2a23',
+      frameTextWeak: '#4a5a51',
+      frameHover: 'rgba(28, 42, 35, 0.07)',
+      frameActive: '#d2dccc',
+      frameBorder: '#d0d9cb',
+      bg: '#f9fbf6',
+      bgWeak: '#eef2eb',
+      bgStrong: '#dfe6da',
+      bgElevated: '#fcfdfa',
+      text: '#1c2a23',
+      textWeak: '#4b5b52',
+      textHint: '#56665c',
+      border: '#c2cdbd',
+      borderWeak: '#dbe3d6',
+      fieldBorder: '#7f8e84',
+      primary: '#26604b',
+      primaryHover: '#1d4d3c',
+      primaryContrast: '#ffffff',
+      primaryWeak: 'rgba(38, 96, 75, 0.1)',
+      danger: '#b3261e',
+      dangerContrast: '#ffffff',
+      success: '#26604b',
+      warning: '#8a5300',
+      nowLine: '#c2410c',
+      shadow: '0 8px 24px rgba(28, 42, 35, 0.14), 0 2px 6px rgba(28, 42, 35, 0.06)',
+      backdrop: 'rgba(28, 42, 35, 0.45)',
+    },
+  },
+  {
+    // Warm charcoal with amber light: reading by a desk lamp.
+    id: 'lamplight',
+    dark: true,
+    tokens: {
+      frameBg: '#171310',
+      frameText: '#efe6d8',
+      frameTextWeak: '#b5a795',
+      frameHover: 'rgba(239, 230, 216, 0.06)',
+      frameActive: '#30281f',
+      frameBorder: '#2a231d',
+      bg: '#201b17',
+      bgWeak: '#1a1612',
+      bgStrong: '#2e2721',
+      bgElevated: '#28221d',
+      text: '#efe6d8',
+      textWeak: '#b9ab99',
+      textHint: '#a69885',
+      border: '#4a3f35',
+      borderWeak: '#332b24',
+      fieldBorder: '#7e7063',
+      primary: '#e5ab4f',
+      primaryHover: '#efc073',
+      primaryContrast: '#1c1612',
+      primaryWeak: 'rgba(229, 171, 79, 0.16)',
+      danger: '#f2907f',
+      dangerContrast: '#3b0905',
+      success: '#7fc89c',
+      warning: '#f0b75a',
+      nowLine: '#f2907f',
+      shadow: '0 8px 24px rgba(0, 0, 0, 0.5), 0 2px 6px rgba(0, 0, 0, 0.3)',
+      backdrop: 'rgba(0, 0, 0, 0.6)',
+    },
+  },
   {
     // Plain white with a warm grey frame.
     id: 'daylight',
@@ -228,6 +344,9 @@ export function themeById(id: string): ThemeDef {
   const current = currentThemeId(id);
   return THEMES.find((t) => t.id === current) ?? THEMES[0];
 }
+
+/** Daybook: the themes Settings offers, in order. */
+export const PICKABLE_THEMES: ThemeDef[] = THEMES.filter((t) => PICKABLE_THEME_IDS.includes(t.id));
 
 const kebab = (s: string) => s.replace(/[A-Z]/g, (c) => `-${c.toLowerCase()}`);
 

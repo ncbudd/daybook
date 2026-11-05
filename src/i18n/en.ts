@@ -7,7 +7,7 @@ import { syncEn } from './sync.en';
 import { remindersEn } from './reminders.en';
 
 export const en = {
-  'app.name': 'Calendar',
+  'app.name': 'Daybook',
 
   // The card about the hosted edition (components/ui/CloudPromo.tsx)
   'promo.cloud.title': 'Want it on every device?',

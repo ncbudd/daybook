@@ -6,6 +6,9 @@ export const brandPl: Record<keyof typeof brandEn, string> = {
   'theme.graphite': 'Grafit',
   'theme.night': 'Noc',
   'theme.high-contrast': 'Wysoki kontrast',
+  'theme.hearth': 'Ognisko',
+  'theme.evergreen': 'Sosna',
+  'theme.lamplight': 'Światło lampy',
 
   'color.red': 'Czerwony',
   'color.orange': 'Pomarańczowy',

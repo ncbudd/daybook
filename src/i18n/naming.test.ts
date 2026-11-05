@@ -60,12 +60,12 @@ function encryptedPlaces(text: string): string[] {
 }
 
 describe('naming', () => {
-  it('names the app Calendar', () => {
-    expect(en['app.name']).toBe('Calendar');
-    expect(pl['app.name']).toBe('Kalendarz');
+  it('names the app Daybook, in every language', () => {
+    expect(en['app.name']).toBe('Daybook');
+    expect(pl['app.name']).toBe('Daybook');
     const android = androidStrings();
-    expect(stringsOf(android.values).get('app_name')).toBe('Calendar');
-    expect(stringsOf(android['values-pl']).get('app_name')).toBe('Kalendarz');
+    expect(stringsOf(android.values).get('app_name')).toBe('Daybook');
+    expect(stringsOf(android['values-pl']).get('app_name')).toBe('Daybook');
   });
 
   it('never says that this device or a CalDAV server is end-to-end encrypted', () => {

@@ -4,7 +4,7 @@ import { deviceStorage } from '@/daybook/device';
 import type { ExtraLang } from '@/i18n/languages';
 import { tabIsCurrent } from '@/lib/tabs';
 import { currentFontId, currentThemeId, renamedThemeId } from '@/theme/legacy';
-import { DEFAULT_DARK_THEME, DEFAULT_LIGHT_THEME } from '@/theme/themes';
+import { DEFAULT_DARK_THEME, DEFAULT_LIGHT_THEME, pickableThemeId } from '@/theme/themes';
 
 export type ViewType = 'day' | 'days' | 'week' | 'month' | 'year' | 'agenda';
 /** Views in menu order, with their letter and number shortcuts. */
@@ -106,7 +106,8 @@ export interface Settings {
 
 export const DEFAULT_SETTINGS: Settings = {
   // Light, whatever the system's scheme; "Sync with system" is a choice.
-  themeMode: 'fixed',
+  // Daybook: Hearth by day, Lamplight at night.
+  themeMode: 'system',
   theme: DEFAULT_LIGHT_THEME,
   lightTheme: DEFAULT_LIGHT_THEME,
   darkTheme: DEFAULT_DARK_THEME,
@@ -143,7 +144,7 @@ export const DEFAULT_SETTINGS: Settings = {
 };
 
 /** Version of the stored settings; `migrateSettings` brings older ones up to it. */
-export const SETTINGS_VERSION = 4;
+export const SETTINGS_VERSION = 5;
 
 export function isTextSize(value: unknown): value is TextSize {
   return value === 'system' || (typeof value === 'number' && Number.isFinite(value) && value >= MIN_TEXT_SIZE && value <= MAX_TEXT_SIZE);
@@ -155,6 +156,11 @@ export function isTextSize(value: unknown): value is TextSize {
  * the fields it is about and does nothing when they are absent.
  */
 export function migrateSettings(state: unknown, version: number): Partial<Settings> {
+  return migrateDaybookSettings(migrateUpstreamSettings(state, version), version);
+}
+
+/** Upstream's steps, versions 1 to 4, as Calendar CE 1.11.1 has them. */
+export function migrateUpstreamSettings(state: unknown, version: number): Partial<Settings> {
   const s = { ...((state ?? {}) as Partial<Settings> & { fontScale?: unknown }) };
   // v2: reminders are on by default (they used to be opt-in).
   if (version < 2) s.notificationsEnabled = true;
@@ -170,6 +176,27 @@ export function migrateSettings(state: unknown, version: number): Partial<Settin
   // the system. A set that already has `textSize` was written by version 4 or
   // later, even when it says 3, and has nothing of this step left to do.
   if (version < 4 && !('textSize' in s)) migrateToV4(s);
+  return s;
+}
+
+/**
+ * v5 (Daybook): only Hearth, Pine and Lamplight are offered. A theme of
+ * upstream's becomes the offered one of the same lightness, and an
+ * appearance nobody changed follows the system with Daybook's pair.
+ */
+export function migrateDaybookSettings(state: Partial<Settings>, version: number): Partial<Settings> {
+  const s = { ...state };
+  if (version < 5) {
+    const untouched = (s.themeMode ?? 'fixed') === 'fixed' && (s.theme ?? 'daylight') === 'daylight' && !s.accentColor;
+    for (const key of ['theme', 'lightTheme', 'darkTheme'] as const) {
+      if (typeof s[key] === 'string') s[key] = pickableThemeId(s[key]);
+    }
+    if (untouched) {
+      s.themeMode = 'system';
+      s.lightTheme = DEFAULT_LIGHT_THEME;
+      s.darkTheme = DEFAULT_DARK_THEME;
+    }
+  }
   return s;
 }
 

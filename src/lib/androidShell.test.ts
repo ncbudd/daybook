@@ -11,7 +11,8 @@ import { LEGACY_LAUNCHER, WEB_SIZES, drawables, readMaster } from '../../scripts
 
 const RES = 'android/app/src/main/res';
 const read = (file: string) => readFileSync(file, 'utf8');
-const daylight = THEMES.find((theme) => theme.id === 'daylight')!.tokens;
+// Daybook: the default light theme is Hearth.
+const daylight = THEMES.find((theme) => theme.id === 'hearth')!.tokens;
 
 /** Every file under `dir`, with paths relative to the repository root. */
 function files(dir: string): string[] {

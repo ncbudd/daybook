@@ -4,7 +4,7 @@ import type { MessageKey } from '../en';
 import type { LocaleModule } from './types';
 
 const messages: Record<MessageKey, string> = {
-  'app.name': 'Calendario',
+  'app.name': 'Daybook',
   'promo.cloud.title': '¿Lo quieres en todos tus dispositivos?',
   'promo.cloud.text': 'Prueba la edición alojada en calendar.patryk.pro: la misma app con una nube cifrada de extremo a extremo que mantiene sincronizados todos tus dispositivos.',
   'promo.cloud.action': 'Probar la nube',
@@ -708,6 +708,9 @@ const messages: Record<MessageKey, string> = {
   'theme.graphite': 'Grafito',
   'theme.night': 'Noche',
   'theme.high-contrast': 'Alto contraste',
+  'theme.hearth': 'Hogar',
+  'theme.evergreen': 'Pino',
+  'theme.lamplight': 'Luz de lámpara',
   'color.red': 'Rojo',
   'color.orange': 'Naranja',
   'color.gold': 'Dorado',

@@ -6,6 +6,9 @@ export const brandEn = {
   'theme.graphite': 'Graphite',
   'theme.night': 'Night',
   'theme.high-contrast': 'High contrast',
+  'theme.hearth': 'Hearth',
+  'theme.evergreen': 'Pine',
+  'theme.lamplight': 'Lamplight',
 
   // The calendar colours, in the order of the palette (CALENDAR_COLORS)
   'color.red': 'Red',

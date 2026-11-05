@@ -4,36 +4,36 @@
    data-keys on <html>): shortcut hints, "Ctrl+Enter saves". */
 @custom-variant keys (&:where([data-keys], [data-keys] *));
 
-/* Theme tokens are set at runtime by applyTheme(); these are the Daylight
-   defaults so the first paint is already themed. */
+/* Theme tokens are set at runtime by applyTheme(); these are the Hearth
+   defaults (Daybook) so the first paint is already themed. */
 :root {
-  --frame-bg: #f5f5f3;
-  --frame-text: #141619;
-  --frame-text-weak: #535558;
-  --frame-hover: rgba(20, 22, 25, 0.06);
-  --frame-active: #e4e4e0;
-  --frame-border: #e6e6e4;
-  --bg: #ffffff;
-  --bg-weak: #f5f5f3;
-  --bg-strong: #e9e9e7;
-  --bg-elevated: #ffffff;
-  --text: #141619;
-  --text-weak: #535558;
-  --text-hint: #696967;
-  --border: #cdcdcb;
-  --border-weak: #e6e6e4;
-  --field-border: #929290;
-  --primary: #1e2227;
-  --primary-hover: #3a4048;
+  --frame-bg: #efe6d6;
+  --frame-text: #2a231e;
+  --frame-text-weak: #5b4f44;
+  --frame-hover: rgba(42, 35, 30, 0.07);
+  --frame-active: #e1d4bf;
+  --frame-border: #ddd0bb;
+  --bg: #fffbf4;
+  --bg-weak: #f5eee2;
+  --bg-strong: #e9dfcd;
+  --bg-elevated: #fffdf9;
+  --text: #2a231e;
+  --text-weak: #5e5247;
+  --text-hint: #695c50;
+  --border: #d3c5ae;
+  --border-weak: #e6dbca;
+  --field-border: #93857a;
+  --primary: #9c4219;
+  --primary-hover: #823513;
   --primary-contrast: #ffffff;
-  --primary-weak: rgba(30, 34, 39, 0.1);
-  --danger: #c62828;
+  --primary-weak: rgba(156, 66, 25, 0.1);
+  --danger: #b3261e;
   --danger-contrast: #ffffff;
-  --success: #1e7d4f;
-  --warning: #b86e00;
-  --now-line: #d93033;
-  --shadow: 0 8px 24px rgba(20, 22, 25, 0.14), 0 2px 6px rgba(20, 22, 25, 0.06);
-  --backdrop: rgba(20, 22, 25, 0.45);
+  --success: #2b6e47;
+  --warning: #935600;
+  --now-line: #c0451d;
+  --shadow: 0 8px 24px rgba(42, 35, 30, 0.14), 0 2px 6px rgba(42, 35, 30, 0.06);
+  --backdrop: rgba(42, 35, 30, 0.45);
 
   --app-font: 'Inter Variable', 'Inter', system-ui, -apple-system, 'Segoe UI', Roboto, sans-serif;
   --font-scale: 1;

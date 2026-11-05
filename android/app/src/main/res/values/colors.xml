@@ -1,11 +1,11 @@
 <?xml version="1.0" encoding="utf-8"?>
 <resources>
-    <!-- The ink of the interface: buttons and links in the light themes (16:1 with white). -->
-    <color name="colorPrimary">#1E2227</color>
-    <color name="colorPrimaryDark">#3A4048</color>
-    <color name="colorAccent">#1E2227</color>
-    <!-- The brand ink: the icon's days and the notification accent. -->
-    <color name="brand">#1E2227</color>
+    <!-- Daybook: the ember of Hearth, buttons and links of the default theme. -->
+    <color name="colorPrimary">#9C4219</color>
+    <color name="colorPrimaryDark">#823513</color>
+    <color name="colorAccent">#9C4219</color>
+    <!-- The brand colour: the notification accent. -->
+    <color name="brand">#2A231E</color>
     <!-- The frame of the default light theme: the window, the splash and the system bars before the page paints. -->
-    <color name="surface">#F5F5F3</color>
+    <color name="surface">#EFE6D6</color>
 </resources>

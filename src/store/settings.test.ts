@@ -2,19 +2,20 @@ import { afterEach, describe, expect, it, vi } from 'vitest';
 import { FONTS } from '@/theme/fonts';
 import { LEGACY_FONT_IDS, LEGACY_THEME_IDS, currentThemeId } from '@/theme/legacy';
 import { THEMES } from '@/theme/themes';
-import { DEFAULT_SETTINGS, SETTINGS_VERSION, isTextSize, migrateSettings } from './settings';
+// Upstream's steps keep their tests as written; Daybook's step (v5) has its own below.
+import { DEFAULT_SETTINGS, SETTINGS_VERSION, isTextSize, migrateSettings as migrateAll, migrateUpstreamSettings as migrateSettings } from './settings';
 
 const themeIds: string[] = THEMES.map((t) => t.id);
 const fontIds = FONTS.map((f) => f.id);
 
 describe('settings defaults', () => {
   it('start with themes and a font that exist', () => {
-    expect(DEFAULT_SETTINGS).toMatchObject({ theme: 'daylight', lightTheme: 'daylight', darkTheme: 'graphite', fontFamily: 'inter' });
-    expect(SETTINGS_VERSION).toBe(4);
+    expect(DEFAULT_SETTINGS).toMatchObject({ theme: 'hearth', lightTheme: 'hearth', darkTheme: 'lamplight', fontFamily: 'inter' });
+    expect(SETTINGS_VERSION).toBe(5);
   });
 
-  it('start light whatever the system says, with the text size of the system', () => {
-    expect(DEFAULT_SETTINGS).toMatchObject({ themeMode: 'fixed', theme: 'daylight', textSize: 'system' });
+  it('follow the system with Hearth and Lamplight (Daybook), with the text size of the system', () => {
+    expect(DEFAULT_SETTINGS).toMatchObject({ themeMode: 'system', lightTheme: 'hearth', darkTheme: 'lamplight', textSize: 'system' });
     expect('fontScale' in DEFAULT_SETTINGS).toBe(false);
   });
 
@@ -163,42 +164,44 @@ describe('stored settings', () => {
 
   it('are migrated when the app starts and saved in the new form', async () => {
     const { state, saved } = await load({ state: { themeMode: 'fixed', theme: 'classic', lightTheme: 'snow', darkTheme: 'carbon', fontFamily: 'lexend', showWeekNumbers: true }, version: 2 });
-    expect(state).toMatchObject({ themeMode: 'fixed', theme: 'daylight', lightTheme: 'daylight', darkTheme: 'graphite', fontFamily: 'outfit', showWeekNumbers: true });
+    // Upstream's steps, then Daybook's: an untouched look becomes Hearth by day, Lamplight at night.
+    expect(state).toMatchObject({ themeMode: 'system', theme: 'hearth', lightTheme: 'hearth', darkTheme: 'lamplight', fontFamily: 'outfit', showWeekNumbers: true });
     // Fields the stored state did not have come from the defaults.
     expect(state.defaultView).toBe(DEFAULT_SETTINGS.defaultView);
-    expect(saved()).toMatchObject({ version: 4, state: { theme: 'daylight', lightTheme: 'daylight', darkTheme: 'graphite', fontFamily: 'outfit' } });
+    expect(saved()).toMatchObject({ version: 5, state: { theme: 'hearth', lightTheme: 'hearth', darkTheme: 'lamplight', fontFamily: 'outfit' } });
   });
 
   it('of version 3 that nobody changed start light, and keep the text size as it was', async () => {
     const { textSize: _t, ...v3 } = DEFAULT_SETTINGS;
     const { state, saved } = await load({ state: { ...v3, themeMode: 'system', fontScale: 1.1, density: 'compact' }, version: 3 });
-    expect(state).toMatchObject({ themeMode: 'fixed', theme: 'daylight', textSize: 1.1, density: 'compact' });
+    expect(state).toMatchObject({ themeMode: 'system', lightTheme: 'hearth', darkTheme: 'lamplight', textSize: 1.1, density: 'compact' });
     expect('fontScale' in state).toBe(false);
     const after = saved()!;
-    expect(after.version).toBe(4);
-    expect(after.state).toMatchObject({ themeMode: 'fixed', theme: 'daylight', textSize: 1.1 });
+    expect(after.version).toBe(5);
+    expect(after.state).toMatchObject({ themeMode: 'system', lightTheme: 'hearth', textSize: 1.1 });
     expect('fontScale' in after.state).toBe(false);
   });
 
   it('of version 3 with a theme chosen for the system mode keep following the system', async () => {
     const { textSize: _t, ...v3 } = DEFAULT_SETTINGS;
     const { state } = await load({ state: { ...v3, themeMode: 'system', darkTheme: 'midnight', fontScale: 1 }, version: 3 });
-    expect(state).toMatchObject({ themeMode: 'system', darkTheme: currentThemeId('midnight'), textSize: 'system' });
+    expect(currentThemeId('midnight')).toBe('graphite');
+    expect(state).toMatchObject({ themeMode: 'system', darkTheme: 'lamplight', textSize: 'system' });
   });
 
   it('of version 1 go through both steps', async () => {
     const { state } = await load({ state: { theme: 'monokai', notificationsEnabled: false }, version: 1 });
-    expect(state).toMatchObject({ theme: 'graphite', notificationsEnabled: true });
+    expect(state).toMatchObject({ theme: 'lamplight', notificationsEnabled: true });
   });
 
   it('of the current version are read as they are', async () => {
-    const { state } = await load({ state: { theme: 'paper', themeMode: 'system', notificationsEnabled: false }, version: 4 });
-    expect(state).toMatchObject({ theme: 'paper', themeMode: 'system', notificationsEnabled: false });
+    const { state } = await load({ state: { theme: 'evergreen', themeMode: 'system', notificationsEnabled: false }, version: 5 });
+    expect(state).toMatchObject({ theme: 'evergreen', themeMode: 'system', notificationsEnabled: false });
   });
 
   it('load with a field no version reads any more (a device profile)', async () => {
-    const { state } = await load({ state: { theme: 'paper', deviceProfile: 'phone', density: 'compact' }, version: 4 });
-    expect(state).toMatchObject({ theme: 'paper', density: 'compact', textSize: 'system' });
+    const { state } = await load({ state: { theme: 'evergreen', deviceProfile: 'phone', density: 'compact' }, version: 5 });
+    expect(state).toMatchObject({ theme: 'evergreen', density: 'compact', textSize: 'system' });
   });
 
   it('start from the defaults on a first run', async () => {
@@ -251,5 +254,26 @@ describe('stored settings', () => {
     full = true;
     useSettings.getState().update({ density: 'comfortable' });
     expect(errors).toHaveLength(3);
+  });
+});
+
+describe('migrateSettings to version 5 (Daybook)', () => {
+  it('moves every upstream theme to the offered one of the same lightness', () => {
+    expect(migrateAll({ themeMode: 'fixed', theme: 'graphite' }, 4)).toEqual({ themeMode: 'fixed', theme: 'lamplight' });
+    expect(migrateAll({ themeMode: 'fixed', theme: 'linen', accentColor: '#123456' }, 4)).toEqual({ themeMode: 'fixed', theme: 'hearth', accentColor: '#123456' });
+    expect(migrateAll({ themeMode: 'system', lightTheme: 'daylight', darkTheme: 'high-contrast' }, 4)).toEqual({ themeMode: 'system', lightTheme: 'hearth', darkTheme: 'lamplight' });
+    for (const id of themeIds) {
+      const out = migrateAll({ themeMode: 'fixed', theme: id, accentColor: '#000000' }, 4);
+      expect(['hearth', 'evergreen', 'lamplight'], id).toContain(out.theme);
+    }
+  });
+
+  it('turns an appearance nobody changed into Hearth by day, Lamplight at night', () => {
+    expect(migrateAll({ themeMode: 'fixed', theme: 'daylight', accentColor: '' }, 4)).toEqual({ themeMode: 'system', theme: 'hearth', lightTheme: 'hearth', darkTheme: 'lamplight', accentColor: '' });
+  });
+
+  it('leaves Daybook settings alone', () => {
+    const current = { themeMode: 'fixed', theme: 'evergreen', lightTheme: 'evergreen', darkTheme: 'lamplight' } as const;
+    expect(migrateAll(current, 5)).toEqual(current);
   });
 });

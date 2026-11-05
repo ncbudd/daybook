@@ -6,7 +6,7 @@ import { pl } from '@/i18n/pl';
 import { DEFAULT_CALENDAR_COLOR, DEFAULT_HOLIDAY_COLOR, DEFAULT_TASK_COLOR, contrastRatio as contrast, isHexColor, mixHex, readableText } from '@/lib/color';
 import { FONTS, fontById } from './fonts';
 import { LEGACY_FONT_IDS, LEGACY_THEME_IDS, currentFontId, currentThemeId, renamedThemeId } from './legacy';
-import { CALENDAR_COLORS, DEFAULT_DARK_THEME, DEFAULT_LIGHT_THEME, THEMES, accentTokens, isSwatch, randomCalendarColor, swatchColor, themeById } from './themes';
+import { CALENDAR_COLORS, DEFAULT_DARK_THEME, DEFAULT_LIGHT_THEME, PICKABLE_THEMES, PICKABLE_THEME_IDS, THEMES, pickableThemeId, accentTokens, isSwatch, randomCalendarColor, swatchColor, themeById } from './themes';
 
 const root = join(__dirname, '../..');
 const read = (path: string) => readFileSync(join(root, path), 'utf8');
@@ -18,11 +18,16 @@ const over = (bg: string, c: string, alpha: number) => mixHex(bg, c, alpha);
 describe('themes', () => {
   const ids = THEMES.map((t) => t.id);
 
-  it('are the five of our own, with the documented defaults', () => {
-    expect(ids).toEqual(['daylight', 'linen', 'graphite', 'night', 'high-contrast']);
-    expect(THEMES.filter((t) => !t.dark).map((t) => t.id)).toEqual(['daylight', 'linen']);
-    expect(themeById(DEFAULT_LIGHT_THEME)).toMatchObject({ id: 'daylight', dark: false });
-    expect(themeById(DEFAULT_DARK_THEME)).toMatchObject({ id: 'graphite', dark: true });
+  it("are Daybook's three, offered and default, then upstream's five, kept for old settings", () => {
+    expect(ids).toEqual(['hearth', 'evergreen', 'lamplight', 'daylight', 'linen', 'graphite', 'night', 'high-contrast']);
+    expect(PICKABLE_THEMES.map((t) => t.id)).toEqual(['hearth', 'evergreen', 'lamplight']);
+    expect(PICKABLE_THEMES.filter((t) => !t.dark).map((t) => t.id)).toEqual(['hearth', 'evergreen']);
+    expect(themeById(DEFAULT_LIGHT_THEME)).toMatchObject({ id: 'hearth', dark: false });
+    expect(themeById(DEFAULT_DARK_THEME)).toMatchObject({ id: 'lamplight', dark: true });
+    for (const id of ids) expect(PICKABLE_THEME_IDS).toContain(pickableThemeId(id));
+    expect(pickableThemeId('graphite')).toBe('lamplight');
+    expect(pickableThemeId('linen')).toBe('hearth');
+    expect(pickableThemeId('evergreen')).toBe('evergreen');
     // The style presets went with the themes they put together.
     expect(existsSync(join(root, 'src/theme/presets.ts'))).toBe(false);
   });
@@ -34,8 +39,8 @@ describe('themes', () => {
       expect(found.every(Boolean)).toBe(true);
       expect(new Set(found).size).toBe(ids.length);
     }
-    expect(messages(en, keys)).toEqual(['Daylight', 'Linen', 'Graphite', 'Night', 'High contrast']);
-    expect(messages(pl, keys)).toEqual(['Dzień', 'Len', 'Grafit', 'Noc', 'Wysoki kontrast']);
+    expect(messages(en, keys)).toEqual(['Hearth', 'Pine', 'Lamplight', 'Daylight', 'Linen', 'Graphite', 'Night', 'High contrast']);
+    expect(messages(pl, keys)).toEqual(['Ognisko', 'Sosna', 'Światło lampy', 'Dzień', 'Len', 'Grafit', 'Noc', 'Wysoki kontrast']);
   });
 
   /** Every theme id of every earlier version, with whether that theme was dark, and where it goes now. */
@@ -85,7 +90,7 @@ describe('themes', () => {
   });
 
   it('fall back to the default for an unknown id', () => {
-    for (const id of ['', 'nope', 'constructor', '__proto__', 'toString']) expect(themeById(id).id).toBe('daylight');
+    for (const id of ['', 'nope', 'constructor', '__proto__', 'toString']) expect(themeById(id).id).toBe('hearth');
     expect(currentThemeId('nope')).toBe('nope');
   });
 
@@ -142,7 +147,7 @@ describe('themes', () => {
     const block = css.slice(css.indexOf(':root {'), css.indexOf('--app-font'));
     const declared = Object.fromEntries([...block.matchAll(/--([a-z-]+): ([^;]+);/g)].map((m) => [m[1], m[2]]));
     const kebab = (s: string) => s.replace(/[A-Z]/g, (c) => `-${c.toLowerCase()}`);
-    const expected = Object.fromEntries(Object.entries(themeById('daylight').tokens).map(([k, v]) => [kebab(k), v]));
+    const expected = Object.fromEntries(Object.entries(themeById(DEFAULT_LIGHT_THEME).tokens).map(([k, v]) => [kebab(k), v]));
     expect(declared).toEqual(expected);
     // Form fields are drawn with their own outline token.
     expect(css).toMatch(/\.field \{[^}]*border: 1px solid var\(--field-border\);/);
@@ -153,7 +158,7 @@ describe('themes', () => {
   });
 
   it('match the colours of the page and the installed app, light from the first frame', () => {
-    const { primary, frameBg } = themeById('daylight').tokens;
+    const { primary, primaryHover, frameBg } = themeById(DEFAULT_LIGHT_THEME).tokens;
     expect(read('index.html')).toContain(`<meta name="theme-color" content="${frameBg}" />`);
     for (const file of ['public/manifest.webmanifest', 'public/manifest.pl.webmanifest']) {
       const manifest = JSON.parse(read(file)) as { theme_color: string; background_color: string };
@@ -161,11 +166,12 @@ describe('themes', () => {
       expect(manifest.background_color, file).toBe(frameBg);
     }
     const colors = read('android/app/src/main/res/values/colors.xml').toLowerCase();
-    expect(primary).toBe('#1e2227');
+    // Daybook: the ember of Hearth.
+    expect(primary).toBe('#9c4219');
     expect(colors).toContain(`<color name="colorprimary">${primary}</color>`);
     expect(colors).toContain(`<color name="coloraccent">${primary}</color>`);
-    expect(colors).toContain(`<color name="colorprimarydark">${themeById('daylight').tokens.primaryHover}</color>`);
-    expect(colors).toContain('<color name="brand">#1e2227</color>');
+    expect(colors).toContain(`<color name="colorprimarydark">${primaryHover}</color>`);
+    expect(colors).toContain('<color name="brand">#2a231e</color>');
     expect(colors).toContain(`<color name="surface">${frameBg}</color>`);
   });
 });

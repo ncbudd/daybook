@@ -4,7 +4,7 @@ import { useSettings } from '@/store/settings';
 import { useT } from '@/i18n';
 import { useMediaQuery } from '@/hooks/useMediaQuery';
 import { useTextScale } from '@/hooks/useTextScale';
-import { THEMES, swatchColor, themeById, type ThemeDef } from '@/theme/themes';
+import { PICKABLE_THEMES, pickableThemeId, swatchColor, themeById, type ThemeDef } from '@/theme/themes';
 import { FONTS, loadAllFonts, type FontDef } from '@/theme/fonts';
 import { DEFAULT_CALENDAR_COLOR, DEFAULT_TASK_COLOR } from '@/lib/color';
 import { SYSTEM_TEXT_SCALE_MAX } from '@/lib/display';
@@ -135,8 +135,9 @@ export function AppearanceSection() {
   const t = useT();
   const s = useSettings();
   const ids = { mode: useId(), style: useId(), shape: useId(), surface: useId(), density: useId() };
-  const lightThemes = THEMES.filter((x) => !x.dark);
-  const darkThemes = THEMES.filter((x) => x.dark);
+  // Daybook: only its own three are offered.
+  const lightThemes = PICKABLE_THEMES.filter((x) => !x.dark);
+  const darkThemes = PICKABLE_THEMES.filter((x) => x.dark);
   const prefersDark = useMediaQuery('(prefers-color-scheme: dark)');
   const activeTheme = themeById(s.themeMode === 'system' ? (prefersDark ? s.darkTheme : s.lightTheme) : s.theme);
   // The picker shows each family in its own face.
@@ -159,9 +160,9 @@ export function AppearanceSection() {
       {s.themeMode === 'fixed' ? (
         <div className="border-border-weak border-b py-3 sm:py-4">
           <div className="mb-3 font-semibold">{t('settings.theme')}</div>
-          <div className="grid grid-cols-2 gap-3 sm:grid-cols-3 lg:grid-cols-5">
-            {THEMES.map((th) => (
-              <ThemeCard key={th.id} theme={th} selected={themeById(s.theme).id === th.id} onSelect={() => changeSettings({ theme: th.id })} />
+          <div className="grid grid-cols-2 gap-3 sm:grid-cols-3">
+            {PICKABLE_THEMES.map((th) => (
+              <ThemeCard key={th.id} theme={th} selected={pickableThemeId(s.theme) === th.id} onSelect={() => changeSettings({ theme: th.id })} />
             ))}
           </div>
         </div>
@@ -169,17 +170,17 @@ export function AppearanceSection() {
         <>
           <div className="border-border-weak border-b py-3 sm:py-4">
             <div className="mb-3 font-semibold">{t('settings.lightTheme')}</div>
-            <div className="grid grid-cols-2 gap-3 sm:grid-cols-3 lg:grid-cols-5">
+            <div className="grid grid-cols-2 gap-3 sm:grid-cols-3">
               {lightThemes.map((th) => (
-                <ThemeCard key={th.id} theme={th} selected={themeById(s.lightTheme).id === th.id} onSelect={() => changeSettings({ lightTheme: th.id })} />
+                <ThemeCard key={th.id} theme={th} selected={pickableThemeId(s.lightTheme) === th.id} onSelect={() => changeSettings({ lightTheme: th.id })} />
               ))}
             </div>
           </div>
           <div className="border-border-weak border-b py-3 sm:py-4">
             <div className="mb-3 font-semibold">{t('settings.darkTheme')}</div>
-            <div className="grid grid-cols-2 gap-3 sm:grid-cols-3 lg:grid-cols-5">
+            <div className="grid grid-cols-2 gap-3 sm:grid-cols-3">
               {darkThemes.map((th) => (
-                <ThemeCard key={th.id} theme={th} selected={themeById(s.darkTheme).id === th.id} onSelect={() => changeSettings({ darkTheme: th.id })} />
+                <ThemeCard key={th.id} theme={th} selected={pickableThemeId(s.darkTheme) === th.id} onSelect={() => changeSettings({ darkTheme: th.id })} />
               ))}
             </div>
           </div>

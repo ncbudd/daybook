@@ -7,7 +7,7 @@ import { remindersPl } from './reminders.pl';
 import type { MessageKey } from './en';
 
 export const pl: Record<MessageKey, string> = {
-  'app.name': 'Kalendarz',
+  'app.name': 'Daybook',
   'promo.cloud.title': 'Chcesz mieć go na każdym urządzeniu?',
   'promo.cloud.text': 'Wypróbuj wersję hostowaną na calendar.patryk.pro: ta sama aplikacja z chmurą szyfrowaną end‑to‑end, która synchronizuje wszystkie Twoje urządzenia.',
   'promo.cloud.action': 'Wypróbuj chmurę',

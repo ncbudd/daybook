@@ -4,7 +4,7 @@ import { en, type MessageKey } from '@/i18n/en';
 import { pl } from '@/i18n/pl';
 import { pickLang, type Lang } from '@/i18n/languages';
 import { loadLocale } from '@/i18n/locales/load';
-import { DEFAULT_LIGHT_THEME, applyTheme, themeById } from '@/theme/themes';
+import { DEFAULT_LIGHT_THEME, applyTheme, pickableThemeId, themeById } from '@/theme/themes';
 import { Button } from './Button';
 import { TOUCH_AREA } from './touch';
 
@@ -52,7 +52,8 @@ function useStoredTheme(settings: Record<string, unknown>) {
       const system = text('themeMode') === 'system';
       const dark = system && typeof matchMedia === 'function' && matchMedia('(prefers-color-scheme: dark)').matches;
       const id = system ? text(dark ? 'darkTheme' : 'lightTheme') : text('theme') || DEFAULT_LIGHT_THEME;
-      if (id) applyTheme(themeById(id), text('accentColor'));
+      // Daybook: an upstream theme the settings may still name shows as the offered one.
+      if (id) applyTheme(themeById(pickableThemeId(id)), text('accentColor'));
     } catch {
       // The default look, then.
     }

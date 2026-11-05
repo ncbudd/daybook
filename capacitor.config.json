@@ -1,9 +1,9 @@
 {
   "appId": "pro.patryk.calendar.community",
-  "appName": "Calendar",
+  "appName": "Daybook",
   "webDir": "dist",
   "loggingBehavior": "none",
-  "backgroundColor": "#f5f5f3",
+  "backgroundColor": "#efe6d6",
   "plugins": {
     "CapacitorHttp": { "enabled": false },
     "StatusBar": { "overlaysWebView": false }
