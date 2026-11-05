@@ -318,6 +318,14 @@ describe('the proxy guard', () => {
     expect(seen[0].authorization).toBe(`Basic ${Buffer.from('user@example.com:env-app-password').toString('base64')}`);
   });
 
+  it('adds the same login for Fastmail contacts (CardDAV), and only over https', async () => {
+    await start();
+    const cookie = await signIn();
+    await relay('https://carddav.fastmail.com/dav/addressbooks/user/user@example.com/', { cookie, authorization: 'Basic eDp5' });
+    expect(seen.at(-1)?.authorization).toBe(`Basic ${Buffer.from('user@example.com:env-app-password').toString('base64')}`);
+    expect((await relay('http://carddav.fastmail.com/dav/', { cookie })).status).toBe(403);
+  });
+
   it('never sends the Fastmail login anywhere else', async () => {
     await start({ feedHosts: ['calendar.example.org'] });
     const cookie = await signIn();
@@ -360,7 +368,7 @@ describe('the Fastmail settings page', () => {
   it('shows where the login comes from, never the password', async () => {
     const cookie = await signIn();
     const res = await api('fastmail', { cookie });
-    expect(res.json).toEqual({ origin: 'https://caldav.fastmail.com', source: 'environment', username: 'user@example.com', setAt: null });
+    expect(res.json).toEqual({ origin: 'https://caldav.fastmail.com', carddavOrigin: 'https://carddav.fastmail.com', source: 'environment', username: 'user@example.com', setAt: null });
   });
 
   it('needs a trusted session and a fresh password + code', async () => {
@@ -421,5 +429,46 @@ describe('cookies over HTTPS', () => {
     expect(cookie).toContain('Secure');
     expect(cookie).toContain('Path=/');
     expect(cookie).not.toContain('Domain');
+  });
+});
+
+describe('address search for the Where field', () => {
+  const PANERA = {
+    features: [
+      { properties: { name: 'Panera Bread', housenumber: '2100', street: 'Henderson Mill Road', city: 'Tucker', state: 'Georgia', postcode: '30345' }, geometry: { coordinates: [-84.257, 33.846] } },
+      { properties: { housenumber: '12', street: 'Main Street', city: 'Atlanta', state: 'Georgia' }, geometry: { coordinates: [-84.39, 33.75] } },
+      { properties: {}, geometry: {} },
+    ],
+  };
+
+  it('turns Photon answers into names and drivable addresses', async () => {
+    const { placesFrom } = await import('./daybook.mjs');
+    expect(placesFrom(PANERA)).toEqual([
+      { name: 'Panera Bread', address: '2100 Henderson Mill Road, Tucker, Georgia 30345', label: 'Panera Bread, 2100 Henderson Mill Road, Tucker, Georgia 30345', lat: 33.846, lon: -84.257 },
+      { name: '', address: '12 Main Street, Atlanta, Georgia', label: '12 Main Street, Atlanta, Georgia', lat: 33.75, lon: -84.39 },
+    ]);
+    expect(placesFrom(null)).toEqual([]);
+  });
+
+  it('searches through the server for a signed-in session only, and caches', async () => {
+    await writeAuth();
+    const asked: string[] = [];
+    await start({ fetchPlaces: async (url) => (asked.push(url), PANERA) });
+    expect((await api('places?q=panera')).status).toBe(401);
+    const cookie = await signIn();
+    const res = await api('places?q=panera%20henderson&lat=33.8&lon=-84.3', { cookie });
+    expect(res.status).toBe(200);
+    expect(res.json.places[0].label).toContain('Panera Bread');
+    expect(asked[0]).toBe('https://photon.komoot.io/api/?q=panera%20henderson&limit=6&lang=en&lat=33.80&lon=-84.30');
+    await api('places?q=panera%20henderson&lat=33.8&lon=-84.3', { cookie });
+    expect(asked).toHaveLength(1);
+    expect((await api('places?q=pa', { cookie })).json).toEqual({ places: [] });
+  });
+
+  it('says so when the search is out of reach or switched off', async () => {
+    await writeAuth();
+    await start({ fetchPlaces: async () => Promise.reject(new Error('down')) });
+    const cookie = await signIn();
+    expect((await api('places?q=anything', { cookie })).json.code).toBe('places-unreachable');
   });
 });

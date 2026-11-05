@@ -1,0 +1,301 @@
+// Daybook: the Fastmail contacts, kept on the device for suggestions.
+//
+// The Where field suggests contacts' addresses and the participants field
+// their e-mail addresses. Contacts are read (never changed) over CardDAV from
+// carddav.fastmail.com: in the browser through the Daybook relay, which adds
+// the server's login; in the Android app directly, with the phone's own app
+// password. The copy is kept in IndexedDB, so suggestions work offline; it is
+// refreshed when the app starts, at most every 6 hours.
+import { create } from 'zustand';
+import { daybookApi } from '@/daybook/api';
+import { daybookMode } from '@/daybook/mode';
+import { transportFor } from '@/lib/platform';
+import { loadValue, saveValue } from '@/lib/storage';
+import { useData, type Account } from '@/store/data';
+
+export interface Contact {
+  name: string;
+  emails: string[];
+  addresses: string[];
+  org?: string;
+}
+
+const CACHE_KEY = 'contacts';
+const REFRESH_MS = 6 * 60 * 60 * 1000;
+const MAX_CONTACTS = 5000;
+export const DEFAULT_CARDDAV = 'https://carddav.fastmail.com';
+
+interface ContactsState {
+  contacts: Contact[];
+  fetchedAt: number;
+  loaded: boolean;
+}
+
+export const useContacts = create<ContactsState>(() => ({ contacts: [], fetchedAt: 0, loaded: false }));
+
+// ---- vCard ----
+
+function unescapeText(value: string): string {
+  return value.replace(/\\n/gi, ' ').replace(/\\([,;\\])/g, '$1').trim();
+}
+
+/** Splits on `sep` where it is not escaped. */
+function splitUnescaped(value: string, sep: string): string[] {
+  const out: string[] = [];
+  let cur = '';
+  for (let i = 0; i < value.length; i++) {
+    const c = value[i];
+    if (c === '\\' && i + 1 < value.length) {
+      cur += c + value[i + 1];
+      i++;
+    } else if (c === sep) {
+      out.push(cur);
+      cur = '';
+    } else cur += c;
+  }
+  out.push(cur);
+  return out;
+}
+
+/** "street, town, region postcode, country" from a vCard ADR value. */
+export function formatAdr(value: string): string {
+  const [, extended, street, locality, region, postcode, country] = splitUnescaped(value, ';').map(unescapeText);
+  const line1 = [street, extended].filter(Boolean).join(' ');
+  const regionPost = [region, postcode].filter(Boolean).join(' ');
+  return [line1, locality, regionPost, country].filter(Boolean).join(', ');
+}
+
+/** The contacts in a text of one or more vCards (3.0 or 4.0). Groups and nameless cards without an e-mail or address are left out. */
+export function parseVCards(text: string): Contact[] {
+  const out: Contact[] = [];
+  const unfolded = text.replace(/\r?\n[ \t]/g, '');
+  for (const card of unfolded.split(/BEGIN:VCARD/i).slice(1)) {
+    const body = card.split(/END:VCARD/i)[0];
+    let name = '';
+    let n = '';
+    let org = '';
+    let kind = '';
+    const emails: string[] = [];
+    const addresses: string[] = [];
+    for (const line of body.split(/\r?\n/)) {
+      const colon = line.indexOf(':');
+      if (colon < 1) continue;
+      // "item1.EMAIL;TYPE=work" → EMAIL
+      const head = line.slice(0, colon).toUpperCase();
+      const prop = head.split(';')[0].replace(/^[^.]*\./, '');
+      const value = line.slice(colon + 1);
+      if (prop === 'FN') name = unescapeText(value);
+      else if (prop === 'N') n = splitUnescaped(value, ';').map(unescapeText).slice(0, 2).reverse().filter(Boolean).join(' ');
+      else if (prop === 'ORG') org = unescapeText(splitUnescaped(value, ';')[0] ?? '');
+      else if (prop === 'KIND' || prop === 'X-ADDRESSBOOKSERVER-KIND') kind = value.trim().toLowerCase();
+      else if (prop === 'EMAIL') {
+        const email = unescapeText(value).replace(/^mailto:/i, '');
+        if (/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(email) && !emails.includes(email)) emails.push(email);
+      } else if (prop === 'ADR') {
+        const formatted = formatAdr(value);
+        if (formatted && !addresses.includes(formatted)) addresses.push(formatted);
+      }
+    }
+    if (kind === 'group') continue;
+    const display = name || n || org || emails[0] || '';
+    if (!display || (!emails.length && !addresses.length)) continue;
+    out.push({ name: display, emails, addresses, ...(org && org !== display ? { org } : {}) });
+  }
+  return out;
+}
+
+// ---- CardDAV ----
+
+function basicAuth(username: string, password: string): string {
+  const bytes = new TextEncoder().encode(`${username}:${password}`);
+  let bin = '';
+  for (const b of bytes) bin += String.fromCharCode(b);
+  return `Basic ${btoa(bin)}`;
+}
+
+const decodeXml = (s: string) =>
+  s
+    .replace(/&lt;/g, '<')
+    .replace(/&gt;/g, '>')
+    .replace(/&quot;/g, '"')
+    .replace(/&apos;/g, "'")
+    .replace(/&#13;/g, '\r')
+    .replace(/&#10;/g, '\n')
+    .replace(/&#(\d+);/g, (_, d) => String.fromCodePoint(Number(d)))
+    .replace(/&amp;/g, '&');
+
+/** The account the contacts come with: the Fastmail one (server-managed in the browser, the phone's own on Android). */
+export function contactsAccount(accounts: Account[] = useData.getState().accounts): Account | undefined {
+  return accounts.find((a) => a.managed) ?? accounts.find((a) => a.kind === 'caldav' && /(^|\.)fastmail\.com$/i.test(hostOf(a.serverUrl)));
+}
+
+function hostOf(url: string | undefined): string {
+  try {
+    return url ? new URL(url).hostname : '';
+  } catch {
+    return '';
+  }
+}
+
+/** Downloads every address book of the account. */
+export async function fetchContacts(account: Account, origin = DEFAULT_CARDDAV): Promise<Contact[]> {
+  const transport = transportFor(account.useProxy);
+  const user = account.username ?? '';
+  const auth = basicAuth(user, account.managed ? '' : (account.password ?? ''));
+  const home = `${origin}/dav/addressbooks/user/${encodeURIComponent(user).replace(/%40/g, '@')}/`;
+  const listing = await transport({
+    method: 'PROPFIND',
+    url: home,
+    headers: { Authorization: auth, Depth: '1', 'Content-Type': 'application/xml; charset=utf-8' },
+    body: '<?xml version="1.0" encoding="utf-8"?><d:propfind xmlns:d="DAV:"><d:prop><d:resourcetype/></d:prop></d:propfind>',
+  });
+  if (listing.status === 401) throw new Error('Fastmail refused the login for contacts (does the app password include contacts?)');
+  if (listing.status >= 400) throw new Error(`Fastmail answered ${listing.status} for the address books`);
+  const books: string[] = [];
+  for (const block of listing.body.split(/<(?:\w+:)?response[\s>]/).slice(1)) {
+    if (!/addressbook/i.test(block)) continue;
+    const href = /<(?:\w+:)?href>([^<]+)<\/(?:\w+:)?href>/.exec(block)?.[1];
+    if (href) books.push(new URL(decodeXml(href), home).toString());
+  }
+  const contacts: Contact[] = [];
+  for (const book of books) {
+    const res = await transport({
+      method: 'REPORT',
+      url: book,
+      headers: { Authorization: auth, Depth: '1', 'Content-Type': 'application/xml; charset=utf-8' },
+      body: '<?xml version="1.0" encoding="utf-8"?><card:addressbook-query xmlns:d="DAV:" xmlns:card="urn:ietf:params:xml:ns:carddav"><d:prop><card:address-data/></d:prop></card:addressbook-query>',
+    });
+    if (res.status >= 400) continue;
+    for (const m of res.body.matchAll(/<(?:\w+:)?address-data[^>]*>([\s\S]*?)<\/(?:\w+:)?address-data>/g)) {
+      contacts.push(...parseVCards(decodeXml(m[1])));
+      if (contacts.length >= MAX_CONTACTS) break;
+    }
+  }
+  return contacts.slice(0, MAX_CONTACTS);
+}
+
+let loading: Promise<void> | null = null;
+
+/** Reads the cached copy, then refreshes it when it is older than 6 hours (or `force`). Never rejects. */
+export function loadContacts(force = false): Promise<void> {
+  loading ??= (async () => {
+    try {
+      if (!useContacts.getState().loaded) {
+        const cached = await loadValue<{ contacts: Contact[]; fetchedAt: number }>(CACHE_KEY);
+        useContacts.setState({ contacts: Array.isArray(cached?.contacts) ? cached.contacts : [], fetchedAt: cached?.fetchedAt ?? 0, loaded: true });
+      }
+      const { fetchedAt } = useContacts.getState();
+      if (!force && Date.now() - fetchedAt < REFRESH_MS) return;
+      if (typeof navigator !== 'undefined' && navigator.onLine === false) return;
+      const account = contactsAccount();
+      if (!account) return;
+      let origin = DEFAULT_CARDDAV;
+      if (daybookMode().enabled && !daybookMode().offline) {
+        origin = await daybookApi
+          .fastmail()
+          .then((s) => (s as { carddavOrigin?: string }).carddavOrigin ?? DEFAULT_CARDDAV)
+          .catch(() => DEFAULT_CARDDAV);
+      }
+      const contacts = await fetchContacts(account, origin);
+      const at = Date.now();
+      useContacts.setState({ contacts, fetchedAt: at, loaded: true });
+      await saveValue(CACHE_KEY, { contacts, fetchedAt: at });
+    } catch (err) {
+      console.warn('Contacts not refreshed', err instanceof Error ? err.message : err);
+    }
+  })().finally(() => {
+    loading = null;
+  });
+  return loading;
+}
+
+// ---- Suggestions ----
+
+const norm = (s: string) =>
+  s
+    .toLowerCase()
+    .normalize('NFD')
+    .replace(/[̀-ͯ]/g, '');
+
+/** How well `text` matches `query`: 0 none, higher better (a word start beats the middle). */
+export function matchScore(text: string, query: string): number {
+  const t = norm(text);
+  const q = norm(query.trim());
+  if (!q) return 0;
+  if (t.startsWith(q)) return 3;
+  if (t.split(/[\s,.@-]+/).some((w) => w.startsWith(q))) return 2;
+  return t.includes(q) ? 1 : 0;
+}
+
+export interface PersonSuggestion {
+  name: string;
+  email: string;
+}
+
+export function suggestPeople(query: string, contacts: Contact[] = useContacts.getState().contacts, exclude: string[] = [], limit = 6): PersonSuggestion[] {
+  if (query.trim().length < 1) return [];
+  const taken = new Set(exclude.map((e) => e.toLowerCase()));
+  const scored: { s: PersonSuggestion; score: number }[] = [];
+  for (const c of contacts) {
+    for (const email of c.emails) {
+      if (taken.has(email.toLowerCase())) continue;
+      const score = Math.max(matchScore(c.name, query) + 1, matchScore(email, query));
+      if (score > 0 && (matchScore(c.name, query) || matchScore(email, query))) scored.push({ s: { name: c.name, email }, score });
+    }
+  }
+  return scored
+    .sort((a, b) => b.score - a.score || a.s.name.localeCompare(b.s.name))
+    .slice(0, limit)
+    .map((x) => x.s);
+}
+
+export interface PlaceSuggestion {
+  /** What goes into the Where field: a full address a map app can drive to. */
+  value: string;
+  /** The first line shown: a name (a contact, a shop) or the address. */
+  title: string;
+  /** The second line, if any. */
+  detail?: string;
+  source: 'history' | 'contact' | 'search';
+}
+
+/** Places used in events before, most used first. */
+export function pastLocations(): { value: string; count: number }[] {
+  const counts = new Map<string, { value: string; count: number }>();
+  for (const map of Object.values(useData.getState().objects)) {
+    for (const obj of Object.values(map)) {
+      const unfolded = obj.data.replace(/\r?\n[ \t]/g, '');
+      const m = /^LOCATION(?:;[^:\r\n]*)?:(.*)$/m.exec(unfolded);
+      if (!m) continue;
+      const value = unescapeText(m[1]);
+      if (!value || value.length > 300 || /^https?:\/\//i.test(value)) continue;
+      const key = norm(value);
+      const found = counts.get(key);
+      if (found) found.count += 1;
+      else counts.set(key, { value, count: 1 });
+    }
+  }
+  return [...counts.values()].sort((a, b) => b.count - a.count);
+}
+
+/** Suggestions on the device: places used before, then contacts' addresses. */
+export function suggestLocalPlaces(query: string, contacts: Contact[] = useContacts.getState().contacts, history = pastLocations(), limit = 5): PlaceSuggestion[] {
+  if (query.trim().length < 2) return [];
+  const out: PlaceSuggestion[] = [];
+  const seen = new Set<string>();
+  for (const h of history) {
+    if (out.length >= limit) break;
+    if (!matchScore(h.value, query) || seen.has(norm(h.value))) continue;
+    seen.add(norm(h.value));
+    out.push({ value: h.value, title: h.value, source: 'history' });
+  }
+  for (const c of contacts) {
+    for (const address of c.addresses) {
+      if (out.length >= limit * 2) break;
+      if (seen.has(norm(address)) || !(matchScore(c.name, query) || matchScore(address, query))) continue;
+      seen.add(norm(address));
+      out.push({ value: address, title: c.name, detail: address, source: 'contact' });
+    }
+  }
+  return out.slice(0, limit + 3);
+}

@@ -67,7 +67,7 @@ async function start() {
 }
 
 describe('The welcome screen', () => {
-  it('offers this device and a CalDAV server as equals, keeps what to know one tap away, and only links to the hosted edition', async () => {
+  it('offers this device and a CalDAV server as equals, keeps what to know one tap away, and shows no hosted-edition advert (Daybook)', async () => {
     await start();
     const cards = [...document.querySelectorAll<HTMLElement>('[data-option]')];
     expect(cards.map((c) => c.dataset.option)).toEqual(['local', 'caldav']);
@@ -81,10 +81,8 @@ describe('The welcome screen', () => {
     expect(caveats.querySelectorAll('li')).toHaveLength(2);
     // No account to create or sign in to: the hosted edition is a link that opens outside the app.
     expect(document.body.textContent).not.toMatch(/Create account|Sign in/);
-    const promo = document.querySelector('[data-promo="cloud"] a') as HTMLAnchorElement;
-    expect(promo.href).toBe(CLOUD_URL);
-    expect(promo.target).toBe('_blank');
-    expect(promo.rel).toContain('noopener');
+    expect(document.querySelector('[data-promo="cloud"]')).toBeNull();
+    expect(document.body.innerHTML).not.toContain(CLOUD_URL);
   });
 
   it('names the CalDAV server\'s first calendar and task list as where new items go', async () => {

@@ -50,7 +50,7 @@ describe('OtherTabScreen', () => {
   it('falls back to the language of the browser when the settings cannot be read', () => {
     localStorage.setItem('calendar.settings', '{not json');
     show();
-    expect(host.querySelector('h1')?.textContent).toBe('Calendar is open in another tab');
+    expect(host.querySelector('h1')?.textContent).toBe('Daybook is open in another tab');
   });
 
   describe('looks like the app', () => {

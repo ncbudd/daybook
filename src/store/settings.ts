@@ -106,6 +106,21 @@ export interface Settings {
   dayStartHour: number;
 }
 
+/** The first day of the week where this device is: from Intl's week info, else from the region. */
+export function localWeekStart(locale = typeof navigator !== 'undefined' ? navigator.language : 'en-US'): 0 | 1 | 6 {
+  try {
+    const loc = new Intl.Locale(locale) as Intl.Locale & { getWeekInfo?: () => { firstDay: number }; weekInfo?: { firstDay: number } };
+    const first = (loc.getWeekInfo?.() ?? loc.weekInfo)?.firstDay;
+    if (first === 7) return 0;
+    if (first === 1) return 1;
+    if (first === 6) return 6;
+    const region = loc.maximize().region ?? '';
+    return ['US', 'CA', 'MX', 'BR', 'JP', 'KR', 'PH', 'IL', 'IN', 'AU', 'ZA', 'TW', 'HK'].includes(region) ? 0 : 1;
+  } catch {
+    return 1;
+  }
+}
+
 export const DEFAULT_SETTINGS: Settings = {
   // Light, whatever the system's scheme; "Sync with system" is a choice.
   // Daybook: Hearth by day, Lamplight at night.
@@ -122,7 +137,8 @@ export const DEFAULT_SETTINGS: Settings = {
   textSize: 'system',
   language: 'auto',
   deviceLanguage: '',
-  weekStartsOn: 1,
+  // Daybook: the device's own first day of the week (Sunday in the US), Monday where it can't tell.
+  weekStartsOn: localWeekStart(),
   timeFormat: 'auto',
   defaultView: 'week',
   customDays: 4,

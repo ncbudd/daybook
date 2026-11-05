@@ -13,6 +13,9 @@
 //                                  Fastmail password. Default /data.
 //   DAYBOOK_DAV_ORIGIN             The CalDAV origin the stored password is for.
 //                                  Default https://caldav.fastmail.com.
+//   DAYBOOK_CARDDAV_ORIGIN         The CardDAV origin the same login is for (the
+//                                  contacts that suggest people and places).
+//                                  Default https://carddav.fastmail.com.
 //   DAYBOOK_FASTMAIL_USERNAME      The Fastmail login (e.g. you@example.com) and
 //   DAYBOOK_FASTMAIL_APP_PASSWORD  an app password with calendar + contacts
 //                                  access. Used until one is set from the
@@ -30,6 +33,11 @@
 //                                  a trusted reverse proxy such as cloudflared),
 //                                  a plain cookie for http:// on the LAN.
 //                                  "false": always the plain cookie.
+//   DAYBOOK_PLACES_URL             Address search the Where field asks through
+//                                  this server (Photon, OpenStreetMap), so the
+//                                  search service sees the server, not the
+//                                  browser. Default https://photon.komoot.io/api/;
+//                                  "off" switches it off.
 //   DAYBOOK_TRUSTED_DAYS           Lifetime of a trusted session, renewed while
 //                                  used. Default 30.
 //   DAYBOOK_UNTRUSTED_HOURS        Lifetime of a "not my device" session, never
@@ -46,6 +54,7 @@ export const API_PREFIX = '/api/daybook/';
 /** Every request that changes something carries this header with the value "1": a page on another site cannot add it. */
 export const REQUEST_HEADER = 'x-daybook-request';
 export const DEFAULT_DAV_ORIGIN = 'https://caldav.fastmail.com';
+export const DEFAULT_CARDDAV_ORIGIN = 'https://carddav.fastmail.com';
 
 const DAY = 24 * 60 * 60 * 1000;
 const HOUR = 60 * 60 * 1000;
@@ -158,6 +167,29 @@ function clientKey(address) {
 }
 
 /**
+ * Photon's GeoJSON as short records: a name (a shop, a park) and the address
+ * a map app can drive to. Anything malformed is left out.
+ */
+export function placesFrom(answer) {
+  const features = Array.isArray(answer?.features) ? answer.features.slice(0, 8) : [];
+  const out = [];
+  for (const f of features) {
+    const p = f?.properties ?? {};
+    const str = (v) => (typeof v === 'string' ? v.slice(0, 120) : '');
+    const street = [str(p.housenumber), str(p.street)].filter(Boolean).join(' ');
+    const town = str(p.city) || str(p.town) || str(p.village) || str(p.district);
+    const region = [str(p.state), str(p.postcode)].filter(Boolean).join(' ');
+    const address = [street, town, region].filter(Boolean).join(', ');
+    const name = str(p.name);
+    const label = name && name !== street ? `${name}, ${address}` : address || name;
+    if (!label) continue;
+    const [lon, lat] = Array.isArray(f?.geometry?.coordinates) ? f.geometry.coordinates : [];
+    out.push({ name: name && name !== street ? name : '', address, label, lat: Number.isFinite(lat) ? lat : null, lon: Number.isFinite(lon) ? lon : null });
+  }
+  return out;
+}
+
+/**
  * Checks a Fastmail login with one PROPFIND on the CalDAV root: true when the
  * server takes it, false when it refuses it, an error when it cannot be asked.
  */
@@ -203,6 +235,9 @@ export function createDaybook(options = {}) {
   const davOrigin = new URL(options.davOrigin ?? env.DAYBOOK_DAV_ORIGIN ?? DEFAULT_DAV_ORIGIN).origin;
   if (!davOrigin.startsWith('https://')) throw new Error('DAYBOOK_DAV_ORIGIN must be an https:// address');
   const davHost = new URL(davOrigin).hostname.toLowerCase();
+  const carddavOrigin = new URL(options.carddavOrigin ?? env.DAYBOOK_CARDDAV_ORIGIN ?? DEFAULT_CARDDAV_ORIGIN).origin;
+  if (!carddavOrigin.startsWith('https://')) throw new Error('DAYBOOK_CARDDAV_ORIGIN must be an https:// address');
+  const carddavHost = new URL(carddavOrigin).hostname.toLowerCase();
   const feedHosts = options.feedHosts ?? envList(env, 'DAYBOOK_FEED_HOSTS');
   const trustProxy = options.trustProxy ?? (envFlag(env, 'CALENDAR_TRUST_PROXY', false) ? 1 : Math.floor(envNumber(env, 'CALENDAR_TRUST_PROXY', 0)));
   const hosts = options.publicHosts !== undefined ? options.publicHosts : publicHosts(env);
@@ -217,6 +252,12 @@ export function createDaybook(options = {}) {
   const untrustedMs = envNumber(env, 'DAYBOOK_UNTRUSTED_HOURS', 2) * HOUR;
   const testCredentials = options.testCredentials ?? ((username, password) => testDavCredentials(davOrigin, username, password));
   const attemptGapMs = options.attemptGapMs ?? ATTEMPT_GAP_MS;
+  const placesUrl = (options.placesUrl ?? env.DAYBOOK_PLACES_URL ?? 'https://photon.komoot.io/api/').trim();
+  const fetchPlaces = options.fetchPlaces ?? ((url) => fetch(url, { headers: { 'user-agent': 'Daybook (self-hosted calendar)' }, signal: AbortSignal.timeout(6000) }).then((r) => (r.ok ? r.json() : Promise.reject(new Error(`Search answered ${r.status}`)))));
+  /** Recent searches: the same few letters typed again cost nothing. */
+  const placeCache = new Map();
+  /** Searches per session per minute: a person types, a script hammers. */
+  const placeBudget = new Map();
   const busyGapMs = options.busyGapMs ?? BUSY_ATTEMPT_GAP_MS;
 
   // ---- auth.json (written by the command line, read fresh when it changes) ----
@@ -493,7 +534,37 @@ export function createDaybook(options = {}) {
     if (path === 'fastmail' && method === 'GET') {
       await requireSession(req);
       const creds = await fastmailCredentials();
-      return sendJson(res, 200, { origin: davOrigin, source: creds?.source ?? 'none', username: creds?.username ?? null, setAt: creds?.setAt ?? null });
+      return sendJson(res, 200, { origin: davOrigin, carddavOrigin, source: creds?.source ?? 'none', username: creds?.username ?? null, setAt: creds?.setAt ?? null });
+    }
+
+    if (path === 'places' && method === 'GET') {
+      const session = await requireSession(req);
+      if (!placesUrl || /^off$/i.test(placesUrl)) throw new HttpError(404, 'off', 'Address search is switched off on this server.');
+      const params = new URL(req.url ?? '/', 'http://x').searchParams;
+      const q = (params.get('q') ?? '').trim().slice(0, 200);
+      if (q.length < 3) return sendJson(res, 200, { places: [] });
+      const minute = Math.floor(now() / MINUTE);
+      const budget = placeBudget.get(session.id);
+      const used = budget && budget.minute === minute ? budget.used : 0;
+      if (used >= 60) throw new HttpError(429, 'busy', 'Too many address searches; wait a moment.', MINUTE);
+      placeBudget.set(session.id, { minute, used: used + 1 });
+      if (placeBudget.size > 1000) placeBudget.delete(placeBudget.keys().next().value);
+      const lat = Number(params.get('lat'));
+      const lon = Number(params.get('lon'));
+      const bias = Number.isFinite(lat) && Number.isFinite(lon) && Math.abs(lat) <= 90 && Math.abs(lon) <= 180 ? `&lat=${lat.toFixed(2)}&lon=${lon.toFixed(2)}` : '';
+      const url = `${placesUrl}?q=${encodeURIComponent(q)}&limit=6&lang=en${bias}`;
+      const cached = placeCache.get(url);
+      if (cached && cached.at > now() - 10 * MINUTE) return sendJson(res, 200, { places: cached.places });
+      let answer;
+      try {
+        answer = await fetchPlaces(url);
+      } catch {
+        throw new HttpError(502, 'places-unreachable', 'The address search is out of reach right now.');
+      }
+      const places = placesFrom(answer);
+      placeCache.set(url, { at: now(), places });
+      if (placeCache.size > 300) placeCache.delete(placeCache.keys().next().value);
+      return sendJson(res, 200, { places });
     }
 
     if (path === 'fastmail' && method === 'PUT') {
@@ -573,12 +644,12 @@ export function createDaybook(options = {}) {
           return proxy(req, res);
         }
         const hostname = url.hostname.replace(/^\[|\]$/g, '').toLowerCase();
-        if (url.origin === davOrigin) {
+        if (url.origin === davOrigin || url.origin === carddavOrigin) {
           const creds = await fastmailCredentials();
           if (!creds) return refuse(503, 'daybook-fastmail', 'No Fastmail app password is set on the server. Add one in Settings or the Unraid template.');
           req.headers.authorization = `Basic ${Buffer.from(`${creds.username}:${creds.password}`).toString('base64')}`;
-        } else if (hostname === davHost) {
-          return refuse(403, 'daybook-origin', `Only ${davOrigin} is used for Fastmail.`);
+        } else if (hostname === davHost || hostname === carddavHost) {
+          return refuse(403, 'daybook-origin', `Only ${davOrigin} and ${carddavOrigin} are used for Fastmail.`);
         } else if (!feedHosts.length || !hostAllowed(hostname, feedHosts)) {
           // hostAllowed() lets everything through for an empty list; here an empty list means Fastmail only.
           return refuse(403, 'daybook-host', `Daybook only relays to Fastmail. ${hostname} isn't in DAYBOOK_FEED_HOSTS.`);
@@ -591,5 +662,5 @@ export function createDaybook(options = {}) {
     return proxy(req, res);
   }
 
-  return { handleApi, guardProxy, authenticate, fastmailCredentials, davOrigin, store };
+  return { handleApi, guardProxy, authenticate, fastmailCredentials, davOrigin, carddavOrigin, store };
 }

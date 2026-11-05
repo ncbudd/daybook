@@ -5,8 +5,16 @@ import { Cloud, ExternalLink } from 'lucide-react';
 import { useT } from '@/i18n';
 import { CLOUD_URL } from '@/lib/links';
 
+/** Daybook shows no advert for upstream's hosted edition: off unless a test asks for it. */
+export let CLOUD_PROMO_ENABLED = false;
+
+export function enableCloudPromoForTests(on: boolean): void {
+  CLOUD_PROMO_ENABLED = on;
+}
+
 export function CloudPromo({ className = '', compact = false }: { className?: string; compact?: boolean }) {
   const t = useT();
+  if (!CLOUD_PROMO_ENABLED) return null;
   return (
     <aside
       aria-label={t('promo.cloud.title')}

@@ -277,3 +277,14 @@ describe('migrateSettings to version 5 (Daybook)', () => {
     expect(migrateAll(current, 5)).toEqual(current);
   });
 });
+
+describe('localWeekStart (Daybook)', () => {
+  it('starts the week where people there start it', async () => {
+    const { localWeekStart } = await import('./settings');
+    expect(localWeekStart('en-US')).toBe(0);
+    expect(localWeekStart('en-GB')).toBe(1);
+    expect(localWeekStart('de-DE')).toBe(1);
+    expect([0, 1, 6]).toContain(localWeekStart('ar-EG'));
+    expect(localWeekStart('not a locale')).toBe(1);
+  });
+});

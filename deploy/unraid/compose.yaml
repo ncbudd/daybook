@@ -23,7 +23,7 @@ services:
       # The public address; the proxy answers for its host name, IP addresses and local names.
       VITE_APP_URL: https://calendar.ncbudd.org
       # Fastmail only. Feeds from other hosts would go in DAYBOOK_FEED_HOSTS (no credentials).
-      CALENDAR_PROXY_ALLOW: caldav.fastmail.com
+      CALENDAR_PROXY_ALLOW: caldav.fastmail.com,carddav.fastmail.com
       # cloudflared sits in front for the public hostname; it adds the visitor's address.
       CALENDAR_TRUST_PROXY: "1"
       # HTTPS-only cookie through the tunnel, a plain one on http:// in the LAN.

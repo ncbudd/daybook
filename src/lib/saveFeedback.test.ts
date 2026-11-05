@@ -78,7 +78,8 @@ describe('Reset settings', () => {
   it('goes back to the defaults, and Undo brings back what was there', async () => {
     useSettings.setState({ showWeekends: false, weekStartsOn: 0, density: 'compact' });
     resetSettings();
-    expect(useSettings.getState()).toMatchObject({ showWeekends: true, weekStartsOn: 1, density: 'comfortable' });
+    // Daybook: the default first day follows the device's locale.
+    expect(useSettings.getState()).toMatchObject({ showWeekends: true, weekStartsOn: DEFAULT_SETTINGS.weekStartsOn, density: 'comfortable' });
     expect(toasts()).toEqual([{ message: 'Settings reset', kind: 'success', action: 'Undo' }]);
     // Its own "Saved" would take the Undo away.
     await vi.advanceTimersByTimeAsync(LOCAL_SAVED_MS * 2);

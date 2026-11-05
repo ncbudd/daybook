@@ -1,0 +1,86 @@
+import { describe, expect, it } from 'vitest';
+import { formatAdr, matchScore, parseVCards, suggestLocalPlaces, suggestPeople, type Contact } from './contacts';
+import { photonPlaces, toSuggestions } from './places';
+
+const CARDS = [
+  'BEGIN:VCARD',
+  'VERSION:3.0',
+  'FN:Ola Nordmann',
+  'N:Nordmann;Ola;;;',
+  'item1.EMAIL;TYPE=INTERNET:ola@example.org',
+  'EMAIL;TYPE=work:ola.work@example.com',
+  'ADR;TYPE=HOME:;;123 Peachtree St NE\\, Apt 4;Atlanta;GA;30303;USA',
+  'END:VCARD',
+  'BEGIN:VCARD',
+  'VERSION:4.0',
+  'N:Smith;Dr Jane;;;',
+  'ORG:Henderson Dental',
+  'ADR:;;2100 Henderson Mill Rd;Atlanta;GA;30345;',
+  'END:VCARD',
+  'BEGIN:VCARD',
+  'VERSION:4.0',
+  'KIND:group',
+  'FN:Family',
+  'EMAIL:family@example.org',
+  'END:VCARD',
+  'BEGIN:VCARD',
+  'VERSION:3.0',
+  'FN:Nobody',
+  'END:VCARD',
+].join('\r\n');
+
+describe('vCards', () => {
+  it('reads names, e-mails and addresses, and skips groups and empty cards', () => {
+    const contacts = parseVCards(CARDS);
+    expect(contacts).toEqual([
+      { name: 'Ola Nordmann', emails: ['ola@example.org', 'ola.work@example.com'], addresses: ['123 Peachtree St NE, Apt 4, Atlanta, GA 30303, USA'] },
+      { name: 'Dr Jane Smith', emails: [], addresses: ['2100 Henderson Mill Rd, Atlanta, GA 30345'], org: 'Henderson Dental' },
+    ]);
+  });
+
+  it('unfolds long lines', () => {
+    const folded = 'BEGIN:VCARD\r\nFN:A Very Long\r\n  Name\r\nEMAIL:a@b.co\r\nEND:VCARD';
+    expect(parseVCards(folded)[0].name).toBe('A Very Long Name');
+  });
+
+  it('formats an address with what it has', () => {
+    expect(formatAdr(';;1 Main St;Springfield;;;')).toBe('1 Main St, Springfield');
+    expect(formatAdr('')).toBe('');
+  });
+});
+
+describe('suggestions', () => {
+  const contacts: Contact[] = [
+    { name: 'Ola Nordmann', emails: ['ola@example.org'], addresses: ['123 Peachtree St, Atlanta'] },
+    { name: 'Anna Olsen', emails: ['anna@example.org', 'anna.o@work.com'], addresses: [] },
+    { name: 'Henderson Dental', emails: [], addresses: ['2100 Henderson Mill Rd, Atlanta, GA 30345'] },
+  ];
+
+  it('ranks the start of a word over the middle', () => {
+    expect(matchScore('Ola Nordmann', 'ola')).toBe(3);
+    expect(matchScore('Anna Olsen', 'ols')).toBe(2);
+    expect(matchScore('Panola', 'ola')).toBe(1);
+    expect(matchScore('Ola', '')).toBe(0);
+    expect(matchScore('José', 'jose')).toBe(3);
+  });
+
+  it('suggests people by name or address, without those already added', () => {
+    expect(suggestPeople('ol', contacts).map((p) => p.email)).toEqual(['ola@example.org', 'anna@example.org', 'anna.o@work.com']);
+    expect(suggestPeople('anna', contacts, ['anna@example.org']).map((p) => p.email)).toEqual(['anna.o@work.com']);
+    expect(suggestPeople('work.com', contacts).map((p) => p.email)).toEqual(['anna.o@work.com']);
+    expect(suggestPeople('', contacts)).toEqual([]);
+  });
+
+  it('suggests places used before, then contacts\' addresses', () => {
+    const history = [{ value: 'Panera Bread, 2100 Henderson Mill Rd', count: 3 }];
+    const found = suggestLocalPlaces('hend', contacts, history);
+    expect(found.map((f) => f.source)).toEqual(['history', 'contact']);
+    expect(found[1]).toEqual({ value: '2100 Henderson Mill Rd, Atlanta, GA 30345', title: 'Henderson Dental', detail: '2100 Henderson Mill Rd, Atlanta, GA 30345', source: 'contact' });
+    expect(suggestLocalPlaces('h', contacts, history)).toEqual([]);
+  });
+
+  it('reads OpenStreetMap results the way the server does', () => {
+    const places = photonPlaces({ features: [{ properties: { name: 'Panera Bread', housenumber: '2100', street: 'Henderson Mill Road', city: 'Tucker', state: 'Georgia', postcode: '30345' } }] });
+    expect(toSuggestions(places)).toEqual([{ value: 'Panera Bread, 2100 Henderson Mill Road, Tucker, Georgia 30345', title: 'Panera Bread', detail: '2100 Henderson Mill Road, Tucker, Georgia 30345', source: 'search' }]);
+  });
+});

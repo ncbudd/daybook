@@ -1,7 +1,7 @@
 // The rows of an event form, shared by the quick-create popover and the full
 // editor so both look and behave the same.
-import { useEffect, useId, useRef, useState, type ReactNode } from 'react';
-import { AlignLeft, CalendarDays, Cake, ChevronDown, Clock, Eye, EyeOff, MapPin, PartyPopper, Repeat, Text, Users, X } from 'lucide-react';
+import { useEffect, useId, useMemo, useRef, useState, type ReactNode } from 'react';
+import { AlignLeft, CalendarDays, Cake, ChevronDown, Clock, Eye, EyeOff, MapPin, PartyPopper, Repeat, Text, UserRound, Users, X } from 'lucide-react';
 import { useT } from '@/i18n';
 import { useFormat } from '@/hooks/useFormat';
 import { eventColor } from '@/lib/color';
@@ -18,6 +18,9 @@ import { ColorPicker } from '@/components/ui/ColorPicker';
 import { DateField, TimeField } from '@/components/ui/DateTimeFields';
 import { Menu, Popover } from '@/components/ui/Menu';
 import { presetLabel, REPEAT_PRESETS } from './RecurrenceFields';
+import { suggestPeople, useContacts } from '@/daybook/contacts';
+import { LocationField } from '@/daybook/LocationField';
+import { SuggestionList, useSuggestionKeys, type SuggestionItem } from '@/daybook/Suggestions';
 
 interface RowProps {
   data: EventData;
@@ -215,6 +218,24 @@ export function ParticipantsRow({ data, set, calendarId, hint = false }: RowProp
   const t = useT();
   const keys = useKeyboardUi();
   const [input, setInput] = useState('');
+  // Daybook: people from the Fastmail contacts, as the address is typed.
+  const contacts = useContacts((s) => s.contacts);
+  const people = useMemo(() => suggestPeople(input, contacts, data.attendees.map((a) => a.email)), [input, contacts, data.attendees]);
+  const [suggesting, setSuggesting] = useState(true);
+  const peopleItems: SuggestionItem[] = people.map((p) => ({ key: p.email, title: p.name, detail: p.email, icon: <UserRound size={14} /> }));
+  const pickPerson = (email: string) => {
+    const person = people.find((p) => p.email === email);
+    if (!person) return;
+    const { accounts, calendars } = useData.getState();
+    const account = accounts.find((a) => a.id === calendars.find((c) => c.id === calendarId)?.accountId);
+    set({
+      attendees: [...data.attendees, { email: person.email, name: person.name }],
+      organizer: data.organizer ?? (account?.email ? { email: account.email, name: account.name } : undefined),
+    });
+    setInput('');
+  };
+  const suggestionsOpen = suggesting && input.trim().length > 0 && peopleItems.length > 0;
+  const suggestionKeys = useSuggestionKeys(peopleItems, suggestionsOpen, pickPerson, () => setSuggesting(false));
 
   const add = () => {
     const emails = input
@@ -234,7 +255,7 @@ export function ParticipantsRow({ data, set, calendarId, hint = false }: RowProp
 
   return (
     <IconRow icon={<Users size={18} />} label={t('editor.participants')}>
-      <div className="field flex flex-wrap items-center gap-1.5 py-1">
+      <div className="field relative flex flex-wrap items-center gap-1.5 py-1">
         {data.attendees.map((a) => (
           <span key={a.email} className="bg-bg-strong flex items-center gap-1 rounded-full py-0.5 pr-1 pl-2.5 text-[0.8125rem]">
             {a.name ?? a.email}
@@ -249,9 +270,15 @@ export function ParticipantsRow({ data, set, calendarId, hint = false }: RowProp
           type="email"
           placeholder={data.attendees.length ? '' : t('editor.participants')}
           aria-label={t('editor.participants')}
-          onChange={(e) => setInput(e.target.value)}
+          onChange={(e) => {
+            setInput(e.target.value);
+            setSuggesting(true);
+          }}
           onBlur={add}
+          autoComplete="off"
+          {...suggestionKeys.inputProps}
           onKeyDown={(e) => {
+            if (suggestionKeys.onKeyDown(e)) return;
             // With an address typed, Enter adds it; an empty field lets the form submit.
             if ((e.key === 'Enter' && input.trim()) || e.key === ',') {
               e.preventDefault();
@@ -273,6 +300,15 @@ export function ParticipantsRow({ data, set, calendarId, hint = false }: RowProp
             {t('editor.addParticipant')}
           </button>
         )}
+        <SuggestionList
+          items={peopleItems}
+          open={suggestionsOpen}
+          onPick={pickPerson}
+          onClose={() => setSuggesting(false)}
+          listId={suggestionKeys.listId}
+          active={suggestionKeys.active}
+          setActive={suggestionKeys.setActive}
+        />
       </div>
       {hint && <p className="text-text-hint mt-1 text-xs">{keys ? t('editor.participantsHint') : t('editor.participantsHintTouch')}</p>}
     </IconRow>
@@ -283,7 +319,8 @@ export function LocationRow({ data, set }: RowProps) {
   const t = useT();
   return (
     <IconRow icon={<MapPin size={18} />} label={t('editor.location')}>
-      <input className="field" value={data.location} onChange={(e) => set({ location: e.target.value })} placeholder={t('editor.location')} aria-label={t('editor.location')} />
+      {/* Daybook: suggests places used before, contacts' addresses and OpenStreetMap addresses. */}
+      <LocationField value={data.location} onChange={(location) => set({ location })} placeholder={t('editor.location')} label={t('editor.location')} />
     </IconRow>
   );
 }

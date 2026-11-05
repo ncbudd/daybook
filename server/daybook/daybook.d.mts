@@ -4,6 +4,7 @@ import type { DavProxyHandler } from '../davProxy.mjs';
 export const API_PREFIX: string;
 export const REQUEST_HEADER: string;
 export const DEFAULT_DAV_ORIGIN: string;
+export const DEFAULT_CARDDAV_ORIGIN: string;
 
 export interface DaybookSession {
   id: string;
@@ -28,6 +29,7 @@ export interface DaybookOptions {
   env?: Record<string, string | undefined>;
   now?: () => number;
   davOrigin?: string;
+  carddavOrigin?: string;
   feedHosts?: string[];
   trustProxy?: number;
   publicHosts?: string[] | null;
@@ -35,6 +37,8 @@ export interface DaybookOptions {
   secureCookies?: boolean;
   attemptGapMs?: number;
   busyGapMs?: number;
+  placesUrl?: string;
+  fetchPlaces?: (url: string) => Promise<unknown>;
 }
 
 export interface Daybook {
@@ -45,7 +49,17 @@ export interface Daybook {
   authenticate(req: IncomingMessage): Promise<DaybookSession | null>;
   fastmailCredentials(): Promise<FastmailCredentials | null>;
   davOrigin: string;
+  carddavOrigin: string;
 }
 
 export function createDaybook(options?: DaybookOptions): Daybook;
 export function testDavCredentials(origin: string, username: string, password: string, options?: { timeoutMs?: number }): Promise<boolean>;
+
+export interface Place {
+  name: string;
+  address: string;
+  label: string;
+  lat: number | null;
+  lon: number | null;
+}
+export function placesFrom(answer: unknown): Place[];

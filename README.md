@@ -375,9 +375,11 @@ sends, and adds the stored Fastmail login for the Fastmail CalDAV origin only. C
 | `DAYBOOK_DATA_DIR`              | `/data`                       | Folder for the login, sessions and the sealed Fastmail app password. Mount a volume here         |
 | `DAYBOOK_FASTMAIL_USERNAME`     | *(empty)*                     | Fastmail login, e.g. `you@example.com`                                                           |
 | `DAYBOOK_FASTMAIL_APP_PASSWORD` | *(empty)*                     | Fastmail app password (calendars + contacts). One set in Settings takes priority                 |
-| `DAYBOOK_DAV_ORIGIN`            | `https://caldav.fastmail.com` | The only origin the stored password is ever sent to                                              |
+| `DAYBOOK_DAV_ORIGIN`            | `https://caldav.fastmail.com` | The calendar origin the stored password is sent to                                               |
+| `DAYBOOK_CARDDAV_ORIGIN`        | `https://carddav.fastmail.com` | The contacts origin the same password is sent to (suggestions for places and people). No other origin ever gets it |
 | `DAYBOOK_FEED_HOSTS`            | *(empty)*                     | Extra hosts calendar feeds may be fetched from, without credentials. Empty means Fastmail only   |
 | `DAYBOOK_ENCRYPTION_KEY`        | *(secret.key in the data folder)* | 32-byte key (64 hex or base64) that seals the app password saved from Settings               |
+| `DAYBOOK_PLACES_URL`            | `https://photon.komoot.io/api/` | Address search for the Where field, asked through this server (`off` switches it off)          |
 | `DAYBOOK_COOKIE_SECURE`         | `true`                        | `auto`: HTTPS-only cookie through an HTTPS reverse proxy, a plain one on http:// (LAN). `false`: always plain |
 | `DAYBOOK_TRUSTED_DAYS`          | `30`                          | How long a trusted sign-in lasts, renewed while used                                             |
 | `DAYBOOK_UNTRUSTED_HOURS`       | `2`                           | How long a "not my device" sign-in lasts; never renewed                                          |

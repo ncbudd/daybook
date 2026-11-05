@@ -50,6 +50,7 @@ import { DaybookSignedOutBar, useDaybookStart } from '@/daybook/DaybookRuntime';
 import { daybookMode } from '@/daybook/mode';
 import { OutboxNotice, useQueuedNotice } from '@/daybook/OutboxUi';
 import { useUpdateCheck } from '@/daybook/UpdateUi';
+import { loadContacts } from '@/daybook/contacts';
 
 /** Tab title: the month being shown, then the app's name ("October 2026 | Calendar"). */
 function useTabTitle() {
@@ -195,6 +196,8 @@ function Shell() {
   useUpdateCheck();
 
   useEffect(() => startReminders(), []);
+  // Daybook: the Fastmail contacts, for suggestions in Where and participants (cached; refreshed every 6 h).
+  useEffect(() => void loadContacts(), []);
   // Asks for the notification permission on the first run and keeps PermissionNotice in step.
   useEffect(() => startNotificationAccess(), []);
 

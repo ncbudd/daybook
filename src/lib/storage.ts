@@ -57,6 +57,22 @@ export async function saveQueue<T>(entries: T[]): Promise<void> {
   await set(QUEUE_KEY, entries, store);
 }
 
+/** Daybook: a small value of its own under `key` (no `|`): the contacts cache. Null when it cannot be read. */
+export async function loadValue<T>(key: string): Promise<T | null> {
+  if (!store) return null;
+  try {
+    return ((await get<T>(key, store)) ?? null) as T | null;
+  } catch (err) {
+    console.warn('IndexedDB read failed', err);
+    return null;
+  }
+}
+
+export async function saveValue<T>(key: string, value: T): Promise<void> {
+  if (!store || !tabIsCurrent()) return;
+  await set(key, value, store);
+}
+
 /** Never rejects: by the time this runs, the thing it cleans up after is done. */
 export async function deleteObjects(calendarId: string): Promise<void> {
   if (!store) return;
