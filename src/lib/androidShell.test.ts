@@ -146,3 +146,12 @@ describe('reminder notifications', () => {
     expect(en.when_day_at_time).toBe('%1$s at %2$s');
   });
 });
+
+describe('Android release build', () => {
+  it('keeps the annotations Capacitor reads for plugin permissions (R8 would strip them)', async () => {
+    const { readFileSync } = await import('node:fs');
+    const rules = readFileSync('android/app/proguard-rules.pro', 'utf8');
+    expect(rules).toMatch(/-keepattributes[^\n]*RuntimeVisibleAnnotations/);
+    expect(rules).toContain('-keep @interface com.getcapacitor.annotation.** { *; }');
+  });
+});

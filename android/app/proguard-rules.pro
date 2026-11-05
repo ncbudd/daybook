@@ -7,6 +7,11 @@
 # notifications, boot, WorkManager's database of scheduled work) starts by
 # class name, which an update must still find.
 -keep class pl.patrykpro.calendar.**Plugin { *; }
+# Daybook: Capacitor reads @CapacitorPlugin(permissions = ...) and @PermissionCallback
+# at run time. Without the annotations kept, a plugin's permission request
+# (PhoneCalendar.requestPermission) never answers: "missing @CapacitorPlugin annotation".
+-keepattributes RuntimeVisibleAnnotations,RuntimeVisibleParameterAnnotations,AnnotationDefault
+-keep @interface com.getcapacitor.annotation.** { *; }
 -keep class * extends androidx.work.ListenableWorker { public <init>(...); }
 -keep class * extends android.content.BroadcastReceiver { public <init>(...); }
 

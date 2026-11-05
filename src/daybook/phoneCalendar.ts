@@ -30,7 +30,11 @@ export const phoneCalendarAvailable = isNative;
  * background refresh fill it. False when the permission was refused.
  */
 export async function enablePhoneCalendar(): Promise<boolean> {
-  const status = await PhoneCalendar.requestPermission();
+  // A request that never answers (as when R8 stripped the plugin's annotations) must not leave the switch hanging.
+  const status = await Promise.race([
+    PhoneCalendar.requestPermission(),
+    new Promise<never>((_, reject) => setTimeout(() => reject(new Error('Android did not answer the calendar permission request. Try again, or allow Calendar in Android settings → Apps → Daybook.')), 20000)),
+  ]);
   if (!status.permission) return false;
   changeSettings({ phoneCalendar: true });
   // The setting reaches the native side with the sync configuration first.
