@@ -142,18 +142,34 @@ export async function fetchContacts(account: Account, origin = DEFAULT_CARDDAV):
   const transport = transportFor(account.useProxy);
   const user = account.username ?? '';
   const auth = basicAuth(user, account.managed ? '' : (account.password ?? ''));
-  const home = `${origin}/dav/addressbooks/user/${encodeURIComponent(user).replace(/%40/g, '@')}/`;
-  const listing = await transport({
-    method: 'PROPFIND',
-    url: home,
-    headers: { Authorization: auth, Depth: '1', 'Content-Type': 'application/xml; charset=utf-8' },
-    body: '<?xml version="1.0" encoding="utf-8"?><d:propfind xmlns:d="DAV:"><d:prop><d:resourcetype/></d:prop></d:propfind>',
-  });
-  if (listing.status === 401) throw new Error('Fastmail refused the login for contacts (does the app password include contacts?)');
-  if (listing.status >= 400) throw new Error(`Fastmail answered ${listing.status} for the address books`);
+  const propfind = async (url: string, prop: string, depth: '0' | '1') => {
+    const res = await transport({
+      method: 'PROPFIND',
+      url,
+      headers: { Authorization: auth, Depth: depth, 'Content-Type': 'application/xml; charset=utf-8' },
+      body: `<?xml version="1.0" encoding="utf-8"?><d:propfind xmlns:d="DAV:" xmlns:card="urn:ietf:params:xml:ns:carddav"><d:prop>${prop}</d:prop></d:propfind>`,
+    });
+    if (res.status === 401) throw new Error('Fastmail refused the login for contacts (does the app password include contacts?)');
+    if (res.status >= 400 || res.status < 200 || res.status >= 300) throw new Error(`Fastmail answered ${res.status} for the contacts`);
+    return res.body;
+  };
+  const hrefIn = (xml: string, element: string) => {
+    const m = new RegExp(`<(?:\\w+:)?${element}[^>]*>\\s*<(?:\\w+:)?href>([^<]+)</`).exec(xml);
+    return m ? decodeXml(m[1]) : undefined;
+  };
+  // Discovered, not built: Fastmail spells the login differently in its paths
+  // (an underscore for the dot), and a guessed address gets a broken redirect.
+  const root = `${origin}/dav/`;
+  const principal = hrefIn(await propfind(root, '<d:current-user-principal/>', '0'), 'current-user-principal');
+  if (!principal) throw new Error('Fastmail did not say where the contacts are');
+  const homeHref = hrefIn(await propfind(new URL(principal, root).toString(), '<card:addressbook-home-set/>', '0'), 'addressbook-home-set');
+  if (!homeHref) throw new Error('Fastmail did not say where the address books are');
+  const home = new URL(homeHref, root).toString();
+  const listing = await propfind(home, '<d:resourcetype/>', '1');
   const books: string[] = [];
-  for (const block of listing.body.split(/<(?:\w+:)?response[\s>]/).slice(1)) {
-    if (!/addressbook/i.test(block)) continue;
+  for (const block of listing.split(/<(?:\w+:)?response[\s>]/).slice(1)) {
+    // An address book by its resource type, not by a word in its path.
+    if (!/<(?:\w+:)?addressbook\s*\/>/i.test(block)) continue;
     const href = /<(?:\w+:)?href>([^<]+)<\/(?:\w+:)?href>/.exec(block)?.[1];
     if (href) books.push(new URL(decodeXml(href), home).toString());
   }
@@ -184,8 +200,9 @@ export function loadContacts(force = false): Promise<void> {
         const cached = await loadValue<{ contacts: Contact[]; fetchedAt: number }>(CACHE_KEY);
         useContacts.setState({ contacts: Array.isArray(cached?.contacts) ? cached.contacts : [], fetchedAt: cached?.fetchedAt ?? 0, loaded: true });
       }
-      const { fetchedAt } = useContacts.getState();
-      if (!force && Date.now() - fetchedAt < REFRESH_MS) return;
+      const { fetchedAt, contacts: had } = useContacts.getState();
+      // An empty copy (a first try that failed half-way) is tried again sooner.
+      if (!force && Date.now() - fetchedAt < (had.length ? REFRESH_MS : 10 * 60 * 1000)) return;
       if (typeof navigator !== 'undefined' && navigator.onLine === false) return;
       const account = contactsAccount();
       if (!account) return;
