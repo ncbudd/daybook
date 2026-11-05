@@ -371,6 +371,30 @@ export function expandEvent(obj: ParsedObject, rangeStart: Date, rangeEnd: Date,
     if (overlaps(occ.start, occ.end, occ.allDay)) out.push(occ);
     return out;
   }
+  // Daybook: a series is worked out once for a stretch around the range asked
+  // for and kept, so the weeks beside it (a swipe) cost a look-up rather than a
+  // walk from the series' first date, which for a long-running one is most of
+  // the cost of drawing a week.
+  const cached = seriesCache.get(obj);
+  if (cached && cached.zone === zone && sameAddresses(cached.self, self) && cached.from <= rangeStart.getTime() && cached.to >= rangeEnd.getTime()) {
+    return cached.occs.filter((o) => overlaps(o.start, o.end, o.allDay));
+  }
+  const from = new Date(rangeStart.getTime() - SERIES_MARGIN_MS);
+  const to = new Date(rangeEnd.getTime() + SERIES_MARGIN_MS);
+  const occs = seriesOccurrences(obj, master, vevents, from, to, self);
+  seriesCache.set(obj, { self, zone, from: from.getTime(), to: to.getTime(), occs });
+  return occs.filter((o) => overlaps(o.start, o.end, o.allDay));
+}
+
+/** How far before and after the range asked for a series is worked out (and kept). */
+export const SERIES_MARGIN_MS = 31 * DAY_MS;
+const seriesCache = new WeakMap<ParsedObject, { self?: ReadonlySet<string>; zone: string; from: number; to: number; occs: Occurrence[] }>();
+
+/** The instances of a repeating event between `rangeStart` and `rangeEnd`, overrides included. */
+function seriesOccurrences(obj: ParsedObject, master: ICAL.Component, vevents: ICAL.Component[], rangeStart: Date, rangeEnd: Date, self?: ReadonlySet<string>): Occurrence[] {
+  const overlaps = (s: Date, e: Date, allDay: boolean) =>
+    s < rangeEnd && (e > rangeStart || (s.getTime() === e.getTime() && s >= rangeStart) || (allDay && s >= rangeStart));
+  const out: Occurrence[] = [];
   ({ master, vevents } = seriesOf(obj, master, vevents));
   const event = new ICAL.Event(master);
 

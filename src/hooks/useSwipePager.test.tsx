@@ -251,14 +251,16 @@ describe('the periods beside the current one', () => {
     expect(peeks).toEqual([true, false, true, false]);
   });
 
-  it('stay when a new touch catches the glide, which then changes nothing', async () => {
+  it('stay when a new touch catches the glide, which completes the change at once (quick swipes in a row)', async () => {
     pull(150);
     act(() => fire('pointerup', 150));
     const glide = played.find((p) => p.el === content())!;
     await act(async () => fire('pointerdown', 200, 200, 63));
     expect(glide.animation.playState).toBe('idle');
+    expect(steps).toEqual([1]);
     act(() => vi.advanceTimersByTime(50));
-    expect(steps).toEqual([]);
+    // Once only: the glide that was stopped changes nothing more.
+    expect(steps).toEqual([1]);
     expect(peeks).toEqual([true]);
   });
 
@@ -290,9 +292,9 @@ describe('the periods beside the current one', () => {
 
 describe('glideDuration (Daybook)', () => {
   it('follows the speed of the finger, within bounds', () => {
-    expect(glideDuration(-260, -2)).toBe(260);
-    expect(glideDuration(-260, -10)).toBe(160);
-    expect(glideDuration(-300, 0)).toBe(320);
+    expect(glideDuration(-260, -2.6)).toBe(200);
+    expect(glideDuration(-260, -10)).toBe(120);
+    expect(glideDuration(-300, 0)).toBe(220);
   });
 });
 

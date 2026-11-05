@@ -58,8 +58,8 @@ export const PEER_LINGER_MS = 2500;
 /** After a period change, its neighbours are drawn this much later (after the new period itself). */
 export const REWARM_MS = 300;
 /** The glide to the next period: as long as the finger's speed would take, within these. */
-export const GLIDE_MIN_MS = 160;
-export const GLIDE_MAX_MS = 320;
+export const GLIDE_MIN_MS = 120;
+export const GLIDE_MAX_MS = 220;
 /** A glide decelerates from the finger's speed to rest. */
 export const GLIDE_EASE = 'cubic-bezier(0.25, 0.8, 0.25, 1)';
 
@@ -237,6 +237,8 @@ export function useSwipePager(ref: RefObject<HTMLElement | null>, { enabled, onS
      * at low priority, ready for the next swipe; they go after a while.
      */
     let rewarm: ReturnType<typeof setTimeout> | null = null;
+    /** The glide of a released swipe to the next period, until it lands. */
+    let committing: { dir: 1 | -1; outs: (Animation | undefined)[] } | null = null;
     const changed = () => {
       peek(false);
       if (rewarm !== null) clearTimeout(rewarm);
@@ -262,8 +264,18 @@ export function useSwipePager(ref: RefObject<HTMLElement | null>, { enabled, onS
       if (e.pointerType !== 'touch' || !e.isPrimary || claimed.has(e.pointerId)) return;
       const targets = [...root.querySelectorAll<HTMLElement>('[data-pager]')];
       if (!targets.length) return;
+      // Daybook: a touch that comes while a swipe glides to the next period
+      // (quick swipes one after another) completes that change at once and
+      // starts from the new period, rather than cancelling it.
+      const caught = committing;
+      committing = null;
+      if (caught) {
+        for (const a of caught.outs) a?.cancel();
+        arriveInPlace();
+        stepRef.current(caught.dir);
+      }
       // Caught mid-animation: carry on from where the content is.
-      const base = targets.some((el) => el.getAnimations?.().some((a) => a.id === PERIOD_ANIMATION)) ? currentOffset(targets[0]) : 0;
+      const base = !caught && targets.some((el) => el.getAnimations?.().some((a) => a.id === PERIOD_ANIMATION)) ? currentOffset(targets[0]) : 0;
       for (const el of targets) settle(el);
       // The neighbours are drawn now, while the finger has yet to show where it goes (and stay a while).
       if (!prefersReducedMotion()) peek(true);
@@ -325,9 +337,13 @@ export function useSwipePager(ref: RefObject<HTMLElement | null>, { enabled, onS
         });
         const glide = outs[0];
         if (carried && glide) {
-          // The period changes once its neighbour is in place. A touch that stops the glide cancels it, and the change with it.
+          // The period changes once its neighbour is in place; a touch before then makes the change at once (onDown).
+          const mine = { dir, outs };
+          committing = mine;
           void glide.finished.then(
             () => {
+              if (committing !== mine) return;
+              committing = null;
               arriveInPlace();
               stepRef.current(dir);
               changed();
