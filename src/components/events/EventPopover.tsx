@@ -25,6 +25,9 @@ import { VelocityTracker } from '@/hooks/useSwipePager';
 import { canDeleteItems, useData } from '@/store/data';
 import { eventColor, normalizeItemColor } from '@/lib/color';
 import { OutboxMark } from '@/daybook/OutboxUi';
+import { mapLink } from '@/daybook/maps';
+import { isNative } from '@/lib/platform';
+import { useSettings } from '@/store/settings';
 
 export function EventPopover() {
   const popover = useUi((s) => s.popover);
@@ -183,6 +186,7 @@ function PopoverBody({ onClose }: { onClose: () => void }) {
   const t = useT();
   const fmt = useFormat();
   const opened = useUi((s) => s.popover!.occurrence);
+  const mapsProvider = useSettings((s) => s.mapsProvider);
   const revision = useData((s) => s.revision);
   // The event as it is now: a sync may have moved it since the popover opened.
   const occ = useMemo(() => currentOccurrence(opened) ?? opened, [opened, revision]); // eslint-disable-line react-hooks/exhaustive-deps
@@ -335,12 +339,12 @@ function PopoverBody({ onClose }: { onClose: () => void }) {
         )}
         {data.location && (
           <IconRow icon={<MapPin size={18} />} align="text">
-            {/* An address is a link only where `externalLink` allows it, and never a map search. */}
+            {/* A web address is a link only where `externalLink` allows it; a street address opens a map (Daybook: the phone's maps app, or the map site of Settings). */}
             {/^https?:\/\//i.test(data.location.trim()) ? (
               <LinkOrText url={data.location} className="text-primary break-all hover:underline" />
             ) : (
               <a
-                href={`https://www.openstreetmap.org/search?query=${encodeURIComponent(data.location)}`}
+                href={mapLink(data.location, isNative, mapsProvider)}
                 target="_blank"
                 rel="noreferrer"
                 className="break-words hover:underline"

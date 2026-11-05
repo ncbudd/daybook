@@ -82,7 +82,7 @@ describe('links in the event popover', () => {
 
   it('links web pages elsewhere and an ordinary place to the map', () => {
     open({ location: 'Room 4.02', url: 'https://example.com/agenda', description: 'Notes: https://example.org/n.' });
-    expect(links()).toEqual(['https://www.openstreetmap.org/search?query=Room%204.02', 'https://example.com/agenda', 'https://example.org/n']);
+    expect(links()).toEqual(['geo:0,0?q=Room%204.02', 'https://example.com/agenda', 'https://example.org/n']);
   });
 
   it('offers no Join button for a meeting room on a loopback host', () => {

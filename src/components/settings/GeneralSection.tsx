@@ -8,6 +8,8 @@ import { changeSettings, resetSettings } from '@/lib/saveFeedback';
 import { Button } from '@/components/ui/Button';
 import { SegmentedControl, SettingGroup, SettingRow, ToggleRow } from '@/components/ui/Controls';
 import { SELECT, SELECT_INLINE } from './styles';
+import { MAPS_PROVIDERS, type MapsProvider } from '@/daybook/maps';
+import { isNative } from '@/lib/platform';
 
 function allTimezones(): string[] {
   try {
@@ -56,6 +58,18 @@ export function GeneralSection() {
             options={([1, 0, 6] as const).map((d) => ({ value: d, label: cap(fmt.date(new Date(2023, 0, 1 + d), { weekday: 'long' })) }))}
           />
         </SettingRow>
+        {/* Daybook: the app opens the phone's maps app; a browser opens this map site. */}
+        {!isNative && (
+          <SettingRow label="Open addresses in" htmlFor="set-maps">
+            <select id="set-maps" className={SELECT} value={s.mapsProvider} onChange={(e) => changeSettings({ mapsProvider: e.target.value as MapsProvider })}>
+              {MAPS_PROVIDERS.map((p) => (
+                <option key={p.value} value={p.value}>
+                  {p.label}
+                </option>
+              ))}
+            </select>
+          </SettingRow>
+        )}
         <SettingRow label={t('settings.timeFormat')} htmlFor="set-time">
           <select id="set-time" className={SELECT} value={s.timeFormat} onChange={(e) => changeSettings({ timeFormat: e.target.value as typeof s.timeFormat })}>
             <option value="auto">{t('settings.timeFormat.auto')}</option>

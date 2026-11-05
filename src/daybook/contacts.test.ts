@@ -114,3 +114,14 @@ describe('exact addresses and house numbers', () => {
     expect(suggestLocalPlaces('4414 w azeele', [], history as never)).toEqual([]);
   });
 });
+
+describe('map links', () => {
+  it('opens the phone maps app in the app, and the chosen map site in a browser', async () => {
+    const { mapLink } = await import('./maps');
+    const a = '4414 W Azeele St, Tampa, FL 33609';
+    expect(mapLink(a, true)).toBe('geo:0,0?q=4414%20W%20Azeele%20St%2C%20Tampa%2C%20FL%2033609');
+    expect(mapLink(a, false)).toBe('https://www.google.com/maps/search/?api=1&query=4414%20W%20Azeele%20St%2C%20Tampa%2C%20FL%2033609');
+    expect(mapLink(a, false, 'apple')).toMatch(/^https:\/\/maps\.apple\.com\/\?q=4414/);
+    expect(mapLink(a, false, 'osm')).toMatch(/^https:\/\/www\.openstreetmap\.org\/search\?query=4414/);
+  });
+});

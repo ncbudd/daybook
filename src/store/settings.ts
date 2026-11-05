@@ -1,4 +1,5 @@
 import { create } from 'zustand';
+import type { MapsProvider } from '@/daybook/maps';
 import { createJSONStorage, persist } from 'zustand/middleware';
 import { deviceStorage } from '@/daybook/device';
 import type { ExtraLang } from '@/i18n/languages';
@@ -63,6 +64,8 @@ export interface Settings {
   density: Density;
   /** Daybook: dates and headings in a book serif (Source Serif 4). */
   serifHeadings: boolean;
+  /** Daybook: the map site a tapped address opens in a browser (the app uses the phone's maps app). */
+  mapsProvider: MapsProvider;
   eventStyle: EventStyle;
   shape: Shape;
   surface: Surface;
@@ -133,6 +136,7 @@ export const DEFAULT_SETTINGS: Settings = {
   accentColor: '',
   density: 'comfortable',
   serifHeadings: true,
+  mapsProvider: 'google',
   eventStyle: 'filled',
   shape: 'rounded',
   surface: 'panel',
