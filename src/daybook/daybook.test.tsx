@@ -161,7 +161,7 @@ describe('the server-managed Fastmail account', () => {
   let server: FakeBackend;
   beforeEach(() => {
     server = new FakeBackend();
-    server.addCalendar('personal', { displayName: 'Ncbudd', components: ['VEVENT'], order: 0 });
+    server.addCalendar('personal', { displayName: 'Personal', components: ['VEVENT'], order: 0 });
     server.addCalendar('tasks', { displayName: 'tasks', components: ['VTODO'], order: 1 });
     registerBackend('caldav', () => server);
     useApp.setState({ onboarded: false, storageMode: null });
@@ -171,10 +171,10 @@ describe('the server-managed Fastmail account', () => {
 
   it('is added on the first run, with no password in the browser', async () => {
     setDaybookMode({ enabled: true, offline: false });
-    routes['/api/daybook/fastmail'] = () => json(200, { origin: 'https://caldav.fastmail.com', source: 'environment', username: 'user@example.com', setAt: null });
+    routes['/api/daybook/fastmail'] = () => json(200, { origin: 'https://caldav.fastmail.com', source: 'environment', username: 'me@example.com', setAt: null });
     await expect(ensureManagedAccount()).resolves.toBe('added');
     const account = useData.getState().accounts.find((a) => a.managed)!;
-    expect(account).toMatchObject({ kind: 'caldav', managed: true, password: '', useProxy: true, serverUrl: 'https://caldav.fastmail.com/dav/', username: 'user@example.com' });
+    expect(account).toMatchObject({ kind: 'caldav', managed: true, password: '', useProxy: true, serverUrl: 'https://caldav.fastmail.com/dav/', username: 'me@example.com' });
     expect(account.passwordBox).toBeUndefined();
     expect(useApp.getState()).toMatchObject({ onboarded: true, storageMode: 'caldav' });
     expect(useSettings.getState()).toMatchObject({ defaultCalendarId: `${account.id}|personal`, defaultTaskListId: `${account.id}|tasks` });

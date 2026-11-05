@@ -112,7 +112,7 @@ async function writeAuth(extra: Record<string, unknown> = {}) {
 async function start(options: DaybookOptions = {}, env: Record<string, string> = {}) {
   const daybook = createDaybook({
     dataDir: dir,
-    env: { DAYBOOK_FASTMAIL_USERNAME: 'user@example.com', DAYBOOK_FASTMAIL_APP_PASSWORD: 'env-app-password', ...env },
+    env: { DAYBOOK_FASTMAIL_USERNAME: 'me@example.com', DAYBOOK_FASTMAIL_APP_PASSWORD: 'env-app-password', ...env },
     now: () => clock,
     publicHosts: null,
     secureCookies: false,
@@ -312,17 +312,17 @@ describe('the proxy guard', () => {
   it('adds the stored Fastmail login and drops whatever the browser sent', async () => {
     await start();
     const cookie = await signIn();
-    const res = await relay('https://caldav.fastmail.com/dav/calendars/user/user@example.com/', { cookie, authorization: 'Basic YnJvd3Nlcjpzb21ldGhpbmc=' });
+    const res = await relay('https://caldav.fastmail.com/dav/calendars/user/me@example.com/', { cookie, authorization: 'Basic YnJvd3Nlcjpzb21ldGhpbmc=' });
     expect(res.status).toBe(207);
     expect(seen).toHaveLength(1);
-    expect(seen[0].authorization).toBe(`Basic ${Buffer.from('user@example.com:env-app-password').toString('base64')}`);
+    expect(seen[0].authorization).toBe(`Basic ${Buffer.from('me@example.com:env-app-password').toString('base64')}`);
   });
 
   it('adds the same login for Fastmail contacts (CardDAV), and only over https', async () => {
     await start();
     const cookie = await signIn();
-    await relay('https://carddav.fastmail.com/dav/addressbooks/user/user@example.com/', { cookie, authorization: 'Basic eDp5' });
-    expect(seen.at(-1)?.authorization).toBe(`Basic ${Buffer.from('user@example.com:env-app-password').toString('base64')}`);
+    await relay('https://carddav.fastmail.com/dav/addressbooks/user/me@example.com/', { cookie, authorization: 'Basic eDp5' });
+    expect(seen.at(-1)?.authorization).toBe(`Basic ${Buffer.from('me@example.com:env-app-password').toString('base64')}`);
     expect((await relay('http://carddav.fastmail.com/dav/', { cookie })).status).toBe(403);
   });
 
@@ -380,12 +380,12 @@ describe('the Fastmail settings page', () => {
   });
 
   const change = (cookie: string, extra: Record<string, unknown> = {}) =>
-    api('fastmail', { method: 'PUT', cookie, body: { password: PASSWORD, code: code(), username: 'user@example.com', appPassword: 'new-app-password', ...extra } });
+    api('fastmail', { method: 'PUT', cookie, body: { password: PASSWORD, code: code(), username: 'me@example.com', appPassword: 'new-app-password', ...extra } });
 
   it('shows where the login comes from, never the password', async () => {
     const cookie = await signIn();
     const res = await api('fastmail', { cookie });
-    expect(res.json).toEqual({ origin: 'https://caldav.fastmail.com', carddavOrigin: 'https://carddav.fastmail.com', source: 'environment', username: 'user@example.com', setAt: null });
+    expect(res.json).toEqual({ origin: 'https://caldav.fastmail.com', carddavOrigin: 'https://carddav.fastmail.com', source: 'environment', username: 'me@example.com', setAt: null });
   });
 
   it('needs a trusted session and a fresh password + code', async () => {
@@ -409,10 +409,10 @@ describe('the Fastmail settings page', () => {
     const cookie = await signIn();
     const res = await change(cookie);
     expect(res.status).toBe(200);
-    expect(res.json).toMatchObject({ source: 'settings', username: 'user@example.com' });
+    expect(res.json).toMatchObject({ source: 'settings', username: 'me@example.com' });
     expect(await readFile(join(dir, 'fastmail.json'), 'utf8')).not.toContain('new-app-password');
     await relay('https://caldav.fastmail.com/dav/', { cookie });
-    expect(seen.at(-1)?.authorization).toBe(`Basic ${Buffer.from('user@example.com:new-app-password').toString('base64')}`);
+    expect(seen.at(-1)?.authorization).toBe(`Basic ${Buffer.from('me@example.com:new-app-password').toString('base64')}`);
     clock += 31_000;
     const removed = await api('fastmail', { method: 'DELETE', cookie, body: { password: PASSWORD, code: code() } });
     expect(removed.json.source).toBe('environment');
