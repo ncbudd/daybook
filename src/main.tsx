@@ -1,3 +1,5 @@
+// Daybook: first, so that everything below finds crypto.randomUUID on a plain-http page too.
+import './daybook/polyfills';
 import { StrictMode } from 'react';
 import { createRoot, type Root } from 'react-dom/client';
 import { Capacitor } from '@capacitor/core';

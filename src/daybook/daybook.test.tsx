@@ -203,3 +203,12 @@ describe('describeAgent', () => {
     ['curl/8.0', 'A browser'],
   ])('%s', (agent, expected) => expect(describeAgent(agent)).toBe(expected));
 });
+
+describe('the randomUUID fallback for plain-http pages', () => {
+  it('makes version 4 ids', async () => {
+    const { randomUuidFallback } = await import('./polyfills');
+    const ids = new Set(Array.from({ length: 200 }, () => randomUuidFallback()));
+    expect(ids.size).toBe(200);
+    for (const id of ids) expect(id).toMatch(/^[0-9a-f]{8}-[0-9a-f]{4}-4[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/);
+  });
+});
