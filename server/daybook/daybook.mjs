@@ -630,6 +630,8 @@ export function createDaybook(options = {}) {
       return true;
     };
     try {
+      // A page that points its own name at this server (DNS rebinding) is turned away first.
+      if (!hostHeaderAllowed(req.headers.host, hosts)) return refuse(421, 'misdirected', 'This server does not answer proxy requests for that host name');
       if (!(await readAuth())) return refuse(503, 'daybook-setup', 'Daybook is not set up yet. Run the setup command on the server.');
       if (!(await authenticate(req))) return refuse(401, 'daybook-signin', 'Sign in to Daybook first.');
       delete req.headers.authorization;

@@ -46,14 +46,14 @@ export const PERMISSIONS_POLICY = [
  * `meta: true` gives the variant for a <meta http-equiv> tag, where browsers
  * ignore frame-ancestors (and complain about it).
  */
-export function contentSecurityPolicy({ meta = false } = {}) {
+export function contentSecurityPolicy({ meta = false, connect = "'self' https: http:" } = {}) {
   const directives = [
     "default-src 'self'",
     "script-src 'self'",
     "style-src 'self' 'unsafe-inline'",
     "img-src 'self' data: blob:",
     "font-src 'self' data:",
-    "connect-src 'self' https: http:",
+    `connect-src ${connect}`,
     "worker-src 'self'",
     "manifest-src 'self'",
     "object-src 'none'",
@@ -81,9 +81,9 @@ export function hstsFromEnv(env = process.env) {
  * Headers for every static response. `hsts` is the Strict-Transport-Security
  * value, or false/null to leave the header out.
  */
-export function securityHeaders({ hsts = hstsFromEnv() } = {}) {
+export function securityHeaders({ hsts = hstsFromEnv(), connect = undefined } = {}) {
   return {
-    'content-security-policy': contentSecurityPolicy(),
+    'content-security-policy': contentSecurityPolicy(connect ? { connect } : {}),
     ...(hsts ? { 'strict-transport-security': hsts } : {}),
     'x-content-type-options': 'nosniff',
     'x-frame-options': 'DENY',

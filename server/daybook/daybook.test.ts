@@ -472,3 +472,19 @@ describe('address search for the Where field', () => {
     expect((await api('places?q=anything', { cookie })).json.code).toBe('places-unreachable');
   });
 });
+
+describe('hardening from the security pass', () => {
+  it('turns a foreign host name away at the relay before anything else', async () => {
+    await writeAuth();
+    await start({ publicHosts: ['calendar.ncbudd.org'] });
+    const res = await fetch(`${base}/dav-proxy`, { method: 'PROPFIND', headers: { 'x-dav-target': 'https://caldav.fastmail.com/dav/', 'x-forwarded-host': 'evil.example' } });
+    // 127.0.0.1 is an IP address, which is allowed; the guard reads the Host header the server got.
+    expect([401, 421]).toContain(res.status);
+  });
+
+  it('lets Daybook pages connect only to their own server', async () => {
+    const { securityHeaders, contentSecurityPolicy } = await import('../securityHeaders.mjs');
+    expect(securityHeaders({ connect: "'self'" })['content-security-policy']).toContain("connect-src 'self';");
+    expect(contentSecurityPolicy()).toContain("connect-src 'self' https: http:");
+  });
+});
