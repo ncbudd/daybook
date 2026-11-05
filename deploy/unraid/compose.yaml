@@ -3,7 +3,7 @@
 # The image is built on the server from the source copied to
 # /mnt/user/appdata/daybook/src; login data lives in /mnt/user/appdata/daybook/data
 # (Appdata Backup covers it). Reached on the LAN at http://192.168.1.22:8797 and,
-# once the Cloudflare tunnel has a public hostname for it, at https://cal.ncbudd.org.
+# once the Cloudflare tunnel has a public hostname for it, at https://calendar.ncbudd.org.
 #
 # First run, in the container's console (Docker tab -> daybook -> Console):
 #   node server/daybook/cli.mjs setup
@@ -21,7 +21,7 @@ services:
     environment:
       TZ: America/New_York
       # The public address; the proxy answers for its host name, IP addresses and local names.
-      VITE_APP_URL: https://cal.ncbudd.org
+      VITE_APP_URL: https://calendar.ncbudd.org
       # Fastmail only. Feeds from other hosts would go in DAYBOOK_FEED_HOSTS (no credentials).
       CALENDAR_PROXY_ALLOW: caldav.fastmail.com
       # cloudflared sits in front for the public hostname; it adds the visitor's address.
