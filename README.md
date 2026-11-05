@@ -126,7 +126,8 @@ To deploy the current commit:
 
 ```sh
 git archive HEAD -o daybook.tar
-# copy into the share and unpack (\\192.168.1.22\appdata\daybook\src), then on Tower:
+# Replace \\192.168.1.22\appdata\daybook\src with a fresh unpack of daybook.tar (unpacking over the old
+# copy keeps files deleted since, which can break the build). Then on Tower:
 cd /boot/config/plugins/compose.manager/projects/daybook
 docker compose -p daybook -f compose.yaml -f compose.override.yaml up -d --build
 ```
