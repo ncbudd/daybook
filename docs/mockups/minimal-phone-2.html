@@ -1,0 +1,588 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Daybook on Minimal Phone 2</title>
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700&family=Source+Serif+4:opsz,wght@8..60,500;8..60,600&display=swap" rel="stylesheet">
+<style>
+/* Daybook's own themes: Hearth (light) and Lamplight (dark). Layout: one live phone beside notes, then a strip of annotated screens, then the key map. */
+:root {
+  --frame: #efe6d6;
+  --bg: #fffbf4;
+  --bg-weak: #f5eee2;
+  --ink: #2a231e;
+  --ink-weak: #5e5247;
+  --line: #e6dbca;
+  --accent: #9c4219;
+  --accent-ink: #ffffff;
+  --accent-weak: rgba(156, 66, 25, 0.12);
+  --now: #c0451d;
+  --device: #1d1b19;
+  --device-edge: #3a3632;
+  --key: #2c2926;
+  --key-ink: #e9e3da;
+  --page: #f3ece1;
+  --display: 'Source Serif 4', Georgia, 'Times New Roman', serif;
+  --body: 'Inter', system-ui, -apple-system, 'Segoe UI', Roboto, sans-serif;
+  color-scheme: light;
+}
+@media (prefers-color-scheme: dark) {
+  :root:not([data-theme="light"]) {
+    --frame: #171310; --bg: #201b17; --bg-weak: #1a1612; --ink: #efe6d8; --ink-weak: #b9ab99; --line: #332b24;
+    --accent: #e5ab4f; --accent-ink: #1c1612; --accent-weak: rgba(229, 171, 79, 0.16); --now: #f2907f; --page: #14110e;
+    color-scheme: dark;
+  }
+}
+:root[data-theme="dark"] {
+  --frame: #171310; --bg: #201b17; --bg-weak: #1a1612; --ink: #efe6d8; --ink-weak: #b9ab99; --line: #332b24;
+  --accent: #e5ab4f; --accent-ink: #1c1612; --accent-weak: rgba(229, 171, 79, 0.16); --now: #f2907f; --page: #14110e;
+  color-scheme: dark;
+}
+* { box-sizing: border-box; }
+html, body { margin: 0; }
+body { background: var(--page); color: var(--ink); font-family: var(--body); font-size: 15px; line-height: 1.5; }
+h1, h2, h3 { font-family: var(--display); font-weight: 600; text-wrap: balance; margin: 0; }
+main { max-width: 1180px; margin: 0 auto; padding: 32px 20px 64px; display: flex; flex-direction: column; gap: 48px; }
+header.intro { display: flex; flex-direction: column; gap: 8px; max-width: 70ch; }
+header.intro h1 { font-size: 2rem; }
+.lede { color: var(--ink-weak); margin: 0; }
+.specs { display: flex; flex-wrap: wrap; gap: 8px; margin-top: 4px; }
+.chip { font-size: 12px; padding: 3px 10px; border-radius: 999px; background: var(--bg-weak); border: 1px solid var(--line); color: var(--ink-weak); }
+
+.live { display: grid; grid-template-columns: auto minmax(0, 1fr); gap: 40px; align-items: start; }
+@media (max-width: 860px) { .live { grid-template-columns: 1fr; justify-items: center; } }
+.notes { display: flex; flex-direction: column; gap: 18px; max-width: 62ch; }
+.notes h2 { font-size: 1.35rem; }
+.notes p { margin: 0; color: var(--ink-weak); }
+.try { display: grid; grid-template-columns: auto 1fr; gap: 6px 14px; font-size: 14px; }
+.try dt { white-space: nowrap; }
+.try dd { margin: 0; color: var(--ink-weak); }
+kbd { font-family: var(--body); font-size: 12px; font-weight: 600; padding: 1px 6px; border-radius: 5px; border: 1px solid var(--line); border-bottom-width: 2px; background: var(--bg); color: var(--ink); }
+.log { font-size: 13px; color: var(--ink-weak); min-height: 1.5em; }
+.log b { color: var(--accent); }
+
+/* ---- The device: 72 mm wide, the screen on top, the keyboard below ---- */
+.device { width: 392px; background: var(--device); border-radius: 34px; padding: 14px 14px 18px; box-shadow: 0 18px 40px rgba(0,0,0,.28), inset 0 0 0 2px var(--device-edge); display: flex; flex-direction: column; gap: 12px; user-select: none; }
+.device.small { transform: scale(.78); transform-origin: top left; margin-bottom: calc(-0.22 * 640px); margin-right: calc(-0.22 * 392px); }
+.device:focus-visible { outline: 3px solid var(--accent); outline-offset: 4px; }
+.screen { width: 364px; height: 413px; border-radius: 18px; overflow: hidden; background: var(--frame); color: var(--ink); position: relative; display: flex; flex-direction: column; font-size: 12px; }
+.status { height: 18px; display: flex; justify-content: space-between; padding: 0 12px; font-size: 10px; font-weight: 600; align-items: center; color: var(--ink-weak); }
+.bar { height: 34px; display: flex; align-items: center; gap: 8px; padding: 0 10px; }
+.bar .title { font-family: var(--display); font-size: 17px; font-weight: 600; }
+.bar .range { color: var(--ink-weak); font-size: 11px; }
+.bar .spacer { flex: 1; }
+.bar .sync { width: 7px; height: 7px; border-radius: 50%; background: #3b8a5a; }
+.content { flex: 1; min-height: 0; background: var(--bg); position: relative; display: flex; flex-direction: column; }
+.hints { height: 22px; display: flex; gap: 10px; align-items: center; justify-content: center; font-size: 10px; color: var(--ink-weak); background: var(--frame); border-top: 1px solid var(--line); }
+.hints b { color: var(--ink); font-weight: 600; }
+
+/* Week and day */
+.days { display: grid; grid-template-columns: 30px repeat(var(--n), 1fr); border-bottom: 1px solid var(--line); }
+.days div { text-align: center; padding: 3px 0 2px; font-size: 9px; color: var(--ink-weak); text-transform: uppercase; letter-spacing: .03em; }
+.days div span { display: block; font-family: var(--display); font-size: 15px; color: var(--ink); text-transform: none; letter-spacing: 0; line-height: 1.2; }
+.days div.today span { background: var(--accent); color: var(--accent-ink); border-radius: 50%; width: 22px; height: 22px; line-height: 22px; margin: 0 auto; }
+.days div.sel { background: var(--accent-weak); }
+.allday { display: grid; grid-template-columns: 30px repeat(var(--n), 1fr); border-bottom: 1px solid var(--line); min-height: 20px; position: relative; padding: 2px 0; gap: 2px 0; }
+.allday .lbl { font-size: 8px; color: var(--ink-weak); padding: 3px 2px 0; grid-row: 1 / span 3; }
+.bar-ev { font-size: 9px; font-weight: 600; color: #fff; border-radius: 4px; padding: 1px 4px; margin: 0 1px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; height: 15px; line-height: 13px; }
+.task-chip { font-size: 9px; border: 1px solid var(--line); border-radius: 4px; padding: 0 3px; margin: 0 1px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; background: var(--bg); height: 15px; line-height: 13px; display: flex; gap: 3px; align-items: center; }
+.task-chip i { width: 7px; height: 7px; border-radius: 50%; border: 1.5px solid currentColor; flex: none; }
+.task-chip.done { text-decoration: line-through; color: var(--ink-weak); }
+.task-chip.done i { background: currentColor; }
+.grid-wrap { flex: 1; min-height: 0; overflow: hidden; position: relative; }
+.grid { position: absolute; left: 0; right: 0; top: 0; display: grid; grid-template-columns: 30px repeat(var(--n), 1fr); transition: transform .18s ease-out; }
+.hours div { height: var(--hh); font-size: 8px; color: var(--ink-weak); text-align: right; padding-right: 3px; transform: translateY(-5px); }
+.col { position: relative; border-left: 1px solid var(--line); background-image: repeating-linear-gradient(to bottom, transparent 0, transparent calc(var(--hh) - 1px), var(--line) calc(var(--hh) - 1px), var(--line) var(--hh)); }
+.col .progress { position: absolute; inset: 0 0 auto 0; background: var(--accent-weak); }
+.col .nowline { position: absolute; left: -3px; right: 0; height: 2px; background: var(--now); }
+.col .nowline::before { content: ''; position: absolute; left: -2px; top: -3px; width: 8px; height: 8px; border-radius: 50%; background: var(--now); }
+.ev { position: absolute; left: 2px; right: 2px; border-radius: 5px; color: #fff; padding: 2px 4px; font-size: 9px; line-height: 1.2; overflow: hidden; }
+.ev b { display: block; font-weight: 600; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.ev.focus { outline: 2px solid var(--ink); outline-offset: 1px; z-index: 2; }
+.daylist .ev { position: relative; left: 0; right: 0; }
+
+/* Month */
+.month { display: grid; grid-template-columns: repeat(7, 1fr); }
+.month .dow { text-align: center; font-size: 9px; color: var(--ink-weak); padding: 3px 0; border-bottom: 1px solid var(--line); }
+.month .cell { height: 34px; border-bottom: 1px solid var(--line); border-left: 1px solid var(--line); text-align: center; padding-top: 2px; font-size: 11px; position: relative; }
+.month .cell:nth-child(7n+1) { border-left: 0; }
+.month .cell.out { color: var(--ink-weak); opacity: .55; }
+.month .cell.today .n { background: var(--accent); color: var(--accent-ink); border-radius: 50%; display: inline-block; width: 18px; height: 18px; line-height: 18px; }
+.month .cell.sel { box-shadow: inset 0 0 0 2px var(--ink); }
+.dots { display: flex; gap: 2px; justify-content: center; margin-top: 2px; }
+.dots i { width: 5px; height: 5px; border-radius: 50%; }
+.dayitems { padding: 6px 10px; display: flex; flex-direction: column; gap: 4px; overflow: hidden; }
+.dayitems h4 { margin: 0; font-family: var(--display); font-size: 13px; font-weight: 600; }
+.row { display: flex; gap: 8px; align-items: baseline; font-size: 11px; }
+.row .t { width: 60px; color: var(--ink-weak); flex: none; font-variant-numeric: tabular-nums; }
+.row .sw { width: 6px; height: 6px; border-radius: 50%; flex: none; transform: translateY(-1px); }
+.row.focus { background: var(--accent-weak); border-radius: 4px; outline: 1px solid var(--accent); }
+
+/* Agenda and tasks */
+.list { padding: 4px 10px; overflow: hidden; display: flex; flex-direction: column; gap: 2px; }
+.list h4 { margin: 6px 0 2px; font-family: var(--display); font-size: 13px; font-weight: 600; }
+.list .row { padding: 3px 4px; }
+.taskrow { display: flex; gap: 8px; align-items: center; padding: 4px; font-size: 12px; border-radius: 4px; }
+.taskrow i { width: 13px; height: 13px; border-radius: 50%; border: 2px solid var(--accent); flex: none; }
+.taskrow.done span { text-decoration: line-through; color: var(--ink-weak); }
+.taskrow.done i { background: var(--accent); }
+.taskrow.focus { background: var(--accent-weak); outline: 1px solid var(--accent); }
+.taskrow small { margin-left: auto; color: var(--ink-weak); font-size: 10px; }
+.taskrow small.over { color: var(--now); font-weight: 600; }
+
+/* Overlays on the screen */
+.sheet { position: absolute; left: 8px; right: 8px; bottom: 8px; background: var(--bg); border: 1px solid var(--line); border-radius: 12px; box-shadow: 0 8px 24px rgba(0,0,0,.18); padding: 10px; display: flex; flex-direction: column; gap: 6px; font-size: 12px; z-index: 5; }
+.sheet h5 { margin: 0; font-size: 11px; color: var(--ink-weak); font-weight: 600; text-transform: uppercase; letter-spacing: .05em; }
+.cmd { display: flex; align-items: center; gap: 6px; border: 2px solid var(--accent); border-radius: 8px; padding: 6px 8px; font-size: 13px; }
+.cmd .caret { width: 1.5px; height: 15px; background: var(--ink); animation: blink 1s steps(1) infinite; }
+@keyframes blink { 50% { opacity: 0; } }
+.parsed { display: flex; flex-wrap: wrap; gap: 4px; }
+.parsed span { font-size: 10px; padding: 2px 7px; border-radius: 999px; background: var(--bg-weak); border: 1px solid var(--line); }
+.choices { display: grid; grid-template-columns: 1fr 1fr; gap: 4px; }
+.choices div { border: 1px solid var(--line); border-radius: 8px; padding: 4px 6px; font-size: 11px; }
+.choices kbd { font-size: 10px; margin-right: 4px; }
+.keys-sheet { position: absolute; inset: 8px; background: var(--bg); border-radius: 12px; border: 1px solid var(--line); padding: 10px 12px; z-index: 6; display: grid; grid-template-columns: 1fr 1fr; gap: 3px 12px; align-content: start; font-size: 10.5px; }
+.keys-sheet h5 { grid-column: 1 / -1; margin: 2px 0 4px; font-family: var(--display); font-size: 14px; }
+.keys-sheet div { display: flex; justify-content: space-between; gap: 6px; align-items: center; }
+.toast { position: absolute; left: 50%; bottom: 30px; transform: translateX(-50%); background: var(--ink); color: var(--bg); font-size: 11px; padding: 4px 10px; border-radius: 999px; opacity: 0; transition: opacity .2s; pointer-events: none; z-index: 9; white-space: nowrap; }
+.toast.on { opacity: 1; }
+
+/* The keyboard: a touch surface as well as keys */
+.kbd { position: relative; display: flex; flex-direction: column; gap: 6px; padding: 10px 4px 2px; border-radius: 14px; touch-action: none; cursor: grab; }
+.kbd .krow { display: flex; gap: 5px; justify-content: center; }
+.kbd button { font: 600 12px var(--body); color: var(--key-ink); background: var(--key); border: 0; border-radius: 6px; height: 36px; flex: 0 0 31px; box-shadow: inset 0 -2px 0 rgba(0,0,0,.45), 0 0 0 1px rgba(255,255,255,.04); cursor: pointer; padding: 0; position: relative; }
+.kbd button.wide { flex-basis: 46px; font-size: 10px; }
+.kbd button.space { flex-basis: 150px; }
+.kbd button.hot::after { content: ''; position: absolute; left: 50%; bottom: 4px; width: 10px; height: 2px; margin-left: -5px; border-radius: 2px; background: #e5ab4f; opacity: .9; }
+.kbd button:active, .kbd button.press { background: #4a4540; }
+.kbd button:focus-visible { outline: 2px solid #e5ab4f; }
+.trail { position: absolute; inset: 0; pointer-events: none; }
+.surface-note { text-align: center; font-size: 10px; color: #8d857b; margin-top: 2px; }
+
+/* Gallery */
+.gallery h2, .keymap h2, .launcher h2, .open h2 { font-size: 1.35rem; margin-bottom: 14px; }
+.shots { display: grid; grid-template-columns: repeat(auto-fill, minmax(320px, 1fr)); gap: 28px 24px; }
+figure { margin: 0; display: flex; flex-direction: column; gap: 8px; }
+figcaption { font-size: 13px; color: var(--ink-weak); max-width: 40ch; }
+figcaption b { color: var(--ink); display: block; font-size: 14px; }
+
+table { border-collapse: collapse; width: 100%; font-size: 14px; }
+th, td { text-align: left; padding: 7px 10px; border-bottom: 1px solid var(--line); vertical-align: top; }
+th { font-size: 12px; text-transform: uppercase; letter-spacing: .05em; color: var(--ink-weak); font-weight: 600; }
+td:first-child { white-space: nowrap; }
+.tablewrap { overflow-x: auto; background: var(--bg); border: 1px solid var(--line); border-radius: 12px; }
+.cols { display: grid; grid-template-columns: repeat(auto-fit, minmax(280px, 1fr)); gap: 20px; }
+.card { background: var(--bg); border: 1px solid var(--line); border-radius: 12px; padding: 16px 18px; display: flex; flex-direction: column; gap: 8px; }
+.card h3 { font-size: 1.05rem; }
+.card p, .card li { margin: 0; color: var(--ink-weak); font-size: 14px; }
+.card ul { margin: 0; padding-left: 18px; display: flex; flex-direction: column; gap: 4px; }
+.cmdbar { font-family: ui-monospace, 'SF Mono', Consolas, monospace; font-size: 13px; background: #111; color: #e9e3da; border-radius: 10px; padding: 10px 12px; display: flex; flex-direction: column; gap: 4px; }
+.cmdbar .p { color: #e5ab4f; }
+.cmdbar .r { color: #9c958c; padding-left: 14px; }
+@media (prefers-reduced-motion: reduce) { .grid, .toast { transition: none; } .cmd .caret { animation: none; } }
+</style>
+</head>
+<body>
+<main>
+  <header class="intro">
+    <h1>Daybook on the Minimal Phone 2</h1>
+    <p class="lede">Mockups of a compact Daybook for a near-square 3.92-inch screen above a physical keyboard. The keyboard drives the app: letters switch views and act on what is selected, and swiping across the keys pages and scrolls. Events here are examples.</p>
+    <div class="specs">
+      <span class="chip">3.92″ AMOLED, 1080 × 1240, 90 Hz</span>
+      <span class="chip">About 360 × 413 points</span>
+      <span class="chip">Backlit QWERTY with a touch surface</span>
+      <span class="chip">Minimal OS on Android</span>
+      <span class="chip">Not built yet</span>
+    </div>
+  </header>
+
+  <section class="live" aria-label="Live mockup">
+    <div id="live"></div>
+    <div class="notes">
+      <h2>Try it</h2>
+      <p>Click the phone, then use your own keyboard, or tap the drawn keys. Drag sideways across the drawn keyboard to page, and up or down to scroll the hours.</p>
+      <dl class="try">
+        <dt><kbd>W</kbd> <kbd>D</kbd> <kbd>M</kbd> <kbd>A</kbd></dt><dd>Week, day, month, agenda</dd>
+        <dt><kbd>←</kbd> <kbd>→</kbd> or swipe the keys</dt><dd>Previous and next week, day or month</dd>
+        <dt><kbd>J</kbd> <kbd>K</kbd> or <kbd>↑</kbd> <kbd>↓</kbd></dt><dd>Move between events (the outlined one is selected)</dd>
+        <dt><kbd>T</kbd></dt><dd>Back to today</dd>
+        <dt><kbd>N</kbd> or start typing</dt><dd>Quick add: type a sentence, <kbd>Enter</kbd> saves</dd>
+        <dt><kbd>G</kbd></dt><dd>Tasks; <kbd>Space</kbd> completes, <kbd>S</kbd> snoozes</dd>
+        <dt><kbd>?</kbd> or hold <kbd>Sym</kbd></dt><dd>All shortcuts</dd>
+        <dt><kbd>Esc</kbd> / <kbd>⌫</kbd></dt><dd>Close what is open</dd>
+      </dl>
+      <p class="log" id="log" aria-live="polite">Nothing pressed yet.</p>
+      <p>Compared with Daybook today, this layout drops the bottom tab bar and the round + button, since letters and <kbd>N</kbd> do their jobs. The header is one slim line, and hour rows are shorter so about eight hours fit. A one-line hint bar at the bottom shows the keys for the screen you are on.</p>
+    </div>
+  </section>
+
+  <section class="gallery">
+    <h2>Screens</h2>
+    <div class="shots" id="shots"></div>
+  </section>
+
+  <section class="keymap">
+    <h2>Keys and keyboard gestures</h2>
+    <div class="tablewrap">
+      <table>
+        <thead><tr><th>Input</th><th>Anywhere</th><th>With something selected</th></tr></thead>
+        <tbody>
+          <tr><td>Swipe left / right on the keys</td><td>Next / previous period, with the same glide as a screen swipe</td><td>Moves the selected event to the next / previous day (hold <kbd>⇧</kbd>)</td></tr>
+          <tr><td>Swipe up / down on the keys</td><td>Scroll the hours, the month or the list</td><td>Moves the selected event 15 minutes earlier / later (hold <kbd>⇧</kbd>)</td></tr>
+          <tr><td>Double-tap the keys</td><td>Today</td><td>Opens it</td></tr>
+          <tr><td><kbd>W</kbd> <kbd>D</kbd> <kbd>M</kbd> <kbd>A</kbd> <kbd>Y</kbd></td><td>Week, day, month, agenda, year</td><td></td></tr>
+          <tr><td><kbd>←</kbd> <kbd>→</kbd> / <kbd>H</kbd> <kbd>L</kbd></td><td>Previous / next period</td><td>In month view: the day before / after</td></tr>
+          <tr><td><kbd>J</kbd> <kbd>K</kbd> / <kbd>↓</kbd> <kbd>↑</kbd></td><td>Select the next / previous event</td><td></td></tr>
+          <tr><td><kbd>Enter</kbd></td><td>Opens the selected day (month)</td><td>Opens the event or task</td></tr>
+          <tr><td><kbd>E</kbd> / <kbd>⌫</kbd></td><td></td><td>Edit / delete (with Undo)</td></tr>
+          <tr><td><kbd>N</kbd>, or any other letter</td><td>Quick add with the typed sentence ("Dentist fri 11am at Pinewood")</td><td></td></tr>
+          <tr><td><kbd>⇧</kbd> <kbd>N</kbd></td><td>New task</td><td></td></tr>
+          <tr><td><kbd>G</kbd></td><td>Tasks</td><td><kbd>Space</kbd> completes, <kbd>S</kbd> then <kbd>1</kbd>–<kbd>4</kbd> snoozes</td></tr>
+          <tr><td><kbd>/</kbd></td><td>Search</td><td></td></tr>
+          <tr><td><kbd>T</kbd></td><td>Today</td><td></td></tr>
+          <tr><td><kbd>?</kbd> or hold <kbd>Sym</kbd></td><td>Shortcut sheet while held</td><td></td></tr>
+        </tbody>
+      </table>
+    </div>
+  </section>
+
+  <section class="launcher cols" aria-label="Launcher">
+    <div class="card">
+      <h3>From Minimal OS's command bar</h3>
+      <p>Minimal OS replaces the app grid with a bar you type into. Daybook would publish Android app shortcuts and accept a few typed actions, so it is reachable without opening it first:</p>
+      <div class="cmdbar" aria-label="Command bar example">
+        <span><span class="p">›</span> day</span>
+        <span class="r">Daybook · Today</span>
+        <span class="r">Daybook · New event</span>
+        <span class="r">Daybook · Tasks</span>
+        <span><span class="p">›</span> day dentist fri 11am</span>
+        <span class="r">Daybook · Add "Dentist" Fri Nov 13, 11:00 AM</span>
+      </div>
+    </div>
+    <div class="card">
+      <h3>Glances without opening the app</h3>
+      <ul>
+        <li>The agenda widget, if Minimal OS shows widgets; it already fits a short screen.</li>
+        <li>The 7:00 morning summary notification, the same as on the Pixel.</li>
+        <li>Reminders with Snooze and Dismiss as notification buttons, reachable by keyboard.</li>
+      </ul>
+    </div>
+    <div class="card">
+      <h3>Still to learn once units ship</h3>
+      <ul>
+        <li>Whether the keyboard's touch surface reaches apps as scroll and arrow events (as on a BlackBerry KEY2) or only moves the system cursor.</li>
+        <li>Which keys Minimal OS keeps for itself, such as Sym or a dedicated launcher key.</li>
+        <li>Whether Google Play ships. Daybook does not need it; Google Contacts would.</li>
+        <li>The real screen density, which sets how many hours fit.</li>
+      </ul>
+    </div>
+  </section>
+</main>
+
+<script>
+(() => {
+  // ---------------------------------------------------------------- data (examples)
+  const C = { personal: '#b5532a', family: '#2f8c86', work: '#6c5bb5', holiday: '#c0392b', gcnb: '#3f78c4' };
+  const D = (d, h = 0, m = 0) => new Date(2026, 10, d, h, m);
+  const events = [
+    { t: 'Election Day', s: D(3), e: D(4), all: true, c: C.holiday },
+    { t: 'Dentist', s: D(3, 11), e: D(3, 12), c: C.personal, where: 'Pinewood Dentistry' },
+    { t: 'Standup', s: D(4, 9), e: D(4, 9, 30), c: C.work },
+    { t: 'Coffee with Ben', s: D(5, 9), e: D(5, 9, 45), c: C.personal, where: 'Oxford Exchange' },
+    { t: 'Design review', s: D(5, 13), e: D(5, 14, 30), c: C.work },
+    { t: 'Gym', s: D(5, 18), e: D(5, 19), c: C.personal },
+    { t: 'Pet sitting', s: D(6), e: D(9), all: true, c: C.gcnb },
+    { t: 'Farmers market', s: D(7, 9), e: D(7, 11), c: C.family },
+    { t: 'Dinner at Bern’s', s: D(7, 19), e: D(7, 21), c: C.family },
+    { t: 'Standup', s: D(6, 9), e: D(6, 9, 30), c: C.work },
+    { t: 'Plan the week', s: D(2, 8), e: D(2, 8, 30), c: C.personal },
+    { t: 'Veterans Day', s: D(11), e: D(12), all: true, c: C.holiday },
+    { t: 'Standup', s: D(9, 9), e: D(9, 9, 30), c: C.work },
+    { t: 'Haircut', s: D(10, 17), e: D(10, 17, 45), c: C.personal },
+    { t: 'Massage', s: D(14, 12), e: D(14, 15), c: C.gcnb },
+    { t: 'Book club', s: D(12, 19), e: D(12, 20, 30), c: C.family },
+    { t: 'Thanksgiving', s: D(26), e: D(27), all: true, c: C.holiday },
+    { t: 'Flight to TPA', s: D(20, 7), e: D(20, 9, 30), c: C.personal },
+  ];
+  const tasksInit = [
+    { t: 'Pay rent', due: D(3), done: false },
+    { t: 'Weight', due: D(5), done: false, repeat: true },
+    { t: 'Book flights', due: D(6), done: false },
+    { t: 'Call vet about Zeus', due: D(9), done: false },
+    { t: 'Return library books', due: D(4), done: true },
+  ];
+  const TODAY = D(5);
+  const NOW_MIN = 14 * 60 + 10;
+  const sameDay = (a, b) => a.getFullYear() === b.getFullYear() && a.getMonth() === b.getMonth() && a.getDate() === b.getDate();
+  const addDays = (d, n) => new Date(d.getFullYear(), d.getMonth(), d.getDate() + n);
+  const weekStart = (d) => addDays(d, -d.getDay());
+  const fmtT = (d) => { const h = d.getHours(), m = d.getMinutes(); return `${(h % 12) || 12}${m ? ':' + String(m).padStart(2, '0') : ''} ${h < 12 ? 'AM' : 'PM'}`; };
+  const DOW = ['Sun', 'Mon', 'Tue', 'Wed', 'Thu', 'Fri', 'Sat'];
+  const MON = ['January', 'February', 'March', 'April', 'May', 'June', 'July', 'August', 'September', 'October', 'November', 'December'];
+  const esc = (s) => String(s).replace(/[&<>"]/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' }[c]));
+  const timedOn = (day) => events.filter((e) => !e.all && sameDay(e.s, day)).sort((a, b) => a.s - b.s);
+  const allOn = (day) => events.filter((e) => e.all && e.s <= day && e.e > day);
+
+  // ---------------------------------------------------------------- one phone
+  function Phone(host, init, opts = {}) {
+    const st = Object.assign({ view: 'week', date: TODAY, focus: 0, scroll: 0, overlay: null, typed: '', tasks: tasksInit.map((x) => ({ ...x })), taskFocus: 1, snooze: false }, init);
+    const el = document.createElement('div');
+    el.className = 'device' + (opts.small ? ' small' : '');
+    if (opts.live) { el.tabIndex = 0; el.setAttribute('role', 'application'); el.setAttribute('aria-label', 'Daybook mockup on Minimal Phone 2: click, then use the keyboard'); }
+    el.innerHTML = `<div class="screen"><div class="status"><span>2:10</span><span>5G ▮▮▮ 82%</span></div><div class="bar"></div><div class="content"></div><div class="hints"></div><div class="toast"></div></div>${keyboardHtml()}`;
+    host.appendChild(el);
+    const $ = (s) => el.querySelector(s);
+    const HH = 31; // px per hour: eight hours fit
+
+    function focusables() {
+      if (st.view === 'week') return weekStart(st.date) && events.filter((e) => !e.all && e.s >= weekStart(st.date) && e.s < addDays(weekStart(st.date), 7)).sort((a, b) => a.s - b.s);
+      if (st.view === 'day') return timedOn(st.date);
+      if (st.view === 'month') return [...allOn(st.date), ...timedOn(st.date)];
+      return [];
+    }
+    function render() {
+      const bar = $('.bar'), content = $('.content'), hints = $('.hints');
+      const ws = weekStart(st.date);
+      const titles = {
+        week: [MON[st.date.getMonth()], `${MON[ws.getMonth()].slice(0, 3)} ${ws.getDate()}–${addDays(ws, 6).getDate()}`],
+        day: [`${DOW[st.date.getDay()]} ${st.date.getDate()}`, MON[st.date.getMonth()]],
+        month: [MON[st.date.getMonth()], String(st.date.getFullYear())],
+        agenda: ['Agenda', 'Next 2 weeks'],
+        tasks: ['Tasks', `${st.tasks.filter((x) => !x.done).length} open`],
+      };
+      const [title, range] = titles[st.view];
+      bar.innerHTML = `<span class="title">${esc(title)}</span><span class="range">${esc(range)}</span><span class="spacer"></span><span class="sync" title="Synced"></span>`;
+      const list = focusables();
+      if (st.focus >= list.length) st.focus = Math.max(0, list.length - 1);
+      const sel = list[st.focus];
+      if (st.view === 'week' || st.view === 'day') content.innerHTML = gridHtml(st.view === 'week' ? Array.from({ length: 7 }, (_, i) => addDays(ws, i)) : [st.date], sel);
+      else if (st.view === 'month') content.innerHTML = monthHtml(sel);
+      else if (st.view === 'agenda') content.innerHTML = agendaHtml();
+      else content.innerHTML = tasksHtml();
+      const g = $('.grid');
+      if (g) g.style.transform = `translateY(${-st.scroll}px)`;
+      hints.innerHTML = {
+        week: '<span><b>← →</b> week</span><span><b>J K</b> select</span><span><b>N</b> add</span><span><b>?</b> keys</span>',
+        day: '<span><b>← →</b> day</span><span><b>J K</b> select</span><span><b>E</b> edit</span><span><b>?</b> keys</span>',
+        month: '<span><b>← →</b> day</span><span><b>↑ ↓</b> week</span><span><b>Enter</b> open</span><span><b>?</b> keys</span>',
+        agenda: '<span><b>J K</b> select</span><span><b>T</b> today</span><span><b>N</b> add</span><span><b>?</b> keys</span>',
+        tasks: '<span><b>Space</b> done</span><span><b>S</b> snooze</span><span><b>⇧N</b> new</span><span><b>Esc</b> back</span>',
+      }[st.view];
+      const old = el.querySelector('.sheet, .keys-sheet');
+      if (old) old.remove();
+      if (st.overlay === 'add') $('.screen').insertAdjacentHTML('beforeend', addHtml());
+      if (st.overlay === 'keys') $('.screen').insertAdjacentHTML('beforeend', keysHtml());
+      if (st.overlay === 'event' && sel) $('.screen').insertAdjacentHTML('beforeend', eventHtml(sel));
+      if (st.view === 'tasks' && st.snooze) $('.screen').insertAdjacentHTML('beforeend', snoozeHtml());
+    }
+    function gridHtml(days, sel) {
+      const n = days.length;
+      const head = days.map((d) => `<div class="${sameDay(d, TODAY) ? 'today' : ''}">${DOW[d.getDay()]}<span>${d.getDate()}</span></div>`).join('');
+      const alls = []; const seen = new Set();
+      days.forEach((d, i) => allOn(d).forEach((e) => { if (seen.has(e)) return; seen.add(e); const span = Math.min(n - i, Math.round((e.e - Math.max(e.s, d)) / 864e5)); alls.push(`<div class="bar-ev" style="grid-column:${i + 2} / span ${span};background:${e.c}">${esc(e.t)}</div>`); }));
+      const ts = [];
+      days.forEach((d, i) => st.tasks.filter((x) => sameDay(x.due, d)).forEach((x) => ts.push(`<div class="task-chip ${x.done ? 'done' : ''}" style="grid-column:${i + 2}"><i></i>${esc(x.t)}</div>`)));
+      const hours = Array.from({ length: 17 }, (_, h) => `<div>${h ? fmtT(new Date(2026, 0, 1, h + 6)).replace(':00', '') : ''}</div>`).join('');
+      const cols = days.map((d) => {
+        const evs = timedOn(d).map((e) => {
+          const top = ((e.s.getHours() - 6) * 60 + e.s.getMinutes()) * HH / 60;
+          const h = Math.max(14, (e.e - e.s) / 6e4 * HH / 60 - 2);
+          return `<div class="ev ${e === sel ? 'focus' : ''}" style="top:${top}px;height:${h}px;background:${e.c}"><b>${esc(e.t)}</b>${n === 1 ? `${fmtT(e.s)} – ${fmtT(e.e)}${e.where ? ' · ' + esc(e.where) : ''}` : ''}</div>`;
+        }).join('');
+        const now = sameDay(d, TODAY) ? `<div class="progress" style="height:${(NOW_MIN - 360) * HH / 60}px"></div><div class="nowline" style="top:${(NOW_MIN - 360) * HH / 60}px"></div>` : '';
+        return `<div class="col">${now}${evs}</div>`;
+      }).join('');
+      return `<div class="days" style="--n:${n}"><div></div>${head}</div>
+        <div class="allday" style="--n:${n}"><div class="lbl">All day</div>${alls.join('')}${ts.join('')}</div>
+        <div class="grid-wrap"><div class="grid" style="--n:${n};--hh:${HH}px"><div class="hours">${hours}</div>${cols}</div></div>`;
+    }
+    function monthHtml(sel) {
+      const first = new Date(st.date.getFullYear(), st.date.getMonth(), 1);
+      const start = weekStart(first);
+      let cells = DOW.map((d) => `<div class="dow">${d[0]}</div>`).join('');
+      for (let i = 0; i < 35; i++) {
+        const d = addDays(start, i);
+        const dots = [...allOn(d), ...timedOn(d)].slice(0, 4).map((e) => `<i style="background:${e.c}"></i>`).join('');
+        cells += `<div class="cell ${d.getMonth() !== st.date.getMonth() ? 'out' : ''} ${sameDay(d, TODAY) ? 'today' : ''} ${sameDay(d, st.date) ? 'sel' : ''}"><span class="n">${d.getDate()}</span><div class="dots">${dots}</div></div>`;
+      }
+      const items = [...allOn(st.date), ...timedOn(st.date)];
+      const rows = items.length ? items.map((e) => `<div class="row ${e === sel ? 'focus' : ''}"><span class="t">${e.all ? 'All day' : fmtT(e.s)}</span><span class="sw" style="background:${e.c}"></span><span>${esc(e.t)}</span></div>`).join('') : '<div class="row"><span class="t"></span><span>Nothing planned</span></div>';
+      return `<div class="month">${cells}</div><div class="dayitems"><h4>${DOW[st.date.getDay()]}, ${MON[st.date.getMonth()].slice(0, 3)} ${st.date.getDate()}</h4>${rows}</div>`;
+    }
+    function agendaHtml() {
+      let out = '';
+      for (let i = 0; i < 6; i++) {
+        const d = addDays(TODAY, i);
+        const items = [...allOn(d), ...timedOn(d)];
+        if (!items.length) continue;
+        out += `<h4>${i === 0 ? 'Today' : i === 1 ? 'Tomorrow' : DOW[d.getDay()] + ', Nov ' + d.getDate()}</h4>` + items.map((e) => `<div class="row"><span class="t">${e.all ? 'All day' : fmtT(e.s)}</span><span class="sw" style="background:${e.c}"></span><span>${esc(e.t)}</span></div>`).join('');
+      }
+      return `<div class="list">${out}</div>`;
+    }
+    function tasksHtml() {
+      const rows = st.tasks.map((x, i) => {
+        const over = !x.done && x.due < TODAY;
+        const when = sameDay(x.due, TODAY) ? 'Today' : over ? 'Overdue' : `${DOW[x.due.getDay()]} ${x.due.getDate()}`;
+        return `<div class="taskrow ${x.done ? 'done' : ''} ${i === st.taskFocus ? 'focus' : ''}"><i></i><span>${esc(x.t)}${x.repeat ? ' ↻' : ''}</span><small class="${over ? 'over' : ''}">${when}</small></div>`;
+      }).join('');
+      return `<div class="list">${rows}</div>`;
+    }
+    function addHtml() {
+      const text = st.typed || 'Dentist fri 11am at Pinewood';
+      return `<div class="sheet"><h5>Quick add</h5><div class="cmd"><span>${esc(text)}</span><span class="caret"></span></div>
+        <div class="parsed"><span>“Dentist”</span><span>Fri Nov 6</span><span>11:00 – 12:00 PM</span><span>📍 Pinewood</span><span>Personal ▾ <kbd>Tab</kbd></span></div>
+        <div style="font-size:10px;color:var(--ink-weak)"><kbd>Enter</kbd> save · <kbd>Tab</kbd> calendar · <kbd>Esc</kbd> cancel</div></div>`;
+    }
+    function eventHtml(e) {
+      return `<div class="sheet"><h5>${e.all ? 'All day' : fmtT(e.s) + ' – ' + fmtT(e.e)}</h5><div style="font-family:var(--display);font-size:16px;font-weight:600">${esc(e.t)}</div>
+        ${e.where ? `<div style="color:var(--ink-weak)">📍 ${esc(e.where)}</div>` : ''}
+        <div style="font-size:10px;color:var(--ink-weak)"><kbd>E</kbd> edit · <kbd>⌫</kbd> delete · <kbd>⇧</kbd>+swipe move · <kbd>Esc</kbd> close</div></div>`;
+    }
+    function snoozeHtml() {
+      return `<div class="sheet"><h5>Snooze “${esc(st.tasks[st.taskFocus].t)}”</h5><div class="choices"><div><kbd>1</kbd>Later today · 5:30 PM</div><div><kbd>2</kbd>Tomorrow · Fri</div><div><kbd>3</kbd>This weekend · Sat</div><div><kbd>4</kbd>Next week · Mon</div></div></div>`;
+    }
+    function keysHtml() {
+      const k = [['W D M A', 'Views'], ['← →', 'Period'], ['J K', 'Select'], ['Enter', 'Open'], ['E', 'Edit'], ['⌫', 'Delete'], ['N', 'Quick add'], ['⇧ N', 'New task'], ['G', 'Tasks'], ['T', 'Today'], ['/', 'Search'], ['Swipe keys', 'Page · scroll']];
+      return `<div class="keys-sheet"><h5>Keys</h5>${k.map(([a, b]) => `<div><span>${b}</span><kbd>${a}</kbd></div>`).join('')}</div>`;
+    }
+    function toast(msg) {
+      const t = $('.toast'); t.textContent = msg; t.classList.add('on');
+      clearTimeout(t._h); t._h = setTimeout(() => t.classList.remove('on'), 1100);
+      if (opts.log) opts.log(msg);
+    }
+    function step(dir) {
+      const by = st.view === 'week' ? 7 : st.view === 'month' ? 0 : 1;
+      if (st.view === 'month') st.date = new Date(st.date.getFullYear(), st.date.getMonth() + dir, Math.min(st.date.getDate(), 28));
+      else st.date = addDays(st.date, by * dir);
+      st.focus = 0; render();
+      toast(`${dir > 0 ? 'Next' : 'Previous'} ${st.view === 'agenda' || st.view === 'tasks' ? 'page' : st.view}`);
+    }
+    function scroll(dy) {
+      if (st.view !== 'week' && st.view !== 'day') return;
+      st.scroll = Math.max(0, Math.min(16 * HH - 220, st.scroll + dy)); render();
+    }
+    function key(k, shift) {
+      if (st.overlay === 'add') {
+        if (k === 'Escape') { st.overlay = null; st.typed = ''; render(); toast('Cancelled'); }
+        else if (k === 'Enter') { st.overlay = null; st.typed = ''; render(); toast('Added “Dentist” Fri 11 AM'); }
+        else if (k === 'Backspace') { st.typed = st.typed.slice(0, -1); render(); }
+        else if (k.length === 1) { st.typed += k; render(); }
+        return;
+      }
+      if (st.overlay) { if (['Escape', 'Backspace', 'Enter', '?'].includes(k)) { st.overlay = null; render(); } return; }
+      if (st.snooze) {
+        if ('1234'.includes(k)) { const label = ['later today', 'tomorrow', 'Saturday', 'next Monday'][+k - 1]; st.snooze = false; render(); toast(`Snoozed to ${label}`); }
+        else if (k === 'Escape') { st.snooze = false; render(); }
+        return;
+      }
+      const lower = k.toLowerCase();
+      const views = { w: 'week', d: 'day', m: 'month', a: 'agenda' };
+      if (st.view === 'tasks') {
+        if (k === 'ArrowDown' || lower === 'j') st.taskFocus = Math.min(st.tasks.length - 1, st.taskFocus + 1);
+        else if (k === 'ArrowUp' || lower === 'k') st.taskFocus = Math.max(0, st.taskFocus - 1);
+        else if (k === ' ') { const x = st.tasks[st.taskFocus]; x.done = !x.done; toast(x.done ? `Completed “${x.t}”` : `Reopened “${x.t}”`); }
+        else if (lower === 's') { st.snooze = true; }
+        else if (k === 'Escape' || lower === 'g') { st.view = 'week'; }
+        else if (views[lower]) st.view = views[lower];
+        render(); return;
+      }
+      if (views[lower] && !shift) { st.view = views[lower]; st.focus = 0; render(); toast(`${views[lower][0].toUpperCase() + views[lower].slice(1)} view`); return; }
+      if (k === 'ArrowRight' || lower === 'l') { if (st.view === 'month') { st.date = addDays(st.date, 1); st.focus = 0; render(); } else step(1); return; }
+      if (k === 'ArrowLeft' || lower === 'h') { if (st.view === 'month') { st.date = addDays(st.date, -1); st.focus = 0; render(); } else step(-1); return; }
+      if (st.view === 'month' && (k === 'ArrowDown' || k === 'ArrowUp')) { st.date = addDays(st.date, k === 'ArrowDown' ? 7 : -7); st.focus = 0; render(); return; }
+      if (k === 'ArrowDown' || lower === 'j') { st.focus++; render(); return; }
+      if (k === 'ArrowUp' || lower === 'k') { st.focus = Math.max(0, st.focus - 1); render(); return; }
+      if (lower === 't') { st.date = TODAY; st.focus = 0; render(); toast('Today'); return; }
+      if (k === 'Enter') { if (st.view === 'month') { st.view = 'day'; render(); toast('Opened the day'); } else { st.overlay = 'event'; render(); } return; }
+      if (lower === 'e') { toast('Edit opens the editor'); return; }
+      if (k === 'Backspace' || k === 'Delete') { toast('Deleted · Undo with U'); return; }
+      if (lower === 'g') { st.view = 'tasks'; render(); toast('Tasks'); return; }
+      if (k === '?') { st.overlay = 'keys'; render(); return; }
+      if (k === '/') { toast('Search opens'); return; }
+      if (lower === 'n' && shift) { st.view = 'tasks'; render(); toast('New task'); return; }
+      if (lower === 'n') { st.overlay = 'add'; st.typed = ''; render(); return; }
+      if (/^[a-z]$/i.test(k)) { st.overlay = 'add'; st.typed = k; render(); return; }
+    }
+
+    // ---- the keyboard: keys, and a touch surface for swipes
+    function keyboardHtml() {
+      const rows = [['Q', 'W', 'E', 'R', 'T', 'Y', 'U', 'I', 'O', 'P'], ['A', 'S', 'D', 'F', 'G', 'H', 'J', 'K', 'L'], ['⇧', 'Z', 'X', 'C', 'V', 'B', 'N', 'M', '⌫'], ['Sym', '←', 'space', '→', '↵']];
+      const hot = new Set(['W', 'D', 'M', 'A', 'T', 'N', 'G', 'J', 'K', 'E', 'H', 'L']);
+      return `<div class="kbd" aria-label="Keyboard: tap keys, or drag across to swipe">${rows.map((r) => `<div class="krow">${r.map((k) => `<button type="button" data-k="${k}" class="${k.length > 1 && k !== '←' && k !== '→' ? (k === 'space' ? 'space' : 'wide') : ''} ${hot.has(k) ? 'hot' : ''}">${k === 'space' ? '' : k}</button>`).join('')}</div>`).join('')}<svg class="trail"></svg><div class="surface-note">Swipe across the keys: ← → page · ↑ ↓ scroll</div></div>`;
+    }
+    const keyName = { '⇧': 'Shift', '⌫': 'Backspace', '↵': 'Enter', '←': 'ArrowLeft', '→': 'ArrowRight', 'space': ' ', 'Sym': '?' };
+    let shiftOn = false;
+    const kb = $('.kbd');
+    let drag = null;
+    kb.addEventListener('pointerdown', (e) => { drag = { x: e.clientX, y: e.clientY, moved: false, target: e.target.closest('button'), id: e.pointerId, last: e.clientY }; });
+    kb.addEventListener('pointermove', (e) => {
+      if (!drag || e.pointerId !== drag.id) return;
+      const dx = e.clientX - drag.x, dy = e.clientY - drag.y;
+      if (!drag.moved && Math.hypot(dx, dy) > 14) { drag.moved = true; kb.setPointerCapture(e.pointerId); }
+      if (drag.moved && Math.abs(dy) > Math.abs(dx)) { scroll(-(e.clientY - drag.last) * 1.4); }
+      drag.last = e.clientY;
+      if (drag.moved) { const r = kb.getBoundingClientRect(); $('.trail').innerHTML = `<line x1="${drag.x - r.left}" y1="${drag.y - r.top}" x2="${e.clientX - r.left}" y2="${e.clientY - r.top}" stroke="#e5ab4f" stroke-width="4" stroke-linecap="round" opacity=".7"/>`; }
+    });
+    const endDrag = (e) => {
+      if (!drag) return;
+      const dx = e.clientX - drag.x, dy = e.clientY - drag.y;
+      if (drag.moved) {
+        if (Math.abs(dx) > 50 && Math.abs(dx) > Math.abs(dy)) step(dx < 0 ? 1 : -1);
+        else if (Math.abs(dy) > 20) toast(dy < 0 ? 'Scrolled later' : 'Scrolled earlier');
+      } else if (drag.target) {
+        const k = drag.target.dataset.k;
+        if (k === '⇧') { shiftOn = !shiftOn; drag.target.classList.toggle('press', shiftOn); }
+        else { key(keyName[k] ?? k.toLowerCase(), shiftOn); if (shiftOn) { shiftOn = false; kb.querySelector('[data-k="⇧"]').classList.remove('press'); } }
+      }
+      $('.trail').innerHTML = ''; drag = null;
+    };
+    kb.addEventListener('pointerup', endDrag);
+    kb.addEventListener('pointercancel', () => { drag = null; $('.trail').innerHTML = ''; });
+    if (opts.live) {
+      el.addEventListener('keydown', (e) => {
+        if (e.ctrlKey || e.metaKey || e.altKey) return;
+        const k = e.key === 'Esc' ? 'Escape' : e.key;
+        if (['ArrowUp', 'ArrowDown', 'ArrowLeft', 'ArrowRight', ' ', 'Backspace', '/', '?', 'Enter', 'Escape'].includes(k) || k.length === 1) e.preventDefault();
+        if (k === 'Shift') return;
+        key(k, e.shiftKey && k.length === 1 && k !== '?');
+        const btn = kb.querySelector(`[data-k="${k.length === 1 ? k.toUpperCase() : ({ Backspace: '⌫', Enter: '↵', ArrowLeft: '←', ArrowRight: '→', ' ': 'space' })[k] || ''}"]`);
+        if (btn) { btn.classList.add('press'); setTimeout(() => btn.classList.remove('press'), 120); }
+      });
+      el.addEventListener('wheel', (e) => { if (st.view === 'week' || st.view === 'day') { e.preventDefault(); scroll(e.deltaY * 0.5); } }, { passive: false });
+    }
+    if (st.scroll) {} else st.scroll = 2 * HH; // open at 8 AM
+    render();
+    return { el, st, render };
+  }
+
+  // ---------------------------------------------------------------- the page
+  const log = document.getElementById('log');
+  const live = Phone(document.getElementById('live'), {}, { live: true, log: (m) => { log.innerHTML = `Last action: <b>${m}</b>`; } });
+  live.el.addEventListener('click', () => live.el.focus());
+
+  const shots = [
+    [{ view: 'week' }, 'Week', 'Slim header, no tab bar or + button: eight hours fit. Today is shaded up to the red line. The hint bar names the keys for this screen.'],
+    [{ view: 'day', focus: 1, scroll: 3 * 31 }, 'Day, an event selected', 'J and K move the outline from event to event. Enter opens it, E edits, Backspace deletes with Undo. Shift with a swipe on the keys moves it.'],
+    [{ view: 'month', date: D(3) }, 'Month', 'Coloured dots instead of "+3" counts, and the selected day’s events listed below. Arrows move the outlined day; Enter opens it.'],
+    [{ view: 'week', overlay: 'add', typed: 'Dentist fri 11am at Pinewood' }, 'Quick add by typing', 'Start typing anywhere and the sentence becomes an event as you go. Tab picks the calendar, Enter saves.'],
+    [{ view: 'tasks', taskFocus: 1, snooze: true }, 'Tasks and snooze', 'G opens tasks. Space completes the selected one; S then 1 to 4 snoozes it without leaving the keys.'],
+    [{ view: 'week', overlay: 'keys' }, 'The shortcut sheet', 'Press ? or hold Sym for every key, drawn on the screen itself so it is always the full list.'],
+  ];
+  const host = document.getElementById('shots');
+  for (const [init, title, text] of shots) {
+    const fig = document.createElement('figure');
+    host.appendChild(fig);
+    const box = document.createElement('div');
+    fig.appendChild(box);
+    Phone(box, init, { small: true });
+    const cap = document.createElement('figcaption');
+    cap.innerHTML = `<b>${title}</b>${text}`;
+    fig.appendChild(cap);
+  }
+})();
+</script>
+</body>
+</html>
