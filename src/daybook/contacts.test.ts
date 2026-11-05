@@ -125,3 +125,25 @@ describe('map links', () => {
     expect(mapLink(a, false, 'osm')).toMatch(/^https:\/\/www\.openstreetmap\.org\/search\?query=4414/);
   });
 });
+
+describe('calendar files and links opened with Daybook', () => {
+  it('turns webcal links into https feeds and refuses other schemes', async () => {
+    const { feedUrl } = await import('./incoming');
+    expect(feedUrl('webcal://example.com/team.ics')).toBe('https://example.com/team.ics');
+    expect(feedUrl('webcals://example.com/a.ics')).toBe('https://example.com/a.ics');
+    expect(feedUrl('https://example.com/a.ics')).toBe('https://example.com/a.ics');
+    expect(feedUrl('javascript:alert(1)')).toBeNull();
+    expect(feedUrl('file:///etc/passwd')).toBeNull();
+  });
+
+  it('opens the sheet for a calendar file and refuses anything else', async () => {
+    const { handleIncoming, useIncoming, takeSubscriptionUrl } = await import('./incoming');
+    handleIncoming({ kind: 'ics', text: 'not a calendar' });
+    expect(useIncoming.getState().ics).toBeNull();
+    handleIncoming({ kind: 'ics', text: 'BEGIN:VCALENDAR\r\nEND:VCALENDAR', name: 'invite.ics' });
+    expect(useIncoming.getState().ics?.name).toBe('invite.ics');
+    handleIncoming({ kind: 'webcal', url: 'webcal://example.com/x.ics' });
+    expect(takeSubscriptionUrl()).toBe('https://example.com/x.ics');
+    expect(takeSubscriptionUrl()).toBe('');
+  });
+});

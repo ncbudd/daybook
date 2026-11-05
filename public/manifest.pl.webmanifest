@@ -45,5 +45,23 @@
       "sizes": "any",
       "purpose": "any"
     }
+  ],
+  "protocol_handlers": [
+    {
+      "protocol": "webcal",
+      "url": "/?webcal=%s"
+    }
+  ],
+  "file_handlers": [
+    {
+      "action": "/",
+      "accept": {
+        "text/calendar": [
+          ".ics",
+          ".ical",
+          ".ifb"
+        ]
+      }
+    }
   ]
 }

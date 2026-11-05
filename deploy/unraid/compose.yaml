@@ -22,8 +22,11 @@ services:
       TZ: America/New_York
       # The public address; the proxy answers for its host name, IP addresses and local names.
       VITE_APP_URL: https://calendar.ncbudd.org
-      # Fastmail only. Feeds from other hosts would go in DAYBOOK_FEED_HOSTS (no credentials).
-      CALENDAR_PROXY_ALLOW: caldav.fastmail.com,carddav.fastmail.com
+      # The proxy may reach any public host (never private or LAN addresses), but Daybook lets
+      # only signed-in sessions through: Fastmail with the stored login, and calendar feeds
+      # (subscriptions, webcal links) from other hosts read only and without credentials.
+      CALENDAR_PROXY_OPEN: "true"
+      DAYBOOK_FEED_HOSTS: "*"
       # cloudflared sits in front for the public hostname; it adds the visitor's address.
       CALENDAR_TRUST_PROXY: "1"
       # HTTPS-only cookie through the tunnel, a plain one on http:// in the LAN.

@@ -377,7 +377,7 @@ sends, and adds the stored Fastmail login for the Fastmail CalDAV origin only. C
 | `DAYBOOK_FASTMAIL_APP_PASSWORD` | *(empty)*                     | Fastmail app password (calendars + contacts). One set in Settings takes priority                 |
 | `DAYBOOK_DAV_ORIGIN`            | `https://caldav.fastmail.com` | The calendar origin the stored password is sent to                                               |
 | `DAYBOOK_CARDDAV_ORIGIN`        | `https://carddav.fastmail.com` | The contacts origin the same password is sent to (suggestions for places and people). No other origin ever gets it |
-| `DAYBOOK_FEED_HOSTS`            | *(empty)*                     | Extra hosts calendar feeds may be fetched from, without credentials. Empty means Fastmail only   |
+| `DAYBOOK_FEED_HOSTS`            | *(empty)*                     | Extra hosts calendar feeds may be fetched from, without credentials. Empty means Fastmail only; `*` means any public host, read only (GET), which needs `CALENDAR_PROXY_OPEN=true` |
 | `DAYBOOK_ENCRYPTION_KEY`        | *(secret.key in the data folder)* | 32-byte key (64 hex or base64) that seals the app password saved from Settings               |
 | `DAYBOOK_PLACES_URL`            | `https://photon.komoot.io/api/` | Address search for the Where field, asked through this server (`off` switches it off)          |
 | `DAYBOOK_ADDRESS_URL`           | US Census `onelineaddress` geocoder | Exact US street addresses (house number and ZIP) when the search starts with a number (`off` switches it off) |

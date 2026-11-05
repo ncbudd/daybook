@@ -26,6 +26,8 @@ import { CalendarView } from '@/components/views/CalendarView';
 import { SyncActivity } from '@/components/views/SyncActivity';
 import { EventPopover } from '@/components/events/EventPopover';
 import { TaskCardHost } from '@/daybook/TaskCard';
+import { AddFromFileHost } from '@/daybook/AddFromFile';
+import { useIncomingLinks } from '@/daybook/useIncomingLinks';
 import { PullToRefresh } from '@/daybook/PullToRefresh';
 import { QuickCreate } from '@/components/events/QuickCreate';
 import { EventEditor } from '@/components/events/EventEditor';
@@ -134,6 +136,7 @@ function Root() {
   useKeyboardDetection();
   useBackButton();
   useDaybookStart();
+  useIncomingLinks();
   // When the start began, for the loading screen to tell a start that takes long.
   const [startedAt] = useState(() => Date.now());
   // Set when the start failed: the loading screen would otherwise stay for good.
@@ -234,6 +237,7 @@ function Shell() {
 
       <EventPopover />
       <TaskCardHost />
+      <AddFromFileHost />
       <QuickCreate />
       <EventEditor />
       <TaskEditor />

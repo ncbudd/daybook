@@ -152,11 +152,11 @@ async function signIn(trusted = true, ip?: string) {
   return (res.headers.get('set-cookie') ?? '').split(';')[0];
 }
 
-async function relay(target: string, init: { cookie?: string; authorization?: string } = {}) {
+async function relay(target: string, init: { cookie?: string; authorization?: string; method?: string } = {}) {
   const headers: Record<string, string> = { 'x-dav-target': target, depth: '0' };
   if (init.cookie) headers.cookie = init.cookie;
   if (init.authorization) headers.authorization = init.authorization;
-  const res = await fetch(`${base}/dav-proxy`, { method: 'PROPFIND', headers });
+  const res = await fetch(`${base}/dav-proxy`, { method: init.method ?? 'PROPFIND', headers });
   const text = await res.text();
   return { status: res.status, headers: res.headers, json: res.headers.get('content-type')?.includes('json') ? JSON.parse(text) : text };
 }
@@ -336,6 +336,23 @@ describe('the proxy guard', () => {
     const feed = await relay('https://calendar.example.org/holidays.ics', { cookie, authorization: 'Basic c29tZTpvbmU=' });
     expect(feed.status).toBe(207);
     expect(seen).toEqual([{ authorization: undefined, target: 'https://calendar.example.org/holidays.ics' }]);
+  });
+
+  it('with "*", reads feeds from any host, without credentials, and writes to none', async () => {
+    await start({ feedHosts: ['*'] });
+    const cookie = await signIn();
+    const feed = await relay('https://feeds.example.net/team.ics', { cookie, method: 'GET', authorization: 'Basic c29tZTpvbmU=' });
+    expect(feed.status).toBe(207);
+    expect(seen).toEqual([{ authorization: undefined, target: 'https://feeds.example.net/team.ics' }]);
+    for (const method of ['PROPFIND', 'PUT', 'DELETE', 'REPORT']) {
+      const res = await relay('https://feeds.example.net/team.ics', { cookie, method });
+      expect(res.status, method).toBe(403);
+      expect(res.json.code).toBe('daybook-method');
+    }
+    // Still signed-in only, and Fastmail's login only for Fastmail.
+    expect((await relay('https://feeds.example.net/team.ics', { method: 'GET' })).status).toBe(401);
+    expect((await relay('https://caldav.fastmail.com.evil.example/', { cookie, method: 'GET' })).status).toBe(207);
+    expect(seen.at(-1)?.authorization).toBeUndefined();
   });
 
   it('relays to Fastmail only when no feed hosts are set', async () => {

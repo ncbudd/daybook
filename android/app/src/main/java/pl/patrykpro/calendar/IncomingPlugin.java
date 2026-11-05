@@ -1,0 +1,109 @@
+package pl.patrykpro.calendar;
+
+import android.content.Intent;
+import android.database.Cursor;
+import android.net.Uri;
+import android.provider.OpenableColumns;
+
+import com.getcapacitor.JSObject;
+import com.getcapacitor.Plugin;
+import com.getcapacitor.PluginCall;
+import com.getcapacitor.PluginMethod;
+import com.getcapacitor.annotation.CapacitorPlugin;
+
+import java.io.ByteArrayOutputStream;
+import java.io.InputStream;
+import java.nio.charset.StandardCharsets;
+import java.util.Locale;
+
+/**
+ * Daybook: calendar files and links Daybook is opened with (AndroidManifest.xml's
+ * intent filters): an .ics file (an invitation in an email app, a download) and
+ * webcal:// links. The page asks with {@code take()} at start and on the
+ * {@code incoming} event, and gets each one once: {@code {kind: "ics", text,
+ * name}} or {@code {kind: "webcal", url}} (src/daybook/useIncomingLinks.ts).
+ * Files are read here, through the content resolver, as the page cannot read
+ * another app's content:// address; anything over 10 MB is left alone.
+ */
+@CapacitorPlugin(name = "Incoming")
+public class IncomingPlugin extends Plugin {
+
+    static final int MAX_BYTES = 10 * 1024 * 1024;
+
+    private JSObject pending;
+
+    @Override
+    public void load() {
+        if (getActivity() != null) take(getActivity().getIntent());
+    }
+
+    @Override
+    protected void handleOnNewIntent(Intent intent) {
+        super.handleOnNewIntent(intent);
+        if (take(intent)) notifyListeners("incoming", new JSObject());
+    }
+
+    @PluginMethod
+    public void take(PluginCall call) {
+        JSObject out = new JSObject();
+        out.put("item", pending != null ? pending : JSObject.NULL);
+        pending = null;
+        call.resolve(out);
+    }
+
+    /** Reads what {@code intent} carries, if anything; true when there is something new. */
+    private boolean take(Intent intent) {
+        if (intent == null) return false;
+        String action = intent.getAction();
+        JSObject item = null;
+        try {
+            if (Intent.ACTION_VIEW.equals(action) && intent.getData() != null) {
+                Uri uri = intent.getData();
+                String scheme = uri.getScheme() == null ? "" : uri.getScheme().toLowerCase(Locale.ROOT);
+                if (scheme.equals("webcal") || scheme.equals("webcals")) {
+                    item = new JSObject();
+                    item.put("kind", "webcal");
+                    item.put("url", uri.toString());
+                } else if (scheme.equals("content") || scheme.equals("file")) {
+                    item = readFile(uri);
+                }
+            } else if (Intent.ACTION_SEND.equals(action)) {
+                Uri uri = intent.getParcelableExtra(Intent.EXTRA_STREAM);
+                if (uri != null) item = readFile(uri);
+            }
+        } catch (Exception e) {
+            item = null;
+        }
+        if (item == null) return false;
+        pending = item;
+        // Taken: a recreated activity (rotation, a theme change) does not add it again.
+        intent.setAction(Intent.ACTION_MAIN);
+        intent.setData(null);
+        intent.removeExtra(Intent.EXTRA_STREAM);
+        return true;
+    }
+
+    private JSObject readFile(Uri uri) throws Exception {
+        String name = null;
+        try (Cursor c = getContext().getContentResolver().query(uri, new String[] {OpenableColumns.DISPLAY_NAME}, null, null, null)) {
+            if (c != null && c.moveToFirst()) name = c.getString(0);
+        } catch (Exception ignored) {
+            // No name: the sheet shows none.
+        }
+        try (InputStream in = getContext().getContentResolver().openInputStream(uri)) {
+            if (in == null) return null;
+            ByteArrayOutputStream buf = new ByteArrayOutputStream();
+            byte[] chunk = new byte[16384];
+            int n;
+            while ((n = in.read(chunk)) > 0) {
+                buf.write(chunk, 0, n);
+                if (buf.size() > MAX_BYTES) return null;
+            }
+            JSObject item = new JSObject();
+            item.put("kind", "ics");
+            item.put("text", new String(buf.toByteArray(), StandardCharsets.UTF_8));
+            if (name != null) item.put("name", name);
+            return item;
+        }
+    }
+}

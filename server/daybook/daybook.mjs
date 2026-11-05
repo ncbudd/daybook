@@ -704,6 +704,10 @@ export function createDaybook(options = {}) {
           req.headers.authorization = `Basic ${Buffer.from(`${creds.username}:${creds.password}`).toString('base64')}`;
         } else if (hostname === davHost || hostname === carddavHost) {
           return refuse(403, 'daybook-origin', `Only ${davOrigin} and ${carddavOrigin} are used for Fastmail.`);
+        } else if (feedHosts.includes('*')) {
+          // "*": calendar feeds (subscriptions) from any public host, read only and with no
+          // credentials; the proxy below still refuses private, loopback and LAN addresses.
+          if (req.method !== 'GET' && req.method !== 'HEAD') return refuse(403, 'daybook-method', 'Only Fastmail is written to; other calendars are read.');
         } else if (!feedHosts.length || !hostAllowed(hostname, feedHosts)) {
           // hostAllowed() lets everything through for an empty list; here an empty list means Fastmail only.
           return refuse(403, 'daybook-host', `Daybook only relays to Fastmail. ${hostname} isn't in DAYBOOK_FEED_HOSTS.`);

@@ -4,6 +4,7 @@ import { useUi, errorMessage } from '@/store/ui';
 import { useData } from '@/store/data';
 import { useT } from '@/i18n';
 import { isNative } from '@/lib/platform';
+import { takeSubscriptionUrl } from '@/daybook/incoming';
 import { randomCalendarColor } from '@/theme/themes';
 import { Modal } from '@/components/ui/Modal';
 import { Button } from '@/components/ui/Button';
@@ -19,7 +20,8 @@ export function SubscriptionDialog() {
 function SubscriptionForm() {
   const t = useT();
   const close = () => useUi.getState().openSubscriptionDialog(false);
-  const [url, setUrl] = useState('');
+  // Daybook: a webcal link opened with Daybook starts the form filled in.
+  const [url, setUrl] = useState(takeSubscriptionUrl);
   const [name, setName] = useState('');
   const [color, setColor] = useState(randomCalendarColor);
   const [busy, setBusy] = useState(false);
