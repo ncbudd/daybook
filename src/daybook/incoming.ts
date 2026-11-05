@@ -14,11 +14,13 @@ export type Incoming = { kind: 'ics'; text: string; name?: string } | { kind: 'w
 
 interface IncomingState {
   ics: { text: string; name?: string } | null;
+  /** A feed to subscribe to, waiting for the choice: in Fastmail, or on this device. */
+  feed: string | null;
   /** The address for the subscription dialog to start with (taken once). */
   subscriptionUrl: string | null;
 }
 
-export const useIncoming = create<IncomingState>(() => ({ ics: null, subscriptionUrl: null }));
+export const useIncoming = create<IncomingState>(() => ({ ics: null, feed: null, subscriptionUrl: null }));
 
 /** webcal://host/feed.ics → https://host/feed.ics; anything else that is not http(s) → null. */
 export function feedUrl(link: string): string | null {
@@ -50,7 +52,12 @@ export function handleIncoming(item: Incoming): void {
     useUi.getState().toast('That calendar link is not one Daybook can subscribe to.', 'error');
     return;
   }
-  useIncoming.setState({ subscriptionUrl: url });
+  useIncoming.setState({ feed: url });
+}
+
+/** "Only on this device": the subscription dialog, filled in. */
+export function subscribeHere(url: string): void {
+  useIncoming.setState({ feed: null, subscriptionUrl: url });
   useUi.getState().openSubscriptionDialog(true);
 }
 

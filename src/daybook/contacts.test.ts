@@ -143,6 +143,10 @@ describe('calendar files and links opened with Daybook', () => {
     handleIncoming({ kind: 'ics', text: 'BEGIN:VCALENDAR\r\nEND:VCALENDAR', name: 'invite.ics' });
     expect(useIncoming.getState().ics?.name).toBe('invite.ics');
     handleIncoming({ kind: 'webcal', url: 'webcal://example.com/x.ics' });
+    expect(useIncoming.getState().feed).toBe('https://example.com/x.ics');
+    const { subscribeHere } = await import('./incoming');
+    subscribeHere('https://example.com/x.ics');
+    expect(useIncoming.getState().feed).toBeNull();
     expect(takeSubscriptionUrl()).toBe('https://example.com/x.ics');
     expect(takeSubscriptionUrl()).toBe('');
   });

@@ -7,20 +7,70 @@
 // Opening an invitation here adds it without answering the organizer: that
 // is done by accepting it in Fastmail, which then puts it in the calendar.
 import { useMemo, useState } from 'react';
-import { CalendarPlus, Check, ListTodo, MapPin } from 'lucide-react';
+import { CalendarPlus, Check, Copy, ExternalLink, ListTodo, MapPin } from 'lucide-react';
+import { isNative } from '@/lib/platform';
 import { Button } from '@/components/ui/Button';
 import { Modal } from '@/components/ui/Modal';
 import { splitIcsFile, type ImportItem } from '@/lib/importExport';
 import { useData } from '@/store/data';
 import { useUi, errorMessage } from '@/store/ui';
 import { describeItem } from './OutboxUi';
-import { closeIncomingFile, useIncoming } from './incoming';
+import { closeIncomingFile, subscribeHere, useIncoming } from './incoming';
 
 export function AddFromFileHost() {
   const ics = useIncoming((s) => s.ics);
+  const feed = useIncoming((s) => s.feed);
+  if (feed) return <SubscribeChoice url={feed} />;
   if (!ics) return null;
   return <AddFromFile text={ics.text} name={ics.name} />;
 }
+
+/**
+ * A webcal link: subscribing in Fastmail puts the calendar on every device
+ * (Fastmail fetches it; Daybook shows it as one of your calendars); a
+ * subscription in the app stays on this device. The browser has only the
+ * first: the Daybook server talks to Fastmail and nothing else.
+ */
+function SubscribeChoice({ url }: { url: string }) {
+  const [copied, setCopied] = useState(false);
+  const close = () => useIncoming.setState({ feed: null });
+  const copy = async () => {
+    try {
+      await navigator.clipboard.writeText(url);
+      setCopied(true);
+    } catch {
+      setCopied(false);
+    }
+  };
+  return (
+    <Modal
+      open
+      onClose={close}
+      size="md"
+      title="Subscribe to a calendar"
+      footer={
+        <div className="flex w-full flex-wrap justify-end gap-2">
+          {isNative && <Button onClick={() => subscribeHere(url)}>Only on this phone</Button>}
+          <Button variant="primary" icon={<ExternalLink size={16} />} onClick={() => void copy().then(() => window.open(FASTMAIL_CALENDAR_SETTINGS, '_blank', 'noopener'))}>
+            Subscribe in Fastmail
+          </Button>
+        </div>
+      }
+    >
+      <div className="flex flex-col gap-3 text-[0.875rem]">
+        <p className="bg-bg-weak rounded-xl p-3 break-all">{url}</p>
+        <p>
+          Subscribing in Fastmail puts this calendar on all your devices, and it shows up in Daybook with your other calendars. The address is copied: in Fastmail, choose <b>Add calendar → Subscribe</b> and paste it.
+        </p>
+        <Button size="sm" icon={copied ? <Check size={14} /> : <Copy size={14} />} onClick={() => void copy()}>
+          {copied ? 'Copied' : 'Copy address'}
+        </Button>
+      </div>
+    </Modal>
+  );
+}
+
+const FASTMAIL_CALENDAR_SETTINGS = 'https://app.fastmail.com/settings/calendars';
 
 /** UIDs already stored in any calendar. */
 function storedUids(): Set<string> {
