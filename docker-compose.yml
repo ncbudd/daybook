@@ -1,11 +1,8 @@
 services:
   calendar:
-    # The ready-made image (linux/amd64 and linux/arm64), published with every
-    # release. Pin a version such as ghcr.io/sysoppl/calendar-ce:1.11.1 to
-    # update on your own schedule; `docker compose pull` fetches a newer one.
-    image: ghcr.io/sysoppl/calendar-ce:latest
-    # Building the image yourself instead: `docker compose up -d --build` in a
-    # clone of the repository.
+    # Daybook is built from this repository: `docker compose up -d --build`.
+    # Tower runs deploy/unraid/compose.yaml instead (README, "Deploying to Tower").
+    image: daybook:local
     build:
       context: .
     ports:
@@ -33,7 +30,7 @@ services:
       # like *.example.com allowed). Empty = none, unless CALENDAR_PROXY_OPEN
       # is "true". Exact entries that are addresses, names without a dot or
       # names under .local/.lan/.internal/.home.arpa may be on a private/LAN
-      # address. For the bundled Radicale demo below, set this to "radicale".
+      # address.
       CALENDAR_PROXY_ALLOW: "caldav.fastmail.com"
       # Dotted names of your own servers that live on a private network
       # (e.g. "dav.home.example"); allowed as if listed above.
@@ -115,24 +112,5 @@ services:
       - daybook-data:/data
     restart: unless-stopped
 
-  # Optional local CalDAV server for trying things out:
-  #   docker compose --profile radicale up
-  # then set CALENDAR_PROXY_ALLOW to "radicale" above and add an account
-  # with server http://radicale:5232/ (via the proxy) and any
-  # username/password (auth disabled in this demo config).
-  radicale:
-    profiles: ["radicale"]
-    image: tomsquest/docker-radicale:3.5.0.0
-    # Radicale 3.5 refuses every login unless told otherwise (auth type
-    # "denyall"); the demo accepts any user name and password instead.
-    command: ["/venv/bin/radicale", "--config", "/config/config", "--auth-type", "none"]
-    ports:
-      # Authentication is disabled in the demo, so keep it off the network.
-      - "127.0.0.1:5232:5232"
-    volumes:
-      - radicale-data:/data
-    restart: unless-stopped
-
 volumes:
   daybook-data:
-  radicale-data:

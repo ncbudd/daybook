@@ -4,7 +4,6 @@ import { useT, type MessageKey } from '@/i18n';
 import { isNative } from '@/lib/platform';
 import type { StorageMode } from '@/store/app';
 import { Button } from '@/components/ui/Button';
-import { CloudPromo } from '@/components/ui/CloudPromo';
 import { LogoMark } from '@/components/layout/Logo';
 import { useTypeset } from './typeset';
 import { WeekPreview } from './WeekPreview';
@@ -84,7 +83,6 @@ export function Welcome({ busy, onChoose }: { busy: StorageMode | null; onChoose
         {ts(t('welcome.moveLater'))}
       </p>
 
-      <CloudPromo className="mx-auto mt-6 w-full max-w-xl lg:max-w-4xl" />
     </div>
   );
 }

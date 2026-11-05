@@ -76,11 +76,6 @@ describe('naming', () => {
       }
     }
     expect(wrong).toEqual([]);
-    // The link to the hosted edition gives the claim to its cloud.
-    for (const key of ['promo.cloud.text'] as const) {
-      expect(encryptedPlaces(en[key]), key).toEqual(['cloud']);
-      expect(encryptedPlaces(pl[key]), key).toEqual(['cloud']);
-    }
   });
 
   it('tells a claim about the cloud from one about the other places', () => {

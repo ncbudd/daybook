@@ -9,10 +9,6 @@ import { remindersEn } from './reminders.en';
 export const en = {
   'app.name': 'Daybook',
 
-  // The card about the hosted edition (components/ui/CloudPromo.tsx)
-  'promo.cloud.title': 'Want it on every device?',
-  'promo.cloud.text': 'Try the hosted edition at calendar.patryk.pro: the same app with an end‑to‑end encrypted cloud that keeps all your devices in sync.',
-  'promo.cloud.action': 'Try the cloud',
 
   // The page shown when the app cannot go on
   'app.failure.title': 'Something went wrong',
@@ -456,7 +452,7 @@ export const en = {
   'settings.download': 'Download',
   'settings.chooseFile': 'Choose file',
   'settings.resetSettings': 'Reset settings',
-  'settings.about.text': 'Calendar for the web and Android, community edition. Your events and tasks stay on this device or on a CalDAV server of your choice.',
+  'settings.about.text': 'Your calendar and tasks on Fastmail, on the web and Android. Changes made offline wait on the device and are sent when you are back online.',
   'settings.about.copyright': '© 2026 <home>patryk.pro</home>. Free software under the <license>GNU AGPL-3.0</license>, without any warranty.',
   'settings.about.source': 'Source code',
   'settings.about.licenses': 'Open-source licences',

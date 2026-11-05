@@ -7,11 +7,9 @@ import { useUi } from '@/store/ui';
 import { useT } from '@/i18n';
 import { Alert } from '@/components/ui/Alert';
 import { Button } from '@/components/ui/Button';
-import { CloudPromo } from '@/components/ui/CloudPromo';
 import { MigrationWizard, type WizardPreset } from './MigrationWizard';
 import { DaybookSettings } from '@/daybook/DaybookSettings';
 import { PhoneCalendarSettings } from '@/daybook/PhoneCalendarSettings';
-import { daybookMode } from '@/daybook/mode';
 import { Badge, GroupHeading, KIND_ICON, MetaLine, accountDetail, accountTitle, placePhrases, statsText, useAccountStats, useDefaultAccountId } from './shared';
 
 /** Settings → "Account & storage": where the calendars are kept, and moving them. */
@@ -27,8 +25,6 @@ export function AccountSection() {
       {!wizard && <PendingMove key={round} onContinue={() => setWizard({})} />}
       <StorageSummary onMove={() => setWizard({})} />
       <PhoneCalendarSettings />
-      {/* Daybook: no advert for upstream's hosted edition. */}
-      {!daybookMode().enabled && <CloudPromo compact className="mt-8" />}
       {wizard && (
         <MigrationWizard
           preset={wizard}

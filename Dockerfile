@@ -28,11 +28,10 @@ RUN npm run build
 # --- runtime -------------------------------------------------------------
 # Zero-dependency Node server: serves dist/ and the /dav-proxy endpoint.
 FROM ${NODE_IMAGE}
-LABEL org.opencontainers.image.title="Calendar CE" \
-      org.opencontainers.image.description="Calendar Community Edition: calendar and tasks kept on the device or on your own CalDAV server" \
-      org.opencontainers.image.source="https://github.com/sysoppl/Calendar-CE" \
+LABEL org.opencontainers.image.title="Daybook" \
+      org.opencontainers.image.description="Daybook: calendar and tasks for Fastmail (a fork of Calendar CE by patryk.pro)" \
+      org.opencontainers.image.source="https://github.com/ncbudd/daybook" \
       org.opencontainers.image.licenses="AGPL-3.0-only" \
-      org.opencontainers.image.vendor="patryk.pro" \
       org.opencontainers.image.base.name="docker.io/library/node:24-alpine"
 WORKDIR /app
 # The host names the DAV proxy answers for come from the app's address, so

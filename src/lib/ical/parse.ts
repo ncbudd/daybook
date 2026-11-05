@@ -135,12 +135,12 @@ export function cloneRoot(obj: ParsedObject): ICAL.Component {
 }
 
 export function newUid(): string {
-  return `${crypto.randomUUID()}@calendar.patryk.pro`;
+  return `${crypto.randomUUID()}@daybook.ncbudd.org`;
 }
 
 export function wrapCalendar(...components: ICAL.Component[]): ICAL.Component {
   const cal = new ICAL.Component('vcalendar');
-  cal.updatePropertyWithValue('prodid', '-//patryk.pro//Calendar//EN');
+  cal.updatePropertyWithValue('prodid', '-//ncbudd.org//Daybook//EN');
   cal.updatePropertyWithValue('version', '2.0');
   cal.updatePropertyWithValue('calscale', 'GREGORIAN');
   for (const c of components) cal.addSubcomponent(c);

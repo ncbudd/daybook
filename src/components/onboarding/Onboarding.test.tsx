@@ -5,7 +5,6 @@ import { createRoot, type Root } from 'react-dom/client';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { registerBackend } from '@/lib/backend';
 import { FakeBackend } from '@/lib/backend/fake';
-import { CLOUD_URL } from '@/lib/links';
 import { useApp } from '@/store/app';
 import { useData } from '@/store/data';
 import { useSettings } from '@/store/settings';
@@ -82,7 +81,6 @@ describe('The welcome screen', () => {
     // No account to create or sign in to: the hosted edition is a link that opens outside the app.
     expect(document.body.textContent).not.toMatch(/Create account|Sign in/);
     expect(document.querySelector('[data-promo="cloud"]')).toBeNull();
-    expect(document.body.innerHTML).not.toContain(CLOUD_URL);
   });
 
   it('names the CalDAV server\'s first calendar and task list as where new items go', async () => {

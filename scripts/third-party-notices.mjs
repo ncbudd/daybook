@@ -463,10 +463,11 @@ const heading = (title) => add('', '', RULE, title, RULE);
 const entry = (title) => add('', LINE, title);
 
 add(
-  `Calendar (Kalendarz) ${app.version}: third-party notices`,
+  `Daybook ${app.version}: third-party notices`,
   `Generated on ${new Date().toISOString().slice(0, 10)} by scripts/third-party-notices.mjs.`,
   '',
-  'Calendar is free software: Copyright (c) 2026 patryk.pro, licensed under',
+  'Daybook is a modified version of Calendar CE, Copyright (c) 2026 patryk.pro;',
+  'the changes are Copyright (c) 2026 Ncbudd. It is free software under',
   'the GNU Affero General Public License version 3 (see LICENSE). It contains the',
   'third-party components listed below. Each of them remains under its own',
   'licence, reproduced here.',

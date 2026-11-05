@@ -1,7 +1,8 @@
-Calendar (Kalendarz) 1.0.12: third-party notices
+Daybook 1.0.12: third-party notices
 Generated on 2026-11-05 by scripts/third-party-notices.mjs.
 
-Calendar is free software: Copyright (c) 2026 patryk.pro, licensed under
+Daybook is a modified version of Calendar CE, Copyright (c) 2026 patryk.pro;
+the changes are Copyright (c) 2026 Ncbudd. It is free software under
 the GNU Affero General Public License version 3 (see LICENSE). It contains the
 third-party components listed below. Each of them remains under its own
 licence, reproduced here.

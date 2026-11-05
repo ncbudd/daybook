@@ -1,30 +1,25 @@
-# Security policy
+# Security
 
-## Reporting a vulnerability
+Daybook is a personal project: the web app at calendar.ncbudd.org, its Node server with the sign-in and the DAV relay,
+and the Android app.
 
-Please **don't open a public issue** for a security problem.
+## Reporting a problem
 
-Report it privately through GitHub instead: **Security → Report a vulnerability** on this repository
-(GitHub's private vulnerability reporting). Include what you found, how to reproduce it, and what an attacker could
-do with it.
+Please don't open a public issue. Report it privately through GitHub (**Security → Report a vulnerability** on this
+repository) or to the repository owner directly, with what you found, how to reproduce it and what it would let
+someone do.
 
-You'll get an answer within a few days. Once a fix is ready it's released, and you're credited in the release notes
-unless you'd rather not be.
+## What matters most
 
-## Scope
-
-This repository is the self-hostable Community Edition: the web app, its Node server with the DAV proxy, and the
-Android app. Reports about these are in scope, for example:
-
+- the sign-in (password, authenticator codes, recovery codes, sessions) being bypassed or weakened
+- the Fastmail app password reaching a browser, a log, or any host other than the two Fastmail origins
+- the DAV relay reaching hosts or networks outside its allow-list, or relaying for someone who isn't signed in
 - script injection or a way around the Content-Security-Policy
-- the DAV proxy reaching hosts or networks it shouldn't, or leaking credentials
-- CalDAV credentials stored or sent where they shouldn't be
-- the end-to-end encryption in `src/lib/crypto/` (see `docs/ENCRYPTION.md`), which the hosted edition uses
+- the Android app leaking its stored password or calendar data to other apps
 
-The hosted E2EE Calendar at calendar.patryk.pro is a separate service and isn't part of this repository. Please
-report anything about it the same private way, and don't test it in ways that could affect other people's
-accounts or data.
+A problem that comes from upstream Calendar CE is worth reporting there too:
+[github.com/sysoppl/Calendar-CE](https://github.com/sysoppl/Calendar-CE/security).
 
 ## Supported versions
 
-Only the latest release on `main` gets security fixes.
+Only the latest commit on `main` (what runs on Tower) and the latest Android release get fixes.

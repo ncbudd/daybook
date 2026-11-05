@@ -52,11 +52,6 @@ export const VERSION_SOURCE_URL = `${SOURCE_URL}/tree/v${__APP_VERSION__}`;
 /** The licence's full text; the bundle carries a copy as LICENSE.txt as well. */
 export const LICENSE_URL = 'https://www.gnu.org/licenses/agpl-3.0.html';
 
-/**
- * E2EE Calendar, the hosted edition by the same author: the same app with an
- * end-to-end encrypted cloud that syncs every device. Only ever linked to.
- */
-export const CLOUD_URL = 'https://calendar.patryk.pro/?utm_source=calendar-community&utm_medium=app';
 
 /** The legal links that are set, in the order they are shown. */
 export function legalLinks(links: AppLinks = APP_LINKS): { key: 'privacy' | 'terms' | 'contact'; href: string }[] {

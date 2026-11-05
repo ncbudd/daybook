@@ -1,17 +1,20 @@
 {
-  "name": "calendar-ce",
+  "name": "daybook",
   "private": true,
   "version": "1.0.12",
-  "description": "Calendar and tasks for the web and Android, kept on the device or on your own CalDAV server",
+  "description": "Daybook: a calendar and tasks app for Fastmail, on the web and Android (a fork of Calendar CE)",
   "license": "AGPL-3.0-only",
-  "author": "patryk.pro (https://patryk.pro)",
-  "homepage": "https://github.com/sysoppl/Calendar-CE",
+  "author": "Ncbudd",
+  "contributors": [
+    "patryk.pro (https://patryk.pro), author of Calendar CE"
+  ],
+  "homepage": "https://calendar.ncbudd.org",
   "repository": {
     "type": "git",
-    "url": "https://github.com/sysoppl/Calendar-CE.git"
+    "url": "https://github.com/ncbudd/daybook.git"
   },
   "bugs": {
-    "url": "https://github.com/sysoppl/Calendar-CE/issues"
+    "url": "https://github.com/ncbudd/daybook/issues"
   },
   "type": "module",
   "scripts": {

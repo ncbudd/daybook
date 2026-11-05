@@ -8,9 +8,6 @@ import type { MessageKey } from './en';
 
 export const pl: Record<MessageKey, string> = {
   'app.name': 'Daybook',
-  'promo.cloud.title': 'Chcesz mieć go na każdym urządzeniu?',
-  'promo.cloud.text': 'Wypróbuj wersję hostowaną na calendar.patryk.pro: ta sama aplikacja z chmurą szyfrowaną end‑to‑end, która synchronizuje wszystkie Twoje urządzenia.',
-  'promo.cloud.action': 'Wypróbuj chmurę',
 
   'app.failure.title': 'Coś poszło nie tak',
   'app.failure.render': 'Aplikacja natrafiła na problem, z którym nie mogła sobie poradzić. Zwykle pomaga ponowne wczytanie.',

@@ -5,9 +5,6 @@ import type { LocaleModule } from './types';
 
 const messages: Record<MessageKey, string> = {
   'app.name': 'Daybook',
-  'promo.cloud.title': '¿Lo quieres en todos tus dispositivos?',
-  'promo.cloud.text': 'Prueba la edición alojada en calendar.patryk.pro: la misma app con una nube cifrada de extremo a extremo que mantiene sincronizados todos tus dispositivos.',
-  'promo.cloud.action': 'Probar la nube',
   'app.failure.title': 'Algo salió mal',
   'app.failure.render': 'La aplicación encontró un problema que no pudo superar. Volver a cargarla suele ayudar.',
   'app.failure.start': 'No se pudieron abrir los datos guardados en este dispositivo. Volver a cargar la aplicación suele ayudar.',

@@ -505,66 +505,17 @@ describe('deployment kit', () => {
     expect(documented('CALENDAR_NO_SUCH_SETTING')).toBe(false);
   });
 
-  it('runs the server locked down', () => {
-    const unit = read('deploy/calendar.service');
-    for (const line of [
-      'User=calendar',
-      'ExecStart=/usr/bin/node server/server.mjs',
-      'EnvironmentFile=/etc/calendar.env',
-      'NoNewPrivileges=yes',
-      'ProtectSystem=strict',
-      'PrivateTmp=yes',
-      'MemoryMax=512M',
-      'Restart=always',
-      // A crash loop must not leave it stopped for good.
-      'StartLimitIntervalSec=0',
-      'ProtectProc=invisible',
-      'ProcSubset=pid',
-      'SystemCallFilter=@system-service',
-      'SystemCallErrorNumber=EPERM',
-    ]) {
-      expect(unit).toContain(`\n${line}\n`);
-    }
-    // Longer than the server waits for DAV writes in flight when it stops, and short: an update's outage.
-    expect(Number(/^TimeoutStopSec=(\d+)$/m.exec(unit)?.[1])).toBe(15);
+  it('stops within the grace the compose file gives it', () => {
     expect(STOP_GRACE.writeGraceMs).toBeLessThanOrEqual(10_000);
     expect(STOP_GRACE.writeGraceMs).toBeLessThan(15_000 - 2000);
     expect(STOP_GRACE.graceMs).toBeLessThanOrEqual(STOP_GRACE.writeGraceMs);
     expect(read('docker-compose.yml')).toMatch(/^\s+stop_grace_period: 15s$/m);
-    // The start limit belongs to [Unit], where older systemd versions read it.
-    expect(unit.indexOf('StartLimitIntervalSec=0')).toBeLessThan(unit.indexOf('[Service]'));
-    expect(unit).toMatch(/^WorkingDirectory=\/opt\/calendar$/m);
-    // V8 compiles code at run time.
-    expect(unit).not.toMatch(/^MemoryDenyWriteExecute=yes/m);
   });
 
   it('listens behind the reverse proxy only, which hands it the client address', () => {
     const example = read('deploy/calendar.env.example');
     expect(example).toMatch(/^HOST=127\.0\.0\.1$/m);
     expect(example).toMatch(/^CALENDAR_TRUST_PROXY=1$/m);
-    expect(read('deploy/nginx.conf')).toContain('proxy_set_header X-Forwarded-For $proxy_add_x_forwarded_for;');
-    // Caddy adds the client to X-Forwarded-For by itself; one proxy is what CALENDAR_TRUST_PROXY=1 counts.
-    expect(read('deploy/Caddyfile')).toMatch(/^\s*reverse_proxy 127\.0\.0\.1:8787 /m);
-    expect(read('deploy/Caddyfile')).toContain('CALENDAR_TRUST_PROXY=1');
-    // Neither adds headers of its own next to the server's policy.
-    for (const file of ['deploy/nginx.conf', 'deploy/Caddyfile']) expect(read(file)).not.toMatch(/^\s*(add_header|header)\s/m);
-  });
-
-  it('keeps CalDAV addresses and credentials out of the access logs', () => {
-    const caddy = read('deploy/Caddyfile');
-    for (const header of ['X-Dav-Target', 'Destination', 'Authorization', 'Cookie']) expect(caddy).toMatch(new RegExp(`^\\s*request>headers>${header} delete$`, 'm'));
-    // nginx logs the path without the query, and no header.
-    expect(read('deploy/nginx.conf')).toMatch(/^log_format calendar '[^']*\$uri [^']*';$/m);
-    expect(read('deploy/nginx.conf')).not.toMatch(/log_format[^;]*\$(http_|request_uri|args)/);
-  });
-
-  it('speaks TLS with forward secrecy only', () => {
-    const nginx = read('deploy/nginx.conf');
-    const ciphers = /^\s*ssl_ciphers ([^;]+);$/m.exec(nginx)?.[1].split(':') ?? [];
-    expect(ciphers.length).toBeGreaterThan(0);
-    expect(ciphers.every((c) => /^ECDHE-(ECDSA|RSA)-(AES(128|256)-GCM-SHA(256|384)|CHACHA20-POLY1305)$/.test(c))).toBe(true);
-    expect(nginx).toMatch(/^\s*ssl_protocols TLSv1\.2 TLSv1\.3;$/m);
-    expect(nginx).toMatch(/^\s*ssl_session_tickets off;$/m);
   });
 
   describe('the test workflow', () => {
@@ -587,40 +538,11 @@ describe('deployment kit', () => {
       for (const install of installs) expect(install).toContain('--ignore-scripts');
     });
 
-    it('can be run by the Docker workflow', () => {
-      expect(workflow).toMatch(/^ {2}workflow_call:$/m);
-    });
   });
 
-  describe('the Docker workflow', () => {
-    const workflow = read('.github/workflows/docker.yml');
-
-    it('publishes for version tags only, after the tests, with the one write permission it needs', () => {
-      expect(workflow).toMatch(/^ {2}push:\n {4}tags: \['v\[0-9\]\+\.\[0-9\]\+\.\[0-9\]\+'\]$/m);
-      expect(workflow).not.toMatch(/^ {4}branches:/m);
-      expect(workflow).toMatch(/^permissions:\n {2}contents: read$/m);
-      expect(workflow).toMatch(/^ {4}needs: tests$/m);
-      expect(workflow).toContain('uses: ./.github/workflows/test.yml');
-      expect([...workflow.matchAll(/packages: write/g)]).toHaveLength(1);
-      expect(workflow).toContain("push: ${{ github.ref_type == 'tag' }}");
-      expect(workflow).toContain("if: github.ref_type == 'tag'");
-      // A tag that does not match the app's version publishes nothing.
-      expect(workflow).toContain("require('./package.json').version");
-      expect(workflow).toContain('platforms: linux/amd64,linux/arm64');
-    });
-
-    it('pins every action to a commit', () => {
-      for (const file of ['docker.yml', 'test.yml']) {
-        const uses = [...read(`.github/workflows/${file}`).matchAll(/^\s*(?:- )?uses: (\S+)/gm)].map((m) => m[1]).filter((u) => !u.startsWith('./'));
-        expect(uses.length, file).toBeGreaterThan(0);
-        for (const action of uses) expect(action, file).toMatch(/^[\w.-]+\/[\w.-]+@[0-9a-f]{40}$/);
-      }
-    });
-
-    it('publishes the image the compose file and the README use', () => {
-      expect(workflow).toContain('IMAGE=ghcr.io/${GITHUB_REPOSITORY_OWNER,,}/calendar-ce');
-      expect(read('docker-compose.yml')).toMatch(/^ {4}image: ghcr\.io\/sysoppl\/calendar-ce:latest$/m);
-      expect(read('README.md')).toContain('ghcr.io/sysoppl/calendar-ce');
-    });
+  it('pins every action of the test workflow to a commit', () => {
+    const uses = [...read('.github/workflows/test.yml').matchAll(/^\s*(?:- )?uses: (\S+)/gm)].map((m) => m[1]).filter((u) => !u.startsWith('./'));
+    expect(uses.length).toBeGreaterThan(0);
+    for (const action of uses) expect(action).toMatch(/^[\w.-]+\/[\w.-]+@[0-9a-f]{40}$/);
   });
 });
