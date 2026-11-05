@@ -953,8 +953,9 @@ export const useData = create<DataState>()(
         }
         cacheObjects(cal.id);
         if (entry) notifyQueued(entry);
-        // With a connection, the change need not wait for the next round.
-        if (trySoon && !knownOffline()) void get().syncAccount(cal.accountId).catch(() => {});
+        // With a connection, the change need not wait for the next round. A
+        // sync already running may be past its sending step: a fresh one follows it.
+        if (trySoon && !knownOffline()) void syncAfresh(cal.accountId).catch(() => {});
         return { calendarId: cal.id, url, type: change.type, previous, queued: true };
       };
 
@@ -1420,14 +1421,15 @@ export const useData = create<DataState>()(
             : { ...entry, kind: 'create', etag: '', state: 'pending', server: undefined };
           await replaceEntry(entry.id, next);
           const account = accountById(entry.accountId);
-          if (account && !knownOffline()) await get().syncAccount(account.id).catch(() => {});
+          // Fresh: one running now may be past its sending step ("keep mine" waited 30 s for the next round).
+          if (account && !knownOffline()) await syncAfresh(account.id).catch(() => {});
         },
 
         retryChange: async (entryId) => {
           const entry = outboxEntries().find((e) => e.id === entryId);
           if (!entry || entry.state === 'pending') return;
           await replaceEntry(entry.id, { ...entry, state: 'pending', error: undefined });
-          if (!knownOffline()) await get().syncAccount(entry.accountId).catch(() => {});
+          if (!knownOffline()) await syncAfresh(entry.accountId).catch(() => {});
         },
 
         discardChange: async (entryId) => {

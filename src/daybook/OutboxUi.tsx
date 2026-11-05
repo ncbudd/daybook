@@ -22,7 +22,9 @@ const QUIET_MS = 4000;
 /** A short summary of an item's text: its title and when it is. */
 export function describeItem(data: string | undefined): { title: string; when: string; where: string } {
   if (!data) return { title: '(deleted)', when: '', where: '' };
-  const unfolded = data.replace(/\r?\n[ \t]/g, '');
+  // Only the event or task itself: a VTIMEZONE before it has DTSTARTs of its own (1970...).
+  const all = data.replace(/\r?\n[ \t]/g, '');
+  const unfolded = /BEGIN:(VEVENT|VTODO)[\s\S]*?END:\1/.exec(all)?.[0] ?? all;
   const prop = (name: string) => {
     const m = new RegExp(`^${name}(?:;[^:\\r\\n]*)?:(.*)$`, 'm').exec(unfolded);
     return m ? m[1].trim().replace(/\\([,;\\])/g, '$1').replace(/\\n/gi, ' ') : '';
@@ -68,7 +70,7 @@ export function OutboxNotice({ className = '' }: { className?: string }) {
   if (counts.failed) parts.push(`${plural(counts.failed, 'change', 'changes')} couldn't be saved`);
   const text = needsChoice
     ? parts.join(' · ')
-    : `${plural(counts.pending, 'change', 'changes')} saved on this device. ${offline ? 'They’ll sync when you’re back online.' : syncing ? 'Syncing…' : 'They’ll sync when Daybook can reach Fastmail.'}`;
+    : `${plural(counts.pending, 'change', 'changes')} saved on this device. ${syncing && !offline ? 'Syncing…' : `${counts.pending === 1 ? 'It’ll' : 'They’ll'} sync when ${offline ? 'you’re back online' : 'Daybook can reach Fastmail'}.`}`;
   const Icon = needsChoice ? AlertTriangle : offline ? CloudOff : CloudUpload;
 
   return (

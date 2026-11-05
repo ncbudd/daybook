@@ -276,8 +276,31 @@ describe('the outbox notice and dialog', () => {
     await act(async () => root.render(h(OutboxNotice)));
     expect(document.querySelector('[data-outbox-notice]')).toBeNull();
     useOutbox.setState({ entries: [{ id: 'p1', accountId: 'a', calendarId: 'a|work', url: 'u2', kind: 'create', data: ICS('New'), etag: '', at: Date.now() - 10_000, state: 'pending' }] });
-    await vi.waitFor(() => expect(text()).toContain('1 change saved on this device'));
+    await vi.waitFor(() => expect(text()).toContain('1 change saved on this device. It’ll sync'));
     await act(async () => root.unmount());
     useOutbox.setState({ entries: [] });
+  });
+});
+
+describe('describeItem with a time zone in the file', () => {
+  it('reads the event, not the VTIMEZONE before it (found by hand: "Mar 8, 1970")', async () => {
+    const { describeItem } = await import('./OutboxUi');
+    const data = [
+      'BEGIN:VCALENDAR',
+      'BEGIN:VTIMEZONE',
+      'TZID:America/New_York',
+      'BEGIN:DAYLIGHT',
+      'DTSTART:19700308T020000',
+      'END:DAYLIGHT',
+      'END:VTIMEZONE',
+      'BEGIN:VEVENT',
+      'UID:x',
+      'SUMMARY:Dentist',
+      'DTSTART;TZID=America/New_York:20261112T150000',
+      'END:VEVENT',
+      'END:VCALENDAR',
+    ].join('\r\n');
+    expect(describeItem(data).when).toMatch(/2026/);
+    expect(describeItem(data).when).not.toMatch(/1970/);
   });
 });

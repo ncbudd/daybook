@@ -249,6 +249,27 @@ describe('conflicts', () => {
     expect(app.onServer()).toEqual(['Dentist at 3']);
   });
 
+  it('keep mine goes out at once, even while a sync is running (found by hand: it waited for the next round)', async () => {
+    const app = await conflicted();
+    let release!: () => void;
+    const held = new Promise<void>((r) => (release = r));
+    let hold = true;
+    app.fake.before = async (call) => {
+      if (hold && call === 'listCalendars') {
+        hold = false;
+        await held;
+      }
+    };
+    const running = app.sync();
+    await vi.waitFor(() => expect(hold).toBe(false));
+    const choosing = app.state().resolveConflict(app.entries()[0].id, 'mine');
+    release();
+    await running;
+    await choosing;
+    expect(app.entries()).toEqual([]);
+    expect(app.onServer()).toEqual(['Dentist at 3']);
+  });
+
   it('keep the other: shows the server\'s version and forgets this one', async () => {
     const app = await conflicted();
     await app.state().resolveConflict(app.entries()[0].id, 'theirs');
