@@ -3,11 +3,11 @@
 // (public/favicon.svg is this text), the month on Paper the installed web
 // app's scalable icon (public/icons/icon.svg); the logo in the app takes Paper,
 // or Ink in a dark theme (components/layout/Logo.tsx). One static icon
-// everywhere: it shows no date.
+// everywhere: its 4 is part of the drawing, not today's date.
 
 import { ICON_BRAND, ICON_DAYS_PATH, ICON_PAPER, ICON_SMALL_DAYS_PATH, ICON_SMALL_TODAY_PATH, ICON_TODAY, ICON_TODAY_INK, ICON_TODAY_PATH } from './iconMaster';
 
-/** Paper: ink days and a red day on the paper. Ink: paper days and an amber day on the ink. */
+/** Paper: an ink page with an ember header on the paper. Ink: a paper page with an amber header on the ink. */
 export type LogoPalette = 'paper' | 'ink';
 
 export const LOGO_COLORS: Record<LogoPalette, { ground: string; days: string; today: string }> = {

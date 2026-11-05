@@ -27,7 +27,7 @@ function pointsOf(path: string): [number, number][] {
   return points;
 }
 
-const days = (path: string) => path.match(/z/g)?.length ?? 0;
+const days = (path: string) => path.match(/z/gi)?.length ?? 0;
 
 describe('logo', () => {
   it('is the tab icon and the installed web app\'s scalable icon, as scripts/render-icons.mjs writes them', () => {
@@ -73,15 +73,20 @@ describe('icon master', () => {
     expect(source).not.toMatch(/^import /m);
   });
 
-  it('is October 2026 with the 29th marked, and the small drawing two, four, four and two days', () => {
-    expect(days(master.ICON_DAYS_PATH)).toBe(30);
+  it('is a dated page: an outline with its inside open, two tabs and a 4 with its counter, under a header', () => {
+    // Shapes: the outline, its inside (a hole), two tabs, the 4 and its counter.
+    expect(days(master.ICON_DAYS_PATH)).toBe(6);
+    expect(days(master.ICON_SMALL_DAYS_PATH)).toBe(6);
     expect(days(master.ICON_TODAY_PATH)).toBe(1);
-    expect(days(master.ICON_SMALL_DAYS_PATH)).toBe(11);
     expect(days(master.ICON_SMALL_TODAY_PATH)).toBe(1);
-    // Rows of the month by their top edge: 4, 7, 7, 7 and 6 days (the 29th in the last).
-    const tops = [...master.ICON_DAYS_PATH.matchAll(/M[\d.]+ ([\d.]+)h/g), ...master.ICON_TODAY_PATH.matchAll(/M[\d.]+ ([\d.]+)h/g)].map((m) => m[1]);
-    const perRow = Object.values(tops.reduce<Record<string, number>>((rows, top) => ({ ...rows, [top]: (rows[top] ?? 0) + 1 }), {}));
-    expect(perRow).toEqual([4, 7, 7, 7, 6]);
+    // The header sits inside the page, under its top edge.
+    for (const [header, page] of [
+      [master.ICON_TODAY_PATH, master.ICON_DAYS_PATH],
+      [master.ICON_SMALL_TODAY_PATH, master.ICON_SMALL_DAYS_PATH],
+    ]) {
+      const top = Math.min(...pointsOf(page.split('Z')[0]).map(([, py]) => py));
+      for (const [, py] of pointsOf(header)) expect(py).toBeGreaterThan(top);
+    }
   });
 
   it('keeps both drawings centred and inside the safe zone of an adaptive icon', () => {
