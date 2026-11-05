@@ -8,6 +8,7 @@ import { useEffect, useRef, useState, type RefObject } from 'react';
 import { RefreshCw } from 'lucide-react';
 import { useData } from '@/store/data';
 import { useUi } from '@/store/ui';
+import { loadContacts } from './contacts';
 
 /** How far (px, after resistance) the arrow must come down for a refresh. */
 export const PULL_TRIGGER = 64;
@@ -30,6 +31,8 @@ export function pullDistance(dy: number): number {
 
 export async function refreshEverything(): Promise<void> {
   const { accounts, syncAccount } = useData.getState();
+  // The contacts too: people and places suggested while typing.
+  void loadContacts(true);
   const results = await Promise.allSettled(accounts.map((a) => syncAccount(a.id, { full: true })));
   const failed = results.filter((r) => r.status === 'rejected').length;
   if (failed) useUi.getState().toast(failed === results.length ? 'Could not refresh. Changes are kept and sent later.' : 'Some calendars could not be refreshed.', 'error');

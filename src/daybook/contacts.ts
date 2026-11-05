@@ -22,6 +22,12 @@ export interface Contact {
 
 const CACHE_KEY = 'contacts';
 const REFRESH_MS = 6 * 60 * 60 * 1000;
+/**
+ * Daybook: a field that suggests people or places refreshes them when they are
+ * older than this, so a contact changed on the phone (DAVx5) or in Fastmail a
+ * minute ago is there by the time it is typed.
+ */
+export const FIELD_REFRESH_MS = 2 * 60 * 1000;
 const MAX_CONTACTS = 5000;
 export const DEFAULT_CARDDAV = 'https://carddav.fastmail.com';
 
@@ -192,8 +198,8 @@ export async function fetchContacts(account: Account, origin = DEFAULT_CARDDAV):
 
 let loading: Promise<void> | null = null;
 
-/** Reads the cached copy, then refreshes it when it is older than 6 hours (or `force`). Never rejects. */
-export function loadContacts(force = false): Promise<void> {
+/** Reads the cached copy, then refreshes it when it is older than `maxAge` (6 hours) or `force`. Never rejects. */
+export function loadContacts(force = false, maxAge = REFRESH_MS): Promise<void> {
   loading ??= (async () => {
     try {
       if (!useContacts.getState().loaded) {
@@ -202,7 +208,7 @@ export function loadContacts(force = false): Promise<void> {
       }
       const { fetchedAt, contacts: had } = useContacts.getState();
       // An empty copy (a first try that failed half-way) is tried again sooner.
-      if (!force && Date.now() - fetchedAt < (had.length ? REFRESH_MS : 2 * 60 * 1000)) return;
+      if (!force && Date.now() - fetchedAt < (had.length ? maxAge : 2 * 60 * 1000)) return;
       if (typeof navigator !== 'undefined' && navigator.onLine === false) return;
       const account = contactsAccount();
       if (!account) return;

@@ -18,7 +18,7 @@ import { ColorPicker } from '@/components/ui/ColorPicker';
 import { DateField, TimeField } from '@/components/ui/DateTimeFields';
 import { Menu, Popover } from '@/components/ui/Menu';
 import { presetLabel, REPEAT_PRESETS } from './RecurrenceFields';
-import { loadContacts, suggestPeople, useContacts } from '@/daybook/contacts';
+import { FIELD_REFRESH_MS, loadContacts, suggestPeople, useContacts } from '@/daybook/contacts';
 import { LocationField } from '@/daybook/LocationField';
 import { SuggestionList, useSuggestionKeys, type SuggestionItem } from '@/daybook/Suggestions';
 
@@ -275,7 +275,7 @@ export function ParticipantsRow({ data, set, calendarId, hint = false }: RowProp
             setSuggesting(true);
           }}
           onBlur={add}
-          onFocus={() => void loadContacts()}
+          onFocus={() => void loadContacts(false, FIELD_REFRESH_MS)}
           autoComplete="off"
           {...suggestionKeys.inputProps}
           onKeyDown={(e) => {

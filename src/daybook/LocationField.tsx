@@ -3,7 +3,7 @@
 // Picking one puts its full address in, so a map app (Android Auto) can drive there.
 import { useEffect, useMemo, useRef, useState } from 'react';
 import { BookUser, History, MapPin } from 'lucide-react';
-import { loadContacts, suggestLocalPlaces, useContacts, type PlaceSuggestion } from './contacts';
+import { FIELD_REFRESH_MS, loadContacts, suggestLocalPlaces, useContacts, type PlaceSuggestion } from './contacts';
 import { searchPlaces } from './places';
 import { SuggestionList, useSuggestionKeys, type SuggestionItem } from './Suggestions';
 
@@ -68,7 +68,7 @@ export function LocationField({ value, onChange, placeholder, label }: { value: 
         onFocus={() => {
           setFocused(true);
           // Refreshes the contacts when they are due (cheap otherwise).
-          void loadContacts();
+          void loadContacts(false, FIELD_REFRESH_MS);
         }}
         onBlur={() => setFocused(false)}
         onKeyDown={(e) => void keys.onKeyDown(e)}
