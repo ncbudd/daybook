@@ -368,11 +368,20 @@ export function useSwipePager(ref: RefObject<HTMLElement | null>, { enabled, onS
       end(g.locked || g.base !== 0);
     };
 
+    // Daybook: once a swipe is sideways, the page does not also scroll up or
+    // down with it. That scroll would carry on after the finger lifts (a fling),
+    // and Android takes the next tap only to stop it, so the first tap after a
+    // swipe did nothing. Only a listener that is not passive can stop it.
+    const onTouchMove = (e: TouchEvent) => {
+      if (g?.locked && e.cancelable) e.preventDefault();
+    };
+    root.addEventListener('touchmove', onTouchMove, { passive: false });
     root.addEventListener('pointerdown', onDown);
     root.addEventListener('pointermove', onMove);
     root.addEventListener('pointerup', onUp);
     root.addEventListener('pointercancel', onCancel);
     return () => {
+      root.removeEventListener('touchmove', onTouchMove);
       root.removeEventListener('pointerdown', onDown);
       root.removeEventListener('pointermove', onMove);
       root.removeEventListener('pointerup', onUp);
