@@ -7,6 +7,7 @@ import androidx.core.splashscreen.SplashScreen;
 
 import com.getcapacitor.BridgeActivity;
 
+import pl.patrykpro.calendar.reminders.PhoneCalendarPlugin;
 import pl.patrykpro.calendar.reminders.RemindersPlugin;
 
 public class MainActivity extends BridgeActivity {
@@ -31,6 +32,10 @@ public class MainActivity extends BridgeActivity {
         // Local plugins must be registered before the bridge starts.
         registerPlugin(DavHttpPlugin.class);
         registerPlugin(RemindersPlugin.class);
+        // Daybook: the copy of the calendars in Android's own calendar (Android Auto).
+        registerPlugin(PhoneCalendarPlugin.class);
+        // Daybook: updates from updates.ncbudd.org.
+        registerPlugin(AppUpdatePlugin.class);
         registerPlugin(DisplayPlugin.class);
         // In place of Capacitor's own "WebView" plugin, which would let the page change where the app is served from.
         registerPlugin(WebViewGuardPlugin.class);

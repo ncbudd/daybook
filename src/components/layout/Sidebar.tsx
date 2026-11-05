@@ -13,7 +13,7 @@ import { IconButton } from '@/components/ui/Button';
 import { SidebarAccount } from '@/components/account/AccountChip';
 import { accountTitle } from '@/components/account/shared';
 import { useBackdropDismiss } from '@/components/ui/backdrop';
-import { HOME_URL } from '@/lib/links';
+import { SOURCE_URL } from '@/lib/links';
 import { Logo } from './Logo';
 import { MiniCalendar } from './MiniCalendar';
 
@@ -304,8 +304,9 @@ export async function confirmDeleteCalendar(calendar: Calendar) {
 function Credit() {
   return (
     <div className="text-frame-weak flex items-center justify-between pr-4 pb-2 pl-5 text-[0.6875rem]">
-      <a href={HOME_URL} target="_blank" rel="noreferrer" className="hover:text-frame-text underline-offset-2 hover:underline">
-        patryk.pro
+      {/* Daybook: its own name; About keeps the credit to Calendar CE and its author. */}
+      <a href={SOURCE_URL} target="_blank" rel="noreferrer" className="hover:text-frame-text underline-offset-2 hover:underline">
+        Daybook
       </a>
       <span className="tabular-nums">{__APP_VERSION__}</span>
     </div>

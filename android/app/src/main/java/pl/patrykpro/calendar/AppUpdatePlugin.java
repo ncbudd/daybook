@@ -1,0 +1,178 @@
+package pl.patrykpro.calendar;
+
+import android.content.Context;
+import android.content.Intent;
+import android.content.pm.PackageInfo;
+import android.content.pm.PackageManager;
+import android.net.Uri;
+import android.os.Build;
+import android.provider.Settings;
+
+import androidx.core.content.FileProvider;
+
+import com.getcapacitor.JSObject;
+import com.getcapacitor.Plugin;
+import com.getcapacitor.PluginCall;
+import com.getcapacitor.PluginMethod;
+import com.getcapacitor.annotation.CapacitorPlugin;
+
+import org.json.JSONObject;
+
+import java.io.File;
+import java.io.FileOutputStream;
+import java.io.InputStream;
+import java.io.OutputStream;
+import java.security.MessageDigest;
+import java.util.Locale;
+import java.util.concurrent.ExecutorService;
+import java.util.concurrent.Executors;
+import java.util.concurrent.TimeUnit;
+
+import okhttp3.OkHttpClient;
+import okhttp3.Request;
+import okhttp3.Response;
+import okhttp3.ResponseBody;
+
+/**
+ * Daybook: updates the app from Ncbudd's own update server (Cloudflare R2 at
+ * updates.ncbudd.org), with no app store. `check` reads daybook/latest.json;
+ * `install` downloads the APK it names, verifies its SHA-256 and hands it to
+ * Android's package installer, which also refuses an APK not signed with the
+ * key of the installed app. Only addresses under the update folder are
+ * accepted, whatever the page asks for.
+ */
+@CapacitorPlugin(name = "AppUpdate")
+public class AppUpdatePlugin extends Plugin {
+    static final String BASE = "https://updates.ncbudd.org/daybook/";
+    static final String MANIFEST = BASE + "latest.json";
+    static final long MAX_MANIFEST = 64 * 1024;
+    static final long MAX_APK = 200L * 1024 * 1024;
+
+    private static final OkHttpClient CLIENT = new OkHttpClient.Builder()
+        .followRedirects(false)
+        .connectTimeout(20, TimeUnit.SECONDS)
+        .readTimeout(60, TimeUnit.SECONDS)
+        .callTimeout(10, TimeUnit.MINUTES)
+        .build();
+    private final ExecutorService io = Executors.newSingleThreadExecutor();
+
+    /** Whether `url` is an APK in the update folder (no other host, no tricks with the path). */
+    static boolean allowed(String url) {
+        if (url == null || !url.startsWith(BASE) || !url.toLowerCase(Locale.ROOT).endsWith(".apk")) return false;
+        String rest = url.substring(BASE.length());
+        return rest.matches("[A-Za-z0-9._-]{1,120}") && !rest.contains("..");
+    }
+
+    private long installedCode() throws PackageManager.NameNotFoundException {
+        PackageInfo info = getContext().getPackageManager().getPackageInfo(getContext().getPackageName(), 0);
+        return Build.VERSION.SDK_INT >= Build.VERSION_CODES.P ? info.getLongVersionCode() : info.versionCode;
+    }
+
+    private String installedName() throws PackageManager.NameNotFoundException {
+        return getContext().getPackageManager().getPackageInfo(getContext().getPackageName(), 0).versionName;
+    }
+
+    @PluginMethod
+    public void check(PluginCall call) {
+        io.execute(() -> {
+            try {
+                Request req = new Request.Builder().url(MANIFEST).header("Cache-Control", "no-cache").build();
+                try (Response res = CLIENT.newCall(req).execute()) {
+                    if (!res.isSuccessful() || res.body() == null) {
+                        call.reject("The update server answered " + res.code());
+                        return;
+                    }
+                    ResponseBody body = res.body();
+                    if (body.contentLength() > MAX_MANIFEST) {
+                        call.reject("The update information is too large");
+                        return;
+                    }
+                    String text = body.string();
+                    if (text.length() > MAX_MANIFEST) {
+                        call.reject("The update information is too large");
+                        return;
+                    }
+                    JSONObject json = new JSONObject(text);
+                    long latest = json.getLong("versionCode");
+                    long installed = installedCode();
+                    JSObject out = new JSObject();
+                    out.put("installedCode", installed);
+                    out.put("installedName", installedName());
+                    out.put("versionCode", latest);
+                    out.put("versionName", json.optString("versionName"));
+                    out.put("notes", json.optString("notes"));
+                    out.put("url", json.optString("url"));
+                    out.put("sha256", json.optString("sha256"));
+                    out.put("size", json.optLong("size"));
+                    out.put("available", latest > installed && allowed(json.optString("url")));
+                    call.resolve(out);
+                }
+            } catch (Exception e) {
+                call.reject(e.getMessage() != null ? e.getMessage() : "Could not check for updates");
+            }
+        });
+    }
+
+    @PluginMethod
+    public void install(PluginCall call) {
+        String url = call.getString("url");
+        String sha256 = call.getString("sha256", "");
+        if (!allowed(url) || sha256 == null || !sha256.matches("[0-9a-fA-F]{64}")) {
+            call.reject("Not an update of Daybook");
+            return;
+        }
+        Context context = getContext();
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O && !context.getPackageManager().canRequestPackageInstalls()) {
+            // Android asks once whether Daybook may install apps; the user comes back and taps Update again.
+            Intent settings = new Intent(Settings.ACTION_MANAGE_UNKNOWN_APP_SOURCES, Uri.parse("package:" + context.getPackageName()));
+            settings.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK);
+            try {
+                context.startActivity(settings);
+            } catch (Exception ignored) {
+                // No such screen: the reject below says what to do.
+            }
+            call.reject("Allow Daybook to install apps, then tap Update again.", "permission");
+            return;
+        }
+        io.execute(() -> {
+            File dir = new File(context.getCacheDir(), "updates");
+            File apk = new File(dir, "daybook-update.apk");
+            try {
+                if (!dir.isDirectory() && !dir.mkdirs()) throw new IllegalStateException("No room for the download");
+                MessageDigest digest = MessageDigest.getInstance("SHA-256");
+                try (Response res = CLIENT.newCall(new Request.Builder().url(url).build()).execute()) {
+                    if (!res.isSuccessful() || res.body() == null) throw new IllegalStateException("The update server answered " + res.code());
+                    if (res.body().contentLength() > MAX_APK) throw new IllegalStateException("The update is too large");
+                    long total = 0;
+                    try (InputStream in = res.body().byteStream(); OutputStream out = new FileOutputStream(apk)) {
+                        byte[] buf = new byte[64 * 1024];
+                        int n;
+                        while ((n = in.read(buf)) > 0) {
+                            total += n;
+                            if (total > MAX_APK) throw new IllegalStateException("The update is too large");
+                            digest.update(buf, 0, n);
+                            out.write(buf, 0, n);
+                        }
+                    }
+                }
+                StringBuilder hex = new StringBuilder();
+                for (byte b : digest.digest()) hex.append(String.format("%02x", b));
+                if (!hex.toString().equalsIgnoreCase(sha256)) {
+                    //noinspection ResultOfMethodCallIgnored
+                    apk.delete();
+                    throw new SecurityException("The download does not match the update; nothing was installed");
+                }
+                Uri uri = FileProvider.getUriForFile(context, context.getPackageName() + ".updates", apk);
+                Intent intent = new Intent(Intent.ACTION_VIEW);
+                intent.setDataAndType(uri, "application/vnd.android.package-archive");
+                intent.addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION | Intent.FLAG_ACTIVITY_NEW_TASK);
+                context.startActivity(intent);
+                call.resolve();
+            } catch (Exception e) {
+                //noinspection ResultOfMethodCallIgnored
+                apk.delete();
+                call.reject(e.getMessage() != null ? e.getMessage() : "The update could not be installed");
+            }
+        });
+    }
+}

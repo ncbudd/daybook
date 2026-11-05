@@ -44,6 +44,17 @@
             </intent-filter>
         </receiver>
 
+        <!-- Daybook: the downloaded update, readable by the package installer only (AppUpdatePlugin). -->
+        <provider
+            android:name="androidx.core.content.FileProvider"
+            android:authorities="${applicationId}.updates"
+            android:exported="false"
+            android:grantUriPermissions="true">
+            <meta-data
+                android:name="android.support.FILE_PROVIDER_PATHS"
+                android:resource="@xml/update_paths" />
+        </provider>
+
         <!-- The system WebView sends no usage or crash reports about this app, even where the
              user allowed them for the device (the app has no analytics or crash reporting). -->
         <meta-data android:name="android.webkit.WebView.MetricsOptOut" android:value="true" />
@@ -60,4 +71,9 @@
     <uses-permission android:name="android.permission.RECEIVE_BOOT_COMPLETED" />
     <uses-permission android:name="android.permission.VIBRATE" />
     <uses-permission android:name="android.permission.WAKE_LOCK" />
+    <!-- Daybook: a read-only copy of the calendars in Android's own calendar, for Android Auto and widgets. -->
+    <uses-permission android:name="android.permission.READ_CALENDAR" />
+    <uses-permission android:name="android.permission.WRITE_CALENDAR" />
+    <!-- Daybook: updates come from updates.ncbudd.org, not an app store. -->
+    <uses-permission android:name="android.permission.REQUEST_INSTALL_PACKAGES" />
 </manifest>

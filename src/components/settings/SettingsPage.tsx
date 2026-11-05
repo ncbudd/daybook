@@ -23,8 +23,9 @@ import { TOUCH_AREA, TOUCH_MIN_H } from '@/components/ui/touch';
 import { LogoMark } from '@/components/layout/Logo';
 import { Copyright } from '@/components/ui/Copyright';
 import { CloudPromo } from '@/components/ui/CloudPromo';
-import { VERSION_SOURCE_URL } from '@/lib/links';
+import { UPSTREAM_SOURCE_URL, VERSION_SOURCE_URL } from '@/lib/links';
 import { ShortcutList } from '@/components/ShortcutsDialog';
+import { UpdateRow } from '@/daybook/UpdateUi';
 
 const SECTIONS: { id: SettingsSection; icon: ReactNode; key: MessageKey }[] = [
   { id: 'account', icon: <UserRound size={18} />, key: 'storage.section' },
@@ -277,6 +278,15 @@ function AboutSection() {
         </div>
       </div>
       <p>{t('settings.about.text')}</p>
+      {/* Daybook: credit to the project it is a fork of, and updates on Android. */}
+      <p className="text-text-weak text-[0.8125rem]">
+        Daybook is a fork of{' '}
+        <a href={UPSTREAM_SOURCE_URL} target="_blank" rel="noopener noreferrer" className="text-primary hover:underline">
+          Calendar CE
+        </a>{' '}
+        by patryk.pro, under the same licence (AGPL-3.0), set up for Fastmail with sign-in and offline sync.
+      </p>
+      <UpdateRow />
       <div className="flex flex-wrap items-center gap-x-6 gap-y-2">
         <button type="button" onClick={() => setLicensesOpen(true)} className={`text-primary flex items-center font-medium hover:underline ${TOUCH_MIN_H}`}>
           {t('settings.about.licenses')}

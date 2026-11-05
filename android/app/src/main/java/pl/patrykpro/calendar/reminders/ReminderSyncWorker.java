@@ -63,10 +63,11 @@ public class ReminderSyncWorker extends Worker {
 
     public static void ensurePeriodic(Context context) {
         Constraints constraints = new Constraints.Builder().setRequiredNetworkType(NetworkType.CONNECTED).build();
-        PeriodicWorkRequest request = new PeriodicWorkRequest.Builder(ReminderSyncWorker.class, 1, TimeUnit.HOURS, 15, TimeUnit.MINUTES)
+        // Daybook: every 30 minutes (was hourly), so the phone calendar copy Android Auto reads stays fresh.
+        PeriodicWorkRequest request = new PeriodicWorkRequest.Builder(ReminderSyncWorker.class, 30, TimeUnit.MINUTES, 10, TimeUnit.MINUTES)
             .setConstraints(constraints)
             .build();
-        WorkManager.getInstance(context).enqueueUniquePeriodicWork(PERIODIC, ExistingPeriodicWorkPolicy.KEEP, request);
+        WorkManager.getInstance(context).enqueueUniquePeriodicWork(PERIODIC, ExistingPeriodicWorkPolicy.UPDATE, request);
     }
 
     /** A refresh as soon as there is network. One already waiting or running is replaced: the app asks after a change. */
@@ -98,15 +99,17 @@ public class ReminderSyncWorker extends Worker {
             store.recordWorkerRun(context.getString(R.string.reminder_sync_storage));
             return Result.retry();
         }
-        if (!store.isEnabled()) {
+        // Daybook: the copy in Android's calendar runs whether or not reminders do.
+        boolean phoneCalendar = config.optBoolean("phoneCalendar", false);
+        if (!store.isEnabled() && !phoneCalendar) {
             ReminderScheduler.rescheduleAll(context);
             return Result.success();
         }
 
         long now = System.currentTimeMillis();
         long horizon = config.optInt("horizonDays", 45) * 86400000L;
-        // While reminders are switched off in the app it sends no calendars at all.
-        JSONArray calendars = config.optBoolean("enabled", true) ? config.optJSONArray("calendars") : null;
+        // While reminders are switched off in the app it sends calendars only for the phone calendar copy.
+        JSONArray calendars = store.isEnabled() && config.optBoolean("enabled", true) ? config.optJSONArray("calendars") : null;
         String untitled = context.getString(R.string.reminder_no_title);
         String hiddenTitle = context.getString(R.string.reminder_hidden_title);
         List<String> errors = new ArrayList<>();
@@ -117,6 +120,11 @@ public class ReminderSyncWorker extends Worker {
             String failed = context.getString(R.string.reminder_sync_calendar_failed);
             refreshed += refreshCalDav(store, calendars, CalDavFetcher::new, now, horizon, untitled, hiddenTitle, failed, this::isStopped, errors, log);
             for (String line : log) Log.w(TAG, line);
+        }
+        if (phoneCalendar && !isStopped()) {
+            int copied = PhoneCalendarMirror.run(context, config.optJSONArray("calendars"), CalDavFetcher::new, this::isStopped, errors);
+            Log.i(TAG, "Phone calendar copy: " + copied + " instances");
+            if (copied > 0) refreshed++;
         }
 
         ReminderScheduler.rescheduleAll(context);

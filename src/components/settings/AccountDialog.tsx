@@ -9,6 +9,7 @@ import { Button } from '@/components/ui/Button';
 import { Field, Toggle } from '@/components/ui/Controls';
 import { PasswordField } from '@/components/ui/PasswordField';
 import { sendsInClear } from '@/lib/dav/transport';
+import { FASTMAIL_DAV_URL } from '@/daybook/config';
 
 interface Provider {
   id: string;
@@ -92,7 +93,8 @@ export function CalDavForm({ onConnected, children }: { onConnected: (account: A
   const t = useT();
   const formId = 'acc-form';
   const [provider, setProvider] = useState('custom');
-  const [serverUrl, setServerUrl] = useState('');
+  // Daybook: the phone app connects to Fastmail directly; its address is filled in.
+  const [serverUrl, setServerUrl] = useState(isNative ? FASTMAIL_DAV_URL : '');
   const [username, setUsername] = useState('');
   const [password, setPassword] = useState('');
   const [name, setName] = useState('');

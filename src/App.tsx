@@ -49,6 +49,7 @@ import { Onboarding } from '@/components/onboarding/Onboarding';
 import { DaybookSignedOutBar, useDaybookStart } from '@/daybook/DaybookRuntime';
 import { daybookMode } from '@/daybook/mode';
 import { OutboxNotice, useQueuedNotice } from '@/daybook/OutboxUi';
+import { useUpdateCheck } from '@/daybook/UpdateUi';
 
 /** Tab title: the month being shown, then the app's name ("October 2026 | Calendar"). */
 function useTabTitle() {
@@ -191,6 +192,7 @@ function Shell() {
   useSaveFeedback();
   useShellBackButton();
   useQueuedNotice();
+  useUpdateCheck();
 
   useEffect(() => startReminders(), []);
   // Asks for the notification permission on the first run and keeps PermissionNotice in step.

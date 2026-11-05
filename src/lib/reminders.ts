@@ -339,13 +339,16 @@ async function pushSyncConfig() {
   // would hand the worker accounts it cannot sign in to.
   if (!hydrated) return;
   const enabled = useSettings.getState().notificationsEnabled;
+  // Daybook: the copy in the phone's calendar needs the calendars too.
+  const phoneCalendar = useSettings.getState().phoneCalendar;
   await NativeReminders.setSyncConfig({
     config: {
       enabled,
+      phoneCalendar,
       horizonDays: NATIVE_HORIZON_DAYS,
       calendars: calendars.flatMap((c) => {
-        // No credentials leave the web layer while reminders are switched off.
-        if (!enabled) return [];
+        // No credentials leave the web layer while neither needs them.
+        if (!enabled && !phoneCalendar) return [];
         const account = accounts.find((a) => a.id === c.accountId);
         // The worker speaks CalDAV only; local calendars never change behind our back.
         if (!c.url || account?.kind !== 'caldav' || account.password === undefined) return [];
@@ -358,6 +361,7 @@ async function pushSyncConfig() {
             password: account.password,
             visible: true,
             components: c.components,
+            color: c.color,
           },
         ];
       }),
@@ -393,7 +397,7 @@ export function startReminders(): () => void {
     if (isNative && (s.accounts !== prev.accounts || s.calendars !== prev.calendars || s.hydrated !== prev.hydrated)) void pushSyncConfig().catch(() => {});
   });
   const unsubSettings = useSettings.subscribe((s, prev) => {
-    if (s.notificationsEnabled !== prev.notificationsEnabled || s.language !== prev.language || s.deviceLanguage !== prev.deviceLanguage || s.timeFormat !== prev.timeFormat || s.myEmails !== prev.myEmails) {
+    if (s.notificationsEnabled !== prev.notificationsEnabled || s.phoneCalendar !== prev.phoneCalendar || s.language !== prev.language || s.deviceLanguage !== prev.deviceLanguage || s.timeFormat !== prev.timeFormat || s.myEmails !== prev.myEmails) {
       rescheduleReminders();
       if (isNative) void pushSyncConfig().catch(() => {});
     }

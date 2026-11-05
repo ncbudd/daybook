@@ -1,0 +1,5 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- Daybook: the one file the updater hands to Android's package installer (AppUpdatePlugin). -->
+<paths>
+    <cache-path name="updates" path="updates/" />
+</paths>

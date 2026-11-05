@@ -33,6 +33,8 @@ export interface SyncCalendarConfig {
   password: string;
   visible: boolean;
   components: string[];
+  /** Daybook: the calendar's colour, for its copy in the phone's calendar. */
+  color?: string;
 }
 
 export interface ReminderStatus {
@@ -55,7 +57,7 @@ export interface ReminderStatus {
 
 interface RemindersPlugin {
   setReminders(options: { sets: Record<string, NativeReminder[]>; enabled: boolean }): Promise<{ scheduled: number }>;
-  setSyncConfig(options: { config: { enabled: boolean; horizonDays: number; calendars: SyncCalendarConfig[] } }): Promise<void>;
+  setSyncConfig(options: { config: { enabled: boolean; horizonDays: number; calendars: SyncCalendarConfig[]; phoneCalendar?: boolean } }): Promise<void>;
   runBackgroundSync(): Promise<void>;
   getStatus(): Promise<ReminderStatus>;
   /**

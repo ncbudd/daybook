@@ -32,3 +32,4 @@ android/capacitor-cordova-android-plugins/
 test-results/
 .radicale/
 screenshots/
+out/

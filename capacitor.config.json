@@ -1,5 +1,5 @@
 {
-  "appId": "pro.patryk.calendar.community",
+  "appId": "org.ncbudd.daybook",
   "appName": "Daybook",
   "webDir": "dist",
   "loggingBehavior": "none",

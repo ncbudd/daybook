@@ -22,7 +22,7 @@ android {
     defaultConfig {
         // The Java packages stay pl.patrykpro.calendar; the installed app's id is its own, so a
         // build of this edition never replaces, or passes for, another build of the app.
-        applicationId "pro.patryk.calendar.community"
+        applicationId "org.ncbudd.daybook"
         minSdkVersion rootProject.ext.minSdkVersion
         targetSdkVersion rootProject.ext.targetSdkVersion
         versionCode major * 1000000 + minor * 1000 + patch

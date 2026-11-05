@@ -2,8 +2,8 @@
 <resources>
     <string name="app_name">Daybook</string>
     <string name="title_activity_main">Daybook</string>
-    <string name="package_name" translatable="false">pro.patryk.calendar.community</string>
-    <string name="custom_url_scheme" translatable="false">pro.patryk.calendar.community</string>
+    <string name="package_name" translatable="false">org.ncbudd.daybook</string>
+    <string name="custom_url_scheme" translatable="false">org.ncbudd.daybook</string>
 
     <!-- Reminder notifications -->
     <string name="reminder_channel_name">Reminders</string>

@@ -101,6 +101,8 @@ export interface Settings {
   sidebarCollapsed: boolean;
   syncIntervalMinutes: number;
   notificationsEnabled: boolean;
+  /** Daybook (Android): a read-only copy of the calendars in the phone's own calendar, for Android Auto. */
+  phoneCalendar: boolean;
   dayStartHour: number;
 }
 
@@ -140,6 +142,7 @@ export const DEFAULT_SETTINGS: Settings = {
   sidebarCollapsed: false,
   syncIntervalMinutes: 5,
   notificationsEnabled: true,
+  phoneCalendar: false,
   dayStartHour: 7,
 };
 

@@ -10,6 +10,7 @@ import { Button } from '@/components/ui/Button';
 import { CloudPromo } from '@/components/ui/CloudPromo';
 import { MigrationWizard, type WizardPreset } from './MigrationWizard';
 import { DaybookSettings } from '@/daybook/DaybookSettings';
+import { PhoneCalendarSettings } from '@/daybook/PhoneCalendarSettings';
 import { daybookMode } from '@/daybook/mode';
 import { Badge, GroupHeading, KIND_ICON, MetaLine, accountDetail, accountTitle, placePhrases, statsText, useAccountStats, useDefaultAccountId } from './shared';
 
@@ -25,6 +26,7 @@ export function AccountSection() {
       <DaybookSettings />
       {!wizard && <PendingMove key={round} onContinue={() => setWizard({})} />}
       <StorageSummary onMove={() => setWizard({})} />
+      <PhoneCalendarSettings />
       {/* Daybook: no advert for upstream's hosted edition. */}
       {!daybookMode().enabled && <CloudPromo compact className="mt-8" />}
       {wizard && (
