@@ -1,0 +1,50 @@
+# Daybook on Unraid (Tower), as a Compose Manager project "daybook".
+#
+# The image is built on the server from the source copied to
+# /mnt/user/appdata/daybook/src; login data lives in /mnt/user/appdata/daybook/data
+# (Appdata Backup covers it). Reached on the LAN at http://192.168.1.22:8797 and,
+# once the Cloudflare tunnel has a public hostname for it, at https://cal.ncbudd.org.
+#
+# First run, in the container's console (Docker tab -> daybook -> Console):
+#   node server/daybook/cli.mjs setup
+# Then sign in and add the Fastmail app password in Settings -> Account & storage.
+services:
+  daybook:
+    container_name: daybook
+    build:
+      context: /mnt/user/appdata/daybook/src
+    image: daybook:local
+    ports:
+      - "8797:8787"
+    # Unraid's nobody:users, which owns appdata.
+    user: "99:100"
+    environment:
+      TZ: America/New_York
+      # The public address; the proxy answers for its host name, IP addresses and local names.
+      VITE_APP_URL: https://cal.ncbudd.org
+      # Fastmail only. Feeds from other hosts would go in DAYBOOK_FEED_HOSTS (no credentials).
+      CALENDAR_PROXY_ALLOW: caldav.fastmail.com
+      # cloudflared sits in front for the public hostname; it adds the visitor's address.
+      CALENDAR_TRUST_PROXY: "1"
+      # HTTPS-only cookie through the tunnel, a plain one on http:// in the LAN.
+      DAYBOOK_COOKIE_SECURE: auto
+      DAYBOOK_DATA_DIR: /data
+      # The Fastmail login can also come from here; Daybook's Settings page is
+      # the easier place and takes priority. Leave empty to use Settings.
+      DAYBOOK_FASTMAIL_USERNAME: ""
+      DAYBOOK_FASTMAIL_APP_PASSWORD: ""
+    volumes:
+      - /mnt/user/appdata/daybook/data:/data
+    mem_limit: 512m
+    read_only: true
+    cap_drop:
+      - ALL
+    security_opt:
+      - no-new-privileges:true
+    stop_grace_period: 15s
+    logging:
+      driver: json-file
+      options:
+        max-size: "10m"
+        max-file: "3"
+    restart: unless-stopped

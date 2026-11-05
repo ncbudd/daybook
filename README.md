@@ -378,7 +378,7 @@ sends, and adds the stored Fastmail login for the Fastmail CalDAV origin only. C
 | `DAYBOOK_DAV_ORIGIN`            | `https://caldav.fastmail.com` | The only origin the stored password is ever sent to                                              |
 | `DAYBOOK_FEED_HOSTS`            | *(empty)*                     | Extra hosts calendar feeds may be fetched from, without credentials. Empty means Fastmail only   |
 | `DAYBOOK_ENCRYPTION_KEY`        | *(secret.key in the data folder)* | 32-byte key (64 hex or base64) that seals the app password saved from Settings               |
-| `DAYBOOK_COOKIE_SECURE`         | `true`                        | `false` only for testing over plain HTTP on your own network                                     |
+| `DAYBOOK_COOKIE_SECURE`         | `true`                        | `auto`: HTTPS-only cookie through an HTTPS reverse proxy, a plain one on http:// (LAN). `false`: always plain |
 | `DAYBOOK_TRUSTED_DAYS`          | `30`                          | How long a trusted sign-in lasts, renewed while used                                             |
 | `DAYBOOK_UNTRUSTED_HOURS`       | `2`                           | How long a "not my device" sign-in lasts; never renewed                                          |
 | `DAYBOOK_DISABLED`              | `false`                       | `true` removes the sign-in: the proxy then works as upstream's, with no login in front           |

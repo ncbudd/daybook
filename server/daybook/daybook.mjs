@@ -23,9 +23,13 @@
 //   DAYBOOK_FEED_HOSTS             Extra hosts the proxy may fetch calendar
 //                                  feeds from, without any credentials (comma
 //                                  separated). Default: none; Fastmail only.
-//   DAYBOOK_COOKIE_SECURE          "false" for plain-HTTP testing on the LAN.
-//                                  Default true (the cookie is __Host- prefixed
-//                                  and sent over HTTPS only).
+//   DAYBOOK_COOKIE_SECURE          "true" (default): the cookie is __Host-
+//                                  prefixed and sent over HTTPS only. "auto":
+//                                  that for requests that came over HTTPS (a
+//                                  TLS socket, or X-Forwarded-Proto: https from
+//                                  a trusted reverse proxy such as cloudflared),
+//                                  a plain cookie for http:// on the LAN.
+//                                  "false": always the plain cookie.
 //   DAYBOOK_TRUSTED_DAYS           Lifetime of a trusted session, renewed while
 //                                  used. Default 30.
 //   DAYBOOK_UNTRUSTED_HOURS        Lifetime of a "not my device" session, never
@@ -202,8 +206,13 @@ export function createDaybook(options = {}) {
   const feedHosts = options.feedHosts ?? envList(env, 'DAYBOOK_FEED_HOSTS');
   const trustProxy = options.trustProxy ?? (envFlag(env, 'CALENDAR_TRUST_PROXY', false) ? 1 : Math.floor(envNumber(env, 'CALENDAR_TRUST_PROXY', 0)));
   const hosts = options.publicHosts !== undefined ? options.publicHosts : publicHosts(env);
-  const secure = options.secureCookies ?? envFlag(env, 'DAYBOOK_COOKIE_SECURE', true);
-  const cookieName = secure ? '__Host-daybook' : 'daybook';
+  const cookieMode = options.secureCookies !== undefined ? (options.secureCookies ? 'true' : 'false') : String(env.DAYBOOK_COOKIE_SECURE ?? 'true').trim().toLowerCase();
+  /** Whether this request gets the HTTPS-only cookie. */
+  const secureFor = (req) => {
+    if (cookieMode === 'auto') return Boolean(req.socket?.encrypted) || (trustProxy > 0 && String(req.headers['x-forwarded-proto'] ?? '').split(',')[0].trim() === 'https');
+    return !/^(0|false|no|off)$/.test(cookieMode);
+  };
+  const cookieNameFor = (req) => (secureFor(req) ? '__Host-daybook' : 'daybook');
   const trustedMs = envNumber(env, 'DAYBOOK_TRUSTED_DAYS', 30) * DAY;
   const untrustedMs = envNumber(env, 'DAYBOOK_UNTRUSTED_HOURS', 2) * HOUR;
   const testCredentials = options.testCredentials ?? ((username, password) => testDavCredentials(davOrigin, username, password));
@@ -242,21 +251,22 @@ export function createDaybook(options = {}) {
     sessionsAt = await store.changedAt('sessions.json');
   }
 
-  function cookieFor(token, session) {
-    const parts = [`${cookieName}=${token}`, 'Path=/', 'HttpOnly', 'SameSite=Strict'];
+  function cookieFor(req, token, session) {
+    const secure = secureFor(req);
+    const parts = [`${cookieNameFor(req)}=${token}`, 'Path=/', 'HttpOnly', 'SameSite=Strict'];
     if (secure) parts.push('Secure');
     // A "not my device" cookie dies with the browser; the server ends it after
     // its hours either way.
     if (session.trusted) parts.push(`Max-Age=${Math.floor((session.expires - now()) / 1000)}`);
     return parts.join('; ');
   }
-  function clearedCookie() {
-    return [`${cookieName}=`, 'Path=/', 'HttpOnly', 'SameSite=Strict', ...(secure ? ['Secure'] : []), 'Max-Age=0'].join('; ');
+  function clearedCookie(req) {
+    return [`${cookieNameFor(req)}=`, 'Path=/', 'HttpOnly', 'SameSite=Strict', ...(secureFor(req) ? ['Secure'] : []), 'Max-Age=0'].join('; ');
   }
 
   /** The session the request's cookie belongs to, renewed if trusted; null when there is none. */
   async function authenticate(req) {
-    const token = parseCookies(req.headers.cookie)[cookieName];
+    const token = parseCookies(req.headers.cookie)[cookieNameFor(req)];
     if (!token || token.length > 200) return null;
     const list = await loadSessions();
     const hash = sha256(token);
@@ -442,7 +452,7 @@ export function createDaybook(options = {}) {
         res,
         200,
         { ok: true, trusted: session.trusted, expires: session.expires, sessionId: session.id, ...(result.usedRecoveryCode ? { recoveryCodesLeft: result.recoveryCodesLeft } : {}) },
-        { 'set-cookie': cookieFor(token, session) },
+        { 'set-cookie': cookieFor(req, token, session) },
       );
     }
 
@@ -452,7 +462,7 @@ export function createDaybook(options = {}) {
         sessions = (await loadSessions()).filter((s) => s.id !== session.id);
         await saveSessions();
       }
-      return sendJson(res, 204, undefined, { 'set-cookie': clearedCookie() });
+      return sendJson(res, 204, undefined, { 'set-cookie': clearedCookie(req) });
     }
 
     if (path === 'sessions' && method === 'GET') {
@@ -477,7 +487,7 @@ export function createDaybook(options = {}) {
       sessions = sessions.filter((s) => s.id !== revoke[1]);
       if (sessions.length === before) throw new HttpError(404, 'not-found', 'No such session');
       await saveSessions();
-      return sendJson(res, 204, undefined, revoke[1] === session.id ? { 'set-cookie': clearedCookie() } : {});
+      return sendJson(res, 204, undefined, revoke[1] === session.id ? { 'set-cookie': clearedCookie(req) } : {});
     }
 
     if (path === 'fastmail' && method === 'GET') {

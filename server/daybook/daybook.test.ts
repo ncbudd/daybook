@@ -394,6 +394,23 @@ describe('the Fastmail settings page', () => {
   });
 });
 
+describe('cookies in "auto" mode', () => {
+  it('are Secure behind an HTTPS reverse proxy and plain on the LAN', async () => {
+    await writeAuth();
+    await start({ secureCookies: undefined }, { DAYBOOK_COOKIE_SECURE: 'auto' });
+    const viaTunnel = await api('login', { method: 'POST', body: { username: 'nick', password: PASSWORD, code: code() }, headers: { 'x-forwarded-proto': 'https' } });
+    expect(viaTunnel.headers.get('set-cookie')).toMatch(/^__Host-daybook=.*Secure/);
+    clock += 31_000;
+    const onLan = await api('login', { method: 'POST', body: { username: 'nick', password: PASSWORD, code: code() } });
+    const cookie = onLan.headers.get('set-cookie') ?? '';
+    expect(cookie).toMatch(/^daybook=/);
+    expect(cookie).not.toContain('Secure');
+    // Each cookie belongs to its own way in.
+    expect((await api('session', { cookie: cookie.split(';')[0] })).json.authenticated).toBe(true);
+    expect((await api('session', { cookie: cookie.split(';')[0], headers: { 'x-forwarded-proto': 'https' } })).json.authenticated).toBe(false);
+  });
+});
+
 describe('cookies over HTTPS', () => {
   it('use the __Host- prefix and Secure', async () => {
     await writeAuth();
