@@ -429,6 +429,8 @@ describe('the write path', () => {
     await vi.waitFor(() => expect(titles('work')).toEqual(['Theirs']));
   });
 
+  // A refusal ('other': the server answered with an error) is taken back;
+  // being out of reach is not (see "the outbox" below).
   it('never stores an unconfirmed change on disk', async () => {
     const { fake, state, calendar, storage, BackendError, sync } = await boot();
     fake.addCalendar('work');
@@ -438,13 +440,13 @@ describe('the write path', () => {
     fake.before = async (call) => {
       if (!call.startsWith('putObject')) return;
       await held.wait;
-      throw new BackendError('network', 'Offline');
+      throw new BackendError('other', 'Refused');
     };
     const writing = state().applyOps([{ type: 'create', calendarId: cal.id, uid: 'a', data: ics('a') }]);
     await vi.waitFor(() => expect(Object.keys(state().objects[cal.id])).toHaveLength(1));
     expect(await storage.loadObjects(cal.id)).toEqual([]);
     held.open();
-    await expect(writing).rejects.toThrow('Offline');
+    await expect(writing).rejects.toThrow('Refused');
     expect(state().objects[cal.id]).toEqual({});
     await new Promise((resolve) => setTimeout(resolve, 20));
     expect(await storage.loadObjects(cal.id)).toEqual([]);
@@ -480,7 +482,7 @@ describe('the write path', () => {
     await sync();
     const cal = calendar('work');
     fake.before = (call) => {
-      if (call.startsWith('putObject create')) throw new BackendError('network', 'Connection lost');
+      if (call.startsWith('putObject create')) throw new BackendError('other', 'Connection lost');
     };
     // "This and future events": the series is cut short, then its successor is created.
     await expect(
@@ -1002,7 +1004,7 @@ describe('moving an item on a server that allows a UID once', () => {
     // The connection drops right after the original is deleted.
     let writes = 0;
     fake.before = (call) => {
-      if (call.startsWith('putObject') && fake.urls('a').length === 0) throw new BackendError('network', ++writes === 1 ? 'Copy failed' : 'Restore failed');
+      if (call.startsWith('putObject') && fake.urls('a').length === 0) throw new BackendError('other', ++writes === 1 ? 'Copy failed' : 'Restore failed');
     };
     await expect(state().moveObject(url, calendar('b').id, ics('x', 'Moved'), 'x')).rejects.toThrow('Copy failed');
     expect(fake.urls('a')).toEqual([]);

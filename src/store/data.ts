@@ -31,6 +31,7 @@ import { deleteObjects, deleteObjectsWithPrefix, loadObjects, saveObjects } from
 import { changeAccounts, tabIsCurrent } from '@/lib/tabs';
 import { randomCalendarColor } from '@/theme/themes';
 import { useApp } from './app';
+import { entryForUrl, fold, loadOutbox, newEntry, notifyQueued, outboxEntries, pendingFor, setOutbox, type OutboxEntry } from './outbox';
 import { useSettings } from './settings';
 import { deviceStorage } from '@/daybook/device';
 
@@ -184,6 +185,16 @@ interface DataState extends PersistedData {
   addHolidayCalendar: (input: { country: string; name: string; color: string }) => Calendar;
   /** Regenerates holiday calendars when the year or the language has changed. */
   refreshHolidayCalendars: () => void;
+  /**
+   * Daybook: settles a change the server took a different turn on. `mine`
+   * sends this device's version over the server's, `theirs` drops it for the
+   * server's, `both` keeps the server's and saves this one as a new item.
+   */
+  resolveConflict: (entryId: string, choice: 'mine' | 'theirs' | 'both') => Promise<void>;
+  /** Daybook: a change the server refused is tried again with the next sync. */
+  retryChange: (entryId: string) => Promise<void>;
+  /** Daybook: drops a change still waiting (refused or in conflict) and shows the server's version again. */
+  discardChange: (entryId: string) => Promise<void>;
 }
 
 export const LOCAL_ACCOUNT_ID = 'local';
@@ -554,6 +565,23 @@ interface Applied {
   url: string;
   type: Change['type'];
   previous?: RawObject;
+  /** Daybook: kept on the device to send later (store/outbox.ts). */
+  queued?: boolean;
+}
+
+/**
+ * Daybook: failures that a later try may get past (no connection, the server
+ * or session out of reach, a refused login that will be fixed, a busy server).
+ * A write that fails like this waits in the outbox instead of being taken back.
+ */
+const QUEUE_CODES: BackendErrorCode[] = ['network', 'auth', 'locked', 'rate-limit'];
+
+/** Daybook: the browser knows it has no connection; trying would only wait for a timeout. */
+const knownOffline = () => typeof navigator !== 'undefined' && navigator.onLine === false;
+
+/** Daybook: the same item with a UID of its own, for "keep both" (unfolded lines are fine for servers). */
+export function withNewUid(data: string, uid: string): string {
+  return data.replace(/\r?\n[ \t]/g, '').replace(/^UID:.*$/gm, `UID:${uid}`);
 }
 
 export const useData = create<DataState>()(
@@ -694,16 +722,26 @@ export const useData = create<DataState>()(
         // than what the server told us, and stays.
         const now = get().objects[cal.id] ?? {};
         const next: ObjectMap = { ...now };
-        const untouched = (url: string) => now[url] === snapshot[url] && !writing.has(url);
+        // Daybook: an item with a change waiting in the outbox is as it is here
+        // until that change is sent or settled. One still to be sent keeps the
+        // cursor where it is (the next sync looks again); a conflict or a
+        // refused change does not hold up the rest of the calendar.
+        const queued = new Map(outboxEntries().filter((e) => e.calendarId === cal.id).map((e) => [e.url, e.state]));
+        const untouched = (url: string) => now[url] === snapshot[url] && !writing.has(url) && !queued.has(url);
         let raced = false;
+        const skip = (url: string) => {
+          const state = queued.get(url);
+          if (state === 'conflict' || state === 'failed') return;
+          raced = true;
+        };
         for (const url of deleted) {
           if (untouched(url)) delete next[url];
-          else raced = true;
+          else skip(url);
         }
         const etags = new Map(changed.map((c) => [c.url, c.etag]));
         for (const f of fetched) {
           if (untouched(f.url)) next[f.url] = { url: f.url, etag: f.etag || etags.get(f.url) || '', calendarId: cal.id, data: f.data };
-          else raced = true;
+          else skip(f.url);
         }
         if (changed.length || deleted.length || !hasData) {
           setObjects(cal.id, next);
@@ -775,6 +813,10 @@ export const useData = create<DataState>()(
         if (!backend.remote) return;
         set((s) => ({ syncing: { ...s.syncing, [accountId]: true } }));
         try {
+          // Daybook: what waits in the outbox goes first; a failure that more
+          // tries may get past ends the sync like any other (it is retried).
+          await flushOutbox(accountId, backend, alive);
+          if (!alive()) return;
           const listedFrom = editClock;
           const listed = await backend.listCalendars();
           if (!alive()) return;
@@ -840,8 +882,14 @@ export const useData = create<DataState>()(
         };
 
         // Optimistic, and in memory only: what is not confirmed must not
-        // survive a restart as if it were.
+        // survive a restart as if it were (unless it goes to the outbox below).
         show(change.type === 'delete' ? undefined : { url, etag: previous?.etag ?? '', calendarId: cal.id, data: change.data });
+        // Daybook: while changes of this account wait, or with no connection
+        // at all, this one waits too, behind them.
+        const queueable = backend.remote && cal.accountId !== LOCAL_ACCOUNT_ID;
+        if (queueable && (pendingFor(cal.accountId).length > 0 || entryForUrl(url) || knownOffline())) {
+          return queueWrite(cal, url, change, previous);
+        }
         hold(writing, url);
         try {
           let saved: RemoteObject | null = null;
@@ -859,6 +907,11 @@ export const useData = create<DataState>()(
           // Stored but not readable back; the next sync fetches it.
           if (change.type !== 'delete' && !saved) void get().syncAccount(cal.accountId).catch(() => {});
         } catch (err) {
+          // Daybook: out of reach, not refused: kept to send later.
+          if (queueable && isBackendError(err, ...QUEUE_CODES)) {
+            release(writing, url);
+            return queueWrite(cal, url, change, previous, false);
+          }
           show(previous);
           cacheObjects(cal.id);
           if (isBackendError(err, 'conflict')) void get().syncAccount(cal.accountId).catch(() => {});
@@ -867,6 +920,104 @@ export const useData = create<DataState>()(
           release(writing, url);
         }
         return { calendarId: cal.id, url, type: change.type, previous };
+      };
+
+      /** Shows an item as the server has it now (`null`: gone there). */
+      const showServerVersion = (calId: string, url: string, server: { etag: string; data: string } | null) => {
+        if (!calendarById(calId)) return;
+        const map = { ...get().objects[calId] };
+        if (server) map[url] = { url, etag: server.etag, calendarId: calId, data: server.data };
+        else delete map[url];
+        setObjects(calId, map);
+        cacheObjects(calId);
+      };
+
+      const replaceEntry = (id: string, next: OutboxEntry | null) =>
+        setOutbox(next ? outboxEntries().map((e) => (e.id === id ? next : e)) : outboxEntries().filter((e) => e.id !== id));
+
+      /**
+       * Daybook: keeps a write on the device to send with the next sync. It is
+       * on screen already; now it is on disk too, and in the outbox, folded
+       * into a change of the same item that waits already.
+       */
+      const queueWrite = (cal: Calendar, url: string, change: Change, previous: RawObject | undefined, trySoon = true): Applied => {
+        const at = Date.now();
+        const waiting = entryForUrl(url);
+        let entry: OutboxEntry | null;
+        if (waiting) {
+          entry = fold(waiting, change, at);
+          void replaceEntry(waiting.id, entry);
+        } else {
+          entry = newEntry({ accountId: cal.accountId, calendarId: cal.id, url, change, baseEtag: previous?.etag, at });
+          void setOutbox([...outboxEntries(), entry]);
+        }
+        cacheObjects(cal.id);
+        if (entry) notifyQueued(entry);
+        // With a connection, the change need not wait for the next round.
+        if (trySoon && !knownOffline()) void get().syncAccount(cal.accountId).catch(() => {});
+        return { calendarId: cal.id, url, type: change.type, previous, queued: true };
+      };
+
+      /**
+       * Daybook: sends what waits for the account, oldest first. A change the
+       * server took a different turn on becomes a conflict, one it refuses
+       * becomes failed; both wait for the user. Out of reach: stops and throws,
+       * the rest waits for the next sync.
+       */
+      const flushOutbox = async (accountId: string, backend: CalendarBackend, alive: () => boolean) => {
+        for (const sent of pendingFor(accountId)) {
+          if (!alive()) return;
+          const cal = calendarById(sent.calendarId);
+          if (!cal) {
+            await replaceEntry(sent.id, null);
+            continue;
+          }
+          hold(writing, sent.url);
+          try {
+            if (sent.kind === 'delete') {
+              await backend.deleteObject(sent.url, sent.etag || undefined);
+              if (entryForUrl(sent.url)?.id === sent.id && entryForUrl(sent.url)?.kind === 'delete') await replaceEntry(sent.id, null);
+              continue;
+            }
+            const saved = await backend.putObject(cal, sent.url, sent.data ?? '', sent.kind, sent.kind === 'update' ? sent.etag || undefined : undefined);
+            const now = outboxEntries().find((e) => e.id === sent.id);
+            if (now && now.data === sent.data && now.kind === sent.kind) {
+              await replaceEntry(sent.id, null);
+              if (saved) showServerVersion(cal.id, sent.url, { etag: saved.etag, data: saved.data });
+              else void syncAfresh(accountId).catch(() => {});
+            } else if (now) {
+              // Changed again while it was on its way: what waits now builds on what was just stored.
+              await replaceEntry(sent.id, { ...now, kind: now.kind === 'delete' ? 'delete' : 'update', etag: saved?.etag ?? '' });
+            }
+          } catch (err) {
+            if (isBackendError(err, ...QUEUE_CODES)) throw err;
+            const gone = isBackendError(err, 'not-found');
+            if (isBackendError(err, 'conflict') || gone) {
+              if (sent.kind === 'delete' && gone) {
+                await replaceEntry(sent.id, null);
+                continue;
+              }
+              // What the server has now. A failure to ask is out of reach too.
+              const got = cal.remoteId ? await backend.getObjects(cal.remoteId, [sent.url]) : [];
+              const server = got[0] ? { etag: got[0].etag, data: got[0].data } : null;
+              if (sent.kind === 'delete' && !server) {
+                await replaceEntry(sent.id, null);
+                continue;
+              }
+              // The same as here: an earlier send arrived and only its answer was lost.
+              if (server && sent.data !== undefined && server.data === sent.data) {
+                await replaceEntry(sent.id, null);
+                showServerVersion(cal.id, sent.url, server);
+                continue;
+              }
+              await replaceEntry(sent.id, { ...sent, ...(outboxEntries().find((e) => e.id === sent.id) ?? {}), state: 'conflict', server });
+            } else {
+              await replaceEntry(sent.id, { ...sent, ...(outboxEntries().find((e) => e.id === sent.id) ?? {}), state: 'failed', error: clip(errorText(err), MAX_ERROR) });
+            }
+          } finally {
+            release(writing, sent.url);
+          }
+        }
       };
 
       const applyOne = async (op: WriteOp): Promise<Applied> => {
@@ -970,6 +1121,8 @@ export const useData = create<DataState>()(
 
       const load = async () => {
         if (!accountById(LOCAL_ACCOUNT_ID)) set((s) => ({ accounts: [localAccount(), ...s.accounts] }));
+        // Daybook: changes made before a restart wait again.
+        await loadOutbox().catch((err) => console.warn('Could not read the changes waiting to sync', err));
         // The app has to start whatever happens here; an account without its
         // password says so when it is used.
         await unlockPasswords().catch((err) => console.warn('Could not prepare stored passwords', err));
@@ -1094,6 +1247,8 @@ export const useData = create<DataState>()(
               }
             }
             stale.delete(id);
+            // Daybook: and the changes that waited for it.
+            if (outboxEntries().some((e) => e.accountId === id)) await setOutbox(outboxEntries().filter((e) => e.accountId !== id));
             // So do its calendars' own default notifications.
             dropCalendarAlarms((calId) => calId.startsWith(`${id}|`));
             await Promise.all(cals.map((c) => deleteObjects(c.id)));
@@ -1216,6 +1371,8 @@ export const useData = create<DataState>()(
             release(editing, id);
           }
           clearParseCache(id, true);
+          // Daybook: changes waiting for it have nowhere to go.
+          if (outboxEntries().some((e) => e.calendarId === id)) await setOutbox(outboxEntries().filter((e) => e.calendarId !== id));
           // Its own default notifications go with it.
           dropCalendarAlarms((calId) => calId === id);
           await deleteObjects(id);
@@ -1234,6 +1391,68 @@ export const useData = create<DataState>()(
             throw err;
           }
           return applied.map((a) => a.url);
+        },
+
+        resolveConflict: async (entryId, choice) => {
+          const entry = outboxEntries().find((e) => e.id === entryId);
+          if (!entry || entry.state !== 'conflict') return;
+          const server = entry.server ?? null;
+          if (choice === 'theirs') {
+            await replaceEntry(entry.id, null);
+            showServerVersion(entry.calendarId, entry.url, server);
+            return;
+          }
+          if (choice === 'both' && server && entry.data !== undefined) {
+            // The server's version stays where it is; this one becomes an item of its own.
+            await replaceEntry(entry.id, null);
+            showServerVersion(entry.calendarId, entry.url, server);
+            const uid = crypto.randomUUID();
+            await get().applyOps([{ type: 'create', calendarId: entry.calendarId, uid, data: withNewUid(entry.data, uid) }]);
+            return;
+          }
+          // Mine (or both, where there is only one version to keep).
+          if (entry.kind === 'delete' && !server) {
+            await replaceEntry(entry.id, null);
+            return;
+          }
+          const next: OutboxEntry = server
+            ? { ...entry, kind: entry.kind === 'delete' ? 'delete' : 'update', etag: server.etag, state: 'pending', server: undefined }
+            : { ...entry, kind: 'create', etag: '', state: 'pending', server: undefined };
+          await replaceEntry(entry.id, next);
+          const account = accountById(entry.accountId);
+          if (account && !knownOffline()) await get().syncAccount(account.id).catch(() => {});
+        },
+
+        retryChange: async (entryId) => {
+          const entry = outboxEntries().find((e) => e.id === entryId);
+          if (!entry || entry.state === 'pending') return;
+          await replaceEntry(entry.id, { ...entry, state: 'pending', error: undefined });
+          if (!knownOffline()) await get().syncAccount(entry.accountId).catch(() => {});
+        },
+
+        discardChange: async (entryId) => {
+          const entry = outboxEntries().find((e) => e.id === entryId);
+          if (!entry) return;
+          await replaceEntry(entry.id, null);
+          if (entry.state === 'conflict') {
+            showServerVersion(entry.calendarId, entry.url, entry.server ?? null);
+            return;
+          }
+          // What the server has: asked for, or nothing when it never had it.
+          const cal = calendarById(entry.calendarId);
+          const account = cal && accountById(cal.accountId);
+          if (!cal || !account) return;
+          if (entry.kind === 'create') {
+            showServerVersion(cal.id, entry.url, null);
+            return;
+          }
+          try {
+            const got = cal.remoteId ? await backendFor(account).getObjects(cal.remoteId, [entry.url]) : [];
+            showServerVersion(cal.id, entry.url, got[0] ? { etag: got[0].etag, data: got[0].data } : null);
+          } catch {
+            // Out of reach: the next full sync brings the server's version.
+            void get().syncAccount(account.id, { full: true }).catch(() => {});
+          }
         },
 
         moveObject: async (url, targetCalendarId, data, uid) => {

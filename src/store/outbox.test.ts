@@ -1,0 +1,325 @@
+// @vitest-environment jsdom
+// Daybook: changes made while the server is out of reach, sent later.
+import { IDBFactory } from 'fake-indexeddb';
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
+import { createEventIcs } from '@/lib/ical/events';
+
+vi.setConfig({ testTimeout: 30_000 });
+
+const USER = 'user1';
+const SERVER = { id: USER, kind: 'caldav' as const, name: 'Server', serverUrl: 'https://dav.example.org/', username: 'me', password: 'secret', useProxy: false };
+
+function ics(uid: string, title = uid): string {
+  return createEventIcs({
+    uid,
+    title,
+    description: '',
+    location: '',
+    start: new Date(2026, 10, 12, 9, 0),
+    end: new Date(2026, 10, 12, 10, 0),
+    allDay: false,
+    timezone: 'America/New_York',
+    alarms: [],
+    busy: true,
+    attendees: [],
+    categories: [],
+  });
+}
+
+const title = (data: string | undefined) => (data ? /^SUMMARY:(.*)$/m.exec(data)?.[1].trim() : undefined);
+
+/** The app starting over whatever IndexedDB and localStorage hold; `fake` may carry over a server. */
+async function boot(server?: import('@/lib/backend/fake').FakeBackend) {
+  vi.resetModules();
+  const data = await import('./data');
+  const outbox = await import('./outbox');
+  const backends = await import('@/lib/backend');
+  const storage = await import('@/lib/storage');
+  const { FakeBackend } = await import('@/lib/backend/fake');
+  const { BackendError } = await import('@/lib/backend/types');
+  const fake = server ?? new FakeBackend();
+  backends.registerBackend('caldav', () => fake);
+  const { useData } = data;
+  await useData.getState().init();
+  useData.setState((s) => ({ accounts: [...s.accounts.filter((a) => a.id !== USER), SERVER] }));
+  const state = () => useData.getState();
+  const cal = (remoteId = 'work') => state().calendars.find((c) => c.remoteId === remoteId)!;
+  const titles = (remoteId = 'work') =>
+    Object.values(state().objects[cal(remoteId)?.id] ?? {})
+      .map((o) => title(o.data))
+      .sort();
+  const onServer = (remoteId = 'work') =>
+    [...fake.calendars.get(remoteId)!.objects.values()].map((o) => title(o.data)).sort();
+  const entries = () => outbox.outboxEntries();
+  /** The connection drops: every call fails as a network failure would. */
+  const offline = () => {
+    fake.before = () => {
+      throw new BackendError('network', 'No connection');
+    };
+  };
+  const online = () => {
+    fake.before = undefined;
+  };
+  return { ...data, ...outbox, storage, fake, BackendError, state, cal, titles, onServer, entries, offline, online, sync: () => state().syncAccount(USER) };
+}
+
+beforeEach(() => {
+  localStorage.clear();
+  vi.stubGlobal('indexedDB', new IDBFactory());
+  vi.spyOn(console, 'warn').mockImplementation(() => {});
+});
+
+afterEach(() => {
+  vi.unstubAllGlobals();
+  vi.restoreAllMocks();
+});
+
+async function ready() {
+  const app = await boot();
+  app.fake.addCalendar('work', { components: ['VEVENT', 'VTODO'] });
+  return app;
+}
+
+describe('the outbox', () => {
+  it('keeps a change made without a connection, on screen and on disk, and sends it with the next sync', async () => {
+    const app = await ready();
+    await app.sync();
+    app.offline();
+    const [url] = await app.state().applyOps([{ type: 'create', calendarId: app.cal().id, uid: 'dentist', data: ics('dentist', 'Dentist') }]);
+    expect(app.titles()).toEqual(['Dentist']);
+    expect(app.entries()).toMatchObject([{ url, kind: 'create', state: 'pending', etag: '' }]);
+    await vi.waitFor(async () => expect((await app.storage.loadObjects(app.cal().id))?.map((o) => o.url)).toEqual([url]));
+    await vi.waitFor(async () => expect(await app.storage.loadQueue()).toHaveLength(1));
+
+    await expect(app.sync()).rejects.toMatchObject({ code: 'network' });
+    expect(app.titles()).toEqual(['Dentist']);
+
+    app.online();
+    await app.sync();
+    expect(app.entries()).toEqual([]);
+    expect(app.onServer()).toEqual(['Dentist']);
+    expect(app.state().objects[app.cal().id][url].etag).not.toBe('');
+  });
+
+  it("doesn't even try while the browser knows it is offline", async () => {
+    const app = await ready();
+    await app.sync();
+    vi.stubGlobal('navigator', { ...navigator, onLine: false });
+    app.fake.calls.length = 0;
+    await app.state().applyOps([{ type: 'create', calendarId: app.cal().id, uid: 'a', data: ics('a') }]);
+    expect(app.fake.calls.filter((c) => c.startsWith('putObject'))).toEqual([]);
+    expect(app.entries()).toHaveLength(1);
+  });
+
+  it('sends changes in the order they were made', async () => {
+    const app = await ready();
+    await app.sync();
+    app.offline();
+    await app.state().applyOps([{ type: 'create', calendarId: app.cal().id, uid: 'one', data: ics('one', 'One') }]);
+    await app.state().applyOps([{ type: 'create', calendarId: app.cal().id, uid: 'two', data: ics('two', 'Two') }]);
+    expect(app.entries().map((e) => title(e.data))).toEqual(['One', 'Two']);
+    // The tries those saves set off end first (offline, they fail).
+    await app.sync().catch(() => {});
+    app.online();
+    app.fake.calls.length = 0;
+    await app.sync();
+    expect(app.fake.calls.filter((c) => c.startsWith('putObject')).map((c) => c.split('/').pop())).toEqual(['one.ics', 'two.ics']);
+  });
+
+  it('queues a change behind one that waits, even with a connection', async () => {
+    const app = await ready();
+    await app.sync();
+    app.offline();
+    await app.state().applyOps([{ type: 'create', calendarId: app.cal().id, uid: 'one', data: ics('one', 'One') }]);
+    // Reachable again; One has not gone yet. Two must not overtake it.
+    const held: string[] = [];
+    app.fake.before = (call) => {
+      held.push(call);
+      throw new app.BackendError('network', 'Still out');
+    };
+    await app.state().applyOps([{ type: 'create', calendarId: app.cal().id, uid: 'two', data: ics('two', 'Two') }]);
+    expect(app.entries().map((e) => title(e.data))).toEqual(['One', 'Two']);
+    // The send it set off tried One first.
+    await vi.waitFor(() => expect(held[0]).toMatch(/^putObject create .*one\.ics/));
+  });
+
+  it('folds several edits of one item into one change, and a create deleted again into none', async () => {
+    const app = await ready();
+    await app.sync();
+    app.offline();
+    const [url] = await app.state().applyOps([{ type: 'create', calendarId: app.cal().id, uid: 'a', data: ics('a', 'First') }]);
+    await app.state().applyOps([{ type: 'update', url, etag: '', data: ics('a', 'Second') }]);
+    expect(app.entries()).toMatchObject([{ kind: 'create' }]);
+    expect(title(app.entries()[0].data)).toBe('Second');
+    await app.state().applyOps([{ type: 'delete', url, etag: '' }]);
+    expect(app.entries()).toEqual([]);
+    expect(app.titles()).toEqual([]);
+  });
+
+  it('keeps an item it is waiting to send as it is here, whatever a sync brings meanwhile', async () => {
+    const app = await ready();
+    const url = app.fake.seed('work', 'a', ics('a', 'Original'));
+    await app.sync();
+    app.offline();
+    await app.state().applyOps([{ type: 'update', url, etag: app.state().objects[app.cal().id][url].etag, data: ics('a', 'Mine') }]);
+    // Another device changes it; this device's send keeps failing, the reading works.
+    app.fake.seed('work', 'a', ics('a', 'Theirs'));
+    app.fake.before = (call) => {
+      if (call.startsWith('putObject')) throw new app.BackendError('network', 'Flaky');
+    };
+    await expect(app.sync()).rejects.toMatchObject({ code: 'network' });
+    expect(app.titles()).toEqual(['Mine']);
+  });
+
+  it('survives a restart', async () => {
+    const first = await ready();
+    await first.sync();
+    first.offline();
+    await first.state().applyOps([{ type: 'create', calendarId: first.cal().id, uid: 'a', data: ics('a', 'Before restart') }]);
+    await vi.waitFor(async () => expect(await first.storage.loadQueue()).toHaveLength(1));
+
+    first.online();
+    const again = await boot(first.fake);
+    expect(again.titles()).toEqual(['Before restart']);
+    expect(again.entries()).toHaveLength(1);
+    await again.sync();
+    expect(again.entries()).toEqual([]);
+    expect(again.onServer()).toEqual(['Before restart']);
+  });
+
+  it('settles silently when an earlier send arrived and only its answer was lost', async () => {
+    const app = await ready();
+    await app.sync();
+    let lose = true;
+    app.fake.after = () => {
+      if (lose) throw new app.BackendError('network', 'Answer lost');
+    };
+    await app.state().applyOps([{ type: 'create', calendarId: app.cal().id, uid: 'a', data: ics('a', 'Once') }]);
+    lose = false;
+    app.fake.after = undefined;
+    await app.sync();
+    expect(app.entries()).toEqual([]);
+    expect(app.onServer()).toEqual(['Once']);
+  });
+
+  it('drops a delete of something already deleted on the server', async () => {
+    const app = await ready();
+    const url = app.fake.seed('work', 'a', ics('a', 'Gone'));
+    await app.sync();
+    app.offline();
+    await app.state().applyOps([{ type: 'delete', url, etag: app.state().objects[app.cal().id][url].etag }]);
+    app.online();
+    app.fake.remove('work', url);
+    await app.sync();
+    expect(app.entries()).toEqual([]);
+    expect(app.titles()).toEqual([]);
+  });
+});
+
+describe('conflicts', () => {
+  /** "Dentist" moved here while offline; meanwhile its address changed on another device. */
+  async function conflicted() {
+    const app = await ready();
+    const url = app.fake.seed('work', 'dentist', ics('dentist', 'Dentist'));
+    await app.sync();
+    app.offline();
+    await app.state().applyOps([{ type: 'update', url, etag: app.state().objects[app.cal().id][url].etag, data: ics('dentist', 'Dentist at 3') }]);
+    app.fake.seed('work', 'dentist', ics('dentist', 'Dentist new address'));
+    app.online();
+    await app.sync();
+    return { ...app, url };
+  }
+
+  it('never overwrites a newer version: the change waits for a choice', async () => {
+    const app = await conflicted();
+    expect(app.entries()).toMatchObject([{ state: 'conflict', kind: 'update' }]);
+    expect(title(app.entries()[0].server?.data)).toBe('Dentist new address');
+    expect(app.onServer()).toEqual(['Dentist new address']);
+    expect(app.titles()).toEqual(['Dentist at 3']);
+    // Further syncs leave it alone and don't hold up the rest.
+    app.fake.seed('work', 'other', ics('other', 'Other'));
+    await app.sync();
+    expect(app.titles()).toEqual(['Dentist at 3', 'Other']);
+  });
+
+  it('keep mine: sends this version over the server\'s', async () => {
+    const app = await conflicted();
+    await app.state().resolveConflict(app.entries()[0].id, 'mine');
+    expect(app.entries()).toEqual([]);
+    expect(app.onServer()).toEqual(['Dentist at 3']);
+  });
+
+  it('keep the other: shows the server\'s version and forgets this one', async () => {
+    const app = await conflicted();
+    await app.state().resolveConflict(app.entries()[0].id, 'theirs');
+    expect(app.entries()).toEqual([]);
+    expect(app.titles()).toEqual(['Dentist new address']);
+    expect(app.onServer()).toEqual(['Dentist new address']);
+  });
+
+  it('keep both: the server\'s stays, this one becomes an item of its own', async () => {
+    const app = await conflicted();
+    await app.state().resolveConflict(app.entries()[0].id, 'both');
+    await vi.waitFor(() => expect(app.onServer()).toEqual(['Dentist at 3', 'Dentist new address']));
+    expect(app.titles()).toEqual(['Dentist at 3', 'Dentist new address']);
+    const uids = [...app.fake.calendars.get('work')!.objects.values()].map((o) => /^UID:(.*)$/m.exec(o.data)?.[1]);
+    expect(new Set(uids).size).toBe(2);
+    expect(app.entries()).toEqual([]);
+  });
+
+  it('a change of something deleted elsewhere: keep mine puts it back', async () => {
+    const app = await ready();
+    const url = app.fake.seed('work', 'a', ics('a', 'Kept'));
+    await app.sync();
+    app.offline();
+    await app.state().applyOps([{ type: 'update', url, etag: app.state().objects[app.cal().id][url].etag, data: ics('a', 'Edited') }]);
+    app.fake.remove('work', url);
+    app.online();
+    await app.sync();
+    expect(app.entries()).toMatchObject([{ state: 'conflict', server: null }]);
+    await app.state().resolveConflict(app.entries()[0].id, 'mine');
+    expect(app.onServer()).toEqual(['Edited']);
+  });
+});
+
+describe('refused changes', () => {
+  it('are marked failed, and can be tried again or discarded', async () => {
+    const app = await ready();
+    const url = app.fake.seed('work', 'a', ics('a', 'Server copy'));
+    await app.sync();
+    app.offline();
+    await app.state().applyOps([{ type: 'update', url, etag: app.state().objects[app.cal().id][url].etag, data: ics('a', 'Refused edit') }]);
+    app.fake.before = (call) => {
+      if (call.startsWith('putObject')) throw new app.BackendError('forbidden', 'Read-only now');
+    };
+    await app.sync();
+    expect(app.entries()).toMatchObject([{ state: 'failed', error: 'Read-only now' }]);
+
+    await app.state().retryChange(app.entries()[0].id);
+    expect(app.entries()).toMatchObject([{ state: 'failed' }]);
+
+    app.online();
+    await app.state().discardChange(app.entries()[0].id);
+    expect(app.entries()).toEqual([]);
+    expect(app.titles()).toEqual(['Server copy']);
+  });
+
+  it('are still taken back at once when the server is reachable', async () => {
+    const app = await ready();
+    await app.sync();
+    app.fake.before = (call) => {
+      if (call.startsWith('putObject')) throw new app.BackendError('forbidden', 'No');
+    };
+    await expect(app.state().applyOps([{ type: 'create', calendarId: app.cal().id, uid: 'a', data: ics('a') }])).rejects.toThrow('No');
+    expect(app.titles()).toEqual([]);
+    expect(app.entries()).toEqual([]);
+  });
+});
+
+describe('withNewUid', () => {
+  it('gives the item a new UID, also when the line was folded', async () => {
+    const { withNewUid } = await boot();
+    const folded = 'BEGIN:VEVENT\r\nUID:a-very-long-uid-that-the-writer-\r\n folded-onto-two-lines\r\nSUMMARY:X\r\nEND:VEVENT';
+    expect(withNewUid(folded, 'new-uid')).toBe('BEGIN:VEVENT\r\nUID:new-uid\r\nSUMMARY:X\r\nEND:VEVENT');
+  });
+});

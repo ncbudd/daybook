@@ -1,0 +1,226 @@
+// Daybook: what the user sees of the changes waiting to sync (store/outbox.ts).
+//
+// - OutboxNotice, over the calendar: "3 changes saved on this device" while
+//   they wait; "1 change needs your choice" / "1 change couldn't be saved"
+//   with Review when the user has to decide.
+// - OutboxDialog: each change in conflict or refused, side by side with the
+//   server's version, and what can be done about it.
+// - OutboxMark: the line in an item's popover saying its change waits.
+// - useQueuedNotice: once per spell without a connection, a toast that the
+//   change was kept, not lost.
+import { useEffect, useMemo, useState } from 'react';
+import { AlertTriangle, CloudOff, CloudUpload, RefreshCw } from 'lucide-react';
+import { Button } from '@/components/ui/Button';
+import { Modal } from '@/components/ui/Modal';
+import { useData } from '@/store/data';
+import { onQueued, outboxCounts, useOutbox, type OutboxEntry } from '@/store/outbox';
+import { useUi } from '@/store/ui';
+
+/** Waiting changes are said only once they have waited this long: a quick send needs no notice. */
+const QUIET_MS = 4000;
+
+/** A short summary of an item's text: its title and when it is. */
+export function describeItem(data: string | undefined): { title: string; when: string; where: string } {
+  if (!data) return { title: '(deleted)', when: '', where: '' };
+  const unfolded = data.replace(/\r?\n[ \t]/g, '');
+  const prop = (name: string) => {
+    const m = new RegExp(`^${name}(?:;[^:\\r\\n]*)?:(.*)$`, 'm').exec(unfolded);
+    return m ? m[1].trim().replace(/\\([,;\\])/g, '$1').replace(/\\n/gi, ' ') : '';
+  };
+  const stamp = prop('DTSTART') || prop('DUE');
+  let when = '';
+  const m = /^(\d{4})(\d{2})(\d{2})(?:T(\d{2})(\d{2}))?/.exec(stamp);
+  if (m) {
+    const date = new Date(Number(m[1]), Number(m[2]) - 1, Number(m[3]), Number(m[4] ?? 0), Number(m[5] ?? 0));
+    when = date.toLocaleString(undefined, m[4] ? { dateStyle: 'medium', timeStyle: 'short' } : { dateStyle: 'medium' });
+  }
+  return { title: prop('SUMMARY') || '(untitled)', when, where: prop('LOCATION') };
+}
+
+function plural(n: number, one: string, many: string) {
+  return `${n} ${n === 1 ? one : many}`;
+}
+
+export function OutboxNotice({ className = '' }: { className?: string }) {
+  const entries = useOutbox((s) => s.entries);
+  const syncing = useData((s) => Object.values(s.syncing).some(Boolean));
+  const [open, setOpen] = useState(false);
+  const [now, setNow] = useState(() => Date.now());
+  const counts = useMemo(() => outboxCounts(entries), [entries]);
+  const oldestPending = useMemo(() => Math.min(...entries.filter((e) => e.state === 'pending').map((e) => e.at)), [entries]);
+
+  // Wakes up once the quiet time of the oldest waiting change is over.
+  useEffect(() => {
+    if (!counts.pending) return;
+    const wait = oldestPending + QUIET_MS - Date.now();
+    if (wait <= 0) return;
+    const timer = setTimeout(() => setNow(Date.now()), wait + 50);
+    return () => clearTimeout(timer);
+  }, [counts.pending, oldestPending]);
+
+  const offline = typeof navigator !== 'undefined' && navigator.onLine === false;
+  const showPending = counts.pending > 0 && (offline || now - oldestPending >= QUIET_MS || Date.now() - oldestPending >= QUIET_MS);
+  const needsChoice = counts.conflict + counts.failed;
+  if (!showPending && !needsChoice) return open ? <OutboxDialog onClose={() => setOpen(false)} /> : null;
+
+  const parts: string[] = [];
+  if (counts.conflict) parts.push(`${plural(counts.conflict, 'change needs', 'changes need')} your choice`);
+  if (counts.failed) parts.push(`${plural(counts.failed, 'change', 'changes')} couldn't be saved`);
+  const text = needsChoice
+    ? parts.join(' · ')
+    : `${plural(counts.pending, 'change', 'changes')} saved on this device. ${offline ? 'They’ll sync when you’re back online.' : syncing ? 'Syncing…' : 'They’ll sync when Daybook can reach Fastmail.'}`;
+  const Icon = needsChoice ? AlertTriangle : offline ? CloudOff : CloudUpload;
+
+  return (
+    <>
+      <div
+        role="status"
+        data-outbox-notice
+        className={`bg-bg text-text border-border-weak mb-2 flex items-center gap-x-2 rounded-xl border py-1 pr-1 pl-3 text-[0.8125rem] ${needsChoice ? '' : 'min-h-10'} ${className}`}
+      >
+        <Icon size={16} className={`shrink-0 ${needsChoice ? 'text-warning' : 'text-text-weak'}`} aria-hidden />
+        <span className="line-clamp-2 min-w-0 flex-1 leading-snug">{text}</span>
+        {needsChoice > 0 && (
+          <Button size="sm" variant="primary" onClick={() => setOpen(true)}>
+            Review
+          </Button>
+        )}
+      </div>
+      {open && <OutboxDialog onClose={() => setOpen(false)} />}
+    </>
+  );
+}
+
+function VersionCard({ label, data }: { label: string; data: string | undefined }) {
+  const item = describeItem(data);
+  return (
+    <div className="border-border-weak min-w-0 flex-1 rounded-lg border p-3">
+      <p className="text-text-weak mb-1 text-xs font-semibold tracking-wide uppercase">{label}</p>
+      {data === undefined ? (
+        <p className="text-[0.8125rem] italic">Deleted</p>
+      ) : (
+        <>
+          <p className="font-semibold break-words">{item.title}</p>
+          {item.when && <p className="text-text-weak text-[0.8125rem]">{item.when}</p>}
+          {item.where && <p className="text-text-weak text-[0.8125rem] break-words">{item.where}</p>}
+        </>
+      )}
+    </div>
+  );
+}
+
+function EntryRow({ entry }: { entry: OutboxEntry }) {
+  const [busy, setBusy] = useState(false);
+  const run = (action: () => Promise<void>) => async () => {
+    setBusy(true);
+    try {
+      await action();
+    } catch (err) {
+      useUi.getState().toast(err instanceof Error ? err.message : String(err), 'error');
+    } finally {
+      setBusy(false);
+    }
+  };
+  const store = useData.getState();
+  const mine = entry.kind === 'delete' ? undefined : entry.data;
+  const theirs = entry.server === null ? undefined : entry.server?.data;
+
+  if (entry.state === 'failed') {
+    return (
+      <li className="flex flex-col gap-3 py-4">
+        <div className="flex flex-wrap gap-3">
+          <VersionCard label="Your change" data={mine} />
+        </div>
+        <p className="text-danger text-[0.8125rem]">The server refused it: {entry.error ?? 'no reason given'}</p>
+        <div className="flex flex-wrap gap-2">
+          <Button size="sm" variant="primary" loading={busy} icon={<RefreshCw size={14} />} onClick={run(() => store.retryChange(entry.id))}>
+            Try again
+          </Button>
+          <Button size="sm" variant="ghost" disabled={busy} onClick={run(() => store.discardChange(entry.id))}>
+            Discard my change
+          </Button>
+        </div>
+      </li>
+    );
+  }
+
+  const both = mine !== undefined && theirs !== undefined;
+  return (
+    <li className="flex flex-col gap-3 py-4">
+      <p className="text-[0.8125rem]">
+        {theirs === undefined ? 'You changed this while offline, but it was deleted on another device.' : mine === undefined ? 'You deleted this while offline, but it was changed on another device.' : 'You changed this while offline, and it was also changed on another device.'}
+      </p>
+      <div className="flex flex-col gap-3 sm:flex-row">
+        <VersionCard label="Yours" data={mine} />
+        <VersionCard label="The other" data={theirs} />
+      </div>
+      <div className="flex flex-wrap gap-2">
+        <Button size="sm" variant="primary" loading={busy} onClick={run(() => store.resolveConflict(entry.id, 'mine'))}>
+          Keep mine
+        </Button>
+        <Button size="sm" variant="outline" disabled={busy} onClick={run(() => store.resolveConflict(entry.id, 'theirs'))}>
+          Keep the other
+        </Button>
+        {both && (
+          <Button size="sm" variant="outline" disabled={busy} onClick={run(() => store.resolveConflict(entry.id, 'both'))}>
+            Keep both
+          </Button>
+        )}
+      </div>
+    </li>
+  );
+}
+
+export function OutboxDialog({ onClose }: { onClose: () => void }) {
+  // Filtered outside the selector: a new array from it on every call would loop.
+  const all = useOutbox((s) => s.entries);
+  const entries = useMemo(() => all.filter((e) => e.state !== 'pending'), [all]);
+  useEffect(() => {
+    if (!entries.length) onClose();
+  }, [entries.length, onClose]);
+  return (
+    <Modal open onClose={onClose} title="Changes that need you" size="md">
+      <p className="text-text-weak text-[0.8125rem]">Nothing is lost while these wait. Daybook keeps your version on this device until you choose.</p>
+      <ul className="divide-border-weak divide-y">
+        {entries.map((e) => (
+          <EntryRow key={e.id} entry={e} />
+        ))}
+      </ul>
+    </Modal>
+  );
+}
+
+/** One line in an item's popover when a change of it waits. */
+export function OutboxMark({ url }: { url: string }) {
+  const entry = useOutbox((s) => s.entries.find((e) => e.url === url));
+  if (!entry) return null;
+  const text =
+    entry.state === 'conflict' ? 'Changed elsewhere too: needs your choice' : entry.state === 'failed' ? 'Couldn’t be saved on the server' : 'Saved on this device, waiting to sync';
+  const Icon = entry.state === 'pending' ? CloudUpload : AlertTriangle;
+  return (
+    <span data-outbox-mark className={`inline-flex items-center gap-1 text-xs font-semibold ${entry.state === 'pending' ? 'text-text-weak' : 'text-warning'}`}>
+      <Icon size={13} aria-hidden />
+      {text}
+    </span>
+  );
+}
+
+/** Once per spell without a connection: says the change is kept, not lost. */
+export function useQueuedNotice(): void {
+  useEffect(() => {
+    let told = false;
+    const reset = () => {
+      told = false;
+    };
+    window.addEventListener('online', reset);
+    const stop = onQueued(() => {
+      if (told) return;
+      told = true;
+      useUi.getState().toast('Saved on this device. It’ll sync when Daybook can reach Fastmail.', 'info');
+    });
+    return () => {
+      stop();
+      window.removeEventListener('online', reset);
+    };
+  }, []);
+}

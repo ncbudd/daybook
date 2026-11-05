@@ -35,6 +35,28 @@ export async function saveObjects(calendarId: string, objects: RawObject[]): Pro
   await set(calendarId, objects, store);
 }
 
+/**
+ * Daybook: the changes waiting to sync (store/outbox.ts), under a key with no
+ * `|`, so it is never taken for a calendar. Null when it could not be read.
+ */
+const QUEUE_KEY = 'outbox';
+
+export async function loadQueue<T>(): Promise<T[] | null> {
+  if (!store) return [];
+  try {
+    const value = await get<T[]>(QUEUE_KEY, store);
+    return Array.isArray(value) ? value : [];
+  } catch (err) {
+    console.warn('IndexedDB read failed', err);
+    return null;
+  }
+}
+
+export async function saveQueue<T>(entries: T[]): Promise<void> {
+  if (!store || !tabIsCurrent()) return;
+  await set(QUEUE_KEY, entries, store);
+}
+
 /** Never rejects: by the time this runs, the thing it cleans up after is done. */
 export async function deleteObjects(calendarId: string): Promise<void> {
   if (!store) return;

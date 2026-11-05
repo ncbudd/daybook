@@ -48,6 +48,7 @@ import { BACK_DEPTH, handleBackButton, useBackButtonLayer } from '@/components/o
 import { Onboarding } from '@/components/onboarding/Onboarding';
 import { DaybookSignedOutBar, useDaybookStart } from '@/daybook/DaybookRuntime';
 import { daybookMode } from '@/daybook/mode';
+import { OutboxNotice, useQueuedNotice } from '@/daybook/OutboxUi';
 
 /** Tab title: the month being shown, then the app's name ("October 2026 | Calendar"). */
 function useTabTitle() {
@@ -189,6 +190,7 @@ function Shell() {
   useAutoSync();
   useSaveFeedback();
   useShellBackButton();
+  useQueuedNotice();
 
   useEffect(() => startReminders(), []);
   // Asks for the notification permission on the first run and keeps PermissionNotice in step.
@@ -206,6 +208,7 @@ function Shell() {
           {/* Notices sit on top of the calendar, as wide as it. */}
           <div className="flex min-w-0 flex-1 flex-col">
             <PermissionNotice className={narrow ? 'mx-2' : ''} />
+            <OutboxNotice className={narrow ? 'mx-2' : ''} />
             <main className={`bg-bg text-text border-border-weak relative min-h-0 min-w-0 flex-1 overflow-hidden border-t ${panel}`}>
               <SyncActivity />
               <CalendarView />

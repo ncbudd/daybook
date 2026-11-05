@@ -14,6 +14,12 @@ import { describeAgent } from './DaybookSettings';
 import { runDaybookGate } from './Gate';
 import { setDaybookMode } from './mode';
 
+const queue = vi.hoisted(() => ({ entries: [] as unknown[] }));
+vi.mock('@/lib/storage', async (importOriginal) => ({
+  ...(await importOriginal<typeof import('@/lib/storage')>()),
+  loadQueue: vi.fn(async () => queue.entries),
+}));
+
 vi.mock('@/lib/backend/caldav', async (importOriginal) => ({
   ...(await importOriginal<typeof import('@/lib/backend/caldav')>()),
   discoverCalDav: vi.fn(async () => ({ principalUrl: 'https://caldav.fastmail.com/dav/principals/user/me/', homeUrl: 'https://caldav.fastmail.com/dav/calendars/user/me/', displayName: 'Fastmail' })),
@@ -210,5 +216,68 @@ describe('the randomUUID fallback for plain-http pages', () => {
     const ids = new Set(Array.from({ length: 200 }, () => randomUuidFallback()));
     expect(ids.size).toBe(200);
     for (const id of ids) expect(id).toMatch(/^[0-9a-f]{8}-[0-9a-f]{4}-4[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/);
+  });
+});
+
+describe('unsent changes at sign-in', () => {
+  it('are kept, not wiped, when the session ended', async () => {
+    queue.entries = [{ id: 'e1' }, { id: 'e2' }];
+    localStorage.setItem('daybook.session', JSON.stringify({ username: 'nick', trusted: true, expires: Date.now() + 1e9, sessionId: 's1' }));
+    localStorage.setItem('calendar.data', '{"accounts":[]}');
+    routes['/api/daybook/session'] = () => json(200, { setup: true, authenticated: false });
+    void runDaybookGate(container());
+    await vi.waitFor(() => expect(text()).toContain('2 changes you made are kept on this device'));
+    expect(localStorage.getItem('calendar.data')).not.toBeNull();
+    queue.entries = [];
+  });
+});
+
+describe('the outbox notice and dialog', () => {
+  const ICS = (title: string) => `BEGIN:VCALENDAR\r\nBEGIN:VEVENT\r\nUID:x\r\nSUMMARY:${title}\r\nDTSTART:20261112T150000\r\nLOCATION:2100 Henderson Mill Rd\, Atlanta\r\nEND:VEVENT\r\nEND:VCALENDAR`;
+
+  it('describes an item from its text', async () => {
+    const { describeItem } = await import('./OutboxUi');
+    const item = describeItem(ICS('Dentist'));
+    expect(item.title).toBe('Dentist');
+    expect(item.where).toBe('2100 Henderson Mill Rd, Atlanta');
+    expect(item.when).toMatch(/2026/);
+    expect(describeItem(undefined).title).toBe('(deleted)');
+  });
+
+  it('asks for a choice and offers keep mine, the other, or both', async () => {
+    const { createElement: h } = await import('react');
+    const { createRoot } = await import('react-dom/client');
+    const { useOutbox } = await import('@/store/outbox');
+    const { OutboxNotice } = await import('./OutboxUi');
+    const resolve = vi.fn(async () => {});
+    useData.setState({ resolveConflict: resolve } as never);
+    useOutbox.setState({
+      entries: [{ id: 'c1', accountId: 'a', calendarId: 'a|work', url: 'u1', kind: 'update', data: ICS('Dentist at 3'), etag: '"1"', at: Date.now(), state: 'conflict', server: { etag: '"2"', data: ICS('Dentist new address') } }],
+    });
+    const root = createRoot(container());
+    await act(async () => root.render(h(OutboxNotice)));
+    expect(text()).toContain('1 change needs your choice');
+    await act(async () => [...document.querySelectorAll('button')].find((b) => b.textContent === 'Review')!.click());
+    expect(text()).toContain('Dentist at 3');
+    expect(text()).toContain('Dentist new address');
+    await act(async () => [...document.querySelectorAll('button')].find((b) => b.textContent === 'Keep both')!.click());
+    expect(resolve).toHaveBeenCalledWith('c1', 'both');
+    await act(async () => root.unmount());
+    useOutbox.setState({ entries: [] });
+  });
+
+  it('stays quiet about a change that is just being sent', async () => {
+    const { createElement: h } = await import('react');
+    const { createRoot } = await import('react-dom/client');
+    const { useOutbox } = await import('@/store/outbox');
+    const { OutboxNotice } = await import('./OutboxUi');
+    useOutbox.setState({ entries: [{ id: 'p1', accountId: 'a', calendarId: 'a|work', url: 'u2', kind: 'create', data: ICS('New'), etag: '', at: Date.now(), state: 'pending' }] });
+    const root = createRoot(container());
+    await act(async () => root.render(h(OutboxNotice)));
+    expect(document.querySelector('[data-outbox-notice]')).toBeNull();
+    useOutbox.setState({ entries: [{ id: 'p1', accountId: 'a', calendarId: 'a|work', url: 'u2', kind: 'create', data: ICS('New'), etag: '', at: Date.now() - 10_000, state: 'pending' }] });
+    await vi.waitFor(() => expect(text()).toContain('1 change saved on this device'));
+    await act(async () => root.unmount());
+    useOutbox.setState({ entries: [] });
   });
 });

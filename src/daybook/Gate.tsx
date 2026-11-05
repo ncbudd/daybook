@@ -241,8 +241,17 @@ export async function runDaybookGate(container: HTMLElement): Promise<GateResult
     let notice: string | undefined;
     const previous = readMarker();
     if (previous) {
-      await wipeLocalData();
-      notice = previous.expires <= Date.now() ? 'Your session ended. Sign in again.' : 'You were signed out, so Daybook removed what it kept in this browser. Sign in again.';
+      // Changes made offline and not sent yet are never thrown away: they
+      // stay, and go out once signed in again.
+      // Loaded here, not with this file: main.tsx may load nothing that reads stored data before the tab is the app's (main.test.ts).
+      const { loadQueue } = await import('@/lib/storage');
+      const unsent = (await loadQueue()) ?? [];
+      if (unsent.length) {
+        notice = `Your session ended. ${unsent.length === 1 ? '1 change you made is' : `${unsent.length} changes you made are`} kept on this device and will sync after you sign in.`;
+      } else {
+        await wipeLocalData();
+        notice = previous.expires <= Date.now() ? 'Your session ended. Sign in again.' : 'You were signed out, so Daybook removed what it kept in this browser. Sign in again.';
+      }
     }
     const marker = await waitFor<SessionMarker>((resolve) => <LoginScreen notice={notice} onSignedIn={resolve} />);
     writeMarker(marker);

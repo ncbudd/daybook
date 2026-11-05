@@ -24,6 +24,7 @@ import { EASE_OUT, animatePeriod, prefersReducedMotion } from '@/hooks/usePeriod
 import { VelocityTracker } from '@/hooks/useSwipePager';
 import { canDeleteItems, useData } from '@/store/data';
 import { eventColor, normalizeItemColor } from '@/lib/color';
+import { OutboxMark } from '@/daybook/OutboxUi';
 
 export function EventPopover() {
   const popover = useUi((s) => s.popover);
@@ -302,6 +303,7 @@ function PopoverBody({ onClose }: { onClose: () => void }) {
             <div className="text-text-weak">{describeAsWritten(data.ruleAsWritten, data.start, t, fmt) ?? t('repeat.asWrittenUnknown')}</div>
           )}
           {occ.status === 'CANCELLED' && <span className="text-danger text-xs font-semibold uppercase">{t('event.cancelled')}</span>}
+          <OutboxMark url={occ.objectUrl} />
           {occ.status === 'TENTATIVE' && <span className="text-warning text-xs font-semibold uppercase">{t('event.tentative')}</span>}
         </div>
       </div>

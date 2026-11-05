@@ -12,6 +12,8 @@ import { daybookApi, DaybookError, DaybookUnreachable, type FastmailStatus, type
 import { ensureManagedAccount, managedAccount, noteManagedLoginChanged } from './account';
 import { readMarker, wipeLocalData } from './device';
 import { daybookMode } from './mode';
+import { outboxEntries } from '@/store/outbox';
+import { useUi } from '@/store/ui';
 
 const dateTime = (ms: number) => new Date(ms).toLocaleString(undefined, { dateStyle: 'medium', timeStyle: 'short' });
 
@@ -29,6 +31,17 @@ function message(err: unknown): string {
 }
 
 export async function signOutHere(): Promise<void> {
+  // Changes that haven't reached the server would be lost with this browser's copy.
+  const unsent = outboxEntries().length;
+  if (unsent) {
+    const ok = await useUi.getState().confirm({
+      title: 'Sign out with unsynced changes?',
+      message: `${unsent === 1 ? '1 change hasn’t' : `${unsent} changes haven’t`} reached Fastmail yet. Signing out removes ${unsent === 1 ? 'it' : 'them'} from this browser for good.`,
+      confirmLabel: 'Sign out anyway',
+      danger: true,
+    });
+    if (!ok) return;
+  }
   // Signed out on the server if it can be reached; this browser forgets everything either way.
   await daybookApi.logout().catch(() => {});
   await wipeLocalData();
