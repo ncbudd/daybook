@@ -1,7 +1,7 @@
 // Daybook: the list of suggestions under a field (Where, participants).
 // Keyboard: ↓/↑ move, Enter picks, Escape closes. Pointer: a tap picks
 // without the field losing the focus (the soft keyboard stays up).
-import { useEffect, useId, useState, type KeyboardEvent, type ReactNode } from 'react';
+import { useEffect, useId, useLayoutEffect, useRef, useState, type KeyboardEvent, type ReactNode } from 'react';
 
 export interface SuggestionItem {
   key: string;
@@ -59,10 +59,63 @@ export function useSuggestionKeys(items: SuggestionItem[], open: boolean, onPick
   return { listId, active, setActive, onKeyDown, inputProps };
 }
 
+const LIST_MAX = 288; // 18rem, Tailwind's max-h-72
+const LIST_MIN = 120; // about two suggestions
+
+/**
+ * Where the list fits: under the field, or above it when the field is low in a
+ * popover or a bottom sheet (or the soft keyboard is up), at most as tall as
+ * the room there. Room ends at the screen (the visual viewport, which leaves
+ * out the keyboard) or at a scrolling or clipping box around the field.
+ */
+export function placeList(field: DOMRect, bounds: { top: number; bottom: number }, wanted: number): { above: boolean; maxHeight: number } {
+  const gap = 4 + 8;
+  const below = bounds.bottom - field.bottom - gap;
+  const above = field.top - bounds.top - gap;
+  const fitsBelow = below >= Math.min(wanted, LIST_MIN);
+  const useAbove = !fitsBelow && above > below;
+  return { above: useAbove, maxHeight: Math.max(80, Math.min(LIST_MAX, useAbove ? above : below)) };
+}
+
+function roomAround(el: HTMLElement): { top: number; bottom: number } {
+  const vv = window.visualViewport;
+  let top = vv ? vv.offsetTop : 0;
+  let bottom = vv ? vv.offsetTop + vv.height : window.innerHeight;
+  for (let p = el.parentElement; p && p !== document.body; p = p.parentElement) {
+    const style = getComputedStyle(p);
+    if (/(auto|scroll|hidden|clip)/.test(style.overflowY)) {
+      const r = p.getBoundingClientRect();
+      top = Math.max(top, r.top);
+      bottom = Math.min(bottom, r.bottom);
+    }
+  }
+  return { top, bottom };
+}
+
 export function SuggestionList({ items, open, onPick, footer, listId, active, setActive }: Props & { listId: string; active: number; setActive: (i: number) => void }) {
-  if (!open || (!items.length && !footer)) return null;
+  const ref = useRef<HTMLDivElement>(null);
+  const [place, setPlace] = useState<{ above: boolean; maxHeight: number }>({ above: false, maxHeight: LIST_MAX });
+  const shown = open && (items.length > 0 || !!footer);
+  useLayoutEffect(() => {
+    const list = ref.current;
+    const field = list?.parentElement;
+    if (!shown || !list || !field) return;
+    const update = () => setPlace(placeList(field.getBoundingClientRect(), roomAround(field), list.scrollHeight));
+    update();
+    window.visualViewport?.addEventListener('resize', update);
+    window.addEventListener('resize', update);
+    return () => {
+      window.visualViewport?.removeEventListener('resize', update);
+      window.removeEventListener('resize', update);
+    };
+  }, [shown, items.length]);
+  if (!shown) return null;
   return (
-    <div className="bg-bg-elevated border-border absolute inset-x-0 top-full z-30 mt-1 max-h-72 overflow-y-auto rounded-xl border shadow-[var(--shadow)]">
+    <div
+      ref={ref}
+      style={{ maxHeight: place.maxHeight }}
+      className={`bg-bg-elevated border-border absolute inset-x-0 z-30 overflow-y-auto rounded-xl border shadow-[var(--shadow)] ${place.above ? 'bottom-full mb-1' : 'top-full mt-1'}`}
+    >
       <ul id={listId} role="listbox" className="py-1">
         {items.map((item, i) => (
           <li
