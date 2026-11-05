@@ -3,6 +3,7 @@ import { isSameDay, isSameMonth, isSameYear } from 'date-fns';
 import { ChevronLeft, ChevronRight, ChevronDown, Menu as MenuIcon, MoreVertical, PanelLeftOpen, Plus, Search, Settings, ListTodo, Keyboard, Server } from 'lucide-react';
 import { useUi } from '@/store/ui';
 import { useSettings, VIEWS, type ViewType } from '@/store/settings';
+import { UpdateDot, useUpdateMenuItems } from '@/daybook/UpdateUi';
 import { useT } from '@/i18n';
 import { useFormat, type Formatter } from '@/hooks/useFormat';
 import { useIsMobile, useIsNarrow } from '@/hooks/useMediaQuery';
@@ -76,6 +77,7 @@ export function Header() {
   const keys = useKeyboardUi();
   const now = useNow();
   const { view, date, setView, setDate, goTo, step, setSidebarOpen, setSearch, openSettings } = useUi();
+  const updateItems = useUpdateMenuItems();
   const weekStartsOn = useSettings((s) => s.weekStartsOn);
   const customDays = useSettings((s) => s.customDays);
   const tasksPanelOpen = useSettings((s) => s.tasksPanelOpen);
@@ -221,10 +223,14 @@ export function Header() {
       <Menu
         trigger={
           <IconButton tone="frame" label={t('nav.settings')} data-settings-return="">
-            <Settings size={19} />
+            <span className="relative flex">
+              <Settings size={19} />
+              <UpdateDot />
+            </span>
           </IconButton>
         }
         items={[
+          ...updateItems,
           { label: t('nav.settings'), icon: <Settings size={16} />, hint: 'S', onSelect: () => openSettings('general') },
           { label: t('settings.section.appearance'), icon: <span className="bg-primary block h-3 w-3 rounded-full" />, onSelect: () => openSettings('appearance') },
           { label: t('sidebar.addAccount'), icon: <Server size={16} />, onSelect: () => useUi.getState().openAccountDialog(true) },
@@ -258,6 +264,7 @@ function PhoneHeader({ title, todayShown }: { title: ReactNode; todayShown: bool
   const tasks = useTasks();
   const tasksPanelOpen = useSettings((s) => s.tasksPanelOpen);
   const { setDate, setSidebarOpen, setSearch, openSettings } = useUi();
+  const updateItems = useUpdateMenuItems();
   const { due, overdue } = useMemo(() => dueTasks(tasks, now), [tasks, now]);
 
   return (
@@ -287,11 +294,13 @@ function PhoneHeader({ title, todayShown }: { title: ReactNode; todayShown: bool
             <span className="relative flex">
               <MoreVertical size={20} />
               {overdue && <span data-overdue className="bg-primary ring-frame absolute -top-0.5 -right-1 h-2 w-2 rounded-full ring-2" />}
+              <UpdateDot />
             </span>
           </IconButton>
         }
         minWidth={220}
         items={[
+          ...updateItems,
           {
             label: t('nav.tasks'),
             icon: <ListTodo size={16} />,

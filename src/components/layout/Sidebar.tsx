@@ -11,6 +11,7 @@ import { Menu } from '@/components/ui/Menu';
 import { ColorCheckbox } from '@/components/ui/Controls';
 import { IconButton } from '@/components/ui/Button';
 import { SidebarAccount } from '@/components/account/AccountChip';
+import { UpdateCard } from '@/daybook/UpdateUi';
 import { accountTitle } from '@/components/account/shared';
 import { useBackdropDismiss } from '@/components/ui/backdrop';
 import { SOURCE_URL } from '@/lib/links';
@@ -86,6 +87,7 @@ function SidebarContent({ collapsible = false }: { collapsible?: boolean }) {
         {taskCals.length > 0 && <CalendarGroup title={t('sidebar.taskLists')} calendars={taskCals} accounts={accounts} kind="tasks" />}
         <CalendarGroup title={t('sidebar.otherCalendars')} calendars={other} accounts={accounts} kind="other" />
       </div>
+      <UpdateCard />
       <SidebarAccount />
       <Credit />
     </>
