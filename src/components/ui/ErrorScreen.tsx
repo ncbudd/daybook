@@ -18,8 +18,10 @@ export function errorCode(kind: FailureKind, error: unknown): string {
   return `${kind}/${/^[A-Za-z][A-Za-z0-9]{0,39}$/.test(name) ? name : 'Error'}`;
 }
 
-// A place in the code: a script's address or file path, line and column.
-const PLACE = String.raw`(?:[a-z][\w+.-]*:\/\/|(?:[a-z]:)?[\\/])[^\s()@]{1,500}:\d+:\d+`;
+// A place in the code: a script's address or file path, line and column. A
+// file path may hold single spaces ("C:/Users/Jan Kowalski/..."), an address
+// may not.
+const PLACE = String.raw`(?:(?:file:\/\/\/?|(?:[a-z]:)?[\\/])(?:[^\s()@]| (?=[^\s()@])){1,500}|[a-z][\w+.-]*:\/\/[^\s()@]{1,500}):\d+:\d+`;
 // Stack frames, as engines print them: "at fn (place)", "at place" and "fn@place".
 const FRAME = new RegExp(String.raw`^at (?:(?:async |new )?[\w$.<>[\]]{1,200}(?: \[as [\w$]{1,100}\])? \()?${PLACE}\)?$`, 'i');
 const FRAME_AT = new RegExp(String.raw`^[\w$.<>[\]/]{0,200}@${PLACE}$`, 'i');

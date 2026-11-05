@@ -137,6 +137,22 @@ describe('logFailure', () => {
     expect(text).not.toMatch(/Dentist|Anna/);
   });
 
+  it('keeps frames whose file path has a space in it, but not addresses with one', () => {
+    const error = new TypeError('x');
+    error.stack = [
+      'TypeError: x',
+      '    at readTaskData (C:/Users/Jan Kowalski/calendar/src/lib/ical/tasks.ts:15:7)',
+      '    at file:///home/jan k/calendar/src/hooks/useCalendarData.ts:73:12',
+      '    at leak (http://localhost:5173/Dentist at noon:1:2)',
+    ].join('\n');
+    logFailure('render/TypeError', error, '\n    at TasksPanel (C:/Users/Jan Kowalski/calendar/src/components/tasks/TasksPanel.tsx:1:1)');
+    const text = consoleText();
+    expect(text).toContain('readTaskData');
+    expect(text).toContain('useCalendarData.ts:73:12');
+    expect(text).toContain('TasksPanel');
+    expect(text).not.toContain('Dentist');
+  });
+
   it('drops a message over several lines, even one that looks like a stack frame', () => {
     const error = new Error(`bad value\n    at Dentist (http://localhost:5173/src/x.ts:1:2)`);
     expect(error.stack).toContain('at Dentist');
