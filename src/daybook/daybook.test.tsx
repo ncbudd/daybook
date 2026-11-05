@@ -244,6 +244,13 @@ describe('the outbox notice and dialog', () => {
     expect(describeItem(undefined).title).toBe('(deleted)');
   });
 
+  it('shows a UTC time in the zone of the device, not as written', async () => {
+    const { describeItem } = await import('./OutboxUi');
+    const utc = ['BEGIN:VCALENDAR', 'BEGIN:VEVENT', 'UID:y', 'SUMMARY:Call', 'DTSTART:20261106T200000Z', 'END:VEVENT', 'END:VCALENDAR'].join('\r\n');
+    const local = new Date(Date.UTC(2026, 10, 6, 20, 0)).toLocaleString(undefined, { dateStyle: 'medium', timeStyle: 'short' });
+    expect(describeItem(utc).when).toBe(local);
+  });
+
   it('asks for a choice and offers keep mine, the other, or both', async () => {
     const { createElement: h } = await import('react');
     const { createRoot } = await import('react-dom/client');

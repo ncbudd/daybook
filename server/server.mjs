@@ -241,7 +241,7 @@ if (isEntryFile()) {
   if (!daybook) console.warn('daybook: DAYBOOK_DISABLED is set, so the DAV proxy has no sign-in in front of it');
   // Daybook: the web app reaches nothing but its own server (the relay, the
   // sign-in, the address search), so its pages may connect nowhere else.
-  const server = createAppServer({ daybook, ...(daybook ? { headers: securityHeaders({ connect: "'self'" }) } : {}) });
+  const server = createAppServer({ daybook, ...(daybook ? { headers: securityHeaders({ connect: "'self'", noindex: true }) } : {}) });
   server.listen(port, host, () => {
     console.log(`Calendar listening on http://${host === '0.0.0.0' ? 'localhost' : host}:${port}`);
     for (const notice of proxyNotices()) console.warn(notice);

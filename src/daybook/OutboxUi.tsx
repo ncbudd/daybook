@@ -13,6 +13,7 @@ import { AlertTriangle, CloudOff, CloudUpload, RefreshCw } from 'lucide-react';
 import { Button } from '@/components/ui/Button';
 import { Modal } from '@/components/ui/Modal';
 import { useData } from '@/store/data';
+import { parseIcs } from '@/lib/ical/parse';
 import { onQueued, outboxCounts, useOutbox, type OutboxEntry } from '@/store/outbox';
 import { useUi } from '@/store/ui';
 
@@ -31,7 +32,19 @@ export function describeItem(data: string | undefined): { title: string; when: s
   };
   const stamp = prop('DTSTART') || prop('DUE');
   let when = '';
-  const m = /^(\d{4})(\d{2})(\d{2})(?:T(\d{2})(\d{2}))?/.exec(stamp);
+  // The time in this device's zone: read by the iCalendar parser, which knows UTC
+  // ("…Z") and the TZID zones; the plain reading is what is left if it cannot.
+  try {
+    const comp = parseIcs(data).getFirstSubcomponent('vevent') ?? parseIcs(data).getFirstSubcomponent('vtodo');
+    const value = (comp?.getFirstPropertyValue('dtstart') ?? comp?.getFirstPropertyValue('due')) as { isDate?: boolean; toJSDate?: () => Date } | null;
+    if (value?.toJSDate) {
+      const date = value.toJSDate();
+      when = date.toLocaleString(undefined, value.isDate ? { dateStyle: 'medium' } : { dateStyle: 'medium', timeStyle: 'short' });
+    }
+  } catch {
+    // Falls through to the plain reading.
+  }
+  const m = when ? null : /^(\d{4})(\d{2})(\d{2})(?:T(\d{2})(\d{2}))?/.exec(stamp);
   if (m) {
     const date = new Date(Number(m[1]), Number(m[2]) - 1, Number(m[3]), Number(m[4] ?? 0), Number(m[5] ?? 0));
     when = date.toLocaleString(undefined, m[4] ? { dateStyle: 'medium', timeStyle: 'short' } : { dateStyle: 'medium' });

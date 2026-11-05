@@ -81,7 +81,7 @@ export function hstsFromEnv(env = process.env) {
  * Headers for every static response. `hsts` is the Strict-Transport-Security
  * value, or false/null to leave the header out.
  */
-export function securityHeaders({ hsts = hstsFromEnv(), connect = undefined } = {}) {
+export function securityHeaders({ hsts = hstsFromEnv(), connect = undefined, noindex = false } = {}) {
   return {
     'content-security-policy': contentSecurityPolicy(connect ? { connect } : {}),
     ...(hsts ? { 'strict-transport-security': hsts } : {}),
@@ -91,5 +91,7 @@ export function securityHeaders({ hsts = hstsFromEnv(), connect = undefined } = 
     'cross-origin-opener-policy': 'same-origin',
     'cross-origin-resource-policy': 'same-origin',
     'permissions-policy': PERMISSIONS_POLICY,
+    // Daybook: a private calendar; search engines are asked to keep out.
+    ...(noindex ? { 'x-robots-tag': 'noindex, nofollow, noarchive' } : {}),
   };
 }

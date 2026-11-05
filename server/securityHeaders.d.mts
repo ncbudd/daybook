@@ -5,4 +5,4 @@ export function contentSecurityPolicy(options?: { meta?: boolean; connect?: stri
 /** Strict-Transport-Security value from CALENDAR_HSTS, or null when switched off. */
 export function hstsFromEnv(env?: Record<string, string | undefined>): string | null;
 /** Lower-case header names. `hsts: false` leaves Strict-Transport-Security out. */
-export function securityHeaders(options?: { hsts?: string | false | null; connect?: string }): Record<string, string>;
+export function securityHeaders(options?: { hsts?: string | false | null; connect?: string; noindex?: boolean }): Record<string, string>;
