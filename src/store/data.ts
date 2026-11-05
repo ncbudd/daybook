@@ -32,6 +32,7 @@ import { changeAccounts, tabIsCurrent } from '@/lib/tabs';
 import { randomCalendarColor } from '@/theme/themes';
 import { useApp } from './app';
 import { useSettings } from './settings';
+import { deviceStorage } from '@/daybook/device';
 
 export type { AccountKind };
 
@@ -49,6 +50,13 @@ export interface Account {
   password?: string;
   /** The password as wrapped by `secretBox`: the form that is stored. */
   passwordBox?: string;
+  /**
+   * Daybook: the Fastmail account whose login the server keeps. The browser
+   * holds no password for it (an empty one); the proxy adds the server's.
+   */
+  managed?: boolean;
+  /** Daybook: bumped when the server's Fastmail login changes, so a sync stopped by a refused login starts again. */
+  managedRevision?: number;
   principalUrl?: string;
   homeUrl?: string;
   email?: string;
@@ -95,6 +103,8 @@ export interface NewCalDavAccount {
   username: string;
   password: string;
   useProxy: boolean;
+  /** Daybook: the server keeps the login (see `Account.managed`). */
+  managed?: boolean;
 }
 
 export interface NewCalendar {
@@ -247,7 +257,8 @@ const keyOrNothing = (key: string | undefined) => (key && key.length <= MAX_KEY 
  * accounts are out of date writes nothing (`tabIsCurrent`).
  */
 const dataStorage = createJSONStorage<PersistedData>(() => {
-  const storage = window.localStorage;
+  // Daybook: sessionStorage for a "not my device" sign-in.
+  const storage = deviceStorage();
   return {
     getItem: (name) => storage.getItem(name),
     setItem: (name, value) => {
@@ -1016,15 +1027,17 @@ export const useData = create<DataState>()(
           // As discovery reads it (https:// when none was typed).
           const serverUrl = normalizeServerUrl(input.serverUrl);
           const username = input.username.trim();
-          const info = await discoverCalDav({ serverUrl, username, password: input.password, useProxy: input.useProxy });
+          const info = await discoverCalDav({ serverUrl, username, password: input.managed ? '' : input.password, useProxy: input.useProxy });
           const account: Account = {
             id,
             kind: 'caldav',
             name: input.name?.trim() || info.displayName || `${username}@${new URL(info.homeUrl).host}`,
             serverUrl,
             username,
-            password: input.password,
-            passwordBox: noteWrapped(id, await sealSecret(input.password, id)),
+            password: input.managed ? '' : input.password,
+            // Daybook: nothing to wrap for an account whose login the server keeps.
+            passwordBox: input.managed ? undefined : noteWrapped(id, await sealSecret(input.password, id)),
+            ...(input.managed ? { managed: true } : {}),
             principalUrl: info.principalUrl,
             homeUrl: info.homeUrl,
             email: info.email,

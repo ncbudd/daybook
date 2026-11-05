@@ -1,5 +1,6 @@
 import { create } from 'zustand';
 import { createJSONStorage, persist } from 'zustand/middleware';
+import { deviceStorage } from '@/daybook/device';
 import type { ExtraLang } from '@/i18n/languages';
 import { tabIsCurrent } from '@/lib/tabs';
 import { currentFontId, currentThemeId, renamedThemeId } from '@/theme/legacy';
@@ -243,7 +244,8 @@ export const useSettings = create<SettingsStore>()(
       // A tab whose accounts are out of date would write back the e-mail
       // addresses of an account that another tab removed.
       storage: createJSONStorage(() => {
-        const storage = window.localStorage;
+        // Daybook: sessionStorage for a "not my device" sign-in.
+        const storage = deviceStorage();
         return {
           getItem: (name) => storage.getItem(name),
           setItem: (name, value) => {

@@ -6,6 +6,7 @@
 // * `proxy`   - sends the request to the bundled /dav-proxy endpoint.
 
 import { t, type MessageKey } from '@/i18n';
+import { SIGNED_OUT_EVENT } from '@/daybook/api';
 
 export interface DavRequest {
   method: string;
@@ -205,7 +206,9 @@ export function proxyTransport(proxyUrl = '/dav-proxy'): Transport {
         method: req.method,
         headers: { ...req.headers, 'X-Dav-Target': req.url },
         body: req.body,
-        credentials: 'omit',
+        // Daybook: the proxy is on this app's own server and relays only for a
+        // signed-in session, whose cookie has to go along (SameSite=Strict).
+        credentials: 'same-origin',
         cache: 'no-store',
       });
     } catch {
@@ -218,7 +221,11 @@ export function proxyTransport(proxyUrl = '/dav-proxy'): Transport {
       throw new DavNetworkError(t('dav.proxy.cut', { detail: err instanceof Error ? err.message : String(err) }));
     }
     // Answers produced by the proxy itself (blocked host, upstream down, ...).
-    if (res.headers.has('x-dav-proxy-error')) throw new DavNetworkError(proxyMessage(body, req.url));
+    if (res.headers.has('x-dav-proxy-error')) {
+      // Daybook: the session ended; the app goes back to the sign-in screen.
+      if (res.status === 401 && /"code"\s*:\s*"daybook-signin"/.test(body)) window.dispatchEvent(new Event(SIGNED_OUT_EVENT));
+      throw new DavNetworkError(proxyMessage(body, req.url));
+    }
     // The proxy marks what it relays. A gateway error without the mark comes
     // from a reverse proxy in front of the app's server, which is down; the
     // calendar server's own errors go on to the client to be worded there.

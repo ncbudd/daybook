@@ -9,6 +9,8 @@ import { Alert } from '@/components/ui/Alert';
 import { Button } from '@/components/ui/Button';
 import { CloudPromo } from '@/components/ui/CloudPromo';
 import { MigrationWizard, type WizardPreset } from './MigrationWizard';
+import { DaybookSettings } from '@/daybook/DaybookSettings';
+import { daybookMode } from '@/daybook/mode';
 import { Badge, GroupHeading, KIND_ICON, MetaLine, accountDetail, accountTitle, placePhrases, statsText, useAccountStats, useDefaultAccountId } from './shared';
 
 /** Settings → "Account & storage": where the calendars are kept, and moving them. */
@@ -20,9 +22,11 @@ export function AccountSection() {
   return (
     <>
       {/* While the wizard runs, its own journal is not news. */}
+      <DaybookSettings />
       {!wizard && <PendingMove key={round} onContinue={() => setWizard({})} />}
       <StorageSummary onMove={() => setWizard({})} />
-      <CloudPromo compact className="mt-8" />
+      {/* Daybook: no advert for upstream's hosted edition. */}
+      {!daybookMode().enabled && <CloudPromo compact className="mt-8" />}
       {wizard && (
         <MigrationWizard
           preset={wizard}

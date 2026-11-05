@@ -46,6 +46,8 @@ import { closeTopModal, isModalOpen } from '@/components/ui/Modal';
 import { closeTopFloating } from '@/components/ui/Menu';
 import { BACK_DEPTH, handleBackButton, useBackButtonLayer } from '@/components/onboarding/back';
 import { Onboarding } from '@/components/onboarding/Onboarding';
+import { DaybookSignedOutBar, useDaybookStart } from '@/daybook/DaybookRuntime';
+import { daybookMode } from '@/daybook/mode';
 
 /** Tab title: the month being shown, then the app's name ("October 2026 | Calendar"). */
 function useTabTitle() {
@@ -125,6 +127,7 @@ function Root() {
   useAppearance();
   useKeyboardDetection();
   useBackButton();
+  useDaybookStart();
   // When the start began, for the loading screen to tell a start that takes long.
   const [startedAt] = useState(() => Date.now());
   // Set when the start failed: the loading screen would otherwise stay for good.
@@ -144,7 +147,8 @@ function Root() {
   let screen: Screen;
   if (failed) screen = 'failed';
   else if (!hydrated) screen = 'loading';
-  else if (!onboarded) screen = 'onboarding';
+  // Daybook: no welcome screen; the first run adds the server-managed Fastmail account (useDaybookStart).
+  else if (!onboarded) screen = daybookMode().enabled ? 'loading' : 'onboarding';
   else screen = 'shell';
 
   const name = t('app.name');
@@ -170,6 +174,7 @@ function Root() {
       <ScopeDialog />
       <ConfirmDialog />
       <Toasts />
+      <DaybookSignedOutBar />
     </>
   );
 }

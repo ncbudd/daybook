@@ -110,6 +110,8 @@ export type AccountState = 'device' | 'ok' | 'offline' | 'password' | 'unreachab
 
 /** A CalDAV account whose password has to be entered again: the saved one cannot be read here, or the server refused it. */
 export function needsPassword(account: Account): boolean {
+  // Daybook: the server keeps the managed account's login; it is changed in Settings → Daybook, not here.
+  if (account.managed) return false;
   return account.kind === 'caldav' && (account.password === undefined || account.errorCode === 'auth');
 }
 

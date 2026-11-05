@@ -3,8 +3,10 @@
 import { createStore, del, delMany, get, keys, set } from 'idb-keyval';
 import type { RawObject } from './ical/parse';
 import { tabIsCurrent } from './tabs';
+import { isEphemeral } from '@/daybook/device';
 
-const store = typeof indexedDB !== 'undefined' ? createStore('calendar', 'objects') : undefined;
+// Daybook: a "not my device" sign-in keeps calendar data in memory only.
+const store = typeof indexedDB !== 'undefined' && !isEphemeral() ? createStore('calendar', 'objects') : undefined;
 
 /**
  * The stored objects of a calendar, or `null` when they could not be read.

@@ -36,8 +36,9 @@ async function mapped<T>(run: () => Promise<T>): Promise<T> {
   }
 }
 
-function clientFor(input: Pick<Account, 'useProxy' | 'username' | 'password'>): CalDavClient {
-  return new CalDavClient(transportFor(input.useProxy), { username: input.username ?? '', password: input.password ?? '' });
+function clientFor(input: Pick<Account, 'useProxy' | 'username' | 'password'> & { managed?: boolean }): CalDavClient {
+  // Daybook: for the server-managed account the proxy drops whatever is sent and adds the server's login.
+  return new CalDavClient(transportFor(input.useProxy), { username: input.username ?? '', password: input.managed ? '' : (input.password ?? '') });
 }
 
 /** Finds the principal and calendar home for credentials that are not an account yet. */
@@ -57,7 +58,7 @@ export class CalDavBackend implements CalendarBackend {
 
   constructor(account: Account) {
     // Without the password every request would be a failed login attempt.
-    if (account.password === undefined) throw new BackendError('locked', t('data.passwordLost'));
+    if (account.password === undefined && !account.managed) throw new BackendError('locked', t('data.passwordLost'));
     if (!account.homeUrl) throw new BackendError('other', t('data.noHome'));
     this.client = clientFor(account);
     this.home = account.homeUrl;

@@ -1,7 +1,8 @@
 // What was decided on first run: whether the welcome screen is behind us and
 // where calendar data is kept.
 import { create } from 'zustand';
-import { persist } from 'zustand/middleware';
+import { createJSONStorage, persist } from 'zustand/middleware';
+import { deviceStorage } from '@/daybook/device';
 
 /** Matches the account kind that new calendars go to. */
 export type StorageMode = 'local' | 'caldav';
@@ -22,7 +23,7 @@ const DATA_KEY = 'calendar.data';
 
 function stored(key: string): string | null {
   try {
-    return localStorage.getItem(key);
+    return deviceStorage().getItem(key);
   } catch {
     return null;
   }
@@ -57,6 +58,8 @@ export const useApp = create<AppState>()(
     {
       name: APP_KEY,
       version: 1,
+      // Daybook: sessionStorage for a "not my device" sign-in.
+      storage: createJSONStorage(() => deviceStorage()),
       partialize: (s) => ({ onboarded: s.onboarded, storageMode: s.storageMode }),
       migrate: (state) => state as AppState,
     },

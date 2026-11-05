@@ -5,6 +5,8 @@ import '@fontsource-variable/inter';
 import './styles/index.css';
 import { claimInstance } from './lib/instance';
 import { LoadFailedScreen, OtherTabScreen } from './components/ui/OtherTabScreen';
+import { runDaybookGate } from './daybook/Gate';
+import { setDaybookMode } from './daybook/mode';
 
 // Only what is above loads before this page may run the app: the app's
 // stores read what the device keeps as they load, and must not do that while
@@ -18,6 +20,11 @@ if (import.meta.env.PROD && !isNative && 'serviceWorker' in navigator) {
 
 const container = document.getElementById('root')!;
 let waiting: Root | null = null;
+/** Takes the "open in another tab" screen away, before the sign-in draws in the same place. */
+function dropWaitingScreen() {
+  waiting?.unmount();
+  waiting = null;
+}
 
 const instance = claimInstance({
   // The Android app is one copy by itself.
@@ -33,6 +40,10 @@ const instance = claimInstance({
 });
 
 void instance.ready.then(async () => {
+  // Daybook: who is signed in is settled before any store opens what the
+  // device keeps (a "not my device" sign-in keeps nothing on disk).
+  dropWaitingScreen();
+  setDaybookMode(await runDaybookGate(container));
   let loaded: typeof import('./App');
   try {
     let i18n: typeof import('./i18n');

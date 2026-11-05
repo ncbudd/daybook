@@ -1,0 +1,205 @@
+// @vitest-environment jsdom
+import { IDBFactory } from 'fake-indexeddb';
+import { act } from 'react';
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
+import { registerBackend } from '@/lib/backend';
+import { FakeBackend } from '@/lib/backend/fake';
+import { proxyTransport } from '@/lib/dav/transport';
+import { useApp } from '@/store/app';
+import { useData } from '@/store/data';
+import { useSettings } from '@/store/settings';
+import { SIGNED_OUT_EVENT } from './api';
+import { ensureManagedAccount } from './account';
+import { describeAgent } from './DaybookSettings';
+import { runDaybookGate } from './Gate';
+import { setDaybookMode } from './mode';
+
+vi.mock('@/lib/backend/caldav', async (importOriginal) => ({
+  ...(await importOriginal<typeof import('@/lib/backend/caldav')>()),
+  discoverCalDav: vi.fn(async () => ({ principalUrl: 'https://caldav.fastmail.com/dav/principals/user/me/', homeUrl: 'https://caldav.fastmail.com/dav/calendars/user/me/', displayName: 'Fastmail' })),
+}));
+
+type Route = (init: RequestInit | undefined) => Response | Promise<Response>;
+let routes: Record<string, Route>;
+let requests: { url: string; init?: RequestInit }[];
+let reload: ReturnType<typeof vi.fn>;
+
+const json = (status: number, body: unknown, headers: Record<string, string> = {}) =>
+  new Response(JSON.stringify(body), { status, headers: { 'content-type': 'application/json', ...headers } });
+
+beforeEach(() => {
+  vi.stubGlobal('indexedDB', new IDBFactory());
+  Object.defineProperty(window, 'matchMedia', {
+    configurable: true,
+    value: (query: string) => ({ matches: false, media: query, onchange: null, addEventListener() {}, removeEventListener() {}, addListener() {}, removeListener() {}, dispatchEvent: () => false }),
+  });
+  reload = vi.fn();
+  Object.defineProperty(window, 'location', { configurable: true, value: { ...window.location, reload } });
+  routes = {};
+  requests = [];
+  vi.stubGlobal(
+    'fetch',
+    vi.fn(async (input: RequestInfo | URL, init?: RequestInit) => {
+      const url = String(input);
+      requests.push({ url, init });
+      const path = url.replace(/^https?:\/\/[^/]+/, '');
+      const route = routes[path];
+      if (!route) return new Response('<!doctype html>', { status: 200, headers: { 'content-type': 'text/html' } });
+      return route(init);
+    }),
+  );
+  localStorage.clear();
+  sessionStorage.clear();
+  vi.spyOn(console, 'warn').mockImplementation(() => {});
+});
+
+afterEach(() => {
+  document.body.innerHTML = '';
+  vi.unstubAllGlobals();
+  vi.restoreAllMocks();
+  setDaybookMode({ enabled: false, offline: false });
+});
+
+const container = () => document.body.appendChild(document.createElement('div'));
+
+function type(label: string, value: string) {
+  const input = [...document.querySelectorAll('label')].find((l) => l.textContent?.trim() === label)!.control as HTMLInputElement;
+  Object.getOwnPropertyDescriptor(HTMLInputElement.prototype, 'value')!.set!.call(input, value);
+  input.dispatchEvent(new Event('input', { bubbles: true }));
+}
+
+const text = () => document.body.textContent ?? '';
+
+describe('the sign-in gate', () => {
+  it('leaves a server without Daybook alone', async () => {
+    await expect(runDaybookGate(container())).resolves.toEqual({ enabled: false, offline: false });
+  });
+
+  it('lets a signed-in browser straight through and remembers the sign-in, never the token', async () => {
+    routes['/api/daybook/session'] = () => json(200, { setup: true, authenticated: true, username: 'nick', trusted: true, expires: Date.now() + 1e9, sessionId: 's1' });
+    await expect(runDaybookGate(container())).resolves.toEqual({ enabled: true, offline: false });
+    expect(JSON.parse(localStorage.getItem('daybook.session')!)).toMatchObject({ username: 'nick', trusted: true, sessionId: 's1' });
+    expect(requests[0].init?.credentials).toBe('same-origin');
+  });
+
+  it('signs in with password and code', async () => {
+    routes['/api/daybook/session'] = () => json(200, { setup: true, authenticated: false });
+    routes['/api/daybook/login'] = (init) => {
+      expect((init?.headers as Record<string, string>)['x-daybook-request']).toBe('1');
+      expect(JSON.parse(String(init?.body))).toEqual({ username: 'nick', password: 'pw', code: '123456', trusted: true });
+      return json(200, { ok: true, trusted: true, expires: Date.now() + 1e9, sessionId: 's2' });
+    };
+    const gate = runDaybookGate(container());
+    await vi.waitFor(() => expect(text()).toContain('Sign in to your calendar'));
+    await act(async () => {
+      type('User name', 'nick');
+      type('Password', 'pw');
+      type('Code from your authenticator app', '123456');
+    });
+    await act(async () => document.querySelector('form')!.requestSubmit());
+    await expect(gate).resolves.toEqual({ enabled: true, offline: false });
+    expect(reload).not.toHaveBeenCalled();
+  });
+
+  it('says how long a lockout lasts', async () => {
+    routes['/api/daybook/session'] = () => json(200, { setup: true, authenticated: false });
+    routes['/api/daybook/login'] = () => json(429, { error: 'Too many', code: 'locked' }, { 'retry-after': '900' });
+    void runDaybookGate(container());
+    await vi.waitFor(() => expect(text()).toContain('Sign in to your calendar'));
+    await act(async () => document.querySelector('form')!.requestSubmit());
+    await vi.waitFor(() => expect(text()).toContain('Try again in 15 minutes'));
+  });
+
+  it('switches to keeping nothing on disk for "not my device"', async () => {
+    routes['/api/daybook/session'] = () => json(200, { setup: true, authenticated: false });
+    routes['/api/daybook/login'] = () => json(200, { ok: true, trusted: false, expires: Date.now() + 7.2e6, sessionId: 's3' });
+    void runDaybookGate(container());
+    await vi.waitFor(() => expect(text()).toContain('Not my device'));
+    await act(async () => (document.querySelector('input[type="checkbox"]') as HTMLInputElement).click());
+    expect(text()).toContain('Nothing is saved in this browser');
+    await act(async () => document.querySelector('form')!.requestSubmit());
+    await vi.waitFor(() => expect(reload).toHaveBeenCalled());
+    expect(sessionStorage.getItem('daybook.ephemeral')).toBe('1');
+    expect(localStorage.getItem('daybook.session')).toBeNull();
+  });
+
+  it('starts offline on a trusted device when the server is out of reach', async () => {
+    localStorage.setItem('daybook.session', JSON.stringify({ username: 'nick', trusted: true, expires: Date.now() + 1e9, sessionId: 's1' }));
+    routes['/api/daybook/session'] = () => Promise.reject(new TypeError('Failed to fetch'));
+    await expect(runDaybookGate(container())).resolves.toEqual({ enabled: true, offline: true });
+  });
+
+  it('says the server is out of reach anywhere else', async () => {
+    routes['/api/daybook/session'] = () => Promise.reject(new TypeError('Failed to fetch'));
+    void runDaybookGate(container());
+    await vi.waitFor(() => expect(text()).toContain("Can't reach the server"));
+  });
+
+  it('asks for setup on a fresh server', async () => {
+    routes['/api/daybook/session'] = () => json(200, { setup: false, authenticated: false });
+    void runDaybookGate(container());
+    await vi.waitFor(() => expect(text()).toContain('node server/daybook/cli.mjs setup'));
+  });
+
+  it('wipes what it kept when the session was ended elsewhere', async () => {
+    localStorage.setItem('daybook.session', JSON.stringify({ username: 'nick', trusted: true, expires: Date.now() + 1e9, sessionId: 's1' }));
+    localStorage.setItem('calendar.data', '{"accounts":[]}');
+    routes['/api/daybook/session'] = () => json(200, { setup: true, authenticated: false });
+    void runDaybookGate(container());
+    await vi.waitFor(() => expect(text()).toContain('You were signed out'));
+    expect(localStorage.getItem('calendar.data')).toBeNull();
+  });
+});
+
+describe('the server-managed Fastmail account', () => {
+  let server: FakeBackend;
+  beforeEach(() => {
+    server = new FakeBackend();
+    server.addCalendar('personal', { displayName: 'Ncbudd', components: ['VEVENT'], order: 0 });
+    server.addCalendar('tasks', { displayName: 'tasks', components: ['VTODO'], order: 1 });
+    registerBackend('caldav', () => server);
+    useApp.setState({ onboarded: false, storageMode: null });
+    useData.setState({ accounts: [{ id: 'local', kind: 'local', name: 'On this device', useProxy: false }], calendars: [] });
+    useSettings.setState({ language: 'en', defaultCalendarId: undefined, defaultTaskListId: undefined });
+  });
+
+  it('is added on the first run, with no password in the browser', async () => {
+    setDaybookMode({ enabled: true, offline: false });
+    routes['/api/daybook/fastmail'] = () => json(200, { origin: 'https://caldav.fastmail.com', source: 'environment', username: 'user@example.com', setAt: null });
+    await expect(ensureManagedAccount()).resolves.toBe('added');
+    const account = useData.getState().accounts.find((a) => a.managed)!;
+    expect(account).toMatchObject({ kind: 'caldav', managed: true, password: '', useProxy: true, serverUrl: 'https://caldav.fastmail.com/dav/', username: 'user@example.com' });
+    expect(account.passwordBox).toBeUndefined();
+    expect(useApp.getState()).toMatchObject({ onboarded: true, storageMode: 'caldav' });
+    expect(useSettings.getState()).toMatchObject({ defaultCalendarId: `${account.id}|personal`, defaultTaskListId: `${account.id}|tasks` });
+    await expect(ensureManagedAccount()).resolves.toBe('exists');
+  });
+
+  it('still ends the first run when the server has no Fastmail login', async () => {
+    setDaybookMode({ enabled: true, offline: false });
+    routes['/api/daybook/fastmail'] = () => json(200, { origin: 'https://caldav.fastmail.com', source: 'none', username: null, setAt: null });
+    await expect(ensureManagedAccount()).resolves.toBe('no-fastmail');
+    expect(useApp.getState().onboarded).toBe(true);
+  });
+});
+
+describe('the proxy transport', () => {
+  it('sends the session cookie and reports a session that ended', async () => {
+    routes['/dav-proxy'] = () => json(401, { error: 'Sign in to Daybook first.', code: 'daybook-signin' }, { 'x-dav-proxy-error': '1' });
+    const ended = vi.fn();
+    window.addEventListener(SIGNED_OUT_EVENT, ended);
+    await expect(proxyTransport('/dav-proxy')({ method: 'PROPFIND', url: 'https://caldav.fastmail.com/dav/' })).rejects.toThrow('Sign in to Daybook first.');
+    expect(requests[0].init?.credentials).toBe('same-origin');
+    expect(ended).toHaveBeenCalledOnce();
+    window.removeEventListener(SIGNED_OUT_EVENT, ended);
+  });
+});
+
+describe('describeAgent', () => {
+  it.each([
+    ['Mozilla/5.0 (Windows NT 10.0; Win64; x64; rv:144.0) Gecko/20100101 Firefox/144.0', 'Firefox on Windows'],
+    ['Mozilla/5.0 (Linux; Android 16; Pixel 9) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/141.0 Mobile Safari/537.36', 'Chrome on Android'],
+    ['Mozilla/5.0 (X11; Fedora; Linux x86_64; rv:144.0) Gecko/20100101 Firefox/144.0', 'Firefox on Linux'],
+    ['curl/8.0', 'A browser'],
+  ])('%s', (agent, expected) => expect(describeAgent(agent)).toBe(expected));
+});

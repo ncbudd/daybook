@@ -7,6 +7,7 @@
 // do this (no IndexedDB, no WebCrypto, storage blocked): the caller then
 // keeps the secret the way it did before.
 import { createStore, get, update, type UseStore } from 'idb-keyval';
+import { isEphemeral } from '@/daybook/device';
 
 const VERSION = 'v1';
 const KEY_NAME = 'box';
@@ -15,7 +16,8 @@ let store: UseStore | undefined;
 let cached: CryptoKey | undefined;
 
 function supported(): boolean {
-  return typeof indexedDB !== 'undefined' && typeof crypto !== 'undefined' && !!crypto.subtle;
+  // Daybook: a "not my device" sign-in writes no key to disk.
+  return typeof indexedDB !== 'undefined' && typeof crypto !== 'undefined' && !!crypto.subtle && !isEphemeral();
 }
 
 /** The wrapping key; made on first use when `create` is set. */

@@ -51,7 +51,7 @@ const codeOf = (err: unknown): BackendErrorCode => (isBackendError(err) ? err.co
 
 /** What makes an account another one for the server: where, as whom, with which password. */
 function fingerprint(a: Account): string {
-  return JSON.stringify([a.kind, a.serverUrl, a.username, a.homeUrl, a.principalUrl, a.email, a.useProxy, a.passwordBox, a.password !== undefined]);
+  return JSON.stringify([a.kind, a.serverUrl, a.username, a.homeUrl, a.principalUrl, a.email, a.useProxy, a.passwordBox, a.password !== undefined, a.managedRevision ?? 0]);
 }
 
 function remoteAccounts(): Account[] {

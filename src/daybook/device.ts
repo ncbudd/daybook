@@ -1,0 +1,124 @@
+// Daybook: what this browser may keep.
+//
+// On a trusted device the app keeps calendars as upstream does (localStorage
+// and IndexedDB), so it works offline. Signed in with "not my device", nothing
+// is written to disk: settings and accounts go to sessionStorage, which the
+// browser drops with the tab, and calendar data stays in memory. Signing out,
+// or learning that the session was ended elsewhere, wipes everything the app
+// kept in this browser.
+//
+// The mode is read once when the page loads; changing it reloads the page, so
+// every store opens its storage in the right mode.
+
+const EPHEMERAL_KEY = 'daybook.ephemeral';
+const MARKER_KEY = 'daybook.session';
+
+function safeSession(): Storage | null {
+  try {
+    return window.sessionStorage;
+  } catch {
+    return null;
+  }
+}
+
+function safeLocal(): Storage | null {
+  try {
+    return window.localStorage;
+  } catch {
+    return null;
+  }
+}
+
+const ephemeralAtLoad = typeof window !== 'undefined' && safeSession()?.getItem(EPHEMERAL_KEY) === '1';
+
+/** True when signed in with "not my device": nothing of the calendar may be written to disk. */
+export function isEphemeral(): boolean {
+  return ephemeralAtLoad;
+}
+
+/** Where the stores keep settings and accounts: sessionStorage on a device that isn't mine, localStorage otherwise. */
+export function deviceStorage(): Storage {
+  if (ephemeralAtLoad) {
+    const session = safeSession();
+    if (session) return session;
+  }
+  return window.localStorage;
+}
+
+/** What the browser remembers of a sign-in, to start offline on a trusted device. Never the session token. */
+export interface SessionMarker {
+  username: string;
+  trusted: boolean;
+  expires: number;
+  sessionId: string;
+}
+
+export function readMarker(): SessionMarker | null {
+  const raw = (ephemeralAtLoad ? safeSession() : safeLocal())?.getItem(MARKER_KEY);
+  if (!raw) return null;
+  try {
+    const value = JSON.parse(raw) as SessionMarker;
+    return typeof value?.expires === 'number' && typeof value.sessionId === 'string' ? value : null;
+  } catch {
+    return null;
+  }
+}
+
+/** Remembers the sign-in and, for "not my device", switches this tab to keeping nothing on disk. */
+export function writeMarker(marker: SessionMarker): void {
+  const text = JSON.stringify(marker);
+  if (marker.trusted) {
+    safeSession()?.removeItem(EPHEMERAL_KEY);
+    safeLocal()?.setItem(MARKER_KEY, text);
+  } else {
+    safeSession()?.setItem(EPHEMERAL_KEY, '1');
+    safeSession()?.setItem(MARKER_KEY, text);
+  }
+}
+
+/** Whether the page was loaded in the mode this marker needs (else it has to reload). */
+export function modeMatches(marker: SessionMarker): boolean {
+  return marker.trusted !== ephemeralAtLoad;
+}
+
+/** IndexedDB databases the app opens (lib/storage.ts, lib/secretBox.ts). */
+const APP_DATABASES = ['calendar', 'calendar-secrets'];
+
+/**
+ * Removes everything the app kept in this browser: settings, accounts,
+ * calendar data, keys. The app shell the service worker cached stays; it holds
+ * no data. Never rejects.
+ */
+export async function wipeLocalData(): Promise<void> {
+  try {
+    safeLocal()?.clear();
+  } catch {
+    /* nothing to clear */
+  }
+  try {
+    safeSession()?.clear();
+  } catch {
+    /* nothing to clear */
+  }
+  if (typeof indexedDB === 'undefined') return;
+  let names = APP_DATABASES;
+  try {
+    const listed = await indexedDB.databases?.();
+    if (listed) names = [...new Set([...names, ...listed.map((d) => d.name).filter((n): n is string => !!n)])];
+  } catch {
+    /* older browsers cannot list them */
+  }
+  await Promise.all(
+    names.map(
+      (name) =>
+        new Promise<void>((resolve) => {
+          try {
+            const req = indexedDB.deleteDatabase(name);
+            req.onsuccess = req.onerror = req.onblocked = () => resolve();
+          } catch {
+            resolve();
+          }
+        }),
+    ),
+  );
+}
