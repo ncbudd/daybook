@@ -51,7 +51,8 @@ export function snoozeChoices(task: Task, now = new Date()): SnoozeChoice[] {
   if (dow >= 1 && dow <= 4) out.push({ id: 'weekend', label: 'This weekend', ...onDay(task, addDays(today, 6 - dow)) });
   const toMonday = ((8 - dow) % 7) || 7;
   out.push({ id: 'nextWeek', label: 'Next week', ...onDay(task, addDays(today, toMonday)) });
-  return out;
+  // A choice that leaves the task where it is (one due tomorrow, "Tomorrow") is no choice.
+  return out.filter((c) => !task.due || c.due.getTime() !== task.due.getTime() || c.allDay !== task.dueAllDay);
 }
 
 // -----------------------------------------------------------------------------

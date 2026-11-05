@@ -52,6 +52,13 @@ describe('snoozeChoices', () => {
   });
 });
 
+describe('snoozeChoices for a task due later', () => {
+  it('leaves out the choice that would not move it', () => {
+    const c = snoozeChoices(task({ due: at(2026, 11, 6) }), at(2026, 11, 5, 10, 10));
+    expect(c.map((x) => x.id)).toEqual(['later', 'weekend', 'nextWeek']);
+  });
+});
+
 describe('movedTaskData', () => {
   it('moves the start with the due date', () => {
     const t = task({ start: at(2026, 11, 3), due: at(2026, 11, 5) });
