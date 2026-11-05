@@ -22,11 +22,11 @@ describe('what a released swipe does', () => {
     expect(swipeDecision(-120, 0.6, 360)).toBe(0);
   });
 
-  it('follows the finger one to one, then with resistance past 40 % of the width', () => {
+  it('follows the finger one to one across a whole page, then with resistance', () => {
     expect(rubberBand(100, 360)).toBe(100);
-    expect(rubberBand(144, 360)).toBe(144);
-    expect(rubberBand(244, 360)).toBeCloseTo(144 + 100 * 0.3);
-    expect(rubberBand(-244, 360)).toBeCloseTo(-(144 + 100 * 0.3));
+    expect(rubberBand(300, 360)).toBe(300);
+    expect(rubberBand(460, 360)).toBeCloseTo(360 + 100 * 0.3);
+    expect(rubberBand(-460, 360)).toBeCloseTo(-(360 + 100 * 0.3));
   });
 
   it('measures the speed over the last 80 ms', () => {

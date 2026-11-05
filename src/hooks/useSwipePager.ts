@@ -39,7 +39,8 @@ export const COMMIT_SHARE = 0.22;
 /** A flick at least this fast (px/ms) changes the period whatever the distance. */
 export const FLICK_SPEED = 0.35;
 /** Past this share of the width the content follows the finger only partly. */
-export const RUBBER_SHARE = 0.4;
+// Daybook: a whole page (there is always a next period); resistance only past it, where the next would be passed by.
+export const RUBBER_SHARE = 1;
 export const RUBBER_FACTOR = 0.3;
 /** The speed of a release is measured over its last this many ms. */
 export const VELOCITY_WINDOW_MS = 80;
