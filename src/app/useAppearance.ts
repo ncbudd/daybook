@@ -13,7 +13,7 @@ import { tellBackground } from '@/lib/display';
 
 /** Applies theme, font, shape, density and text size to the document. */
 export function useAppearance() {
-  const { themeMode, theme, lightTheme, darkTheme, accentColor, density, shape, fontFamily } = useSettings();
+  const { themeMode, theme, lightTheme, darkTheme, accentColor, density, shape, fontFamily, serifHeadings } = useSettings();
   const scale = useTextScale();
   const prefersDark = useMediaQuery('(prefers-color-scheme: dark)');
   const lang = useLang();
@@ -33,6 +33,16 @@ export function useAppearance() {
     }
   }, [themeMode, theme, lightTheme, darkTheme, accentColor, prefersDark]);
   useEffect(() => applyFont(fontById(fontFamily)), [fontFamily]);
+  // Daybook: a book serif for dates and headings, loaded only when it is on.
+  useEffect(() => {
+    const root = document.documentElement;
+    if (!serifHeadings) {
+      delete root.dataset.serif;
+      return;
+    }
+    root.dataset.serif = '';
+    void import('@fontsource-variable/source-serif-4/index.css').catch(() => {});
+  }, [serifHeadings]);
   useEffect(() => {
     const root = document.documentElement;
     root.dataset.density = density;

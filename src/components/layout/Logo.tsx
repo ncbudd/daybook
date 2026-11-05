@@ -23,7 +23,7 @@ export function Logo() {
   return (
     <div className="flex min-w-0 items-center gap-2.5">
       <LogoMark />
-      <span className="truncate text-[1.0625rem] font-semibold tracking-tight">{t('app.name')}</span>
+      <span className="db-serif truncate text-[1.0625rem] font-semibold tracking-tight">{t('app.name')}</span>
     </div>
   );
 }

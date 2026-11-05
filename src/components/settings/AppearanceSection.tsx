@@ -248,6 +248,13 @@ export function AppearanceSection() {
           ]}
         />
       </SettingRow>
+      {/* Daybook (English only, like Daybook's other additions). */}
+      <ToggleRow
+        label="Serif dates and headings"
+        hint="Day numbers, the month title and the app name in a book typeface."
+        checked={s.serifHeadings}
+        onChange={(serifHeadings) => changeSettings({ serifHeadings })}
+      />
       <div className="border-border-weak border-b py-3 sm:py-4">
         <div className="font-semibold">{t('settings.font')}</div>
         <p className="text-text-weak mt-0.5 mb-3 text-[0.8125rem] leading-snug">{t('settings.fontHint')}</p>

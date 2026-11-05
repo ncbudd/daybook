@@ -45,6 +45,12 @@
   --safe-bottom: env(safe-area-inset-bottom, 0px);
 }
 
+:root[data-serif] .db-serif {
+  /* Daybook: dates and headings in a book serif (Settings → Appearance). */
+  font-family: 'Source Serif 4 Variable', Georgia, 'Times New Roman', serif;
+  font-variant-numeric: lining-nums;
+}
+
 :root[data-density='compact'] {
   --hour-height: 40px;
 }

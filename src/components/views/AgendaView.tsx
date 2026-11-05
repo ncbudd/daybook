@@ -75,7 +75,7 @@ export function AgendaView() {
             <section key={k} className="border-border-weak flex gap-4 border-b py-3 last:border-b-0">
               <button type="button" onClick={() => goTo(day, 'day')} className="flex w-14 shrink-0 flex-col items-center gap-0.5 self-start pt-0.5 sm:w-24 sm:flex-row sm:gap-2.5">
                 <span
-                  className={`flex h-9 w-9 shrink-0 items-center justify-center rounded-full text-xl font-semibold ${today ? 'bg-primary text-primary-contrast' : ''}`}
+                  className={`flex h-9 w-9 shrink-0 db-serif items-center justify-center rounded-full text-xl font-semibold ${today ? 'bg-primary text-primary-contrast' : ''}`}
                 >
                   {day.getDate()}
                 </span>

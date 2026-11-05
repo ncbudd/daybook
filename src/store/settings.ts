@@ -61,6 +61,8 @@ export interface Settings {
   /** Replaces the theme's primary colour; empty for the theme's own. */
   accentColor: string;
   density: Density;
+  /** Daybook: dates and headings in a book serif (Source Serif 4). */
+  serifHeadings: boolean;
   eventStyle: EventStyle;
   shape: Shape;
   surface: Surface;
@@ -130,6 +132,7 @@ export const DEFAULT_SETTINGS: Settings = {
   darkTheme: DEFAULT_DARK_THEME,
   accentColor: '',
   density: 'comfortable',
+  serifHeadings: true,
   eventStyle: 'filled',
   shape: 'rounded',
   surface: 'panel',

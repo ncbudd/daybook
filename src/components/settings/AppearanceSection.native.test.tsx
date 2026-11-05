@@ -37,7 +37,8 @@ afterEach(() => {
   useUi.setState({ toasts: [] });
 });
 
-const follow = () => document.querySelector<HTMLButtonElement>('button[role="switch"]');
+// The first switch with the system-size label (Daybook adds a serif switch further down).
+const follow = () => [...document.querySelectorAll<HTMLButtonElement>('button[role="switch"]')].find((b) => /system text size/i.test(b.closest('div')?.parentElement?.textContent ?? '')) ?? null;
 const size = (name: string) => document.querySelector<HTMLButtonElement>(`button[aria-pressed][aria-label="${name}"]`)!;
 
 describe('The text size on Android', () => {

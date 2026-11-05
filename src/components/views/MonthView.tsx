@@ -348,7 +348,7 @@ const MonthGrid = memo(function MonthGrid({ month, height, peer }: { month: Date
                   {/* The whole strip above the chips opens the day; the number's circle inside it looks as it always did. */}
                   <button type="button" data-daynum onClick={() => goTo(d, 'day')} className={`group flex w-full justify-center focus-visible:outline-none ${mobile ? 'pt-0.5' : 'pt-1'}`}>
                     <span
-                      className={`group-focus-visible:outline-primary flex items-center justify-center rounded-full px-1 text-[0.75rem] font-semibold transition-colors group-focus-visible:outline-2 group-focus-visible:outline-offset-1 ${mobile ? 'h-5 min-w-5' : 'h-6 min-w-6'} ${
+                      className={`group-focus-visible:outline-primary flex items-center justify-center db-serif rounded-full px-1 text-[0.75rem] font-semibold transition-colors group-focus-visible:outline-2 group-focus-visible:outline-offset-1 ${mobile ? 'h-5 min-w-5' : 'h-6 min-w-6'} ${
                         today ? 'bg-primary text-primary-contrast' : `group-hover:bg-bg-strong ${inMonth ? '' : 'text-text-hint'}`
                       }`}
                     >

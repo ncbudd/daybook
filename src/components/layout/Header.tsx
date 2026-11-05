@@ -123,7 +123,7 @@ export function Header() {
           aria-label={mobile ? `${title}, ${t('nav.goToDate')}` : undefined}
           className={`hover:bg-frame-hover -ml-1 flex min-w-0 items-center gap-1 rounded-lg py-1 pr-1.5 pl-2 font-semibold ${mobile ? 'text-lg' : 'text-base sm:text-lg'} ${TOUCH_MIN_H}`}
         >
-          <span ref={titleRef} className="truncate">
+          <span ref={titleRef} className="db-serif truncate">
             {title}
           </span>
           <ChevronDown size={16} className="text-frame-weak shrink-0" />

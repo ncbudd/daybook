@@ -106,7 +106,7 @@ function DayHead({ day, today, fmt }: { day: Date; today: boolean; fmt: ReturnTy
   return (
     <>
       <span className={`text-[0.6875rem] font-semibold tracking-wide uppercase ${today ? 'text-primary' : 'text-text-weak'}`}>{fmt.weekdayShort(day)}</span>
-      <span className={`flex h-8 min-w-8 items-center justify-center rounded-full px-1 text-lg leading-none font-semibold ${today ? 'bg-primary text-primary-contrast' : ''}`}>{day.getDate()}</span>
+      <span className={`flex h-8 min-w-8 db-serif items-center justify-center rounded-full px-1 text-lg leading-none font-semibold ${today ? 'bg-primary text-primary-contrast' : ''}`}>{day.getDate()}</span>
     </>
   );
 }
