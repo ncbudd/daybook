@@ -1,5 +1,5 @@
 import { useMemo, useState } from 'react';
-import { Sparkles, ChevronDown, Plus, MoreHorizontal, Eye, EyeOff, Pencil, Trash2, Focus, RefreshCw, ListTodo, CalendarPlus, Server, Lock, Rss, PartyPopper, PanelLeftClose } from 'lucide-react';
+import { Sparkles, ChevronDown, Plus, MoreHorizontal, Eye, EyeOff, Pencil, Trash2, Focus, RefreshCw, ListTodo, CalendarPlus, Lock, Rss, PartyPopper, PanelLeftClose } from 'lucide-react';
 import { useData, calendarsFor, isGeneratedCalendar, type Calendar } from '@/store/data';
 import { useUi, errorMessage } from '@/store/ui';
 import { useSettings } from '@/store/settings';
@@ -186,32 +186,35 @@ function CalendarGroup({
           <ChevronDown size={16} className={`transition-transform ${collapsed ? '-rotate-90' : ''}`} />
           <span className="truncate">{title}</span>
         </button>
-        <Menu
-          trigger={
-            <button
-              type="button"
-              aria-label={t('sidebar.addCalendar')}
-              title={t('sidebar.addCalendar')}
-              className="hover:bg-frame-hover text-frame-weak flex items-center justify-center rounded-lg p-1.5 pointer-coarse:size-11"
-            >
-              <Plus size={18} />
-            </button>
-          }
-          items={[
-            ...(kind !== 'other'
-              ? [
-                  {
-                    label: kind === 'events' ? t('settings.newCalendar') : t('settings.newTaskList'),
-                    icon: <Plus size={16} />,
-                    onSelect: () => useUi.getState().openCalendarDialog({ kind }),
-                  },
-                ]
-              : []),
-            { label: t('sidebar.addHolidays'), icon: <PartyPopper size={16} />, onSelect: () => useUi.getState().openHolidaysDialog(true) },
-            { label: t('sidebar.addSubscription'), icon: <Rss size={16} />, onSelect: () => useUi.getState().openSubscriptionDialog(true) },
-            { label: t('sidebar.addAccount'), icon: <Server size={16} />, onSelect: () => useUi.getState().openAccountDialog(true) },
-          ]}
-        />
+        {/* Daybook: each + offers what belongs to its section: a calendar, a task list, or a calendar from elsewhere. */}
+        {kind === 'other' ? (
+          <Menu
+            trigger={
+              <button
+                type="button"
+                aria-label={t('sidebar.addCalendar')}
+                title={t('sidebar.addCalendar')}
+                className="hover:bg-frame-hover text-frame-weak flex items-center justify-center rounded-lg p-1.5 pointer-coarse:size-11"
+              >
+                <Plus size={18} />
+              </button>
+            }
+            items={[
+              { label: t('sidebar.addHolidays'), icon: <PartyPopper size={16} />, onSelect: () => useUi.getState().openHolidaysDialog(true) },
+              { label: t('sidebar.addSubscription'), icon: <Rss size={16} />, onSelect: () => useUi.getState().openSubscriptionDialog(true) },
+            ]}
+          />
+        ) : (
+          <button
+            type="button"
+            aria-label={kind === 'events' ? t('settings.newCalendar') : t('settings.newTaskList')}
+            title={kind === 'events' ? t('settings.newCalendar') : t('settings.newTaskList')}
+            onClick={() => useUi.getState().openCalendarDialog({ kind })}
+            className="hover:bg-frame-hover text-frame-weak flex items-center justify-center rounded-lg p-1.5 pointer-coarse:size-11"
+          >
+            <Plus size={18} />
+          </button>
+        )}
       </div>
       {!collapsed && calendars.length === 0 && <p className="text-frame-weak px-3 py-1 text-xs">{t('sidebar.otherEmpty')}</p>}
       {!collapsed && (

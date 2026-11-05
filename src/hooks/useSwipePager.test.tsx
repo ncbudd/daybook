@@ -3,7 +3,7 @@ import { act, createElement as h, useRef, useState } from 'react';
 import { flushSync } from 'react-dom';
 import { createRoot, type Root } from 'react-dom/client';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
-import { claimSwipe, GLIDE_EASE, glideDuration, PEER_LINGER_MS, peersShown, rubberBand, shouldCommit, swipeDecision, useSwipePager, VelocityTracker } from './useSwipePager';
+import { claimSwipe, GLIDE_EASE, glideDuration, pageWidth, PEER_LINGER_MS, REWARM_MS, peersShown, rubberBand, shouldCommit, swipeDecision, useSwipePager, VelocityTracker } from './useSwipePager';
 
 describe('what a released swipe does', () => {
   it('changes the period past 22 % of the width or with a flick', () => {
@@ -243,10 +243,12 @@ describe('the periods beside the current one', () => {
     expect(steps).toEqual([]);
     await act(async () => glide.animation.finish());
     expect(steps).toEqual([1]);
-    // Kept for the next swipe a while.
-    expect(peeks).toEqual([true]);
-    act(() => vi.advanceTimersByTime(PEER_LINGER_MS));
+    // The new period is drawn alone, then its neighbours, kept for the next swipe a while.
     expect(peeks).toEqual([true, false]);
+    act(() => vi.advanceTimersByTime(REWARM_MS));
+    expect(peeks).toEqual([true, false, true]);
+    act(() => vi.advanceTimersByTime(PEER_LINGER_MS));
+    expect(peeks).toEqual([true, false, true, false]);
   });
 
   it('stay when a new touch catches the glide, which then changes nothing', async () => {
@@ -291,5 +293,16 @@ describe('glideDuration (Daybook)', () => {
     expect(glideDuration(-260, -2)).toBe(260);
     expect(glideDuration(-260, -10)).toBe(160);
     expect(glideDuration(-300, 0)).toBe(320);
+  });
+});
+
+describe('pageWidth (Daybook)', () => {
+  it('is the width of what moves, not of the pager with the hours beside it', () => {
+    const root = document.createElement('div');
+    const days = document.createElement('div');
+    Object.defineProperty(root, 'clientWidth', { value: 412 });
+    Object.defineProperty(days, 'offsetWidth', { value: 366 });
+    expect(pageWidth([days], root)).toBe(366);
+    expect(pageWidth([], root)).toBe(412);
   });
 });

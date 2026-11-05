@@ -506,7 +506,9 @@ export function TimeGridView({ days, peers = null }: { days: Date[]; peers?: { b
             ref={stripRef}
             data-pager
             data-all-day
-            className="relative"
+            // Daybook: a period with more or fewer all-day rows grows or shrinks the strip smoothly, rather than
+            // making the hours below jump when a swipe lands (rows still growing are clipped meanwhile).
+            className="relative overflow-y-clip transition-[height] duration-200 ease-out motion-reduce:transition-none"
             style={{ height: allDayHeight }}
             onDragOver={(e) => {
               if (!carriesTask(e)) return;

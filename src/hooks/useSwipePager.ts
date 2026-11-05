@@ -55,6 +55,8 @@ export const SWIPE_SLIDE_PX = 32;
  * touch, so a run of swipes never waits for them to be drawn again.
  */
 export const PEER_LINGER_MS = 2500;
+/** After a period change, its neighbours are drawn this much later (after the new period itself). */
+export const REWARM_MS = 300;
 /** The glide to the next period: as long as the finger's speed would take, within these. */
 export const GLIDE_MIN_MS = 160;
 export const GLIDE_MAX_MS = 320;
@@ -134,6 +136,18 @@ function afterFrame(fn: () => void): void {
 /** Whether every element that follows the finger has the period on side `dir` drawn beside it. */
 export function peersShown(targets: HTMLElement[], dir: -1 | 1): boolean {
   return targets.length > 0 && targets.every((el) => el.querySelector(`:scope > [data-pager-peer="${dir}"]`) !== null);
+}
+
+/**
+ * How far one period is from the next: the width of what follows the finger
+ * (its neighbours are drawn one of its widths beside it). Not the pager's: in
+ * the week and day views the hours' column is beside the days and does not
+ * move, and gliding by the whole width overshot by that column, which then
+ * snapped back as the new period was drawn.
+ */
+export function pageWidth(targets: HTMLElement[], root: HTMLElement): number {
+  const own = targets[0]?.offsetWidth || targets[0]?.getBoundingClientRect().width || 0;
+  return own || root.clientWidth || window.innerWidth;
 }
 
 /** The horizontal offset an element is drawn at now (mid-animation, say). */
@@ -217,6 +231,23 @@ export function useSwipePager(ref: RefObject<HTMLElement | null>, { enabled, onS
       peek(false, PEER_LINGER_MS);
     };
 
+    /**
+     * After the period changed: the new one alone is drawn first (the change is
+     * quicker without its neighbours), then its neighbours, a moment later and
+     * at low priority, ready for the next swipe; they go after a while.
+     */
+    let rewarm: ReturnType<typeof setTimeout> | null = null;
+    const changed = () => {
+      peek(false);
+      if (rewarm !== null) clearTimeout(rewarm);
+      rewarm = setTimeout(() => {
+        rewarm = null;
+        if (g) return;
+        peek(true);
+        peek(false, PEER_LINGER_MS);
+      }, REWARM_MS);
+    };
+
     /** Ends tracking; `release` says how (spring back or nothing). */
     const end = (springs: boolean) => {
       const gesture = g;
@@ -236,7 +267,7 @@ export function useSwipePager(ref: RefObject<HTMLElement | null>, { enabled, onS
       for (const el of targets) settle(el);
       // The neighbours are drawn now, while the finger has yet to show where it goes (and stay a while).
       if (!prefersReducedMotion()) peek(true);
-      const gesture: Gesture = { pointerId: e.pointerId, x: e.clientX, y: e.clientY, base, locked: false, width: root.clientWidth || window.innerWidth, targets, tracker: new VelocityTracker(), offset: base, frame: null };
+      const gesture: Gesture = { pointerId: e.pointerId, x: e.clientX, y: e.clientY, base, locked: false, width: pageWidth(targets, root), targets, tracker: new VelocityTracker(), offset: base, frame: null };
       if (base) place(gesture, base);
       g = gesture;
     };
@@ -287,7 +318,7 @@ export function useSwipePager(ref: RefObject<HTMLElement | null>, { enabled, onS
           const out = animatePeriod(el, [{ transform: `translateX(${from}px)` }, { transform: `translateX(${to}px)` }], { duration, easing: carried ? GLIDE_EASE : EASE_IN, fill: 'forwards' });
           // Should the new period never come (nothing to draw), the old one comes back rather than staying away.
           void out?.finished.then(
-            () => setTimeout(() => out.playState === 'finished' && out.cancel(), 800),
+            () => setTimeout(() => out.playState === 'finished' && out.cancel(), 3000),
             () => {},
           );
           return out;
@@ -299,8 +330,7 @@ export function useSwipePager(ref: RefObject<HTMLElement | null>, { enabled, onS
             () => {
               arriveInPlace();
               stepRef.current(dir);
-              // The neighbours of the new period are drawn while it rests, ready for the next swipe.
-              peek(false, PEER_LINGER_MS);
+              changed();
             },
             () => {},
           );
@@ -311,7 +341,7 @@ export function useSwipePager(ref: RefObject<HTMLElement | null>, { enabled, onS
       // Drawn after a frame, so the slide has started on the compositor before the drawing holds the main thread.
       afterFrame(() => {
         stepRef.current(dir);
-        peek(false, PEER_LINGER_MS);
+        changed();
       });
     };
 
@@ -332,6 +362,7 @@ export function useSwipePager(ref: RefObject<HTMLElement | null>, { enabled, onS
       root.removeEventListener('pointercancel', onCancel);
       end(false);
       peek(false);
+      if (rewarm !== null) clearTimeout(rewarm);
     };
   }, [ref, enabled]);
 }
