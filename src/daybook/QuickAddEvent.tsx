@@ -1,0 +1,132 @@
+// Daybook: "Quick add event": one line, a preview of what was understood,
+// Enter to save (offline too: it goes through the same outbox as any edit).
+// Opened from the New event menu or with the Q key.
+import { useEffect, useMemo, useState } from 'react';
+import { CalendarClock, MapPin, Sparkles } from 'lucide-react';
+import { Button } from '@/components/ui/Button';
+import { Modal } from '@/components/ui/Modal';
+import { newEventDraft, saveEvent } from '@/lib/actions';
+import { useSettings } from '@/store/settings';
+import { useUi } from '@/store/ui';
+import { parseQuickEvent } from './quickEvent';
+
+export const QUICK_ADD_EVENT = 'daybook:quick-add-event';
+
+export function openQuickAddEvent(): void {
+  window.dispatchEvent(new Event(QUICK_ADD_EVENT));
+}
+
+function describeWhen(start: Date, end: Date, allDay: boolean): string {
+  const day = (d: Date) => d.toLocaleDateString(undefined, { weekday: 'short', month: 'short', day: 'numeric' });
+  const time = (d: Date) => d.toLocaleTimeString(undefined, { hour: 'numeric', minute: '2-digit' });
+  if (allDay) {
+    const last = new Date(end.getFullYear(), end.getMonth(), end.getDate() - 1);
+    return last.getTime() > start.getTime() ? `${day(start)} – ${day(last)} · all day` : `${day(start)} · all day`;
+  }
+  const sameDay = start.toDateString() === end.toDateString();
+  return sameDay ? `${day(start)} · ${time(start)} – ${time(end)}` : `${day(start)} ${time(start)} – ${day(end)} ${time(end)}`;
+}
+
+export function QuickAddEventHost() {
+  const [open, setOpen] = useState(false);
+  useEffect(() => {
+    const show = () => setOpen(true);
+    window.addEventListener(QUICK_ADD_EVENT, show);
+    return () => window.removeEventListener(QUICK_ADD_EVENT, show);
+  }, []);
+  return open ? <QuickAddEventDialog onClose={() => setOpen(false)} /> : null;
+}
+
+function QuickAddEventDialog({ onClose }: { onClose: () => void }) {
+  const [text, setText] = useState('');
+  const [busy, setBusy] = useState(false);
+  const minutes = useSettings((s) => s.defaultEventDuration);
+  const parsed = useMemo(() => (text.trim() ? parseQuickEvent(text, new Date(), minutes) : null), [text, minutes]);
+
+  const draftFor = () => {
+    if (!parsed) return null;
+    const draft = newEventDraft(parsed.start, parsed.end, parsed.allDay);
+    if (!draft) return null;
+    draft.data = { ...draft.data, title: parsed.title || text.trim(), location: parsed.location };
+    return draft;
+  };
+
+  const add = async () => {
+    const draft = draftFor();
+    if (!draft || busy) return;
+    setBusy(true);
+    const ok = await saveEvent(draft, draft.data, draft.calendarId);
+    setBusy(false);
+    if (ok) onClose();
+  };
+
+  const more = () => {
+    const draft = draftFor();
+    if (!draft) return;
+    onClose();
+    useUi.getState().openEventEditor(draft);
+  };
+
+  return (
+    <Modal
+      open
+      onClose={onClose}
+      title="Quick add event"
+      size="md"
+      initialFocus="#quick-add-event-input"
+      footer={
+        <div className="flex w-full flex-wrap justify-end gap-2">
+          <Button variant="ghost" onClick={more} disabled={!parsed}>
+            More options
+          </Button>
+          <Button variant="primary" onClick={() => void add()} loading={busy} disabled={!parsed}>
+            Add event
+          </Button>
+        </div>
+      }
+    >
+      <form
+        onSubmit={(e) => {
+          e.preventDefault();
+          void add();
+        }}
+      >
+        <label htmlFor="quick-add-event-input" className="sr-only">
+          Event
+        </label>
+        <input
+          id="quick-add-event-input"
+          className="field w-full"
+          value={text}
+          onChange={(e) => setText(e.target.value)}
+          placeholder="Lunch with Ola fri 12:30 at Panera"
+          autoComplete="off"
+          enterKeyHint="done"
+        />
+      </form>
+      <div className="mt-3 min-h-16 text-[0.8125rem]" aria-live="polite">
+        {parsed ? (
+          <div className="bg-bg-weak flex flex-col gap-1.5 rounded-xl p-3">
+            <span className="font-semibold">{parsed.title || text.trim()}</span>
+            <span className="text-text-weak flex items-center gap-1.5">
+              <CalendarClock size={14} aria-hidden />
+              {describeWhen(parsed.start, parsed.end, parsed.allDay)}
+              {!parsed.understood && <span className="text-text-hint">(no date or time found: the next hour)</span>}
+            </span>
+            {parsed.location && (
+              <span className="text-text-weak flex items-center gap-1.5">
+                <MapPin size={14} aria-hidden />
+                {parsed.location}
+              </span>
+            )}
+          </div>
+        ) : (
+          <p className="text-text-weak flex items-start gap-1.5">
+            <Sparkles size={14} className="mt-0.5 shrink-0" aria-hidden />
+            Type it the way you’d say it: a day (fri, tomorrow, nov 12, 11/12), a time (3pm, 3-4:30pm, noon), a length (for 2h) and a place (at Panera, @ 2100 Henderson Mill Rd).
+          </p>
+        )}
+      </div>
+    </Modal>
+  );
+}

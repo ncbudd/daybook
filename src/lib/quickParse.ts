@@ -27,6 +27,18 @@ function addDays(d: Date, n: number) {
   return new Date(d.getFullYear(), d.getMonth(), d.getDate() + n);
 }
 
+/** Whether this device writes dates month first (11/22/2026), as in the US. */
+export function writesMonthFirst(locale?: string): boolean {
+  try {
+    const parts = new Intl.DateTimeFormat(locale, { year: 'numeric', month: 'numeric', day: 'numeric' }).formatToParts(new Date(2000, 10, 22));
+    return parts.findIndex((x) => x.type === 'month') < parts.findIndex((x) => x.type === 'day');
+  } catch {
+    return false;
+  }
+}
+
+const monthFirst = writesMonthFirst();
+
 function matchDate(phrase: string, now: Date): Date | undefined {
   const p = phrase.toLowerCase().trim();
   const today = startOfDay(now);
@@ -51,15 +63,18 @@ function matchDate(phrase: string, now: Date): Date | undefined {
   // 24.10, 24.10.2026, 24/10, 2026-10-24
   const iso = /^(\d{4})-(\d{1,2})-(\d{1,2})$/.exec(p);
   if (iso) return new Date(Number(iso[1]), Number(iso[2]) - 1, Number(iso[3]));
-  const dm = /^(\d{1,2})[./](\d{1,2})(?:[./](\d{2,4}))?$/.exec(p);
+  const dm = /^(\d{1,2})([./])(\d{1,2})(?:[./](\d{2,4}))?$/.exec(p);
   if (dm) {
-    const day = Number(dm[1]);
-    const month = Number(dm[2]) - 1;
+    // Daybook: "11/12" is month first where people write it so (the US);
+    // "24.10" is always day first.
+    const swap = dm[2] === '/' && monthFirst;
+    const day = Number(swap ? dm[3] : dm[1]);
+    const month = Number(swap ? dm[1] : dm[3]) - 1;
     if (month > 11 || day > 31) return undefined;
-    let year = dm[3] ? Number(dm[3]) : today.getFullYear();
+    let year = dm[4] ? Number(dm[4]) : today.getFullYear();
     if (year < 100) year += 2000;
     let d = new Date(year, month, day);
-    if (!dm[3] && d < today) d = new Date(year + 1, month, day);
+    if (!dm[4] && d < today) d = new Date(year + 1, month, day);
     return d;
   }
   return undefined;

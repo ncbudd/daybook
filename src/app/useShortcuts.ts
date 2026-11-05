@@ -6,6 +6,7 @@ import { deleteOccurrence, openEditEvent, openNewTask, startNewEvent } from '@/l
 import { refreshNow } from '@/lib/autoSync';
 import { t } from '@/i18n';
 import { isModalOpen } from '@/components/ui/Modal';
+import { openQuickAddEvent } from '@/daybook/QuickAddEvent';
 
 /**
  * R: brings every account and feed up to date at once, although the app
@@ -66,6 +67,11 @@ export function useShortcuts() {
         // The popover focuses its title at once; without this the letter would land in it.
         e.preventDefault();
         startNewEvent();
+      }
+      // Daybook: quick add an event from one line.
+      else if (k === 'q') {
+        e.preventDefault();
+        openQuickAddEvent();
       }
       else if (k === 'e' && editable) openEditEvent(selected);
       else if ((k === 'Delete' || k === 'Backspace') && deletable) void deleteOccurrence(selected);

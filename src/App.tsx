@@ -51,6 +51,7 @@ import { daybookMode } from '@/daybook/mode';
 import { OutboxNotice, useQueuedNotice } from '@/daybook/OutboxUi';
 import { useUpdateCheck } from '@/daybook/UpdateUi';
 import { loadContacts } from '@/daybook/contacts';
+import { QuickAddEventHost } from '@/daybook/QuickAddEvent';
 
 /** Tab title: the month being shown, then the app's name ("October 2026 | Calendar"). */
 function useTabTitle() {
@@ -238,6 +239,7 @@ function Shell() {
       <HolidaysDialog />
       <SearchOverlay />
       <ShortcutsDialog />
+      <QuickAddEventHost />
     </div>
   );
 }

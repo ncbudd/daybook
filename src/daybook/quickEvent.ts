@@ -1,0 +1,218 @@
+// Daybook: an event from one line, Fantastical-style.
+//   "Lunch with Ola fri 12:30 at Panera"      → Fri 12:30–13:30, where: Panera
+//   "Dentist tomorrow 3-4:15pm @ 2100 Henderson Mill Rd"
+//   "Trip to Florida nov 20-23"               → all day, Nov 20–23
+//   "Standup 9am for 15m"                      → today (or tomorrow if past), 9:00–9:15
+// English, with US-style dates (month first: 11/12 is November 12th). Whatever
+// is not a date, a time, a length or a place stays in the title.
+
+export interface QuickEvent {
+  title: string;
+  start: Date;
+  end: Date;
+  allDay: boolean;
+  location: string;
+  /** Whether a date or time was found at all (otherwise start is just "next hour"). */
+  understood: boolean;
+}
+
+const MONTHS: Record<string, number> = {
+  jan: 0, january: 0, feb: 1, february: 1, mar: 2, march: 2, apr: 3, april: 3, may: 4, jun: 5, june: 5,
+  jul: 6, july: 6, aug: 7, august: 7, sep: 8, sept: 8, september: 8, oct: 9, october: 9, nov: 10, november: 10, dec: 11, december: 11,
+};
+const WEEKDAYS: Record<string, number> = {
+  sun: 0, sunday: 0, mon: 1, monday: 1, tue: 2, tues: 2, tuesday: 2, wed: 3, weds: 3, wednesday: 3,
+  thu: 4, thur: 4, thurs: 4, thursday: 4, fri: 5, friday: 5, sat: 6, saturday: 6,
+};
+
+const day0 = (d: Date) => new Date(d.getFullYear(), d.getMonth(), d.getDate());
+const addDays = (d: Date, n: number) => new Date(d.getFullYear(), d.getMonth(), d.getDate() + n);
+
+interface Clock {
+  h: number;
+  m: number;
+  /** "am"/"pm" written, or a 24-hour time: the hour needs no guessing. */
+  sure: boolean;
+}
+
+/** "3", "3pm", "3:30", "15:30", "12:30am", "noon", "midnight". */
+function parseClock(text: string): Clock | null {
+  const t = text.toLowerCase().replace(/\./g, '');
+  if (t === 'noon') return { h: 12, m: 0, sure: true };
+  if (t === 'midnight') return { h: 0, m: 0, sure: true };
+  const m = /^(\d{1,2})(?::(\d{2}))?\s*(am|pm|a|p)?$/.exec(t);
+  if (!m) return null;
+  let h = Number(m[1]);
+  const min = m[2] ? Number(m[2]) : 0;
+  if (h > 23 || min > 59) return null;
+  const ap = m[3]?.[0];
+  if (ap) {
+    if (h > 12 || h === 0) return null;
+    if (ap === 'p' && h < 12) h += 12;
+    if (ap === 'a' && h === 12) h = 0;
+    return { h, m: min, sure: true };
+  }
+  return { h, m: min, sure: h >= 13 || h === 0 };
+}
+
+/** Business-hours guess for a bare hour ("at 3" is 3 PM, "at 9" is 9 AM). */
+function guessHour(c: Clock): number {
+  if (c.sure) return c.h;
+  return c.h >= 1 && c.h <= 7 ? c.h + 12 : c.h;
+}
+
+export function parseQuickEvent(input: string, now = new Date(), defaultMinutes = 60): QuickEvent {
+  let text = ` ${input.trim().replace(/\s+/g, ' ')} `;
+  const today = day0(now);
+  let date: Date | null = null;
+  let endDate: Date | null = null;
+  let startClock: Clock | null = null;
+  let endClock: Clock | null = null;
+  let minutes: number | null = null;
+  let location = '';
+  const take = (re: RegExp, use: (m: RegExpExecArray) => boolean) => {
+    const m = re.exec(text);
+    if (m && use(m)) text = `${text.slice(0, m.index)} ${text.slice(m.index + m[0].length)}`.replace(/\s+/g, ' ');
+  };
+
+  // A place: "@ somewhere" anywhere, else a trailing "at <not a time>".
+  take(/\s@\s?([^@]+?)\s*$/i, (m) => ((location = m[1].trim()), !!location));
+
+  // Length: "for 2h", "for 90 min", "for 1.5 hours".
+  take(/\sfor\s(\d+(?:\.\d+)?)\s?(h|hr|hrs|hour|hours|m|min|mins|minute|minutes)\b/i, (m) => {
+    const n = Number(m[1]);
+    minutes = Math.round(/^h/i.test(m[2]) ? n * 60 : n);
+    return minutes > 0 && minutes <= 14 * 24 * 60;
+  });
+
+  // Date range first: "nov 20-23" is days, not 20:00–23:00.
+  take(/\s(jan|feb|mar|apr|may|jun|jul|aug|sep|sept|oct|nov|dec)[a-z]*\.?\s(\d{1,2})(?:st|nd|rd|th)?\s?(?:-|–|to)\s?(\d{1,2})(?:st|nd|rd|th)?(?=\s)/i, (m) => {
+    const month = MONTHS[m[1].toLowerCase()];
+    const a = Number(m[2]);
+    const b = Number(m[3]);
+    if (b < a || b > 31) return false;
+    let year = today.getFullYear();
+    if (new Date(year, month, b) < today) year += 1;
+    date = new Date(year, month, a);
+    endDate = new Date(year, month, b);
+    return true;
+  });
+
+  // Time range: "3-4pm", "3pm-4:30pm", "from 3 to 5", "15:00–16:30".
+  take(/\s(?:from\s)?(\d{1,2}(?::\d{2})?\s?(?:am|pm|a|p)?|noon)\s?(?:-|–|to|until)\s?(\d{1,2}(?::\d{2})?\s?(?:am|pm|a|p)?|noon|midnight)(?=\s)/i, (m) => {
+    let a = parseClock(m[1]);
+    const b = parseClock(m[2]);
+    if (!a || !b) return false;
+    // "3-4pm": the first takes the second's half of the day.
+    if (!a.sure && b.sure && /[ap]m?$/i.test(m[2]) && !/[ap]m?$/i.test(m[1])) {
+      const pm = b.h >= 12;
+      a = { h: pm && a.h < 12 ? a.h + 12 : a.h, m: a.m, sure: true };
+    }
+    startClock = a;
+    endClock = b;
+    return true;
+  });
+
+  // A single time: "at 3pm", "3:30pm", "noon", "at 15:30", "at 9".
+  if (!startClock) {
+    take(/\s(?:at\s)?(\d{1,2}:\d{2}\s?(?:am|pm|a|p)?|\d{1,2}\s?(?:am|pm|a|p)|noon|midnight)(?=\s)/i, (m) => ((startClock = parseClock(m[1])), !!startClock));
+  }
+  if (!startClock) take(/\sat\s(\d{1,2})(?=\s)/i, (m) => ((startClock = parseClock(m[1])), !!startClock));
+
+  // A date: today / tomorrow / weekday / "nov 12" / "12 nov" / "11/12" / "in 3 days" / "next week".
+  if (!date) {
+    take(/\s(today|tonight|tomorrow|tmrw?|day after tomorrow)(?=\s)/i, (m) => {
+      const w = m[1].toLowerCase();
+      date = w.startsWith('day after') ? addDays(today, 2) : w.startsWith('tom') || w.startsWith('tmr') ? addDays(today, 1) : today;
+      if (w === 'tonight' && !startClock) startClock = { h: 19, m: 0, sure: true };
+      return true;
+    });
+  }
+  if (!date) {
+    take(/\s(?:on\s|this\s|next\s)?(sun|sunday|mon|monday|tue|tues|tuesday|wed|weds|wednesday|thu|thur|thurs|thursday|fri|friday|sat|saturday)(?=\s)/i, (m) => {
+      const target = WEEKDAYS[m[1].toLowerCase()];
+      let diff = (target - today.getDay() + 7) % 7;
+      // "fri", "this fri" and "next fri" all mean the coming Friday; the same weekday as today means a week on.
+      if (diff === 0) diff = 7;
+      date = addDays(today, diff);
+      return true;
+    });
+  }
+  if (!date) {
+    take(/\s(?:on\s)?(jan|feb|mar|apr|may|jun|jul|aug|sep|sept|oct|nov|dec)[a-z]*\.?\s(\d{1,2})(?:st|nd|rd|th)?(?:,?\s(\d{4}))?(?=\s)/i, (m) => {
+      const month = MONTHS[m[1].toLowerCase()];
+      const d = Number(m[2]);
+      if (month === undefined || d > 31) return false;
+      let year = m[3] ? Number(m[3]) : today.getFullYear();
+      if (!m[3] && new Date(year, month, d) < today) year += 1;
+      date = new Date(year, month, d);
+      return true;
+    });
+  }
+  if (!date) {
+    take(/\s(?:on\s)?(\d{1,2})(?:st|nd|rd|th)?\s(jan|feb|mar|apr|may|jun|jul|aug|sep|sept|oct|nov|dec)[a-z]*(?=\s)/i, (m) => {
+      const month = MONTHS[m[2].toLowerCase()];
+      const d = Number(m[1]);
+      let year = today.getFullYear();
+      if (new Date(year, month, d) < today) year += 1;
+      date = new Date(year, month, d);
+      return d <= 31;
+    });
+  }
+  if (!date) {
+    take(/\s(?:on\s)?(\d{1,2})\/(\d{1,2})(?:\/(\d{2,4}))?(?=\s)/, (m) => {
+      const month = Number(m[1]) - 1;
+      const d = Number(m[2]);
+      if (month > 11 || d > 31) return false;
+      let year = m[3] ? Number(m[3]) : today.getFullYear();
+      if (year < 100) year += 2000;
+      if (!m[3] && new Date(year, month, d) < today) year += 1;
+      date = new Date(year, month, d);
+      return true;
+    });
+  }
+  if (!date) {
+    take(/\sin\s(\d{1,3})\s(days?|weeks?)(?=\s)/i, (m) => ((date = addDays(today, Number(m[1]) * (/^w/i.test(m[2]) ? 7 : 1))), true));
+  }
+  if (!date) take(/\snext\sweek(?=\s)/i, () => ((date = addDays(today, ((8 - today.getDay()) % 7) || 7)), true));
+
+  // A place written as a trailing "at …" that was not a time.
+  if (!location) take(/\sat\s([^@]+?)\s*$/i, (m) => ((location = m[1].trim()), !!location && !/^\d/.test(location)));
+
+  const title = text.trim().replace(/\s+(on|at|from)$/i, '').trim();
+  const understood = !!(date || startClock);
+  const sc = startClock as Clock | null;
+  const ec = endClock as Clock | null;
+
+  if (!sc) {
+    if (date) {
+      const s = date as Date;
+      const e = endDate ? addDays(endDate as Date, 1) : minutes && minutes >= 24 * 60 ? addDays(s, Math.round(minutes / 1440)) : addDays(s, 1);
+      return { title, start: s, end: e, allDay: true, location, understood };
+    }
+    // Nothing to go by: the next whole hour.
+    const s = new Date(now);
+    s.setMinutes(0, 0, 0);
+    s.setHours(s.getHours() + 1);
+    return { title, start: s, end: new Date(s.getTime() + (minutes ?? defaultMinutes) * 60000), allDay: false, location, understood };
+  }
+
+  const startHour = guessHour(sc);
+  let base = (date as Date | null) ?? today;
+  let start = new Date(base.getFullYear(), base.getMonth(), base.getDate(), startHour, sc.m);
+  // A time with no date that has passed today means tomorrow.
+  if (!date && start.getTime() < now.getTime()) {
+    base = addDays(today, 1);
+    start = new Date(base.getFullYear(), base.getMonth(), base.getDate(), startHour, sc.m);
+  }
+  let end: Date;
+  if (ec) {
+    let endHour = ec.sure ? ec.h : guessHour(ec);
+    if (!ec.sure && endHour <= startHour && endHour + 12 <= 23) endHour += 12;
+    end = new Date(start.getFullYear(), start.getMonth(), start.getDate(), endHour, ec.m);
+    if (end <= start) end = addDays(end, 1);
+  } else {
+    end = new Date(start.getTime() + (minutes ?? defaultMinutes) * 60000);
+  }
+  return { title, start, end, allDay: false, location, understood };
+}

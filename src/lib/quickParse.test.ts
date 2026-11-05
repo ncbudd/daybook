@@ -36,3 +36,12 @@ describe('quickParse', () => {
     expect(quickParse('tomorrow', now)).toEqual({ title: 'tomorrow', priority: undefined });
   });
 });
+
+describe('Daybook: dates with a slash follow the device', () => {
+  it('knows who writes month first', async () => {
+    const { writesMonthFirst } = await import('./quickParse');
+    expect(writesMonthFirst('en-US')).toBe(true);
+    expect(writesMonthFirst('en-GB')).toBe(false);
+    expect(writesMonthFirst('pl-PL')).toBe(false);
+  });
+});

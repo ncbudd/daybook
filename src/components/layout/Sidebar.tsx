@@ -1,5 +1,5 @@
 import { useMemo, useState } from 'react';
-import { ChevronDown, Plus, MoreHorizontal, Eye, EyeOff, Pencil, Trash2, Focus, RefreshCw, ListTodo, CalendarPlus, Server, Lock, Rss, PartyPopper, PanelLeftClose } from 'lucide-react';
+import { Sparkles, ChevronDown, Plus, MoreHorizontal, Eye, EyeOff, Pencil, Trash2, Focus, RefreshCw, ListTodo, CalendarPlus, Server, Lock, Rss, PartyPopper, PanelLeftClose } from 'lucide-react';
 import { useData, calendarsFor, isGeneratedCalendar, type Calendar } from '@/store/data';
 import { useUi, errorMessage } from '@/store/ui';
 import { useSettings } from '@/store/settings';
@@ -16,6 +16,7 @@ import { useBackdropDismiss } from '@/components/ui/backdrop';
 import { SOURCE_URL } from '@/lib/links';
 import { Logo } from './Logo';
 import { MiniCalendar } from './MiniCalendar';
+import { openQuickAddEvent } from '@/daybook/QuickAddEvent';
 
 export function Sidebar() {
   const narrow = useIsNarrow();
@@ -127,6 +128,16 @@ function NewButton() {
             icon: <CalendarPlus size={16} />,
             hint: 'N',
             onSelect: newEvent,
+          },
+          {
+            // Daybook: one line, Fantastical-style.
+            label: 'Quick add event…',
+            icon: <Sparkles size={16} />,
+            hint: 'Q',
+            onSelect: () => {
+              useUi.getState().setSidebarOpen(false);
+              openQuickAddEvent();
+            },
           },
           {
             label: t('sidebar.newTask'),
