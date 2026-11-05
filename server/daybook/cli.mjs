@@ -60,7 +60,9 @@ async function enrollAuthenticator(io, username) {
   const secret = newTotpSecret();
   console.log('\nAdd Daybook to your authenticator app (Aegis, 2FAS, Google Authenticator, 1Password, ...):');
   console.log('  Choose "enter a setup key" and type this key:\n');
-  console.log(`    ${secret.match(/.{1,4}/g).join(' ')}\n`);
+  // Without spaces: some authenticator apps refuse them as an "illegal character".
+  console.log(`    ${secret}\n`);
+  console.log('  (Letters A-Z and digits 2-7 only: there is no 0, 1, 8 or 9 in it. Type O, I and B.)\n');
   console.log('  Account: Daybook, type: time-based. Or open this link on the phone:');
   console.log(`    ${totpUri(secret, username)}\n`);
   for (;;) {
