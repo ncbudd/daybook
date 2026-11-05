@@ -1,6 +1,7 @@
 import type { IncomingMessage, Server, ServerResponse } from 'node:http';
 import type { DavProxyHandler } from './davProxy.mjs';
 import type { AppLinks } from './publicConfig.mjs';
+import type { Daybook } from './daybook/daybook.mjs';
 
 export interface RequestHandlerOptions {
   /** Directory to serve; default `dist` next to the `server` folder. */
@@ -11,6 +12,8 @@ export interface RequestHandlerOptions {
   proxy?: DavProxyHandler;
   /** Links written into every HTML page; default `resolveLinks()` (the environment). */
   links?: Partial<AppLinks>;
+  /** Daybook sign-in and proxy guard; default none (the entry point creates one). */
+  daybook?: Daybook | null;
 }
 
 /** The meta tag the app reads the server's links from. */

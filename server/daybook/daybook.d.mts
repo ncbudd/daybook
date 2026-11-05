@@ -1,0 +1,51 @@
+import type { IncomingMessage, ServerResponse } from 'node:http';
+import type { DavProxyHandler } from '../davProxy.mjs';
+
+export const API_PREFIX: string;
+export const REQUEST_HEADER: string;
+export const DEFAULT_DAV_ORIGIN: string;
+
+export interface DaybookSession {
+  id: string;
+  tokenHash: string;
+  created: number;
+  lastSeen: number;
+  expires: number;
+  trusted: boolean;
+  agent: string;
+  address: string;
+}
+
+export interface FastmailCredentials {
+  username: string;
+  password: string;
+  setAt: number | null;
+  source: 'settings' | 'environment';
+}
+
+export interface DaybookOptions {
+  dataDir?: string;
+  env?: Record<string, string | undefined>;
+  now?: () => number;
+  davOrigin?: string;
+  feedHosts?: string[];
+  trustProxy?: number;
+  publicHosts?: string[] | null;
+  testCredentials?: (username: string, password: string) => Promise<boolean>;
+  secureCookies?: boolean;
+  attemptGapMs?: number;
+  busyGapMs?: number;
+}
+
+export interface Daybook {
+  /** Answers /api/daybook/... requests; resolves to false for every other path. */
+  handleApi(req: IncomingMessage, res: ServerResponse): Promise<boolean>;
+  /** Signed-in sessions only; drops browser credentials, adds the stored Fastmail login for the Fastmail origin only. */
+  guardProxy(req: IncomingMessage, res: ServerResponse, proxy: DavProxyHandler): Promise<boolean>;
+  authenticate(req: IncomingMessage): Promise<DaybookSession | null>;
+  fastmailCredentials(): Promise<FastmailCredentials | null>;
+  davOrigin: string;
+}
+
+export function createDaybook(options?: DaybookOptions): Daybook;
+export function testDavCredentials(origin: string, username: string, password: string, options?: { timeoutMs?: number }): Promise<boolean>;

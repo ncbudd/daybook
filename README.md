@@ -364,6 +364,25 @@ them too; the server's values take precedence.
 | `CALENDAR_HSTS`                | 2 years        | `Strict-Transport-Security` value; `off` removes it                                                            |
 | `PORT` / `HOST`                | `8787` / `0.0.0.0` | Where the server listens (use `HOST=127.0.0.1` behind a reverse proxy on the same machine)              |
 
+**Daybook sign-in** (this fork). The web app signs in with a password and an authenticator-app code; the browser gets a
+session cookie and never a Fastmail password. The proxy relays only signed-in requests, drops any credentials a browser
+sends, and adds the stored Fastmail login for the Fastmail CalDAV origin only. Create the login once with
+`node server/daybook/cli.mjs setup` in the container's console (also `set-password`, `reset-2fa`, `recovery-codes`,
+`revoke-sessions`, `status`).
+
+| Variable                        | Default                       | What it does                                                                                     |
+| ------------------------------- | ----------------------------- | ------------------------------------------------------------------------------------------------ |
+| `DAYBOOK_DATA_DIR`              | `/data`                       | Folder for the login, sessions and the sealed Fastmail app password. Mount a volume here         |
+| `DAYBOOK_FASTMAIL_USERNAME`     | *(empty)*                     | Fastmail login, e.g. `you@example.com`                                                           |
+| `DAYBOOK_FASTMAIL_APP_PASSWORD` | *(empty)*                     | Fastmail app password (calendars + contacts). One set in Settings takes priority                 |
+| `DAYBOOK_DAV_ORIGIN`            | `https://caldav.fastmail.com` | The only origin the stored password is ever sent to                                              |
+| `DAYBOOK_FEED_HOSTS`            | *(empty)*                     | Extra hosts calendar feeds may be fetched from, without credentials. Empty means Fastmail only   |
+| `DAYBOOK_ENCRYPTION_KEY`        | *(secret.key in the data folder)* | 32-byte key (64 hex or base64) that seals the app password saved from Settings               |
+| `DAYBOOK_COOKIE_SECURE`         | `true`                        | `false` only for testing over plain HTTP on your own network                                     |
+| `DAYBOOK_TRUSTED_DAYS`          | `30`                          | How long a trusted sign-in lasts, renewed while used                                             |
+| `DAYBOOK_UNTRUSTED_HOURS`       | `2`                           | How long a "not my device" sign-in lasts; never renewed                                          |
+| `DAYBOOK_DISABLED`              | `false`                       | `true` removes the sign-in: the proxy then works as upstream's, with no login in front           |
+
 [`deploy/calendar.env.example`](deploy/calendar.env.example) explains every server setting in more detail.
 
 ## Behind a reverse proxy

@@ -9,6 +9,7 @@ import { open } from 'node:fs/promises';
 import { createServer } from 'node:http';
 import { extname, join, normalize, resolve, sep } from 'node:path';
 import { fileURLToPath } from 'node:url';
+import { createDaybook } from './daybook/daybook.mjs';
 import { handleDavProxy, proxyNotices } from './davProxy.mjs';
 import { resolveLinks } from './publicConfig.mjs';
 import { securityHeaders } from './securityHeaders.mjs';
@@ -149,12 +150,15 @@ async function serveStatic(req, res, root, headers, inject) {
  * compatible function, `links` the links written into HTML pages (default:
  * VITE_PRIVACY_URL, VITE_TERMS_URL and VITE_CONTACT_URL from the environment).
  */
-export function createRequestHandler({ root = DIST, headers = securityHeaders(), proxy = handleDavProxy, links = resolveLinks() } = {}) {
+export function createRequestHandler({ root = DIST, headers = securityHeaders(), proxy = handleDavProxy, links = resolveLinks(), daybook = null } = {}) {
   const base = resolve(root);
   const inject = linksInjector(links);
+  // Daybook: its sign-in API, and its guard in front of the proxy (server/daybook/daybook.mjs).
+  const relay = daybook ? (req, res) => daybook.guardProxy(req, res, proxy) : proxy;
   return async function handleRequest(req, res) {
     try {
-      if (await proxy(req, res)) return;
+      if (daybook && (await daybook.handleApi(req, res))) return;
+      if (await relay(req, res)) return;
       await serveStatic(req, res, base, headers, inject);
     } catch (err) {
       console.error(err);
@@ -232,7 +236,10 @@ function isEntryFile() {
 if (isEntryFile()) {
   const port = Number(process.env.PORT) || 8787;
   const host = process.env.HOST || '0.0.0.0';
-  const server = createAppServer();
+  // Daybook's sign-in guards the proxy unless explicitly switched off (DAYBOOK_DISABLED=true).
+  const daybook = /^(1|true|yes|on)$/i.test((process.env.DAYBOOK_DISABLED ?? '').trim()) ? null : createDaybook();
+  if (!daybook) console.warn('daybook: DAYBOOK_DISABLED is set, so the DAV proxy has no sign-in in front of it');
+  const server = createAppServer({ daybook });
   server.listen(port, host, () => {
     console.log(`Calendar listening on http://${host === '0.0.0.0' ? 'localhost' : host}:${port}`);
     for (const notice of proxyNotices()) console.warn(notice);

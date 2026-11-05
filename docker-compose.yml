@@ -16,6 +16,14 @@ services:
       # The public address of the app, e.g. https://calendar.example.com: the
       # DAV proxy answers only requests for its host name.
       VITE_APP_URL: "http://localhost:8787"
+      # Daybook sign-in (README, "Daybook sign-in"). Create the login once with
+      # `docker compose exec calendar node server/daybook/cli.mjs setup`.
+      # The Fastmail login the server adds to requests for caldav.fastmail.com;
+      # browsers never see it. A password saved in Settings takes priority.
+      DAYBOOK_FASTMAIL_USERNAME: ""
+      DAYBOOK_FASTMAIL_APP_PASSWORD: ""
+      # "false" only while testing over plain http:// on your own network.
+      # DAYBOOK_COOKIE_SECURE: "true"
       # Links the app shows: your privacy policy, terms of service and a
       # contact page or mailto: address. An empty one is not shown.
       # VITE_PRIVACY_URL: ""
@@ -26,7 +34,7 @@ services:
       # is "true". Exact entries that are addresses, names without a dot or
       # names under .local/.lan/.internal/.home.arpa may be on a private/LAN
       # address. For the bundled Radicale demo below, set this to "radicale".
-      CALENDAR_PROXY_ALLOW: ""
+      CALENDAR_PROXY_ALLOW: "caldav.fastmail.com"
       # Dotted names of your own servers that live on a private network
       # (e.g. "dav.home.example"); allowed as if listed above.
       # CALENDAR_PROXY_PRIVATE_HOSTS: ""
@@ -102,6 +110,9 @@ services:
       - ALL
     security_opt:
       - no-new-privileges:true
+    volumes:
+      # Daybook's login, sessions and sealed Fastmail app password.
+      - daybook-data:/data
     restart: unless-stopped
 
   # Optional local CalDAV server for trying things out:
@@ -123,4 +134,5 @@ services:
     restart: unless-stopped
 
 volumes:
+  daybook-data:
   radicale-data:

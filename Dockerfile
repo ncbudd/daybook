@@ -42,8 +42,13 @@ ENV NODE_ENV=production PORT=8787 HOST=0.0.0.0 VITE_APP_URL=${VITE_APP_URL}
 COPY --from=build /app/dist ./dist
 # Only the modules the server runs: no tests, no type declarations.
 COPY server/*.mjs ./server/
+COPY server/daybook/*.mjs ./server/daybook/
 # The licence of the app; its third-party notices are in dist/.
 COPY package.json LICENSE ./
+# Daybook keeps its login, sessions and sealed Fastmail app password here.
+RUN mkdir -p /data && chown node:node /data && chmod 700 /data
+ENV DAYBOOK_DATA_DIR=/data
+VOLUME /data
 USER node
 EXPOSE 8787
 # Shell form, so the port is the one the container was started with.

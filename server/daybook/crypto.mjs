@@ -1,0 +1,175 @@
+// Daybook: the small cryptographic building blocks of the sign-in.
+//
+// Everything here is Node's own crypto, so the server stays free of
+// dependencies: scrypt for the password, RFC 6238 one-time codes (the ones an
+// authenticator app shows), random tokens for sessions and recovery codes,
+// and AES-256-GCM for the Fastmail app password kept on disk.
+import { createCipheriv, createDecipheriv, createHash, createHmac, randomBytes, scrypt as scryptCb, timingSafeEqual } from 'node:crypto';
+
+/** scrypt cost: 2^15 rounds, about 50 ms and 32 MiB per check on a home server. */
+const SCRYPT = { N: 32768, r: 8, p: 1, keyLength: 32 };
+
+function scrypt(password, salt, { N, r, p, keyLength }) {
+  return new Promise((resolve, reject) => {
+    scryptCb(password, salt, keyLength, { N, r, p, maxmem: 128 * N * r * 2 }, (err, key) => (err ? reject(err) : resolve(key)));
+  });
+}
+
+/** `scrypt$N$r$p$salt$hash`, both in base64url. */
+export async function hashPassword(password, params = SCRYPT) {
+  if (typeof password !== 'string' || !password) throw new Error('A password is required');
+  const salt = randomBytes(16);
+  const key = await scrypt(password.normalize('NFC'), salt, params);
+  return ['scrypt', params.N, params.r, params.p, salt.toString('base64url'), key.toString('base64url')].join('$');
+}
+
+/** Whether `password` matches a `hashPassword` result. A malformed hash never matches. */
+export async function verifyPassword(password, stored) {
+  if (typeof password !== 'string' || typeof stored !== 'string') return false;
+  const parts = stored.split('$');
+  if (parts.length !== 6 || parts[0] !== 'scrypt') return false;
+  const [N, r, p] = parts.slice(1, 4).map(Number);
+  if (![N, r, p].every((n) => Number.isInteger(n) && n > 0) || N > 2 ** 20 || r > 32 || p > 16) return false;
+  const salt = Buffer.from(parts[4], 'base64url');
+  const expected = Buffer.from(parts[5], 'base64url');
+  if (!salt.length || !expected.length) return false;
+  const key = await scrypt(password.normalize('NFC'), salt, { N, r, p, keyLength: expected.length });
+  return timingSafeEqual(key, expected);
+}
+
+/** Compares two strings without telling how much of them matched. */
+export function safeEqual(a, b) {
+  const x = createHash('sha256').update(String(a)).digest();
+  const y = createHash('sha256').update(String(b)).digest();
+  return timingSafeEqual(x, y);
+}
+
+export function sha256(text) {
+  return createHash('sha256').update(text).digest('base64url');
+}
+
+export function randomToken(bytes = 32) {
+  return randomBytes(bytes).toString('base64url');
+}
+
+// ---- Base32 (RFC 4648), the alphabet authenticator apps take secrets in ----
+
+const B32 = 'ABCDEFGHIJKLMNOPQRSTUVWXYZ234567';
+
+export function base32Encode(buffer) {
+  let bits = 0;
+  let value = 0;
+  let out = '';
+  for (const byte of buffer) {
+    value = (value << 8) | byte;
+    bits += 8;
+    while (bits >= 5) {
+      out += B32[(value >>> (bits - 5)) & 31];
+      bits -= 5;
+    }
+  }
+  if (bits > 0) out += B32[(value << (5 - bits)) & 31];
+  return out;
+}
+
+export function base32Decode(text) {
+  const clean = String(text).toUpperCase().replace(/[\s=-]/g, '');
+  let bits = 0;
+  let value = 0;
+  const out = [];
+  for (const ch of clean) {
+    const index = B32.indexOf(ch);
+    if (index < 0) throw new Error('Not a base32 secret');
+    value = (value << 5) | index;
+    bits += 5;
+    if (bits >= 8) {
+      out.push((value >>> (bits - 8)) & 255);
+      bits -= 8;
+    }
+  }
+  return Buffer.from(out);
+}
+
+// ---- One-time codes (RFC 6238 TOTP: SHA-1, 6 digits, 30 s) ----
+
+export const TOTP_STEP_SECONDS = 30;
+
+/** A new secret for an authenticator app: 20 random bytes, base32. */
+export function newTotpSecret() {
+  return base32Encode(randomBytes(20));
+}
+
+/** The code for time step `step` (seconds since 1970 / 30). */
+export function totpAt(secret, step, digits = 6) {
+  const key = base32Decode(secret);
+  const counter = Buffer.alloc(8);
+  counter.writeBigUInt64BE(BigInt(step));
+  const mac = createHmac('sha1', key).update(counter).digest();
+  const offset = mac[mac.length - 1] & 15;
+  const number = (mac.readUInt32BE(offset) & 0x7fffffff) % 10 ** digits;
+  return String(number).padStart(digits, '0');
+}
+
+export function totpStep(nowMs = Date.now()) {
+  return Math.floor(nowMs / 1000 / TOTP_STEP_SECONDS);
+}
+
+/**
+ * The time step `code` belongs to, or null. One step either side is accepted
+ * for clock drift; a step at or before `lastStep` is refused, so a code that
+ * was seen once (over a shoulder, in a log) cannot be used again.
+ */
+export function verifyTotp(secret, code, { nowMs = Date.now(), lastStep = -1, window = 1 } = {}) {
+  const digits = String(code ?? '').replace(/\s/g, '');
+  if (!/^\d{6}$/.test(digits)) return null;
+  const now = totpStep(nowMs);
+  let found = null;
+  // Every candidate is computed, so the time taken says nothing about which matched.
+  for (let step = now - window; step <= now + window; step++) {
+    if (safeEqual(totpAt(secret, step), digits) && step > lastStep && found === null) found = step;
+  }
+  return found;
+}
+
+/** The URI an authenticator app reads from a QR code or a link. */
+export function totpUri(secret, account, issuer = 'Daybook') {
+  const label = encodeURIComponent(`${issuer}:${account}`);
+  return `otpauth://totp/${label}?secret=${secret}&issuer=${encodeURIComponent(issuer)}&algorithm=SHA1&digits=6&period=${TOTP_STEP_SECONDS}`;
+}
+
+// ---- Recovery codes ----
+
+/** Ten single-use codes like `7KQ4-M9TX-2HDP`: no 0/O or 1/I to misread. */
+export function newRecoveryCodes(count = 10) {
+  const alphabet = '23456789ABCDEFGHJKLMNPQRSTUVWXYZ';
+  return Array.from({ length: count }, () => {
+    const bytes = randomBytes(12);
+    const chars = [...bytes].map((b) => alphabet[b % alphabet.length]).join('');
+    return `${chars.slice(0, 4)}-${chars.slice(4, 8)}-${chars.slice(8, 12)}`;
+  });
+}
+
+export function normaliseRecoveryCode(code) {
+  return String(code ?? '')
+    .toUpperCase()
+    .replace(/[^0-9A-Z]/g, '');
+}
+
+// ---- Secret box (AES-256-GCM) ----
+
+/** `v1.iv.tag.ciphertext`, base64url. `key` is 32 bytes. */
+export function seal(key, plaintext) {
+  const iv = randomBytes(12);
+  const cipher = createCipheriv('aes-256-gcm', key, iv);
+  const data = Buffer.concat([cipher.update(String(plaintext), 'utf8'), cipher.final()]);
+  return ['v1', iv.toString('base64url'), cipher.getAuthTag().toString('base64url'), data.toString('base64url')].join('.');
+}
+
+/** The plaintext of a `seal` result; throws if the box was changed or the key is another. */
+export function open(key, box) {
+  const [version, iv, tag, data] = String(box).split('.');
+  if (version !== 'v1' || !iv || !tag || data === undefined) throw new Error('Not a sealed value');
+  const decipher = createDecipheriv('aes-256-gcm', key, Buffer.from(iv, 'base64url'));
+  decipher.setAuthTag(Buffer.from(tag, 'base64url'));
+  return Buffer.concat([decipher.update(Buffer.from(data, 'base64url')), decipher.final()]).toString('utf8');
+}

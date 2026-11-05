@@ -1,0 +1,585 @@
+// Daybook: sign-in for the web, and the guard in front of the DAV proxy.
+//
+// One user signs in with a password and a one-time code from an authenticator
+// app (or a recovery code). The browser gets an HttpOnly session cookie and
+// nothing else. The Fastmail app password stays on this server: the proxy
+// guard drops whatever credentials a browser sends and adds the stored ones
+// itself, only for requests to the Fastmail CalDAV origin, only for a
+// signed-in session.
+//
+// Configuration (environment variables):
+//
+//   DAYBOOK_DATA_DIR               Folder for auth, sessions and the sealed
+//                                  Fastmail password. Default /data.
+//   DAYBOOK_DAV_ORIGIN             The CalDAV origin the stored password is for.
+//                                  Default https://caldav.fastmail.com.
+//   DAYBOOK_FASTMAIL_USERNAME      The Fastmail login (e.g. you@example.com) and
+//   DAYBOOK_FASTMAIL_APP_PASSWORD  an app password with calendar + contacts
+//                                  access. Used until one is set from the
+//                                  settings page, which then takes priority.
+//   DAYBOOK_ENCRYPTION_KEY         32-byte key (64 hex or base64) that seals the
+//                                  settings-page password. Default: secret.key
+//                                  in the data folder, made on first start.
+//   DAYBOOK_FEED_HOSTS             Extra hosts the proxy may fetch calendar
+//                                  feeds from, without any credentials (comma
+//                                  separated). Default: none; Fastmail only.
+//   DAYBOOK_COOKIE_SECURE          "false" for plain-HTTP testing on the LAN.
+//                                  Default true (the cookie is __Host- prefixed
+//                                  and sent over HTTPS only).
+//   DAYBOOK_TRUSTED_DAYS           Lifetime of a trusted session, renewed while
+//                                  used. Default 30.
+//   DAYBOOK_UNTRUSTED_HOURS        Lifetime of a "not my device" session, never
+//                                  renewed. Default 2.
+//
+// Accounts are set up with the command line: `node server/daybook/cli.mjs setup`.
+import { request as httpsRequest } from 'node:https';
+import { isIP } from 'node:net';
+import { clientAddress, hostAllowed, hostHeaderAllowed, PROXY_ERROR_HEADER, PROXY_PATH, publicHosts, TARGET_HEADER } from '../davProxy.mjs';
+import { normaliseRecoveryCode, open, randomToken, safeEqual, seal, sha256, verifyPassword, verifyTotp } from './crypto.mjs';
+import { createStore } from './store.mjs';
+
+export const API_PREFIX = '/api/daybook/';
+/** Every request that changes something carries this header with the value "1": a page on another site cannot add it. */
+export const REQUEST_HEADER = 'x-daybook-request';
+export const DEFAULT_DAV_ORIGIN = 'https://caldav.fastmail.com';
+
+const DAY = 24 * 60 * 60 * 1000;
+const HOUR = 60 * 60 * 1000;
+const MINUTE = 60 * 1000;
+/** A trusted session's last-seen time is written to disk at most this often. */
+const RENEW_EVERY_MS = HOUR;
+const MAX_SESSIONS = 50;
+const MAX_BODY_BYTES = 16 * 1024;
+/** Failed sign-ins from one address before it is locked out, within the window. */
+const FAILURES_BEFORE_LOCK = 5;
+const FAILURE_WINDOW_MS = 15 * MINUTE;
+/** First lockout; each further one doubles, up to a day. */
+const FIRST_LOCK_MS = 15 * MINUTE;
+const MAX_LOCK_MS = DAY;
+/** Sign-in attempts are checked one at a time, this far apart; slower while many fail. */
+const ATTEMPT_GAP_MS = 250;
+const BUSY_ATTEMPT_GAP_MS = 3000;
+const BUSY_FAILURES_PER_HOUR = 20;
+
+const envFlag = (env, name, fallback) => {
+  const value = (env[name] ?? '').trim();
+  if (!value) return fallback;
+  return /^(1|true|yes|on)$/i.test(value);
+};
+const envNumber = (env, name, fallback) => {
+  const value = Number((env[name] ?? '').trim());
+  return Number.isFinite(value) && value > 0 ? value : fallback;
+};
+const envList = (env, name) =>
+  (env[name] ?? '')
+    .split(',')
+    .map((s) => s.trim().toLowerCase())
+    .filter(Boolean);
+
+class HttpError extends Error {
+  constructor(status, code, message, retryAfterMs) {
+    super(message);
+    this.status = status;
+    this.code = code;
+    this.retryAfterMs = retryAfterMs;
+  }
+}
+
+function sendJson(res, status, body, headers = {}) {
+  res.statusCode = status;
+  res.setHeader('content-type', 'application/json; charset=utf-8');
+  res.setHeader('cache-control', 'no-store');
+  res.setHeader('x-content-type-options', 'nosniff');
+  for (const [name, value] of Object.entries(headers)) res.setHeader(name, value);
+  res.end(body === undefined ? undefined : JSON.stringify(body));
+}
+
+function sendError(res, err, extra = {}) {
+  const headers = { ...extra };
+  if (err.retryAfterMs !== undefined) headers['retry-after'] = String(Math.max(1, Math.ceil(err.retryAfterMs / 1000)));
+  sendJson(res, err.status, { error: err.message, code: err.code }, headers);
+}
+
+function parseCookies(header) {
+  const out = {};
+  if (typeof header !== 'string') return out;
+  for (const part of header.split(';')) {
+    const at = part.indexOf('=');
+    if (at < 1) continue;
+    const name = part.slice(0, at).trim();
+    if (!(name in out)) out[name] = part.slice(at + 1).trim();
+  }
+  return out;
+}
+
+/** Browsers mark requests other sites make with Sec-Fetch-Site or an Origin of another host. */
+function isCrossSite(req) {
+  const site = req.headers['sec-fetch-site'];
+  if (typeof site === 'string') return site !== 'same-origin' && site !== 'none';
+  const origin = req.headers.origin;
+  if (typeof origin !== 'string') return false;
+  let originHost;
+  try {
+    originHost = new URL(origin).host.toLowerCase();
+  } catch {
+    return true;
+  }
+  const hosts = [req.headers.host, req.headers['x-forwarded-host']].filter((h) => typeof h === 'string');
+  return !hosts.some((h) => h.toLowerCase() === originHost);
+}
+
+async function readJsonBody(req) {
+  const type = String(req.headers['content-type'] ?? '').split(';')[0].trim().toLowerCase();
+  if (type !== 'application/json') throw new HttpError(415, 'content-type', 'Send JSON');
+  const chunks = [];
+  let size = 0;
+  for await (const chunk of req) {
+    size += chunk.length;
+    if (size > MAX_BODY_BYTES) throw new HttpError(413, 'too-large', 'Request body too large');
+    chunks.push(chunk);
+  }
+  try {
+    const value = JSON.parse(Buffer.concat(chunks).toString('utf8') || '{}');
+    if (!value || typeof value !== 'object' || Array.isArray(value)) throw new Error();
+    return value;
+  } catch {
+    throw new HttpError(400, 'bad-json', 'The request body is not a JSON object');
+  }
+}
+
+/** Budgets are per address, except IPv6, where one customer holds a whole /64. */
+function clientKey(address) {
+  if (isIP(address) !== 6) return address;
+  return address.split(':').slice(0, 4).join(':');
+}
+
+/**
+ * Checks a Fastmail login with one PROPFIND on the CalDAV root: true when the
+ * server takes it, false when it refuses it, an error when it cannot be asked.
+ */
+export function testDavCredentials(origin, username, password, { timeoutMs = 15_000 } = {}) {
+  return new Promise((resolve, reject) => {
+    const url = new URL('/dav/', origin);
+    const body = '<?xml version="1.0" encoding="utf-8"?><d:propfind xmlns:d="DAV:"><d:prop><d:current-user-principal/></d:prop></d:propfind>';
+    const req = httpsRequest(
+      url,
+      {
+        method: 'PROPFIND',
+        headers: {
+          authorization: `Basic ${Buffer.from(`${username}:${password}`).toString('base64')}`,
+          depth: '0',
+          'content-type': 'application/xml; charset=utf-8',
+          'content-length': Buffer.byteLength(body),
+        },
+        timeout: timeoutMs,
+      },
+      (res) => {
+        res.resume();
+        const status = res.statusCode ?? 0;
+        if (status === 207 || status === 200) resolve(true);
+        else if (status === 401 || status === 403) resolve(false);
+        else reject(new Error(`Fastmail answered ${status}`));
+      },
+    );
+    req.on('timeout', () => req.destroy(new Error('Fastmail did not answer in time')));
+    req.on('error', reject);
+    req.end(body);
+  });
+}
+
+/**
+ * The Daybook part of the server. Options (all optional, for tests): `dataDir`,
+ * `env`, `now`, `davOrigin`, `trustProxy`, `publicHosts`, `testCredentials`,
+ * `secureCookies`, `attemptGapMs`.
+ */
+export function createDaybook(options = {}) {
+  const env = options.env ?? process.env;
+  const now = options.now ?? Date.now;
+  const store = createStore(options.dataDir ?? env.DAYBOOK_DATA_DIR ?? '/data');
+  const davOrigin = new URL(options.davOrigin ?? env.DAYBOOK_DAV_ORIGIN ?? DEFAULT_DAV_ORIGIN).origin;
+  if (!davOrigin.startsWith('https://')) throw new Error('DAYBOOK_DAV_ORIGIN must be an https:// address');
+  const davHost = new URL(davOrigin).hostname.toLowerCase();
+  const feedHosts = options.feedHosts ?? envList(env, 'DAYBOOK_FEED_HOSTS');
+  const trustProxy = options.trustProxy ?? (envFlag(env, 'CALENDAR_TRUST_PROXY', false) ? 1 : Math.floor(envNumber(env, 'CALENDAR_TRUST_PROXY', 0)));
+  const hosts = options.publicHosts !== undefined ? options.publicHosts : publicHosts(env);
+  const secure = options.secureCookies ?? envFlag(env, 'DAYBOOK_COOKIE_SECURE', true);
+  const cookieName = secure ? '__Host-daybook' : 'daybook';
+  const trustedMs = envNumber(env, 'DAYBOOK_TRUSTED_DAYS', 30) * DAY;
+  const untrustedMs = envNumber(env, 'DAYBOOK_UNTRUSTED_HOURS', 2) * HOUR;
+  const testCredentials = options.testCredentials ?? ((username, password) => testDavCredentials(davOrigin, username, password));
+  const attemptGapMs = options.attemptGapMs ?? ATTEMPT_GAP_MS;
+  const busyGapMs = options.busyGapMs ?? BUSY_ATTEMPT_GAP_MS;
+
+  // ---- auth.json (written by the command line, read fresh when it changes) ----
+
+  let authCache = { at: -1, value: null };
+  async function readAuth() {
+    const at = await store.changedAt('auth.json');
+    if (at !== authCache.at) authCache = { at, value: at ? await store.read('auth.json') : null };
+    return authCache.value;
+  }
+  async function writeAuth(value) {
+    await store.write('auth.json', value);
+    authCache = { at: await store.changedAt('auth.json'), value };
+  }
+
+  // ---- sessions.json ----
+
+  let sessions = null;
+  let sessionsAt = -1;
+  async function loadSessions() {
+    const at = await store.changedAt('sessions.json');
+    if (sessions && at === sessionsAt) return sessions;
+    const list = at ? await store.read('sessions.json', []) : [];
+    sessions = Array.isArray(list) ? list.filter((s) => s && typeof s.tokenHash === 'string') : [];
+    sessionsAt = at;
+    return sessions;
+  }
+  async function saveSessions() {
+    const t = now();
+    sessions = sessions.filter((s) => s.expires > t);
+    await store.write('sessions.json', sessions);
+    sessionsAt = await store.changedAt('sessions.json');
+  }
+
+  function cookieFor(token, session) {
+    const parts = [`${cookieName}=${token}`, 'Path=/', 'HttpOnly', 'SameSite=Strict'];
+    if (secure) parts.push('Secure');
+    // A "not my device" cookie dies with the browser; the server ends it after
+    // its hours either way.
+    if (session.trusted) parts.push(`Max-Age=${Math.floor((session.expires - now()) / 1000)}`);
+    return parts.join('; ');
+  }
+  function clearedCookie() {
+    return [`${cookieName}=`, 'Path=/', 'HttpOnly', 'SameSite=Strict', ...(secure ? ['Secure'] : []), 'Max-Age=0'].join('; ');
+  }
+
+  /** The session the request's cookie belongs to, renewed if trusted; null when there is none. */
+  async function authenticate(req) {
+    const token = parseCookies(req.headers.cookie)[cookieName];
+    if (!token || token.length > 200) return null;
+    const list = await loadSessions();
+    const hash = sha256(token);
+    const t = now();
+    const session = list.find((s) => safeEqual(s.tokenHash, hash));
+    if (!session || session.expires <= t) return null;
+    if (session.trusted && t - session.lastSeen > RENEW_EVERY_MS) {
+      session.lastSeen = t;
+      session.expires = t + trustedMs;
+      await saveSessions().catch((err) => console.warn('daybook: could not save sessions', err));
+    }
+    return session;
+  }
+
+  async function startSession(req, trusted) {
+    const list = await loadSessions();
+    const t = now();
+    const token = randomToken(32);
+    const session = {
+      id: randomToken(9),
+      tokenHash: sha256(token),
+      created: t,
+      lastSeen: t,
+      expires: t + (trusted ? trustedMs : untrustedMs),
+      trusted: Boolean(trusted),
+      agent: String(req.headers['user-agent'] ?? '').slice(0, 160),
+      address: clientAddress(req, trustProxy),
+    };
+    list.push(session);
+    // Oldest first out when somebody signs in more often than they sign out.
+    list.sort((a, b) => b.lastSeen - a.lastSeen);
+    sessions = list.slice(0, MAX_SESSIONS);
+    await saveSessions();
+    return { token, session };
+  }
+
+  // ---- sign-in attempts: lockout per address, one check at a time ----
+
+  const failures = new Map();
+  const recentFailures = [];
+  let gate = Promise.resolve();
+
+  function lockedFor(key) {
+    const entry = failures.get(key);
+    const t = now();
+    return entry && entry.lockedUntil > t ? entry.lockedUntil - t : 0;
+  }
+  function noteFailure(key) {
+    const t = now();
+    recentFailures.push(t);
+    while (recentFailures.length && recentFailures[0] < t - HOUR) recentFailures.shift();
+    let entry = failures.get(key);
+    if (!entry || t - entry.firstAt > FAILURE_WINDOW_MS) entry = { count: 0, firstAt: t, lockedUntil: 0, lockouts: entry?.lockouts ?? 0 };
+    entry.count += 1;
+    if (entry.count >= FAILURES_BEFORE_LOCK) {
+      entry.lockouts += 1;
+      entry.lockedUntil = t + Math.min(FIRST_LOCK_MS * 2 ** (entry.lockouts - 1), MAX_LOCK_MS);
+      entry.count = 0;
+      entry.firstAt = t;
+    }
+    failures.set(key, entry);
+    if (failures.size > 10_000) failures.delete(failures.keys().next().value);
+  }
+  /** Runs `check` after the ones before it, spaced out; slower while many attempts fail. */
+  function inLine(check) {
+    const run = gate.then(async () => {
+      const t = now();
+      const busy = recentFailures.filter((f) => f > t - HOUR).length >= BUSY_FAILURES_PER_HOUR;
+      const gap = busy ? busyGapMs : attemptGapMs;
+      if (gap > 0) await new Promise((r) => setTimeout(r, gap));
+      return check();
+    });
+    gate = run.catch(() => {});
+    return run;
+  }
+
+  /**
+   * Checks user name, password and code (or a recovery code) as one, so an
+   * answer never says which of them was wrong. Spends the code: a one-time
+   * code cannot be used twice, a recovery code is struck off.
+   */
+  async function checkCredentials(req, { username, password, code }, { needUsername = true } = {}) {
+    const key = clientKey(clientAddress(req, trustProxy));
+    const locked = lockedFor(key);
+    if (locked) throw new HttpError(429, 'locked', 'Too many failed sign-ins from this address. Try again later.', locked);
+    return inLine(async () => {
+      const auth = await readAuth();
+      if (!auth) throw new HttpError(503, 'setup', 'Daybook is not set up yet. Run the setup command on the server.');
+      const nameOk = !needUsername || safeEqual(String(username ?? '').trim().toLowerCase(), String(auth.username).toLowerCase());
+      const passwordOk = await verifyPassword(String(password ?? ''), auth.passwordHash);
+      const typed = String(code ?? '').trim();
+      let step = null;
+      let recoveryIndex = -1;
+      if (/^\d{3}\s?\d{3}$/.test(typed)) {
+        step = verifyTotp(auth.totpSecret, typed, { nowMs: now(), lastStep: auth.lastTotpStep ?? -1 });
+      } else if (typed) {
+        const hash = sha256(normaliseRecoveryCode(typed));
+        recoveryIndex = (auth.recoveryCodes ?? []).findIndex((h) => safeEqual(h, hash));
+      }
+      if (!(nameOk && passwordOk && (step !== null || recoveryIndex >= 0))) {
+        noteFailure(key);
+        throw new HttpError(401, 'credentials', 'Wrong user name, password or code.');
+      }
+      failures.delete(key);
+      const next = { ...auth };
+      if (step !== null) next.lastTotpStep = step;
+      if (recoveryIndex >= 0) next.recoveryCodes = auth.recoveryCodes.filter((_, i) => i !== recoveryIndex);
+      await writeAuth(next);
+      return { usedRecoveryCode: recoveryIndex >= 0, recoveryCodesLeft: (next.recoveryCodes ?? []).length };
+    });
+  }
+
+  // ---- the Fastmail app password ----
+
+  let keyPromise;
+  const encryptionKey = () => (keyPromise ??= store.encryptionKey(env.DAYBOOK_ENCRYPTION_KEY));
+  let fastmailCache = { at: -1, value: null };
+
+  /** The stored login (settings page) or the one from the environment; null when neither is set. */
+  async function fastmailCredentials() {
+    const at = await store.changedAt('fastmail.json');
+    if (at !== fastmailCache.at) {
+      let value = null;
+      if (at) {
+        const saved = await store.read('fastmail.json');
+        if (saved?.box && saved.username) value = { username: saved.username, password: open(await encryptionKey(), saved.box), setAt: saved.setAt, source: 'settings' };
+      }
+      fastmailCache = { at, value };
+    }
+    if (fastmailCache.value) return fastmailCache.value;
+    const username = (env.DAYBOOK_FASTMAIL_USERNAME ?? '').trim();
+    const password = env.DAYBOOK_FASTMAIL_APP_PASSWORD ?? '';
+    return username && password ? { username, password, setAt: null, source: 'environment' } : null;
+  }
+
+  // ---- HTTP: /api/daybook/... ----
+
+  function requireSameSite(req) {
+    if (!hostHeaderAllowed(req.headers.host, hosts)) throw new HttpError(421, 'misdirected', 'This server does not answer for that host name');
+    if (isCrossSite(req)) throw new HttpError(403, 'cross-site', 'Cross-site requests are not allowed');
+  }
+  function requireChangeHeader(req) {
+    if (req.headers[REQUEST_HEADER] !== '1') throw new HttpError(403, 'request-header', `Missing ${REQUEST_HEADER} header`);
+  }
+  async function requireSession(req) {
+    const session = await authenticate(req);
+    if (!session) throw new HttpError(401, 'signin', 'Sign in first.');
+    return session;
+  }
+  function requireTrusted(session) {
+    if (!session.trusted) throw new HttpError(403, 'untrusted', 'Not available when signed in on a device that isn\'t yours.');
+  }
+  const publicSession = (s, current) => ({
+    id: s.id,
+    created: s.created,
+    lastSeen: s.lastSeen,
+    expires: s.expires,
+    trusted: s.trusted,
+    agent: s.agent,
+    current: s.id === current?.id,
+  });
+
+  async function route(req, res, path) {
+    const method = (req.method ?? 'GET').toUpperCase();
+    requireSameSite(req);
+    if (method !== 'GET' && method !== 'HEAD') requireChangeHeader(req);
+
+    if (path === 'session' && method === 'GET') {
+      const setup = Boolean(await readAuth());
+      const session = setup ? await authenticate(req) : null;
+      return sendJson(res, 200, {
+        setup,
+        authenticated: Boolean(session),
+        ...(session ? { username: (await readAuth()).username, trusted: session.trusted, expires: session.expires, sessionId: session.id } : {}),
+      });
+    }
+
+    if (path === 'login' && method === 'POST') {
+      const body = await readJsonBody(req);
+      const result = await checkCredentials(req, body);
+      const { token, session } = await startSession(req, body.trusted === true);
+      return sendJson(
+        res,
+        200,
+        { ok: true, trusted: session.trusted, expires: session.expires, sessionId: session.id, ...(result.usedRecoveryCode ? { recoveryCodesLeft: result.recoveryCodesLeft } : {}) },
+        { 'set-cookie': cookieFor(token, session) },
+      );
+    }
+
+    if (path === 'logout' && method === 'POST') {
+      const session = await authenticate(req);
+      if (session) {
+        sessions = (await loadSessions()).filter((s) => s.id !== session.id);
+        await saveSessions();
+      }
+      return sendJson(res, 204, undefined, { 'set-cookie': clearedCookie() });
+    }
+
+    if (path === 'sessions' && method === 'GET') {
+      const session = await requireSession(req);
+      const list = (await loadSessions()).filter((s) => s.expires > now());
+      return sendJson(res, 200, { sessions: list.map((s) => publicSession(s, session)) });
+    }
+
+    if (path === 'sessions/revoke-others' && method === 'POST') {
+      const session = await requireSession(req);
+      requireTrusted(session);
+      sessions = (await loadSessions()).filter((s) => s.id === session.id);
+      await saveSessions();
+      return sendJson(res, 204);
+    }
+
+    const revoke = /^sessions\/([A-Za-z0-9_-]{1,40})$/.exec(path);
+    if (revoke && method === 'DELETE') {
+      const session = await requireSession(req);
+      if (revoke[1] !== session.id) requireTrusted(session);
+      const before = (await loadSessions()).length;
+      sessions = sessions.filter((s) => s.id !== revoke[1]);
+      if (sessions.length === before) throw new HttpError(404, 'not-found', 'No such session');
+      await saveSessions();
+      return sendJson(res, 204, undefined, revoke[1] === session.id ? { 'set-cookie': clearedCookie() } : {});
+    }
+
+    if (path === 'fastmail' && method === 'GET') {
+      await requireSession(req);
+      const creds = await fastmailCredentials();
+      return sendJson(res, 200, { origin: davOrigin, source: creds?.source ?? 'none', username: creds?.username ?? null, setAt: creds?.setAt ?? null });
+    }
+
+    if (path === 'fastmail' && method === 'PUT') {
+      const session = await requireSession(req);
+      requireTrusted(session);
+      const body = await readJsonBody(req);
+      const username = String(body.username ?? '').trim();
+      const appPassword = String(body.appPassword ?? '');
+      if (!username || !appPassword) throw new HttpError(400, 'missing', 'Enter the Fastmail login and the new app password.');
+      await checkCredentials(req, body, { needUsername: false });
+      let accepted;
+      try {
+        accepted = await testCredentials(username, appPassword);
+      } catch {
+        throw new HttpError(502, 'fastmail-unreachable', 'Couldn\'t reach Fastmail to test the app password. Nothing was changed.');
+      }
+      if (!accepted) throw new HttpError(400, 'fastmail-rejected', 'Fastmail refused that login and app password. Nothing was changed.');
+      const setAt = now();
+      await store.write('fastmail.json', { username, box: seal(await encryptionKey(), appPassword), setAt });
+      return sendJson(res, 200, { source: 'settings', username, setAt });
+    }
+
+    if (path === 'fastmail' && method === 'DELETE') {
+      const session = await requireSession(req);
+      requireTrusted(session);
+      const body = await readJsonBody(req);
+      await checkCredentials(req, body, { needUsername: false });
+      await store.write('fastmail.json', {});
+      const creds = await fastmailCredentials();
+      return sendJson(res, 200, { source: creds?.source ?? 'none', username: creds?.username ?? null });
+    }
+
+    throw new HttpError(404, 'not-found', 'Not found');
+  }
+
+  /** Answers /api/daybook/... requests; false for every other path. */
+  async function handleApi(req, res) {
+    const pathname = (req.url ?? '').split('?')[0];
+    if (!pathname.startsWith(API_PREFIX)) return false;
+    try {
+      await route(req, res, pathname.slice(API_PREFIX.length).replace(/\/$/, ''));
+    } catch (err) {
+      if (err instanceof HttpError) sendError(res, err);
+      else {
+        console.error('daybook:', err);
+        sendError(res, new HttpError(500, 'server', 'Something went wrong on the server.'));
+      }
+    }
+    return true;
+  }
+
+  /**
+   * Wraps the DAV proxy: only signed-in sessions get through; browser
+   * credentials are dropped; the stored Fastmail login is added for the
+   * Fastmail origin and for nothing else. Hosts other than Fastmail and
+   * DAYBOOK_FEED_HOSTS are refused.
+   */
+  async function guardProxy(req, res, proxy) {
+    const pathname = (req.url ?? '').split('?')[0];
+    if (pathname !== PROXY_PATH && pathname !== `${PROXY_PATH}/`) return proxy(req, res);
+    const refuse = (status, code, message) => {
+      sendError(res, new HttpError(status, code, message), { [PROXY_ERROR_HEADER]: '1' });
+      return true;
+    };
+    try {
+      if (!(await readAuth())) return refuse(503, 'daybook-setup', 'Daybook is not set up yet. Run the setup command on the server.');
+      if (!(await authenticate(req))) return refuse(401, 'daybook-signin', 'Sign in to Daybook first.');
+      delete req.headers.authorization;
+      delete req.headers['proxy-authorization'];
+      const target = req.headers[TARGET_HEADER];
+      // A preflight or a malformed target is the proxy's to answer; it gets no credentials.
+      if (typeof target === 'string' && target) {
+        let url;
+        try {
+          url = new URL(target);
+        } catch {
+          return proxy(req, res);
+        }
+        const hostname = url.hostname.replace(/^\[|\]$/g, '').toLowerCase();
+        if (url.origin === davOrigin) {
+          const creds = await fastmailCredentials();
+          if (!creds) return refuse(503, 'daybook-fastmail', 'No Fastmail app password is set on the server. Add one in Settings or the Unraid template.');
+          req.headers.authorization = `Basic ${Buffer.from(`${creds.username}:${creds.password}`).toString('base64')}`;
+        } else if (hostname === davHost) {
+          return refuse(403, 'daybook-origin', `Only ${davOrigin} is used for Fastmail.`);
+        } else if (!feedHosts.length || !hostAllowed(hostname, feedHosts)) {
+          // hostAllowed() lets everything through for an empty list; here an empty list means Fastmail only.
+          return refuse(403, 'daybook-host', `Daybook only relays to Fastmail. ${hostname} isn't in DAYBOOK_FEED_HOSTS.`);
+        }
+      }
+    } catch (err) {
+      console.error('daybook:', err);
+      return refuse(500, 'server', 'Something went wrong on the server.');
+    }
+    return proxy(req, res);
+  }
+
+  return { handleApi, guardProxy, authenticate, fastmailCredentials, davOrigin, store };
+}

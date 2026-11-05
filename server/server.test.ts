@@ -464,7 +464,14 @@ describe('deployment kit', () => {
   /** Every environment variable the server's modules read, however they read it. */
   function serverVariables(): string[] {
     const names = new Set<string>();
-    for (const file of readdirSync(new URL('.', import.meta.url)).filter((f) => f.endsWith('.mjs'))) {
+    const files = [
+      ...readdirSync(new URL('.', import.meta.url)).filter((f) => f.endsWith('.mjs')),
+      // Daybook's sign-in reads its own settings.
+      ...readdirSync(new URL('./daybook/', import.meta.url))
+        .filter((f) => f.endsWith('.mjs'))
+        .map((f) => `daybook/${f}`),
+    ];
+    for (const file of files) {
       // Comments name variables too, and examples of them.
       const code = read(`server/${file}`)
         .split('\n')
@@ -472,7 +479,7 @@ describe('deployment kit', () => {
         .join('\n');
       for (const m of code.matchAll(/process\.env\.([A-Z][A-Z0-9_]*)/g)) names.add(m[1]);
       for (const m of code.matchAll(/\benv\.([A-Z][A-Z0-9_]*)/g)) names.add(m[1]);
-      for (const m of code.matchAll(/['"`]((?:CALENDAR|VITE)_[A-Z0-9_]+)['"`]/g)) names.add(m[1]);
+      for (const m of code.matchAll(/['"`]((?:CALENDAR|VITE|DAYBOOK)_[A-Z0-9_]+)['"`]/g)) names.add(m[1]);
     }
     return [...names].sort();
   }
