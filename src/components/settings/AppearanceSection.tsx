@@ -1,8 +1,8 @@
 import { useEffect, useId } from 'react';
+import { useThemeId } from '@/hooks/useThemeId';
 import { Check } from 'lucide-react';
 import { useSettings } from '@/store/settings';
 import { useT } from '@/i18n';
-import { useMediaQuery } from '@/hooks/useMediaQuery';
 import { useTextScale } from '@/hooks/useTextScale';
 import { PICKABLE_THEMES, pickableThemeId, swatchColor, themeById, type ThemeDef } from '@/theme/themes';
 import { FONTS, loadAllFonts, type FontDef } from '@/theme/fonts';
@@ -131,6 +131,37 @@ function TextSizeSetting() {
   );
 }
 
+const toTime = (m: number) => `${String(Math.floor(m / 60)).padStart(2, '0')}:${String(m % 60).padStart(2, '0')}`;
+const fromTime = (v: string) => {
+  const m = /^(\d{1,2}):(\d{2})/.exec(v);
+  return m ? Math.min(1439, Number(m[1]) * 60 + Number(m[2])) : null;
+};
+
+/** Daybook: when the dark theme starts and ends, for the schedule mode. */
+function ThemeSchedule({ lightFrom, darkFrom }: { lightFrom: number; darkFrom: number }) {
+  return (
+    <div className="border-border-weak flex flex-col gap-2 border-b py-3 sm:py-4">
+      <div className="flex flex-wrap items-center gap-x-6 gap-y-2">
+        <label className="flex items-center gap-3 text-[0.875rem]">
+          <span className="w-20 font-semibold">Dark from</span>
+          <input type="time" className="field w-32" value={toTime(darkFrom)} onChange={(e) => {
+            const v = fromTime(e.target.value);
+            if (v !== null) changeSettings({ darkFrom: v });
+          }} />
+        </label>
+        <label className="flex items-center gap-3 text-[0.875rem]">
+          <span className="w-20 font-semibold">Light from</span>
+          <input type="time" className="field w-32" value={toTime(lightFrom)} onChange={(e) => {
+            const v = fromTime(e.target.value);
+            if (v !== null) changeSettings({ lightFrom: v });
+          }} />
+        </label>
+      </div>
+      <p className="text-text-weak text-[0.8125rem] leading-snug">The app switches by itself at these times, whatever the phone or computer is set to.</p>
+    </div>
+  );
+}
+
 export function AppearanceSection() {
   const t = useT();
   const s = useSettings();
@@ -138,8 +169,7 @@ export function AppearanceSection() {
   // Daybook: only its own three are offered.
   const lightThemes = PICKABLE_THEMES.filter((x) => !x.dark);
   const darkThemes = PICKABLE_THEMES.filter((x) => x.dark);
-  const prefersDark = useMediaQuery('(prefers-color-scheme: dark)');
-  const activeTheme = themeById(s.themeMode === 'system' ? (prefersDark ? s.darkTheme : s.lightTheme) : s.theme);
+  const activeTheme = themeById(useThemeId());
   // The picker shows each family in its own face.
   useEffect(loadAllFonts, []);
 
@@ -153,10 +183,13 @@ export function AppearanceSection() {
           onChange={(themeMode) => changeSettings({ themeMode })}
           options={[
             { value: 'system', label: t('settings.themeMode.system') },
+            // Daybook: light and dark at set times, for a phone whose own dark mode does not follow the clock.
+            { value: 'schedule', label: 'Schedule' },
             { value: 'fixed', label: t('settings.themeMode.fixed') },
           ]}
         />
       </SettingRow>
+      {s.themeMode === 'schedule' && <ThemeSchedule lightFrom={s.lightFrom} darkFrom={s.darkFrom} />}
       {s.themeMode === 'fixed' ? (
         <div className="border-border-weak border-b py-3 sm:py-4">
           <div className="mb-3 font-semibold">{t('settings.theme')}</div>

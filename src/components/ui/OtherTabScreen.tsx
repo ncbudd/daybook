@@ -1,4 +1,5 @@
 import { useEffect, useRef, useState, type ReactNode, type RefObject } from 'react';
+import { wantsDark } from '@/theme/schedule';
 import { AlertCircle, AppWindow, RotateCw } from 'lucide-react';
 import { en, type MessageKey } from '@/i18n/en';
 import { pl } from '@/i18n/pl';
@@ -49,9 +50,8 @@ function useStoredTheme(settings: Record<string, unknown>) {
   useEffect(() => {
     try {
       const text = (key: string) => (typeof settings[key] === 'string' ? (settings[key] as string) : '');
-      const system = text('themeMode') === 'system';
-      const dark = system && typeof matchMedia === 'function' && matchMedia('(prefers-color-scheme: dark)').matches;
-      const id = system ? text(dark ? 'darkTheme' : 'lightTheme') : text('theme') || DEFAULT_LIGHT_THEME;
+      const dark = wantsDark(settings, () => typeof matchMedia === 'function' && matchMedia('(prefers-color-scheme: dark)').matches);
+      const id = dark === null ? text('theme') || DEFAULT_LIGHT_THEME : text(dark ? 'darkTheme' : 'lightTheme');
       // Daybook: an upstream theme the settings may still name shows as the offered one.
       if (id) applyTheme(themeById(pickableThemeId(id)), text('accentColor'));
     } catch {

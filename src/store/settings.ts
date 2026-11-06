@@ -1,4 +1,5 @@
 import { create } from 'zustand';
+import { DEFAULT_DARK_FROM, DEFAULT_LIGHT_FROM } from '@/theme/schedule';
 import type { MapsProvider } from '@/daybook/maps';
 import { createJSONStorage, persist } from 'zustand/middleware';
 import { deviceStorage } from '@/daybook/device';
@@ -18,7 +19,8 @@ export const VIEWS: { id: ViewType; key: string; digit: string }[] = [
   { id: 'agenda', key: 'A', digit: '5' },
 ];
 
-export type ThemeMode = 'fixed' | 'system';
+/** Daybook: 'schedule' switches between the light and dark theme at set times of day. */
+export type ThemeMode = 'fixed' | 'system' | 'schedule';
 export type Density = 'comfortable' | 'compact';
 export type EventStyle = 'filled' | 'tonal' | 'soft' | 'outline';
 /** Corner rounding of the whole interface. */
@@ -59,6 +61,10 @@ export interface Settings {
   theme: string;
   lightTheme: string;
   darkTheme: string;
+  /** Daybook: with themeMode 'schedule', the light theme from this time of day (minutes past midnight)… */
+  lightFrom: number;
+  /** …and the dark theme from this one. */
+  darkFrom: number;
   /** Replaces the theme's primary colour; empty for the theme's own. */
   accentColor: string;
   density: Density;
@@ -137,6 +143,8 @@ export const DEFAULT_SETTINGS: Settings = {
   theme: DEFAULT_LIGHT_THEME,
   lightTheme: DEFAULT_LIGHT_THEME,
   darkTheme: DEFAULT_DARK_THEME,
+  lightFrom: DEFAULT_LIGHT_FROM,
+  darkFrom: DEFAULT_DARK_FROM,
   accentColor: '',
   density: 'comfortable',
   serifHeadings: true,

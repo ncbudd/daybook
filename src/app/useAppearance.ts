@@ -5,7 +5,7 @@ import { useData } from '@/store/data';
 import { useSettings } from '@/store/settings';
 import { applyTheme, themeById } from '@/theme/themes';
 import { applyFont, fontById } from '@/theme/fonts';
-import { useMediaQuery } from '@/hooks/useMediaQuery';
+import { useThemeId } from '@/hooks/useThemeId';
 import { refreshSystemFontScale, useTextScale } from '@/hooks/useTextScale';
 import { useDictionaryCount, useLang } from '@/i18n';
 import { isNative } from '@/lib/platform';
@@ -13,12 +13,11 @@ import { tellBackground } from '@/lib/display';
 
 /** Applies theme, font, shape, density and text size to the document. */
 export function useAppearance() {
-  const { themeMode, theme, lightTheme, darkTheme, accentColor, density, shape, fontFamily, serifHeadings } = useSettings();
+  const { accentColor, density, shape, fontFamily, serifHeadings } = useSettings();
+  const id = useThemeId();
   const scale = useTextScale();
-  const prefersDark = useMediaQuery('(prefers-color-scheme: dark)');
   const lang = useLang();
   useEffect(() => {
-    const id = themeMode === 'system' ? (prefersDark ? darkTheme : lightTheme) : theme;
     const def = themeById(id);
     applyTheme(def, accentColor);
     if (isNative) {
@@ -31,7 +30,7 @@ export function useAppearance() {
       // while the keyboard slides in (src/lib/display.ts).
       tellBackground(def.tokens.frameBg);
     }
-  }, [themeMode, theme, lightTheme, darkTheme, accentColor, prefersDark]);
+  }, [id, accentColor]);
   useEffect(() => applyFont(fontById(fontFamily)), [fontFamily]);
   // Daybook: a book serif for dates and headings, loaded only when it is on.
   useEffect(() => {
