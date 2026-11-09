@@ -246,6 +246,16 @@ describe('sign-in', () => {
     expect((await api('login', { method: 'POST', body: { username: 'nick', password: PASSWORD, code: code() } })).status).toBe(200);
   });
 
+  it('lets one address wait with one sign-in at a time, so a burst cannot get past the lockout', async () => {
+    const wrong = { username: 'nick', password: 'nope', code: code() };
+    const burst = await Promise.all(Array.from({ length: 15 }, () => api('login', { method: 'POST', body: wrong })));
+    const statuses = burst.map((r) => r.status);
+    expect(statuses.filter((s) => s === 401).length).toBeLessThanOrEqual(5);
+    expect(statuses.every((s) => s === 401 || s === 503 || s === 429)).toBe(true);
+    // Another address is not held up.
+    expect((await api('login', { method: 'POST', body: { username: 'nick', password: PASSWORD, code: code() }, ip: '198.51.100.9' })).status).toBe(200);
+  });
+
   it('needs the request header, JSON and the same site for changes', async () => {
     const body = { username: 'nick', password: PASSWORD, code: code() };
     expect((await api('login', { method: 'POST', body, headers: { 'x-daybook-request': '0' } })).status).toBe(403);

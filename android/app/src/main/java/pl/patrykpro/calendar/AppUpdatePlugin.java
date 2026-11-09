@@ -4,6 +4,7 @@ import android.content.Context;
 import android.content.Intent;
 import android.content.pm.PackageInfo;
 import android.content.pm.PackageManager;
+import android.content.pm.Signature;
 import android.net.Uri;
 import android.os.Build;
 import android.provider.Settings;
@@ -23,6 +24,8 @@ import java.io.FileOutputStream;
 import java.io.InputStream;
 import java.io.OutputStream;
 import java.security.MessageDigest;
+import java.util.HashSet;
+import java.util.Set;
 import java.util.Locale;
 import java.util.concurrent.ExecutorService;
 import java.util.concurrent.Executors;
@@ -113,6 +116,56 @@ public class AppUpdatePlugin extends Plugin {
         });
     }
 
+    /** SHA-256 digests of the certificates an app (installed or a downloaded archive) is signed with. */
+    @SuppressWarnings("deprecation")
+    private static Set<String> signers(PackageInfo info) throws Exception {
+        Signature[] sigs;
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.P) {
+            if (info.signingInfo == null) return new HashSet<>();
+            sigs = info.signingInfo.hasMultipleSigners() ? info.signingInfo.getApkContentsSigners() : info.signingInfo.getSigningCertificateHistory();
+        } else {
+            sigs = info.signatures;
+        }
+        Set<String> out = new HashSet<>();
+        if (sigs == null) return out;
+        for (Signature sig : sigs) {
+            byte[] d = MessageDigest.getInstance("SHA-256").digest(sig.toByteArray());
+            StringBuilder hex = new StringBuilder();
+            for (byte b : d) hex.append(String.format("%02x", b));
+            out.add(hex.toString());
+        }
+        return out;
+    }
+
+    @SuppressWarnings("deprecation")
+    private static int signatureFlags() {
+        return Build.VERSION.SDK_INT >= Build.VERSION_CODES.P ? PackageManager.GET_SIGNING_CERTIFICATES : PackageManager.GET_SIGNATURES;
+    }
+
+    /**
+     * Before Android is asked to install a download: it must be Daybook itself
+     * (same package), signed by the same key as this copy, and newer. The
+     * checksum from latest.json only shows the download is whole; this shows
+     * it is ours, whatever the update server or the network handed over.
+     */
+    private void checkArchive(File apk) throws Exception {
+        PackageManager pm = getContext().getPackageManager();
+        String own = getContext().getPackageName();
+        PackageInfo archive = pm.getPackageArchiveInfo(apk.getPath(), signatureFlags());
+        if (archive == null || !own.equals(archive.packageName)) throw new SecurityException("The download is not Daybook; nothing was installed");
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.P && archive.signingInfo == null) {
+            // Some versions only read the signature when the archive path is set on the application info.
+            archive.applicationInfo.sourceDir = apk.getPath();
+            archive.applicationInfo.publicSourceDir = apk.getPath();
+        }
+        Set<String> theirs = signers(archive);
+        Set<String> ours = signers(pm.getPackageInfo(own, signatureFlags()));
+        if (theirs.isEmpty() || ours.isEmpty() || java.util.Collections.disjoint(theirs, ours)) throw new SecurityException("The download is not signed like this copy of Daybook; nothing was installed");
+        long code = Build.VERSION.SDK_INT >= Build.VERSION_CODES.P ? archive.getLongVersionCode() : archive.versionCode;
+        if (code <= installedCode()) throw new SecurityException("The download is not newer than this copy; nothing was installed");
+    }
+
+
     @PluginMethod
     public void install(PluginCall call) {
         String url = call.getString("url");
@@ -162,6 +215,7 @@ public class AppUpdatePlugin extends Plugin {
                     apk.delete();
                     throw new SecurityException("The download does not match the update; nothing was installed");
                 }
+                checkArchive(apk);
                 Uri uri = FileProvider.getUriForFile(context, context.getPackageName() + ".updates", apk);
                 Intent intent = new Intent(Intent.ACTION_VIEW);
                 intent.setDataAndType(uri, "application/vnd.android.package-archive");

@@ -45,8 +45,7 @@
 //
 // Accounts are set up with the command line: `node server/daybook/cli.mjs setup`.
 import { request as httpsRequest } from 'node:https';
-import { isIP } from 'node:net';
-import { clientAddress, hostAllowed, hostHeaderAllowed, PROXY_ERROR_HEADER, PROXY_PATH, publicHosts, TARGET_HEADER } from '../davProxy.mjs';
+import { clientAddress, clientKey, hostAllowed, hostHeaderAllowed, PROXY_ERROR_HEADER, PROXY_PATH, publicHosts, TARGET_HEADER } from '../davProxy.mjs';
 import { normaliseRecoveryCode, open, randomToken, safeEqual, seal, sha256, verifyPassword, verifyTotp } from './crypto.mjs';
 import { createStore } from './store.mjs';
 
@@ -158,12 +157,6 @@ async function readJsonBody(req) {
   } catch {
     throw new HttpError(400, 'bad-json', 'The request body is not a JSON object');
   }
-}
-
-/** Budgets are per address, except IPv6, where one customer holds a whole /64. */
-function clientKey(address) {
-  if (isIP(address) !== 6) return address;
-  return address.split(':').slice(0, 4).join(':');
 }
 
 /**
@@ -407,15 +400,32 @@ export function createDaybook(options = {}) {
     failures.set(key, entry);
     if (failures.size > 10_000) failures.delete(failures.keys().next().value);
   }
+  // Sign-ins wait in one line. Its length is capped, and each address may have
+  // one attempt in it, so a flood of bad attempts cannot keep everyone else out.
+  const MAX_IN_LINE = 20;
+  const inLineFor = new Map();
+  let inLineTotal = 0;
   /** Runs `check` after the ones before it, spaced out; slower while many attempts fail. */
-  function inLine(check) {
+  function inLine(key, req, check) {
+    if (inLineTotal >= MAX_IN_LINE || inLineFor.has(key)) throw new HttpError(503, 'busy', 'Too many sign-ins at once. Try again in a moment.', 5000);
+    inLineTotal += 1;
+    inLineFor.set(key, true);
+    const leave = () => {
+      inLineTotal -= 1;
+      inLineFor.delete(key);
+    };
     const run = gate.then(async () => {
+      // Given up on by the client meanwhile: nobody waits for the answer.
+      if (req.socket?.destroyed) throw new HttpError(499, 'gone', 'The client went away');
+      const locked = lockedFor(key);
+      if (locked) throw new HttpError(429, 'locked', 'Too many failed sign-ins from this address. Try again later.', locked);
       const t = now();
       const busy = recentFailures.filter((f) => f > t - HOUR).length >= BUSY_FAILURES_PER_HOUR;
       const gap = busy ? busyGapMs : attemptGapMs;
       if (gap > 0) await new Promise((r) => setTimeout(r, gap));
       return check();
     });
+    run.then(leave, leave);
     gate = run.catch(() => {});
     return run;
   }
@@ -429,7 +439,7 @@ export function createDaybook(options = {}) {
     const key = clientKey(clientAddress(req, trustProxy));
     const locked = lockedFor(key);
     if (locked) throw new HttpError(429, 'locked', 'Too many failed sign-ins from this address. Try again later.', locked);
-    return inLine(async () => {
+    return inLine(key, req, async () => {
       const auth = await readAuth();
       if (!auth) throw new HttpError(503, 'setup', 'Daybook is not set up yet. Run the setup command on the server.');
       const nameOk = !needUsername || safeEqual(String(username ?? '').trim().toLowerCase(), String(auth.username).toLowerCase());

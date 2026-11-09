@@ -433,7 +433,7 @@ export function clientAddress(req, trustedHops = 0) {
 }
 
 /** Budgets are per address, except IPv6, where one customer holds a whole /64. */
-function clientKey(address) {
+export function clientKey(address) {
   if (isIP(address) !== 6) return address;
   const groups = ipv6Groups(address);
   return groups ? groups.slice(0, 4).join(':') : address;

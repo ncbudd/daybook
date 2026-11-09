@@ -15,4 +15,12 @@
             <certificates src="user" />
         </trust-anchors>
     </base-config>
+    <!-- Daybook's own updates: system CAs only, never plain HTTP, so a CA
+         someone talked the user into installing cannot hand over an update. -->
+    <domain-config cleartextTrafficPermitted="false">
+        <domain includeSubdomains="false">updates.ncbudd.org</domain>
+        <trust-anchors>
+            <certificates src="system" />
+        </trust-anchors>
+    </domain-config>
 </network-security-config>

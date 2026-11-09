@@ -72,7 +72,7 @@ public class IncomingPlugin extends Plugin {
                     item = new JSObject();
                     item.put("kind", "webcal");
                     item.put("url", uri.toString());
-                } else if (scheme.equals("content") || scheme.equals("file")) {
+                } else if (scheme.equals("content")) {
                     item = readFile(uri);
                 }
             } else if (Intent.ACTION_SEND.equals(action)) {
@@ -92,6 +92,13 @@ public class IncomingPlugin extends Plugin {
     }
 
     private JSObject readFile(Uri uri) throws Exception {
+        // Only files another app hands over: never a file:// path (read with
+        // Daybook's own access, it could be Daybook's private data) and never
+        // one of Daybook's own providers.
+        String scheme = uri.getScheme() == null ? "" : uri.getScheme().toLowerCase(Locale.ROOT);
+        String authority = uri.getAuthority() == null ? "" : uri.getAuthority();
+        String own = getContext().getPackageName();
+        if (!scheme.equals("content") || authority.equals(own) || authority.startsWith(own + ".")) return null;
         String name = null;
         try (Cursor c = getContext().getContentResolver().query(uri, new String[] {OpenableColumns.DISPLAY_NAME}, null, null, null)) {
             if (c != null && c.moveToFirst()) name = c.getString(0);
