@@ -67,3 +67,7 @@ export function createDavProxy(defaults?: DavProxyOptions): DavProxyHandler;
 export const handleDavProxy: DavProxyHandler;
 /** The peer address, or the X-Forwarded-For entry `trustedHops` places from the right. */
 export function clientAddress(req: IncomingMessage, trustedHops?: number): string;
+/** Daybook: whether the request comes straight from a reverse proxy listed in CALENDAR_TRUSTED_PROXIES (any peer without a list, unless `required`). */
+export function fromTrustedProxy(req: IncomingMessage, spec?: string, required?: boolean): boolean;
+export function fromLoopback(req: IncomingMessage): boolean;
+export function clientKey(address: string): string;

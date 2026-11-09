@@ -178,6 +178,20 @@ describe('clientAddress', () => {
     expect(clientAddress(from(undefined))).toBe('unknown');
   });
 
+  it('believes X-Forwarded-For only from the listed proxies when CALENDAR_TRUSTED_PROXIES is set', () => {
+    const saved = process.env.CALENDAR_TRUSTED_PROXIES;
+    process.env.CALENDAR_TRUSTED_PROXIES = '172.16.0.0/12, 192.0.2.7';
+    try {
+      expect(clientAddress(from('172.17.0.3', '203.0.113.9'), 1)).toBe('203.0.113.9');
+      expect(clientAddress(from('192.0.2.7', '203.0.113.9'), 1)).toBe('203.0.113.9');
+      // A device on the LAN that reaches the port directly keeps its own address.
+      expect(clientAddress(from('192.168.1.40', '203.0.113.9'), 1)).toBe('192.168.1.40');
+    } finally {
+      if (saved === undefined) delete process.env.CALENDAR_TRUSTED_PROXIES;
+      else process.env.CALENDAR_TRUSTED_PROXIES = saved;
+    }
+  });
+
   it('counts trusted hops from the right, where a client cannot forge entries', () => {
     expect(clientAddress(from('10.0.0.1', '203.0.113.9'), 1)).toBe('203.0.113.9');
     expect(clientAddress(from('10.0.0.1', '1.2.3.4, 203.0.113.9'), 1)).toBe('203.0.113.9');

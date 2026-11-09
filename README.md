@@ -159,6 +159,7 @@ environment file for running without Docker (`npm ci && npm run build && npm sta
 | `DAYBOOK_PLACES_URL`            | `https://photon.komoot.io/api/` | Address search for the Where field (`off` switches it off)                                     |
 | `DAYBOOK_ADDRESS_URL`           | US Census `onelineaddress` geocoder | Exact US street addresses when a search starts with a house number (`off` switches it off) |
 | `DAYBOOK_COOKIE_SECURE`         | `true`                        | `auto`: HTTPS-only cookie behind HTTPS, a plain one on http:// (LAN). `false`: always plain      |
+| `DAYBOOK_TUNNEL_ONLY`           | `false`                       | `true`: only the reverse proxy is answered; direct visits (http:// on the LAN) go to `VITE_APP_URL` |
 | `DAYBOOK_TRUSTED_DAYS`          | `30`                          | How long a trusted sign-in lasts, renewed while used                                             |
 | `DAYBOOK_UNTRUSTED_HOURS`       | `2`                           | How long a "not my device" sign-in lasts; never renewed                                          |
 | `DAYBOOK_DISABLED`              | `false`                       | `true` removes the sign-in, leaving a plain DAV proxy (only on a network you trust)              |
@@ -184,6 +185,7 @@ environment file for running without Docker (`npm ci && npm run build && npm sta
 | `CALENDAR_PROXY_DISABLED`      | `false`        | Turn the proxy off                                                                                 |
 | `CALENDAR_PUBLIC_HOSTS`        | *(empty)*      | Extra host names this server is reached by                                                         |
 | `CALENDAR_TRUST_PROXY`         | `0`            | Number of proxies in front adding the client address (`1` behind the Cloudflare tunnel)            |
+| `CALENDAR_TRUSTED_PROXIES`     | (any)          | Addresses or CIDR ranges the proxy connects from; only they may set the client address            |
 | `CALENDAR_PROXY_RATE` / `_BURST` / `_CLIENT_CONCURRENCY` / `_CONCURRENCY` | `600` / `300` / `6` / `32` | Request budget per client address  |
 | `CALENDAR_PROXY_AUTH_FAILURES` | `20`           | Wrong-password answers one client may get in 10 minutes before it's slowed down                    |
 | `CALENDAR_PROXY_LOG`           | `true`         | One log line per relayed request (client, method, host, status; never paths or credentials)        |

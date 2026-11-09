@@ -26,6 +26,12 @@
 //   DAYBOOK_FEED_HOSTS             Extra hosts the proxy may fetch calendar
 //                                  feeds from, without any credentials (comma
 //                                  separated). Default: none; Fastmail only.
+//   DAYBOOK_TUNNEL_ONLY            "true": only the reverse proxy (the
+//                                  addresses in CALENDAR_TRUSTED_PROXIES) is
+//                                  answered. A device that opens the port
+//                                  directly (http:// on the LAN) is sent to
+//                                  VITE_APP_URL, so the LAN gets the same HTTPS,
+//                                  cookie and lockout as the internet.
 //   DAYBOOK_COOKIE_SECURE          "true" (default): the cookie is __Host-
 //                                  prefixed and sent over HTTPS only. "auto":
 //                                  that for requests that came over HTTPS (a
@@ -45,7 +51,7 @@
 //
 // Accounts are set up with the command line: `node server/daybook/cli.mjs setup`.
 import { request as httpsRequest } from 'node:https';
-import { clientAddress, clientKey, hostAllowed, hostHeaderAllowed, PROXY_ERROR_HEADER, PROXY_PATH, publicHosts, TARGET_HEADER } from '../davProxy.mjs';
+import { clientAddress, clientKey, fromLoopback, fromTrustedProxy, hostAllowed, hostHeaderAllowed, PROXY_ERROR_HEADER, PROXY_PATH, publicHosts, TARGET_HEADER } from '../davProxy.mjs';
 import { normaliseRecoveryCode, open, randomToken, safeEqual, seal, sha256, verifyPassword, verifyTotp } from './crypto.mjs';
 import { createStore } from './store.mjs';
 
@@ -269,6 +275,17 @@ export function createDaybook(options = {}) {
   const feedHosts = options.feedHosts ?? envList(env, 'DAYBOOK_FEED_HOSTS');
   const trustProxy = options.trustProxy ?? (envFlag(env, 'CALENDAR_TRUST_PROXY', false) ? 1 : Math.floor(envNumber(env, 'CALENDAR_TRUST_PROXY', 0)));
   const hosts = options.publicHosts !== undefined ? options.publicHosts : publicHosts(env);
+  const tunnelOnly = options.tunnelOnly ?? envFlag(env, 'DAYBOOK_TUNNEL_ONLY', false);
+  const trustedProxies = options.trustedProxies ?? env.CALENDAR_TRUSTED_PROXIES ?? '';
+  const publicUrl = (() => {
+    try {
+      const url = new URL(options.publicUrl ?? env.VITE_APP_URL ?? '');
+      return url.protocol === 'https:' ? url.origin : null;
+    } catch {
+      return null;
+    }
+  })();
+  if (tunnelOnly && (!trustedProxies.trim() || !publicUrl)) throw new Error('DAYBOOK_TUNNEL_ONLY needs CALENDAR_TRUSTED_PROXIES and an https:// VITE_APP_URL');
   const cookieMode = options.secureCookies !== undefined ? (options.secureCookies ? 'true' : 'false') : String(env.DAYBOOK_COOKIE_SECURE ?? 'true').trim().toLowerCase();
   /** Whether this request gets the HTTPS-only cookie. */
   const secureFor = (req) => {
@@ -737,5 +754,25 @@ export function createDaybook(options = {}) {
     return proxy(req, res);
   }
 
-  return { handleApi, guardProxy, authenticate, fastmailCredentials, davOrigin, carddavOrigin, store };
+  /**
+   * With DAYBOOK_TUNNEL_ONLY: a request that did not come through the reverse
+   * proxy is sent to the public address (pages) or refused (anything else).
+   * The container's own health check (loopback) is answered. True when handled.
+   */
+  function redirectDirect(req, res) {
+    if (!tunnelOnly || fromLoopback(req) || fromTrustedProxy(req, trustedProxies, true)) return false;
+    const method = (req.method ?? 'GET').toUpperCase();
+    const path = String(req.url ?? '/');
+    if (method === 'GET' || method === 'HEAD') {
+      // Only a path of this site: never another host ("//evil.example").
+      const target = path.startsWith('/') && !path.startsWith('//') && !path.startsWith('/\\') ? publicUrl + path : publicUrl + '/';
+      res.writeHead(308, { location: target, 'cache-control': 'no-store', 'content-length': 0 });
+      res.end();
+    } else {
+      sendJson(res, 403, { error: `Open Daybook at ${publicUrl}`, code: 'use-public-address' });
+    }
+    return true;
+  }
+
+  return { handleApi, guardProxy, authenticate, fastmailCredentials, redirectDirect, davOrigin, carddavOrigin, store };
 }

@@ -40,6 +40,9 @@ export interface DaybookOptions {
   placesUrl?: string;
   addressUrl?: string;
   fetchPlaces?: (url: string) => Promise<unknown>;
+  tunnelOnly?: boolean;
+  trustedProxies?: string;
+  publicUrl?: string;
 }
 
 export interface Daybook {
@@ -49,6 +52,8 @@ export interface Daybook {
   guardProxy(req: IncomingMessage, res: ServerResponse, proxy: DavProxyHandler): Promise<boolean>;
   authenticate(req: IncomingMessage): Promise<DaybookSession | null>;
   fastmailCredentials(): Promise<FastmailCredentials | null>;
+  /** With DAYBOOK_TUNNEL_ONLY: sends a request that did not come through the reverse proxy to the public address. True when handled. */
+  redirectDirect(req: IncomingMessage, res: ServerResponse): boolean;
   davOrigin: string;
   carddavOrigin: string;
 }

@@ -532,3 +532,52 @@ describe('hardening from the security pass', () => {
     expect(contentSecurityPolicy()).toContain("connect-src 'self' https: http:");
   });
 });
+
+describe('tunnel only (DAYBOOK_TUNNEL_ONLY)', () => {
+  const fakeReq = (address: string, url = '/', method = 'GET', headers: Record<string, string> = {}) =>
+    ({ socket: { remoteAddress: address }, url, method, headers }) as unknown as IncomingMessage;
+  const fakeRes = () => {
+    const out: { status?: number; headers?: Record<string, unknown>; body?: string } = {};
+    const res = {
+      statusCode: 200,
+      setHeader: () => {},
+      writeHead(status: number, headers: Record<string, unknown>) {
+        out.status = status;
+        out.headers = headers;
+        return res;
+      },
+      end(body?: string) {
+        out.status ??= res.statusCode;
+        out.body = body;
+      },
+    };
+    return { res: res as unknown as ServerResponse, out };
+  };
+  const make = () => createDaybook({ dataDir: tmpdir(), env: {}, tunnelOnly: true, trustedProxies: '172.16.0.0/12', publicUrl: 'https://calendar.example.org' });
+
+  it('sends a direct visit on the LAN to the public address, and answers the tunnel and the health check', () => {
+    const daybook = make();
+    const lan = fakeRes();
+    expect(daybook.redirectDirect(fakeReq('192.168.1.40', '/week?x=1'), lan.res)).toBe(true);
+    expect(lan.out.status).toBe(308);
+    expect(lan.out.headers?.location).toBe('https://calendar.example.org/week?x=1');
+    expect(daybook.redirectDirect(fakeReq('::ffff:172.17.0.5'), fakeRes().res)).toBe(false);
+    expect(daybook.redirectDirect(fakeReq('127.0.0.1'), fakeRes().res)).toBe(false);
+  });
+
+  it('never redirects to another host, and refuses changes from the LAN', () => {
+    const daybook = make();
+    const odd = fakeRes();
+    daybook.redirectDirect(fakeReq('192.168.1.40', '//evil.example/x'), odd.res);
+    expect(odd.out.headers?.location).toBe('https://calendar.example.org/');
+    const post = fakeRes();
+    expect(daybook.redirectDirect(fakeReq('192.168.1.40', '/api/daybook/login', 'POST'), post.res)).toBe(true);
+    expect(post.out.status).toBe(403);
+  });
+
+  it('needs the list of proxies and an https public address', () => {
+    expect(() => createDaybook({ dataDir: tmpdir(), env: {}, tunnelOnly: true, publicUrl: 'https://calendar.example.org' })).toThrow();
+    expect(() => createDaybook({ dataDir: tmpdir(), env: {}, tunnelOnly: true, trustedProxies: '172.16.0.0/12', publicUrl: 'http://calendar.example.org' })).toThrow();
+  });
+});
+

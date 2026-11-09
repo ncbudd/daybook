@@ -2,8 +2,9 @@
 #
 # The image is built on the server from the source copied to
 # /mnt/user/appdata/daybook/src; login data lives in /mnt/user/appdata/daybook/data
-# (Appdata Backup covers it). Reached on the LAN at http://192.168.1.22:8797 and,
-# once the Cloudflare tunnel has a public hostname for it, at https://calendar.ncbudd.org.
+# (Appdata Backup covers it). Reached at https://calendar.ncbudd.org through the
+# Cloudflare tunnel, from the LAN too: http://192.168.1.22:8797 sends a browser
+# there (DAYBOOK_TUNNEL_ONLY), so every device gets the same HTTPS, cookie and lockout.
 #
 # First run, in the container's console (Docker tab -> daybook -> Console):
 #   node server/daybook/cli.mjs setup
@@ -28,8 +29,13 @@ services:
       CALENDAR_PROXY_ALLOW: caldav.fastmail.com,carddav.fastmail.com
       # cloudflared sits in front for the public hostname; it adds the visitor's address.
       CALENDAR_TRUST_PROXY: "1"
-      # HTTPS-only cookie through the tunnel, a plain one on http:// in the LAN.
-      DAYBOOK_COOKIE_SECURE: auto
+      # ...and connects from Docker's networks (container Unraid-Cloudflared-Tunnel, bridge).
+      # Only those may name the visitor's address; a LAN device that opens the port cannot.
+      CALENDAR_TRUSTED_PROXIES: 172.16.0.0/12
+      # Only the tunnel is answered: http:// on the LAN goes to https://calendar.ncbudd.org.
+      DAYBOOK_TUNNEL_ONLY: "true"
+      # So the cookie is always the HTTPS-only __Host- one.
+      DAYBOOK_COOKIE_SECURE: "true"
       DAYBOOK_DATA_DIR: /data
       # The Fastmail login can also come from here; Daybook's Settings page is
       # the easier place and takes priority. Leave empty to use Settings.

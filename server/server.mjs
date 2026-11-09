@@ -157,6 +157,8 @@ export function createRequestHandler({ root = DIST, headers = securityHeaders(),
   const relay = daybook ? (req, res) => daybook.guardProxy(req, res, proxy) : proxy;
   return async function handleRequest(req, res) {
     try {
+      // Daybook: with DAYBOOK_TUNNEL_ONLY, only the reverse proxy is answered.
+      if (daybook?.redirectDirect?.(req, res)) return;
       if (daybook && (await daybook.handleApi(req, res))) return;
       if (await relay(req, res)) return;
       await serveStatic(req, res, base, headers, inject);

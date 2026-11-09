@@ -45,6 +45,12 @@
 //                                  address taken from X-Forwarded-For; without
 //                                  it everybody behind the reverse proxy shares
 //                                  one budget. Default 0.
+//   CALENDAR_TRUSTED_PROXIES      Daybook: the addresses (IPs or CIDR ranges,
+//                                  comma-separated) the reverse proxy connects
+//                                  from. When set, X-Forwarded-For is believed
+//                                  only from those, so a device that reaches
+//                                  the port directly cannot pick its own
+//                                  address. Loopback is never a proxy.
 //   CALENDAR_PROXY_RATE           Requests per minute one client may make in
 //                                  the long run. Default 600, 0 = unlimited.
 //   CALENDAR_PROXY_BURST          Requests a client may make at once before the
@@ -424,10 +430,47 @@ function normaliseAddress(value) {
  * to sit in front: each appends the address it saw, which makes the entry that
  * many places from the right the first one a client cannot forge.
  */
+/** Parsed CALENDAR_TRUSTED_PROXIES lists, by their text. */
+const peerLists = new Map();
+
+function peerList(spec) {
+  let list = peerLists.get(spec);
+  if (list) return list;
+  list = new BlockList();
+  for (const part of spec.split(',').map((p) => p.trim()).filter(Boolean)) {
+    const [net, bits] = part.split('/');
+    const family = isIP(net);
+    if (!family) throw new Error(`CALENDAR_TRUSTED_PROXIES: not an address: ${part}`);
+    const type = family === 6 ? 'ipv6' : 'ipv4';
+    if (bits === undefined) list.addAddress(net, type);
+    else list.addSubnet(net, Number(bits), type);
+  }
+  peerLists.set(spec, list);
+  return list;
+}
+
+/**
+ * Daybook: whether the request comes straight from a trusted reverse proxy
+ * (CALENDAR_TRUSTED_PROXIES). Without a list every peer counts as one, as
+ * before; `required` makes an empty list trust nobody.
+ */
+export function fromTrustedProxy(req, spec = process.env.CALENDAR_TRUSTED_PROXIES ?? '', required = false) {
+  if (!spec.trim()) return !required;
+  const peer = normaliseAddress(req.socket?.remoteAddress ?? '');
+  if (!peer) return false;
+  return peerList(spec).check(peer, isIP(peer) === 6 ? 'ipv6' : 'ipv4');
+}
+
+/** Whether the request comes from this machine (or this container) itself. */
+export function fromLoopback(req) {
+  const peer = normaliseAddress(req.socket?.remoteAddress ?? '');
+  return !!peer && (peer === '::1' || peer.startsWith('127.'));
+}
+
 export function clientAddress(req, trustedHops = 0) {
   const peer = normaliseAddress(req.socket?.remoteAddress ?? '') ?? 'unknown';
   const forwarded = req.headers['x-forwarded-for'];
-  if (!(trustedHops > 0) || typeof forwarded !== 'string') return peer;
+  if (!(trustedHops > 0) || typeof forwarded !== 'string' || !fromTrustedProxy(req)) return peer;
   const chain = forwarded.split(',');
   return normaliseAddress(chain[Math.max(0, chain.length - trustedHops)]) ?? peer;
 }
