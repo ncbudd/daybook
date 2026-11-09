@@ -163,6 +163,29 @@ public class RemindersUnitTest {
     }
 
     @Test
+    public void taskRemindersFollowTheAppsRules() {
+        // As src/lib/reminders.ts: a due date is needed (a start alone is not), and repeat exceptions are not separate tasks.
+        List<Reminder> out = new ArrayList<>();
+        String ics = "BEGIN:VCALENDAR\r\n"
+            + "BEGIN:VTODO\r\nUID:s1\r\nDTSTART:20261012T070000Z\r\n" + ALARM_15_MIN + "END:VTODO\r\n"
+            + "BEGIN:VTODO\r\nUID:r1\r\nRECURRENCE-ID:20261012T070000Z\r\nDUE:20261012T070000Z\r\n" + ALARM_15_MIN + "END:VTODO\r\n"
+            + "END:VCALENDAR\r\n";
+        ReminderSyncWorker.collectTasks("cal", ics, 0, Long.MAX_VALUE, "", out);
+        assertTrue(out.isEmpty());
+    }
+
+    @Test
+    public void declinedInvitationGetsNoReminder() {
+        List<Reminder> out = new ArrayList<>();
+        java.util.Set<String> me = new java.util.HashSet<>(java.util.Collections.singletonList("me@example.com"));
+        String ics = event("inv", "DTSTART:20261012T070000Z\r\nATTENDEE;PARTSTAT=DECLINED:mailto:me@example.com\r\n" + ALARM_15_MIN);
+        ReminderSyncWorker.collectEvents("cal", ics, 0, Long.MAX_VALUE, "", "Hidden", me, out);
+        assertTrue(out.isEmpty());
+        ReminderSyncWorker.collectEvents("cal", ics, 0, Long.MAX_VALUE, "", "Hidden", null, out);
+        assertEquals(1, out.size());
+    }
+
+    @Test
     public void collectsTaskReminders() {
         List<Reminder> out = new ArrayList<>();
         String ics = "BEGIN:VCALENDAR\r\n"

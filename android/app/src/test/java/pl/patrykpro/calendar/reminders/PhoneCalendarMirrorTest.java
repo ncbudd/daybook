@@ -49,6 +49,26 @@ public class PhoneCalendarMirrorTest {
     }
 
     @Test
+    public void hiddenEventIsCopiedWithoutItsTitleOrPlace() {
+        List<PhoneCalendarMirror.Row> rows = PhoneCalendarMirror.rowsOf(Collections.singletonList(cal(
+            "UID:secret", "SUMMARY:Secret doctor visit", "LOCATION:Clinic", "X-PATRYKPRO-HIDDEN:TRUE",
+            "DTSTART:20261112T200000Z", "DTEND:20261112T204500Z")), "(No title)", "Hidden event", null);
+        assertEquals("Hidden event", rows.get(0).title);
+        assertEquals("", rows.get(0).location);
+    }
+
+    @Test
+    public void declinedInvitationIsNotCopied() {
+        java.util.Set<String> me = new java.util.HashSet<>(Collections.singletonList("me@example.com"));
+        String declined = cal("UID:inv", "SUMMARY:Declined meeting", "ORGANIZER:mailto:boss@example.com",
+            "ATTENDEE;PARTSTAT=DECLINED:mailto:ME@example.com", "DTSTART:20261112T200000Z", "DTEND:20261112T204500Z");
+        assertEquals(0, PhoneCalendarMirror.rowsOf(Collections.singletonList(declined), "(No title)", "Hidden", me).size());
+        assertEquals(1, PhoneCalendarMirror.rowsOf(Collections.singletonList(declined), "(No title)", "Hidden", null).size());
+        String accepted = declined.replace("DECLINED", "ACCEPTED");
+        assertEquals(1, PhoneCalendarMirror.rowsOf(Collections.singletonList(accepted), "(No title)", "Hidden", me).size());
+    }
+
+    @Test
     public void allDayEventRunsFromUtcMidnightToUtcMidnight() {
         List<PhoneCalendarMirror.Row> rows = PhoneCalendarMirror.rowsOf(Collections.singletonList(cal(
             "UID:trip", "SUMMARY:Trip", "DTSTART;VALUE=DATE:20261120", "DTEND;VALUE=DATE:20261123")), "(No title)");

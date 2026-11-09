@@ -31,8 +31,8 @@ const title = (data: string | undefined) => (data ? /^SUMMARY:(.*)$/m.exec(data)
 /** The app starting over whatever IndexedDB and localStorage hold; `fake` may carry over a server. */
 async function boot(server?: import('@/lib/backend/fake').FakeBackend) {
   vi.resetModules();
-  const data = await import('./store/data');
-  const outbox = await import('./store/outbox');
+  const data = await import('./data');
+  const outbox = await import('./outbox');
   const backends = await import('@/lib/backend');
   const storage = await import('@/lib/storage');
   const { FakeBackend } = await import('@/lib/backend/fake');
@@ -90,10 +90,9 @@ describe('outbox: moves', () => {
     await app.sync().catch(() => {});
     app.online();
     await app.sync();
-    process.stdout.write('M entries: ' + JSON.stringify(app.entries().map((e) => ({ kind: e.kind, state: e.state, server: e.server, cal: e.calendarId }))) + ' work:' + JSON.stringify(app.onServer('work')) + ' home:' + JSON.stringify(app.onServer('home')) + '\n');
-    const e = app.entries().find((x) => x.state === 'conflict');
-    if (e) await app.state().resolveConflict(e.id, 'theirs');
-    await app.sync();
-    process.stdout.write('M after theirs: work:' + JSON.stringify(app.onServer('work')) + ' home:' + JSON.stringify(app.onServer('home')) + ' local:' + JSON.stringify([app.titles('work'), app.titles('home')]) + '\n');
+    expect(app.entries()).toEqual([]);
+    expect(app.onServer('work')).toEqual([]);
+    expect(app.onServer('home')).toEqual(['Dentist']);
+    expect(app.titles('home')).toEqual(['Dentist']);
   });
 });

@@ -15,7 +15,9 @@
 // time rather than a text.
 import { differenceInCalendarDays } from 'date-fns';
 import { t, resolveLang, translate } from '@/i18n';
-import { useData, type Calendar } from '@/store/data';
+import { onServerWrite, useData, type Calendar } from '@/store/data';
+import { useOutbox } from '@/store/outbox';
+import { PhoneCalendar } from '@/daybook/phoneCalendar';
 import { useSettings } from '@/store/settings';
 import { useUi } from '@/store/ui';
 import { makeFormatter, type Formatter } from '@/hooks/useFormat';
@@ -347,7 +349,12 @@ async function pushSyncConfig() {
   const enabled = useSettings.getState().notificationsEnabled;
   // Daybook: the copy in the phone's calendar needs the calendars too.
   const phoneCalendar = useSettings.getState().phoneCalendar;
-  const { morningSummary, morningSummaryMinutes } = useSettings.getState();
+  const { morningSummary, morningSummaryMinutes, myEmails } = useSettings.getState();
+  // Daybook: the user's addresses (declined invitations are left out there as here),
+  // and the calendars with changes still waiting to be sent: there the worker keeps
+  // what the app set, as the server does not have those changes yet.
+  const self = selfEmailsByAccount(accounts, myEmails);
+  const waiting = new Set(useOutbox.getState().entries.map((e) => e.calendarId));
   await NativeReminders.setSyncConfig({
     config: {
       enabled,
@@ -355,8 +362,8 @@ async function pushSyncConfig() {
       summary: { enabled: enabled && morningSummary, minutes: morningSummaryMinutes },
       horizonDays: NATIVE_HORIZON_DAYS,
       calendars: calendars.flatMap((c) => {
-        // No credentials leave the web layer while neither needs them.
-        if (!enabled && !phoneCalendar) return [];
+        // Daybook: sent whatever the settings: the home-screen widget is refreshed
+        // in the background with reminders off too. They stay in the native vault.
         const account = accounts.find((a) => a.id === c.accountId);
         // The worker speaks CalDAV only; local calendars never change behind our back.
         if (!c.url || account?.kind !== 'caldav' || account.password === undefined) return [];
@@ -371,6 +378,8 @@ async function pushSyncConfig() {
             components: c.components,
             color: c.color,
             shown: c.visible,
+            selfEmails: [...(self.get(c.accountId) ?? [])],
+            pending: waiting.has(c.id),
           },
         ];
       }),
@@ -411,10 +420,29 @@ export function startReminders(): () => void {
       if (isNative) void pushSyncConfig().catch(() => {});
     }
   });
+  // Daybook: which calendars have changes waiting decides what the worker may replace.
+  let waitingKey = '';
+  const unsubOutbox = useOutbox.subscribe((s) => {
+    if (!isNative) return;
+    const key = [...new Set(s.entries.map((e) => e.calendarId))].sort().join(' ');
+    if (key === waitingKey) return;
+    waitingKey = key;
+    void pushSyncConfig().catch(() => {});
+  });
+  // Daybook: the copy in the phone's calendar follows changes made here (a few seconds after the last).
+  let copyTimer: ReturnType<typeof setTimeout> | undefined;
+  const unsubWrites = onServerWrite(() => {
+    if (!isNative || !useSettings.getState().phoneCalendar) return;
+    clearTimeout(copyTimer);
+    copyTimer = setTimeout(() => void PhoneCalendar.syncNow().catch(() => {}), 5000);
+  });
   const hourly = setInterval(rescheduleReminders, 3600000);
   return () => {
     unsubData();
     unsubSettings();
+    unsubOutbox();
+    unsubWrites();
+    clearTimeout(copyTimer);
     clearInterval(hourly);
   };
 }

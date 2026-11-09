@@ -298,6 +298,28 @@ export function uidOf(raw: RawObject): string | undefined {
   return parsed && parsed.uid !== raw.url ? parsed.uid : undefined;
 }
 
+const serverWriteListeners = new Set<(calendarId: string) => void>();
+
+/**
+ * Daybook: calls `listener` after the server confirmed a change of an item
+ * (sent at once or later from the outbox), e.g. to refresh the copy in the
+ * phone's calendar. Returns a function that stops listening.
+ */
+export function onServerWrite(listener: (calendarId: string) => void): () => void {
+  serverWriteListeners.add(listener);
+  return () => void serverWriteListeners.delete(listener);
+}
+
+function notifyServerWrite(calendarId: string) {
+  for (const listener of [...serverWriteListeners]) {
+    try {
+      listener(calendarId);
+    } catch {
+      /* a listener's failure is not the write's */
+    }
+  }
+}
+
 const removalListeners = new Set<(accountId: string) => void>();
 
 /**
@@ -898,8 +920,10 @@ export const useData = create<DataState>()(
           if (change.type === 'delete') await backend.deleteObject(url, change.etag || undefined);
           else saved = await backend.putObject(cal, url, change.data, change.type, change.type === 'update' ? change.etag || undefined : undefined);
           show(saved ? { url, etag: saved.etag, calendarId: cal.id, data: saved.data } : undefined);
-          if (backend.remote) cacheObjects(cal.id);
-          else {
+          if (backend.remote) {
+            cacheObjects(cal.id);
+            notifyServerWrite(cal.id);
+          } else {
             // For a local calendar this is the only copy: the write counts when it is on disk.
             await storeObjects(cal.id).catch((err) => {
               console.warn('IndexedDB write failed', err);
@@ -990,6 +1014,7 @@ export const useData = create<DataState>()(
           try {
             if (sent.kind === 'delete') {
               await backend.deleteObject(sent.url, sent.etag || undefined);
+              notifyServerWrite(cal.id);
               const now = outboxEntries().find((e) => e.id === sent.id);
               if (now?.kind === 'delete') await replaceEntry(sent.id, null);
               // Made again (an undo) while the delete was on its way: the server has nothing there now.
@@ -997,6 +1022,7 @@ export const useData = create<DataState>()(
               continue;
             }
             const saved = await backend.putObject(cal, sent.url, sent.data ?? '', sent.kind, sent.kind === 'update' ? sent.etag || undefined : undefined);
+            notifyServerWrite(cal.id);
             const now = outboxEntries().find((e) => e.id === sent.id);
             if (now && now.data === sent.data && now.kind === sent.kind) {
               await replaceEntry(sent.id, null);

@@ -31,8 +31,8 @@ const title = (data: string | undefined) => (data ? /^SUMMARY:(.*)$/m.exec(data)
 /** The app starting over whatever IndexedDB and localStorage hold; `fake` may carry over a server. */
 async function boot(server?: import('@/lib/backend/fake').FakeBackend) {
   vi.resetModules();
-  const data = await import('./store/data');
-  const outbox = await import('./store/outbox');
+  const data = await import('./data');
+  const outbox = await import('./outbox');
   const backends = await import('@/lib/backend');
   const storage = await import('@/lib/storage');
   const { FakeBackend } = await import('@/lib/backend/fake');

@@ -85,12 +85,30 @@ public final class PhoneCalendarMirror {
      * instances run from UTC midnight to UTC midnight, as Android wants them.
      */
     static List<Row> rowsOf(List<String> icsList, String untitled) {
+        return rowsOf(icsList, untitled, untitled, null);
+    }
+
+    /**
+     * As above; Daybook: a hidden event (X-PATRYKPRO-HIDDEN, any VEVENT of its
+     * UID, as ReminderSyncWorker.collectEvents) is copied as {@code hiddenTitle}
+     * without its place, and invitations the user declined are left out.
+     */
+    static List<Row> rowsOf(List<String> icsList, String untitled, String hiddenTitle, Set<String> self) {
         Map<String, Row> rows = new LinkedHashMap<>();
+        Set<String> hidden = new HashSet<>();
+        for (String ics : icsList) {
+            for (IcsMini.Component cal : IcsMini.parse(ics)) {
+                for (IcsMini.Component ev : cal.all("VEVENT")) {
+                    String flag = ev.text("X-PATRYKPRO-HIDDEN");
+                    if (flag != null && flag.trim().equalsIgnoreCase("TRUE")) hidden.add(String.valueOf(ev.text("UID")));
+                }
+            }
+        }
         for (String ics : icsList) {
             for (IcsMini.Component cal : IcsMini.parse(ics)) {
                 for (IcsMini.Component ev : cal.all("VEVENT")) {
                     if (ev.prop("RRULE") != null) return null;
-                    if ("CANCELLED".equalsIgnoreCase(ev.text("STATUS"))) continue;
+                    if ("CANCELLED".equalsIgnoreCase(ev.text("STATUS")) || ReminderSyncWorker.declinedBy(ev, self)) continue;
                     IcsMini.Time start = IcsMini.parseTime(ev.prop("DTSTART"));
                     if (start == null) continue;
                     IcsMini.Time endT = IcsMini.parseTime(ev.prop("DTEND"));
@@ -109,11 +127,12 @@ public final class PhoneCalendarMirror {
                         end = s;
                     }
                     String uid = ev.text("UID");
-                    String title = clip(ev.text("SUMMARY"));
+                    boolean isHidden = hidden.contains(String.valueOf(uid));
+                    String title = isHidden ? hiddenTitle : clip(ev.text("SUMMARY"));
                     if (title.isEmpty()) title = untitled;
                     String syncId = (uid == null ? "" : uid) + "|" + s;
                     if (syncId.length() > 1100) continue;
-                    rows.put(syncId, new Row(syncId, title, clip(ev.text("LOCATION")), s, end, start.allDay));
+                    rows.put(syncId, new Row(syncId, title, isHidden ? "" : clip(ev.text("LOCATION")), s, end, start.allDay));
                     if (rows.size() >= MAX_EVENTS_PER_CALENDAR) return new ArrayList<>(rows.values());
                 }
             }
@@ -261,6 +280,11 @@ public final class PhoneCalendarMirror {
      * longer in the configuration are removed. Returns the instances written.
      */
     public static int run(Context context, JSONArray calendars, ReminderSyncWorker.CalendarSources sources, BooleanSupplier stopped, List<String> errors) {
+        return run(context, calendars, sources, stopped, errors, "(No title)");
+    }
+
+    /** As above; hidden events are copied as {@code hiddenTitle}. */
+    public static int run(Context context, JSONArray calendars, ReminderSyncWorker.CalendarSources sources, BooleanSupplier stopped, List<String> errors, String hiddenTitle) {
         if (!hasPermission(context)) {
             record(context, 0, "Calendar permission not granted");
             return 0;
@@ -274,14 +298,15 @@ public final class PhoneCalendarMirror {
         List<String> failures = new ArrayList<>();
         for (int i = 0; calendars != null && i < calendars.length() && !stopped.getAsBoolean(); i++) {
             JSONObject cal = calendars.optJSONObject(i);
-            if (cal == null || !cal.optBoolean("visible", true) || cal.optString("url").isEmpty()) continue;
+            // Daybook: a calendar hidden in the app (shown false) is not copied either.
+            if (cal == null || !cal.optBoolean("visible", true) || !cal.optBoolean("shown", true) || cal.optString("url").isEmpty()) continue;
             JSONArray comps = cal.optJSONArray("components");
             if (comps != null && !comps.toString().contains("VEVENT")) continue;
             String key = cal.optString("key");
             wanted.add(key);
             try {
                 ReminderSyncWorker.CalendarSource source = sources.open(cal.optString("username"), cal.optString("password"));
-                List<Row> rows = rowsOf(source.events(cal.optString("url"), now - PAST_MS, now + AHEAD_MS), untitled);
+                List<Row> rows = rowsOf(source.events(cal.optString("url"), now - PAST_MS, now + AHEAD_MS), untitled, hiddenTitle, ReminderSyncWorker.emailsOf(cal.optJSONArray("selfEmails")));
                 if (rows == null) {
                     failures.add(cal.optString("name", "?") + ": the server did not expand repeating events");
                     continue;

@@ -24,6 +24,15 @@ import pl.patrykpro.calendar.R;
  * the date opens the app.
  */
 public class AgendaWidgetProvider extends AppWidgetProvider {
+    /** Daybook: whether any agenda widget is on the home screen (the worker keeps those fresh even with reminders off). */
+    public static boolean hasWidgets(Context context) {
+        try {
+            return AppWidgetManager.getInstance(context).getAppWidgetIds(new ComponentName(context, AgendaWidgetProvider.class)).length > 0;
+        } catch (RuntimeException e) {
+            return false;
+        }
+    }
+
     /** The intent extra that asks the app for a new event (IncomingPlugin). */
     public static final String EXTRA_ACTION = "pl.patrykpro.calendar.daybookAction";
     public static final String ACTION_NEW_EVENT = "new-event";

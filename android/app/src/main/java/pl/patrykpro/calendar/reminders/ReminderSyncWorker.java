@@ -103,7 +103,9 @@ public class ReminderSyncWorker extends Worker {
         }
         // Daybook: the copy in Android's calendar runs whether or not reminders do.
         boolean phoneCalendar = config.optBoolean("phoneCalendar", false);
-        if (!store.isEnabled() && !phoneCalendar) {
+        // Daybook: the home-screen widget is kept fresh even with reminders off.
+        boolean widgets = AgendaWidgetProvider.hasWidgets(context);
+        if (!store.isEnabled() && !phoneCalendar && !widgets) {
             ReminderScheduler.rescheduleAll(context);
             return Result.success();
         }
@@ -111,7 +113,8 @@ public class ReminderSyncWorker extends Worker {
         long now = System.currentTimeMillis();
         long horizon = config.optInt("horizonDays", 45) * 86400000L;
         // While reminders are switched off in the app it sends calendars only for the phone calendar copy.
-        JSONArray calendars = store.isEnabled() && config.optBoolean("enabled", true) ? config.optJSONArray("calendars") : null;
+        boolean remindersOn = store.isEnabled() && config.optBoolean("enabled", true);
+        JSONArray calendars = remindersOn || widgets ? config.optJSONArray("calendars") : null;
         String untitled = context.getString(R.string.reminder_no_title);
         String hiddenTitle = context.getString(R.string.reminder_hidden_title);
         List<String> errors = new ArrayList<>();
@@ -122,18 +125,18 @@ public class ReminderSyncWorker extends Worker {
             String failed = context.getString(R.string.reminder_sync_calendar_failed);
             // Daybook: the same download also brings the home-screen widget and the morning summary up to date.
             Map<String, List<AgendaStore.Item>> agenda = new HashMap<>();
-            refreshed += refreshCalDav(store, calendars, CalDavFetcher::new, now, horizon, untitled, hiddenTitle, failed, this::isStopped, errors, log, agenda);
+            refreshed += refreshCalDav(remindersOn ? store : null, calendars, CalDavFetcher::new, now, horizon, untitled, hiddenTitle, failed, this::isStopped, errors, log, agenda);
             for (String line : log) Log.w(TAG, line);
             if (!agenda.isEmpty()) AgendaStore.replaceCalendars(context, agenda);
             JSONObject summary = config.optJSONObject("summary");
-            try {
+            if (remindersOn) try {
                 store.replaceSet(MorningSummary.SET, MorningSummary.reminders(summary != null && summary.optBoolean("enabled"), summary == null ? 420 : summary.optInt("minutes", 420), now), "worker");
             } catch (VaultException e) {
                 // The summaries already set stay.
             }
         }
         if (phoneCalendar && !isStopped()) {
-            int copied = PhoneCalendarMirror.run(context, config.optJSONArray("calendars"), CalDavFetcher::new, this::isStopped, errors);
+            int copied = PhoneCalendarMirror.run(context, config.optJSONArray("calendars"), CalDavFetcher::new, this::isStopped, errors, hiddenTitle);
             Log.i(TAG, "Phone calendar copy: " + copied + " instances");
             if (copied > 0) refreshed++;
         }
@@ -174,7 +177,10 @@ public class ReminderSyncWorker extends Worker {
     /**
      * As above; Daybook: with {@code agenda}, each calendar the app shows
      * that was refreshed also puts its items of the coming days there
-     * (AgendaStore), under its key.
+     * (AgendaStore), under its key. A null {@code store} refreshes only the
+     * agenda (reminders are off). A calendar the app marks {@code pending}
+     * (changes of it wait in its outbox) keeps what the app set: the server
+     * does not have those changes yet.
      */
     static int refreshCalDav(ReminderStore store, JSONArray calendars, CalendarSources sources, long now, long horizon,
                              String untitled, String hiddenTitle, String failed, BooleanSupplier stopped, List<String> errors, List<String> log,
@@ -187,7 +193,9 @@ public class ReminderSyncWorker extends Worker {
         for (int i = 0; i < calendars.length() && !stopped.getAsBoolean(); i++) {
             JSONObject cal = calendars.optJSONObject(i);
             if (cal == null || !cal.optBoolean("visible", true) || cal.optString("url").isEmpty()) continue;
+            if (cal.optBoolean("pending", false)) continue;
             String key = cal.optString("key");
+            Set<String> self = emailsOf(cal.optJSONArray("selfEmails"));
             try {
                 CalendarSource source = sources.open(cal.optString("username"), cal.optString("password"));
                 List<Reminder> reminders = new ArrayList<>();
@@ -199,8 +207,8 @@ public class ReminderSyncWorker extends Worker {
                 boolean tasks = comps == null || comps.toString().contains("VTODO");
                 if (events) {
                     for (String ics : source.events(cal.optString("url"), now, to)) {
-                        if (!collectEvents(key, ics, now, now + horizon, untitled, hiddenTitle, reminders)) expanded = false;
-                        if (items != null) collectAgendaEvents(key, color, ics, dayStart, agendaEnd, untitled, hiddenTitle, items);
+                        if (!collectEvents(key, ics, now, now + horizon, untitled, hiddenTitle, self, reminders)) expanded = false;
+                        if (items != null) collectAgendaEvents(key, color, ics, dayStart, agendaEnd, untitled, hiddenTitle, self, items);
                     }
                 }
                 if (tasks) {
@@ -210,7 +218,7 @@ public class ReminderSyncWorker extends Worker {
                     }
                 }
                 if (expanded) {
-                    store.replaceSet(key, reminders, "worker");
+                    if (store != null) store.replaceSet(key, reminders, "worker");
                     if (items != null) agenda.put(key, items);
                     refreshed++;
                 } else {
@@ -248,7 +256,17 @@ public class ReminderSyncWorker extends Worker {
      * any VEVENT of a UID that carries it hides all of that UID's.
      */
     static boolean collectEvents(String calendarKey, String ics, long from, long to, String untitled, String hiddenTitle, List<Reminder> out) {
+        return collectEvents(calendarKey, ics, from, to, untitled, hiddenTitle, null, out);
+    }
+
+    /**
+     * As above; Daybook: an invitation the user declined ({@code self}: their
+     * addresses, as the app's selfEmailsByAccount) is left out, as in the app.
+     */
+    static boolean collectEvents(String calendarKey, String ics, long from, long to, String untitled, String hiddenTitle, Set<String> self, List<Reminder> out) {
         boolean expanded = true;
+        // A fixed-time alarm of a series is one notification, not one per instance.
+        Set<String> absolute = new HashSet<>();
         List<IcsMini.Component> calendars = IcsMini.parse(ics);
         Set<String> hidden = new HashSet<>();
         for (IcsMini.Component cal : calendars) {
@@ -261,7 +279,8 @@ public class ReminderSyncWorker extends Worker {
             for (IcsMini.Component ev : cal.all("VEVENT")) {
                 if (ev.prop("RRULE") != null) expanded = false;
                 try {
-                    collectEvent(calendarKey, ev, from, to, hidden.contains(String.valueOf(ev.text("UID"))) ? hiddenTitle : null, untitled, out);
+                    if (declinedBy(ev, self)) continue;
+                    collectEvent(calendarKey, ev, from, to, hidden.contains(String.valueOf(ev.text("UID"))) ? hiddenTitle : null, untitled, absolute, out);
                 } catch (RuntimeException e) {
                     // One odd event costs its own reminders, not the calendar's.
                 }
@@ -271,7 +290,7 @@ public class ReminderSyncWorker extends Worker {
     }
 
     /** {@code hiddenTitle} names a hidden event (no place then); null for one that is not. */
-    private static void collectEvent(String calendarKey, IcsMini.Component ev, long from, long to, String hiddenTitle, String untitled, List<Reminder> out) {
+    private static void collectEvent(String calendarKey, IcsMini.Component ev, long from, long to, String hiddenTitle, String untitled, Set<String> absolute, List<Reminder> out) {
         if ("CANCELLED".equalsIgnoreCase(ev.text("STATUS"))) return;
         IcsMini.Time start = IcsMini.parseTime(ev.prop("DTSTART"));
         if (start == null) return;
@@ -299,6 +318,7 @@ public class ReminderSyncWorker extends Worker {
             IcsMini.Component alarm = alarms.get(i);
             Long at = triggerTime(alarm, start.millis, end);
             if (at == null || !kept.remove(at - start.millis) || at < from || at >= to) continue;
+            if (absoluteTrigger(alarm) && !absolute.add(uid + "|" + at)) continue;
             String key = calendarKey + "|" + uid + "|" + start.millis + "|" + (at - start.millis);
             // A key too long to be read back would never fire; it is not made at all.
             if (!Reminder.keyFits(key)) continue;
@@ -322,13 +342,13 @@ public class ReminderSyncWorker extends Worker {
     private static void collectTask(String calendarKey, IcsMini.Component todo, long from, long to, String untitled, List<Reminder> out) {
         String status = todo.text("STATUS");
         if (status != null && (status.equalsIgnoreCase("COMPLETED") || status.equalsIgnoreCase("CANCELLED"))) return;
-        if (todo.prop("COMPLETED") != null) return;
+        if (todo.prop("COMPLETED") != null || todo.prop("RECURRENCE-ID") != null) return;
         IcsMini.Time due = IcsMini.parseTime(todo.prop("DUE"));
         IcsMini.Time start = IcsMini.parseTime(todo.prop("DTSTART"));
-        if (due == null && start == null) return;
-        long dueMs = due != null ? due.millis : start.millis;
-        // The notification names the due time, or the start of a task without one.
-        boolean dueAllDay = (due != null ? due : start).allDay;
+        // Daybook: as the app (src/lib/reminders.ts): only a task with a due date reminds.
+        if (due == null) return;
+        long dueMs = due.millis;
+        boolean dueAllDay = due.allDay;
         long startMs = start != null ? start.millis : dueMs;
         boolean floating = (start != null ? start : due).floating;
         String title = todo.text("SUMMARY");
@@ -340,6 +360,8 @@ public class ReminderSyncWorker extends Worker {
         for (int i = 0; i < alarms.size() && i < MAX_ALARMS_PER_ITEM; i++) {
             if (out.size() >= MAX_REMINDERS) return;
             IcsMini.Component alarm = alarms.get(i);
+            // Offsets only, as the app.
+            if (absoluteTrigger(alarm)) continue;
             Long at = triggerTime(alarm, startMs, dueMs);
             if (at == null || !kept.remove(at - dueMs) || at < from || at >= to) continue;
             String key = calendarKey + "|" + uid + "|" + dueMs + "|" + (at - dueMs);
@@ -375,6 +397,11 @@ public class ReminderSyncWorker extends Worker {
      * server expanded the series (else there are no reminders either).
      */
     static void collectAgendaEvents(String calendarKey, String color, String ics, long from, long to, String untitled, String hiddenTitle, List<AgendaStore.Item> out) {
+        collectAgendaEvents(calendarKey, color, ics, from, to, untitled, hiddenTitle, null, out);
+    }
+
+    /** As above, without the invitations the user declined. */
+    static void collectAgendaEvents(String calendarKey, String color, String ics, long from, long to, String untitled, String hiddenTitle, Set<String> self, List<AgendaStore.Item> out) {
         List<IcsMini.Component> calendars = IcsMini.parse(ics);
         Set<String> hidden = new HashSet<>();
         for (IcsMini.Component cal : calendars) {
@@ -387,7 +414,7 @@ public class ReminderSyncWorker extends Worker {
             for (IcsMini.Component ev : cal.all("VEVENT")) {
                 if (out.size() >= AgendaStore.MAX_ITEMS) return;
                 try {
-                    if ("CANCELLED".equalsIgnoreCase(ev.text("STATUS")) || ev.prop("RRULE") != null) continue;
+                    if ("CANCELLED".equalsIgnoreCase(ev.text("STATUS")) || ev.prop("RRULE") != null || declinedBy(ev, self)) continue;
                     IcsMini.Time start = IcsMini.parseTime(ev.prop("DTSTART"));
                     if (start == null) continue;
                     IcsMini.Time endT = IcsMini.parseTime(ev.prop("DTEND"));
@@ -420,8 +447,8 @@ public class ReminderSyncWorker extends Worker {
                     String status = todo.text("STATUS");
                     if (status != null && (status.equalsIgnoreCase("COMPLETED") || status.equalsIgnoreCase("CANCELLED"))) continue;
                     if (todo.prop("COMPLETED") != null || todo.prop("RECURRENCE-ID") != null) continue;
+                    // As the app (src/daybook/agenda.ts): tasks with a due date.
                     IcsMini.Time due = IcsMini.parseTime(todo.prop("DUE"));
-                    if (due == null) due = IcsMini.parseTime(todo.prop("DTSTART"));
                     if (due == null || due.millis >= to) continue;
                     String title = todo.text("SUMMARY");
                     if (title == null || title.isEmpty() || title.length() > MAX_REMINDER_TEXT) title = untitled;
@@ -453,6 +480,38 @@ public class ReminderSyncWorker extends Worker {
             return byDistance != 0 ? byDistance : Long.compare(a, b);
         });
         return new LinkedHashSet<>(sorted.subList(0, Math.min(MAX_NOTIFICATIONS_PER_ITEM, sorted.size())));
+    }
+
+    /** The addresses in a JSON array, lower case. */
+    static Set<String> emailsOf(JSONArray list) {
+        Set<String> out = new HashSet<>();
+        for (int i = 0; list != null && i < list.length(); i++) {
+            String e = list.optString(i, "").trim().toLowerCase(java.util.Locale.ROOT);
+            if (!e.isEmpty()) out.add(e);
+        }
+        return out;
+    }
+
+    /** The address in an ORGANIZER or ATTENDEE value ("mailto:a@b"), lower case. */
+    static String emailOf(String value) {
+        String v = value == null ? "" : value.trim();
+        if (v.regionMatches(true, 0, "mailto:", 0, 7)) v = v.substring(7);
+        return v.toLowerCase(java.util.Locale.ROOT);
+    }
+
+    /**
+     * Whether the user declined this invitation: the PARTSTAT of the attendee
+     * with one of their addresses, unless they organise it (as the app's
+     * selfStatusOf in src/lib/ical/events.ts).
+     */
+    static boolean declinedBy(IcsMini.Component ev, Set<String> self) {
+        if (self == null || self.isEmpty()) return false;
+        IcsMini.Prop organizer = ev.prop("ORGANIZER");
+        if (organizer != null && self.contains(emailOf(organizer.value))) return false;
+        for (IcsMini.Prop p : ev.props) {
+            if (p.name.equals("ATTENDEE") && self.contains(emailOf(p.value))) return "DECLINED".equalsIgnoreCase(p.param("PARTSTAT"));
+        }
+        return false;
     }
 
     /** True when the alarm names a point in time instead of an offset from the event. */
