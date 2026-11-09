@@ -16,6 +16,7 @@ import { DateField, TimeField } from '@/components/ui/DateTimeFields';
 import { RecurrenceFields } from '@/components/events/RecurrenceFields';
 import { AlarmFields } from '@/components/events/AlarmFields';
 import { TaskItem } from './TaskItem';
+import { useDiscardGuard } from '@/components/ui/discardGuard';
 
 export function TaskEditor() {
   const state = useUi((s) => s.taskEditor);
@@ -49,6 +50,9 @@ function TaskForm({ state }: { state: TaskEditorState }) {
   const [subtaskInput, setSubtaskInput] = useState('');
   const set = (patch: Partial<TaskData>) => setData((d) => ({ ...d, ...patch }));
   const list = calendars.find((c) => c.id === calendarId);
+  // Daybook: closing with changes asks first.
+  const dirty = JSON.stringify(data) !== JSON.stringify(state.data) || calendarId !== state.calendarId || subtaskInput.trim() !== '';
+  const requestClose = useDiscardGuard(dirty, close);
 
   const subtasks = allTasks.filter((x) => x.calendarId === calendarId && x.parentUid === data.uid);
   const parentCandidates = allTasks.filter((x) => x.calendarId === calendarId && x.uid !== data.uid && x.parentUid !== data.uid && !x.completed);
@@ -88,7 +92,7 @@ function TaskForm({ state }: { state: TaskEditorState }) {
   return (
     <Modal
       open
-      onClose={close}
+      onClose={() => void requestClose()}
       size="md"
       fullscreenOnMobile
       initialFocus="input[name=title]"
@@ -107,7 +111,7 @@ function TaskForm({ state }: { state: TaskEditorState }) {
               {t('editor.delete')}
             </Button>
           )}
-          <Button onClick={close}>{t('editor.cancel')}</Button>
+          <Button onClick={() => void requestClose()}>{t('editor.cancel')}</Button>
           <Button variant="primary" onClick={() => void submit()} loading={saving} disabled={!data.title.trim() || list?.readOnly}>
             {t('editor.save')}
           </Button>

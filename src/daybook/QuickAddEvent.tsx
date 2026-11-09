@@ -8,6 +8,7 @@ import { Modal } from '@/components/ui/Modal';
 import { newEventDraft, saveEvent } from '@/lib/actions';
 import { useSettings } from '@/store/settings';
 import { useUi } from '@/store/ui';
+import { useFormat, type Formatter } from '@/hooks/useFormat';
 import { parseQuickEvent } from './quickEvent';
 
 export const QUICK_ADD_EVENT = 'daybook:quick-add-event';
@@ -16,9 +17,10 @@ export function openQuickAddEvent(): void {
   window.dispatchEvent(new Event(QUICK_ADD_EVENT));
 }
 
-function describeWhen(start: Date, end: Date, allDay: boolean): string {
-  const day = (d: Date) => d.toLocaleDateString(undefined, { weekday: 'short', month: 'short', day: 'numeric' });
-  const time = (d: Date) => d.toLocaleTimeString(undefined, { hour: 'numeric', minute: '2-digit' });
+/** In the app's language and 12/24-hour setting, as everywhere else. */
+function describeWhen(fmt: Formatter, start: Date, end: Date, allDay: boolean): string {
+  const day = (d: Date) => fmt.date(d, { weekday: 'short', month: 'short', day: 'numeric' });
+  const time = (d: Date) => fmt.time(d);
   if (allDay) {
     const last = new Date(end.getFullYear(), end.getMonth(), end.getDate() - 1);
     return last.getTime() > start.getTime() ? `${day(start)} – ${day(last)} · all day` : `${day(start)} · all day`;
@@ -41,6 +43,7 @@ function QuickAddEventDialog({ onClose }: { onClose: () => void }) {
   const [text, setText] = useState('');
   const [busy, setBusy] = useState(false);
   const minutes = useSettings((s) => s.defaultEventDuration);
+  const fmt = useFormat();
   const parsed = useMemo(() => (text.trim() ? parseQuickEvent(text, new Date(), minutes) : null), [text, minutes]);
 
   const draftFor = () => {
@@ -110,7 +113,7 @@ function QuickAddEventDialog({ onClose }: { onClose: () => void }) {
             <span className="font-semibold">{parsed.title || text.trim()}</span>
             <span className="text-text-weak flex items-center gap-1.5">
               <CalendarClock size={14} aria-hidden />
-              {describeWhen(parsed.start, parsed.end, parsed.allDay)}
+              {describeWhen(fmt, parsed.start, parsed.end, parsed.allDay)}
               {!parsed.understood && <span className="text-text-hint">(no date or time found: the next hour)</span>}
             </span>
             {parsed.location && (

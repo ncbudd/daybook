@@ -15,6 +15,7 @@ import { IconRow as Row } from '@/components/ui/Controls';
 import { CalendarRow, DateTimeRow, DescriptionRow, LocationRow, MilestoneRow, ParticipantsRow, TitleRow } from './EventFields';
 import { RecurrenceFields } from './RecurrenceFields';
 import { AlarmFields } from './AlarmFields';
+import { useDiscardGuard } from '@/components/ui/discardGuard';
 
 export function EventEditor() {
   const state = useUi((s) => s.eventEditor);
@@ -63,6 +64,9 @@ function EditorForm({ state }: { state: EventEditorState }) {
     if (!alarmsTouched) setData((d) => ({ ...d, alarms: defaultAlarmsFor(id, d.allDay) }));
   };
   const invalid = isRangeInvalid(data);
+  // Daybook: closing with changes asks first.
+  const dirty = JSON.stringify(data) !== JSON.stringify(state.data) || calendarId !== state.calendarId || categories !== state.data.categories.join(', ');
+  const requestClose = useDiscardGuard(dirty, close);
 
   const submit = async () => {
     // Enter and Ctrl+Enter bypass the disabled button; a prompt may be open.
@@ -87,7 +91,7 @@ function EditorForm({ state }: { state: EventEditorState }) {
   return (
     <Modal
       open
-      onClose={close}
+      onClose={() => void requestClose()}
       size="lg"
       fullscreenOnMobile
       initialFocus="input[name=title]"
@@ -105,7 +109,7 @@ function EditorForm({ state }: { state: EventEditorState }) {
               {t('editor.delete')}
             </Button>
           )}
-          <Button onClick={close}>{t('editor.cancel')}</Button>
+          <Button onClick={() => void requestClose()}>{t('editor.cancel')}</Button>
           <Button variant="primary" onClick={() => void submit()} loading={saving} disabled={invalid || calendar?.readOnly}>
             {t('editor.save')}
           </Button>

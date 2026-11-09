@@ -78,13 +78,49 @@ function useTabTitle() {
  */
 function useBackButton() {
   useEffect(() => {
-    if (!isNative) return;
+    if (!isNative) return webBackButton();
     const handle = CapApp.addListener('backButton', () => {
       if (closeTopFloating() || closeTopModal() || isModalOpen()) return;
       if (!handleBackButton()) void CapApp.minimizeApp();
     });
     return () => void handle.then((h) => h.remove());
   }, []);
+}
+
+/**
+ * Daybook: the browser's Back (a phone's back gesture on the web version)
+ * walks the same layers as Android's back button instead of leaving the app:
+ * a history entry of our own sits on top, and Back taking it away is caught.
+ * Browsers skip entries added without a tap or key press, so it is put back
+ * at the next one. With nothing left to close, Back leaves as usual.
+ */
+function webBackButton(): () => void {
+  const isOurs = () => (history.state as { daybookBack?: boolean } | null)?.daybookBack === true;
+  let leaving = false;
+  const arm = () => {
+    if (!leaving && !isOurs()) history.pushState({ daybookBack: true }, '', location.href);
+  };
+  const onPop = () => {
+    if (leaving || isOurs()) return;
+    const handled = closeTopFloating() || closeTopModal() || isModalOpen() || handleBackButton();
+    if (!handled) {
+      leaving = true;
+      history.back();
+    }
+  };
+  const onShow = () => {
+    leaving = false;
+  };
+  window.addEventListener('pointerdown', arm, true);
+  window.addEventListener('keydown', arm, true);
+  window.addEventListener('popstate', onPop);
+  window.addEventListener('pageshow', onShow);
+  return () => {
+    window.removeEventListener('pointerdown', arm, true);
+    window.removeEventListener('keydown', arm, true);
+    window.removeEventListener('popstate', onPop);
+    window.removeEventListener('pageshow', onShow);
+  };
 }
 
 /** The calendar's own layers for the back button, under any dialog. */

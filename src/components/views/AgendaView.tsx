@@ -19,6 +19,11 @@ import { shownTitle } from '@/lib/hidden';
 
 type Row = { kind: 'event'; occ: Occurrence } | { kind: 'task'; task: Task };
 
+/** Daybook: a narrow column breaks a range at its dash ("9:30 AM –" / "9:45 AM"), never inside a time ("9:45" / "AM"). */
+function keepTimesWhole(text: string): string {
+  return text.replace(/(\d) ([AaPp]\.?[Mm]\.?)/g, '$1\u00a0$2');
+}
+
 export function AgendaView() {
   const t = useT();
   const fmt = useFormat();
@@ -134,7 +139,7 @@ export function AgendaView() {
                         }}
                       >
                         <EventDot color={color} reply={occ.selfStatus} className="mt-1.5 h-2.5 w-2.5" />
-                        <span className="text-text-weak w-[5.5rem] shrink-0 pt-px text-[0.8125rem] tabular-nums sm:w-28">{time}</span>
+                        <span className="text-text-weak w-[5.5rem] shrink-0 pt-px text-[0.8125rem] tabular-nums sm:w-28">{keepTimesWhole(time)}</span>
                         <span className="min-w-0 flex-1">
                           <span className={`block truncate font-semibold ${past ? 'text-text-weak' : ''} ${occ.status === 'CANCELLED' || declined ? 'line-through' : ''}`}>
                             {shownTitle(occ, t)}

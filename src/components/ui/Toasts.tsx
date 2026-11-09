@@ -142,9 +142,11 @@ export function Toasts() {
   const phone = useMediaQuery(PHONE);
   const short = useMediaQuery(SHORT);
   const typing = useTyping();
-  // On a short screen: the newest only, and while a field is typed in only an
-  // error (others would sit on the field; screen readers still hear them).
-  const shown = short ? (typing ? toasts.filter((x) => x.kind === 'error') : toasts).slice(-1) : toasts;
+  // On a phone or a short screen, while a field is typed in only an error shows
+  // (others would sit on the field; screen readers still hear them), and on a
+  // short screen only the newest.
+  const quietWhileTyping = (phone || short) && typing ? toasts.filter((x) => x.kind === 'error') : toasts;
+  const shown = short ? quietWhileTyping.slice(-1) : quietWhileTyping;
   const offset = useHeaderClearance(box, phone && shown.length > 0);
   const polite = useRef<HTMLDivElement>(null);
   const assertive = useRef<HTMLDivElement>(null);
