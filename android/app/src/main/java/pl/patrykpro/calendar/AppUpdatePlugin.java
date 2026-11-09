@@ -23,7 +23,12 @@ import java.io.File;
 import java.io.FileOutputStream;
 import java.io.InputStream;
 import java.io.OutputStream;
+import java.security.KeyFactory;
 import java.security.MessageDigest;
+import java.security.PublicKey;
+import java.security.spec.X509EncodedKeySpec;
+import java.nio.charset.StandardCharsets;
+import android.util.Base64;
 import java.util.HashSet;
 import java.util.Set;
 import java.util.Locale;
@@ -49,6 +54,43 @@ public class AppUpdatePlugin extends Plugin {
     static final String BASE = "https://updates.ncbudd.org/daybook/";
     static final String MANIFEST = BASE + "latest.json";
     static final long MAX_MANIFEST = 64 * 1024;
+    /**
+     * Daybook: the public half of the key that signs latest.json (ECDSA P-256,
+     * X.509 SubjectPublicKeyInfo). The private half never leaves the publishing
+     * PC (daybook-keys/update-signing-key.pem, read by scripts/daybook-publish.mjs).
+     */
+    static final String MANIFEST_KEY = "MFkwEwYHKoZIzj0CAQYIKoZIzj0DAQcDQgAElzVjTuhXsdpDd4h5Q23K7X1ItRfRZrsPvpLt673B4+x2/7IRNicNPdFs/x9Rd/i2UMoc6hjTvmmyr6GC0e1tsA==";
+    /** The download (url and checksum) the last check found signed; install takes only that one. */
+    private volatile String verifiedUrl;
+    private volatile String verifiedSha;
+
+    /** What the signature covers: these fields, one per line, as scripts/daybook-publish.mjs writes them. */
+    static String signedText(long versionCode, String versionName, String url, String sha256, long size) {
+        return "daybook-update-v1\n" + versionCode + "\n" + versionName + "\n" + url + "\n" + sha256.toLowerCase(Locale.ROOT) + "\n" + size;
+    }
+
+    /** Base64 to bytes: java.util.Base64 (Android 8+, and unit tests), else Android's own. */
+    private static byte[] base64(String text) {
+        try {
+            return java.util.Base64.getMimeDecoder().decode(text);
+        } catch (NoClassDefFoundError e) {
+            return android.util.Base64.decode(text, android.util.Base64.DEFAULT);
+        }
+    }
+
+    /** Whether `signature` (base64 DER) is the update key's signature of `text`. */
+    static boolean signedByUs(String text, String signature) {
+        if (signature == null || signature.isEmpty()) return false;
+        try {
+            PublicKey key = KeyFactory.getInstance("EC").generatePublic(new X509EncodedKeySpec(base64(MANIFEST_KEY)));
+            java.security.Signature verifier = java.security.Signature.getInstance("SHA256withECDSA");
+            verifier.initVerify(key);
+            verifier.update(text.getBytes(StandardCharsets.UTF_8));
+            return verifier.verify(base64(signature));
+        } catch (Exception e) {
+            return false;
+        }
+    }
     static final long MAX_APK = 200L * 1024 * 1024;
 
     private static final OkHttpClient CLIENT = new OkHttpClient.Builder()
@@ -107,7 +149,16 @@ public class AppUpdatePlugin extends Plugin {
                     out.put("url", json.optString("url"));
                     out.put("sha256", json.optString("sha256"));
                     out.put("size", json.optLong("size"));
-                    out.put("available", latest > installed && allowed(json.optString("url")));
+                    // Daybook: only an update whose details carry our signature is offered.
+                    String url = json.optString("url");
+                    String sha = json.optString("sha256");
+                    boolean signed = signedByUs(signedText(latest, json.optString("versionName"), url, sha, json.optLong("size")), json.optString("signature"));
+                    out.put("signed", signed);
+                    out.put("available", latest > installed && allowed(url) && signed);
+                    if (signed) {
+                        verifiedUrl = url;
+                        verifiedSha = sha.toLowerCase(Locale.ROOT);
+                    }
                     call.resolve(out);
                 }
             } catch (Exception e) {
@@ -172,6 +223,11 @@ public class AppUpdatePlugin extends Plugin {
         String sha256 = call.getString("sha256", "");
         if (!allowed(url) || sha256 == null || !sha256.matches("[0-9a-fA-F]{64}")) {
             call.reject("Not an update of Daybook");
+            return;
+        }
+        // Daybook: the very download the last check found signed, nothing else.
+        if (!url.equals(verifiedUrl) || !sha256.toLowerCase(Locale.ROOT).equals(verifiedSha)) {
+            call.reject("This update was not signed by Daybook; check for updates again");
             return;
         }
         Context context = getContext();

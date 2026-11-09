@@ -8,7 +8,7 @@
 // the Android SDK, and wrangler logged in (`npx wrangler@4 whoami`).
 // The version is package.json's; bump it first (the versionCode follows from it).
 import { spawnSync } from 'node:child_process';
-import { createHash } from 'node:crypto';
+import { createHash, createPrivateKey, sign } from 'node:crypto';
 import { copyFileSync, existsSync, mkdirSync, readFileSync, statSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
 
@@ -61,6 +61,15 @@ const manifest = {
   published: new Date().toISOString(),
   notes,
 };
+// The app installs only what this key signed (AppUpdatePlugin.signedText / MANIFEST_KEY).
+// The key stays on this PC: ../daybook-keys/update-signing-key.pem, or DAYBOOK_UPDATE_KEY.
+const keyPath = process.env.DAYBOOK_UPDATE_KEY || join('..', 'daybook-keys', 'update-signing-key.pem');
+if (existsSync(keyPath)) {
+  const text = ['daybook-update-v1', manifest.versionCode, manifest.versionName, manifest.url, manifest.sha256.toLowerCase(), manifest.size].join('\n');
+  manifest.signature = sign('sha256', Buffer.from(text, 'utf8'), createPrivateKey(readFileSync(keyPath))).toString('base64');
+} else if (!dry) {
+  throw new Error(`No update signing key at ${keyPath}: phones would refuse this update`);
+}
 writeFileSync(join('out', 'latest.json'), `${JSON.stringify(manifest, null, 2)}\n`);
 console.log(manifest);
 
