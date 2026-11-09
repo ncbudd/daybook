@@ -104,7 +104,7 @@ export function LoginScreen({ onSignedIn, notice }: { onSignedIn: (marker: Sessi
           <label htmlFor={ids.user} className="mb-1.5 block text-[0.8125rem] font-semibold">
             User name
           </label>
-          <input id={ids.user} className="field w-full" autoComplete="username" autoCapitalize="none" spellCheck={false} value={username} onChange={(e) => setUsername(e.target.value)} required />
+          <input id={ids.user} className="field w-full" autoFocus autoComplete="username" autoCapitalize="none" spellCheck={false} value={username} onChange={(e) => setUsername(e.target.value)} required />
         </div>
         <div className="mb-4">
           <label htmlFor={ids.password} className="mb-1.5 block text-[0.8125rem] font-semibold">

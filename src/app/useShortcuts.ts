@@ -6,6 +6,7 @@ import { deleteOccurrence, openEditEvent, openNewTask, startNewEvent } from '@/l
 import { refreshNow } from '@/lib/autoSync';
 import { t } from '@/i18n';
 import { isModalOpen } from '@/components/ui/Modal';
+import { isPanelOpen } from '@/components/ui/panelFocus';
 import { openQuickAddEvent } from '@/daybook/QuickAddEvent';
 
 /**
@@ -37,7 +38,9 @@ function anyOverlayOpen() {
     ui.subscriptionDialog ||
     ui.holidaysDialog ||
     // Dialogs without a slice in the ui store.
-    isModalOpen()
+    isModalOpen() ||
+    // Daybook: the drawer or tasks panel over the page on a phone.
+    isPanelOpen()
   );
 }
 

@@ -549,6 +549,7 @@ const messages: Record<MessageKey, string> = {
   'shortcuts.viewNumbers': 'Den / týden / měsíc / vlastní / přehled / rok',
   'shortcuts.newEvent': 'Nová událost',
   'shortcuts.newTask': 'Nový úkol',
+  'shortcuts.quickAdd': 'Rychle přidat událost jednou větou',
   'shortcuts.editEvent': 'Upravit otevřenou událost',
   'shortcuts.deleteEvent': 'Smazat otevřenou událost',
   'shortcuts.search': 'Hledat',

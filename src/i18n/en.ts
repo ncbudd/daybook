@@ -595,6 +595,7 @@ export const en = {
   'shortcuts.viewNumbers': 'Day / week / month / custom / agenda / year',
   'shortcuts.newEvent': 'New event',
   'shortcuts.newTask': 'New task',
+  'shortcuts.quickAdd': 'Quick add an event from one line',
   'shortcuts.editEvent': 'Edit the open event',
   'shortcuts.deleteEvent': 'Delete the open event',
   'shortcuts.search': 'Search',

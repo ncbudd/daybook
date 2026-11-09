@@ -1,3 +1,4 @@
+import type React from 'react';
 import { useUi } from '@/store/ui';
 import { useT, type MessageKey } from '@/i18n';
 import { Modal } from '@/components/ui/Modal';
@@ -7,8 +8,7 @@ const GROUPS: { title: MessageKey; items: { keys: string[]; label: MessageKey }[
     title: 'shortcuts.navigation',
     items: [
       { keys: ['T'], label: 'shortcuts.today' },
-      { keys: ['←', '→'], label: 'shortcuts.prevNext' },
-      { keys: ['J', 'K'], label: 'shortcuts.prevNext' },
+      { keys: ['←', '→', 'J', 'K'], label: 'shortcuts.prevNext' },
       { keys: ['D', 'W', 'M', 'Y', 'A'], label: 'shortcuts.views' },
       { keys: ['X'], label: 'shortcuts.customView' },
       { keys: ['1', '–', '6'], label: 'shortcuts.viewNumbers' },
@@ -18,6 +18,7 @@ const GROUPS: { title: MessageKey; items: { keys: string[]; label: MessageKey }[
     title: 'shortcuts.actions',
     items: [
       { keys: ['N'], label: 'shortcuts.newEvent' },
+      { keys: ['Q'], label: 'shortcuts.quickAdd' },
       { keys: ['Shift', 'N'], label: 'shortcuts.newTask' },
       { keys: ['E'], label: 'shortcuts.editEvent' },
       { keys: ['Del'], label: 'shortcuts.deleteEvent' },
@@ -60,13 +61,33 @@ export function ShortcutList() {
   );
 }
 
+/** Scrolls the dialog's body (the nearest scrolling parent) with the arrow and page keys. */
+function scrollByKey(e: React.KeyboardEvent<HTMLElement>) {
+  let box: HTMLElement | null = e.currentTarget.parentElement;
+  while (box && !(box.scrollHeight > box.clientHeight && /auto|scroll/.test(getComputedStyle(box).overflowY))) box = box.parentElement;
+  if (!box) return;
+  const page = box.clientHeight * 0.9;
+  const by: Record<string, number> = { ArrowDown: 40, ArrowUp: -40, PageDown: page, PageUp: -page, ' ': e.shiftKey ? -page : page };
+  if (e.key === 'Home' || e.key === 'End') {
+    e.preventDefault();
+    box.scrollTop = e.key === 'Home' ? 0 : box.scrollHeight;
+    return;
+  }
+  if (by[e.key] === undefined) return;
+  e.preventDefault();
+  box.scrollBy({ top: by[e.key] });
+}
+
 export function ShortcutsDialog() {
   const open = useUi((s) => s.shortcutsOpen);
   const setOpen = useUi((s) => s.setShortcutsOpen);
   const t = useT();
   return (
     <Modal open={open} onClose={() => setOpen(false)} title={t('shortcuts.title')} size="lg">
-      <ShortcutList />
+      {/* Daybook: focusable, so the arrow keys and Page Down scroll the list on a small screen with a keyboard. */}
+      <div tabIndex={0} onKeyDown={scrollByKey} className="focus-visible:outline-primary rounded-md focus-visible:outline-2">
+        <ShortcutList />
+      </div>
     </Modal>
   );
 }

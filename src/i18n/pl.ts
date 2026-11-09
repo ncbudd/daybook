@@ -573,6 +573,7 @@ export const pl: Record<MessageKey, string> = {
   'shortcuts.viewNumbers': 'Dzień / tydzień / miesiąc / kilka dni / agenda / rok',
   'shortcuts.newEvent': 'Nowe wydarzenie',
   'shortcuts.newTask': 'Nowe zadanie',
+  'shortcuts.quickAdd': 'Szybko dodaj wydarzenie jednym zdaniem',
   'shortcuts.editEvent': 'Edytuj otwarte wydarzenie',
   'shortcuts.deleteEvent': 'Usuń otwarte wydarzenie',
   'shortcuts.search': 'Szukaj',

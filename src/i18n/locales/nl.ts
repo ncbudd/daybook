@@ -549,6 +549,7 @@ const messages: Record<MessageKey, string> = {
   'shortcuts.viewNumbers': 'Dag / week / maand / aangepast / agenda / jaar',
   'shortcuts.newEvent': 'Nieuwe afspraak',
   'shortcuts.newTask': 'Nieuwe taak',
+  'shortcuts.quickAdd': 'Snel een afspraak toevoegen in één regel',
   'shortcuts.editEvent': 'Geopende afspraak bewerken',
   'shortcuts.deleteEvent': 'Geopende afspraak verwijderen',
   'shortcuts.search': 'Zoeken',

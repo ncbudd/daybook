@@ -549,6 +549,7 @@ const messages: Record<MessageKey, string> = {
   'shortcuts.viewNumbers': 'Tag / Woche / Monat / benutzerdefiniert / Terminliste / Jahr',
   'shortcuts.newEvent': 'Neuer Termin',
   'shortcuts.newTask': 'Neue Aufgabe',
+  'shortcuts.quickAdd': 'Termin in einer Zeile schnell hinzufügen',
   'shortcuts.editEvent': 'Geöffneten Termin bearbeiten',
   'shortcuts.deleteEvent': 'Geöffneten Termin löschen',
   'shortcuts.search': 'Suche',

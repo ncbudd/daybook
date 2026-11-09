@@ -7,7 +7,9 @@ import {
   useDismiss,
   useFloating,
   useInteractions,
+  useListNavigation,
   useRole,
+  FloatingFocusManager,
   FloatingPortal,
   type Placement,
 } from '@floating-ui/react';
@@ -79,7 +81,12 @@ export function Menu({ trigger, items, placement = 'bottom-end', minWidth = 200 
     // Placed by left/top: the pop-in animation owns `transform` (see floating.ts).
     transform: false,
   });
-  const { getReferenceProps, getFloatingProps } = useInteractions([useClick(context), useDismiss(context), useRole(context, { role: 'menu' })]);
+  // Daybook: arrow keys (and Home/End) move through the items, as in any menu; the focus goes in when it opens.
+  const [active, setActive] = useState<number | null>(null);
+  const itemRefs = useRef<(HTMLElement | null)[]>([]);
+  const disabledIndices = items.flatMap((item, i) => (item === 'separator' || item.disabled ? [i] : []));
+  const listNav = useListNavigation(context, { listRef: itemRefs, activeIndex: active, onNavigate: setActive, loop: true, disabledIndices });
+  const { getReferenceProps, getFloatingProps, getItemProps } = useInteractions([useClick(context), useDismiss(context), useRole(context, { role: 'menu' }), listNav]);
 
   const ref = refs.setReference;
   const triggerEl = isValidElement(trigger) ? cloneElement(trigger, { ref, ...getReferenceProps() }) : trigger;
@@ -89,6 +96,7 @@ export function Menu({ trigger, items, placement = 'bottom-end', minWidth = 200 
       {triggerEl}
       {open && (
         <FloatingPortal>
+          <FloatingFocusManager context={context} modal={false}>
           <div
             ref={refs.setFloating}
             style={{ ...placedStyle(floatingStyles, isPositioned), minWidth }}
@@ -105,10 +113,16 @@ export function Menu({ trigger, items, placement = 'bottom-end', minWidth = 200 
                   type="button"
                   role="menuitem"
                   disabled={item.disabled}
-                  onClick={() => {
-                    setOpen(false);
-                    item.onSelect();
-                  }}
+                  tabIndex={active === i ? 0 : -1}
+                  {...getItemProps({
+                    ref: (el: HTMLElement | null) => {
+                      itemRefs.current[i] = el;
+                    },
+                    onClick: () => {
+                      setOpen(false);
+                      item.onSelect();
+                    },
+                  })}
                   className={`flex w-full items-center gap-3 px-4 py-2 text-left transition-colors disabled:opacity-50 pointer-coarse:min-h-11 ${
                     item.danger ? 'text-danger hover:bg-bg-weak' : 'hover:bg-bg-weak'
                   }`}
@@ -127,6 +141,7 @@ export function Menu({ trigger, items, placement = 'bottom-end', minWidth = 200 
               ),
             )}
           </div>
+          </FloatingFocusManager>
         </FloatingPortal>
       )}
     </>
@@ -161,6 +176,7 @@ export function Popover({
       {triggerEl}
       {open && (
         <FloatingPortal>
+          <FloatingFocusManager context={context} modal={false}>
           <div
             ref={refs.setFloating}
             style={placedStyle(floatingStyles, isPositioned)}
@@ -170,6 +186,7 @@ export function Popover({
           >
             {typeof children === 'function' ? children(() => setOpen(false)) : children}
           </div>
+          </FloatingFocusManager>
         </FloatingPortal>
       )}
     </>

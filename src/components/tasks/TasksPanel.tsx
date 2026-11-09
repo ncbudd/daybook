@@ -1,4 +1,4 @@
-import { useMemo, useState } from 'react';
+import { useMemo, useRef, useState } from 'react';
 import { X, Plus, Eye, EyeOff, ChevronDown, ListTodo, CheckCircle2 } from 'lucide-react';
 import { useTasks, useCalendarMap } from '@/hooks/useCalendarData';
 import { useIsNarrow } from '@/hooks/useMediaQuery';
@@ -13,6 +13,7 @@ import type { Task } from '@/lib/ical/types';
 import { IconButton } from '@/components/ui/Button';
 import { Menu } from '@/components/ui/Menu';
 import { useBackdropDismiss } from '@/components/ui/backdrop';
+import { usePanelFocus } from '@/components/ui/panelFocus';
 import { TaskItem } from './TaskItem';
 
 type GroupId = 'overdue' | 'today' | 'tomorrow' | 'upcoming' | 'noDate' | 'completed';
@@ -36,22 +37,29 @@ export function TasksPanel() {
   const surface = useSettings((s) => s.surface);
   const backdrop = useBackdropDismiss(() => update({ tasksPanelOpen: false }));
   if (!open) return null;
-  if (narrow) {
-    return (
+  if (narrow) return <TasksSheet backdrop={backdrop} onClose={() => update({ tasksPanelOpen: false })} />;
+  return (
+    <aside className={`bg-bg text-text border-border-weak ml-2 flex w-[340px] shrink-0 flex-col overflow-hidden border xl:w-[360px] ${surface === 'card' ? 'mb-2 rounded-xl' : 'rounded-t-xl border-b-0'}`}>
+      <PanelContent />
+    </aside>
+  );
+}
+
+
+/** The panel over the page on a phone or a narrow window: keyboard focus stays in it while it is open. */
+function TasksSheet({ backdrop, onClose }: { backdrop: ReturnType<typeof useBackdropDismiss>; onClose: () => void }) {
+  const panel = useRef<HTMLElement>(null);
+  usePanelFocus(panel, onClose);
+  return (
       <div className="animate-fade fixed inset-0 z-40" style={{ background: 'var(--backdrop)' }} {...backdrop}>
         <aside
+          ref={panel}
           className="animate-slide-right bg-bg text-text pt-safe pb-safe absolute inset-y-0 right-0 flex w-[min(400px,100vw)] flex-col shadow-2xl"
           onClick={(e) => e.stopPropagation()}
         >
           <PanelContent />
         </aside>
       </div>
-    );
-  }
-  return (
-    <aside className={`bg-bg text-text border-border-weak ml-2 flex w-[340px] shrink-0 flex-col overflow-hidden border xl:w-[360px] ${surface === 'card' ? 'mb-2 rounded-xl' : 'rounded-t-xl border-b-0'}`}>
-      <PanelContent />
-    </aside>
   );
 }
 

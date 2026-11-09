@@ -549,6 +549,7 @@ const messages: Record<MessageKey, string> = {
   'shortcuts.viewNumbers': 'День / тиждень / місяць / кілька днів / розклад / рік',
   'shortcuts.newEvent': 'Нова подія',
   'shortcuts.newTask': 'Нове завдання',
+  'shortcuts.quickAdd': 'Швидко додати подію одним рядком',
   'shortcuts.editEvent': 'Редагувати відкриту подію',
   'shortcuts.deleteEvent': 'Видалити відкриту подію',
   'shortcuts.search': 'Пошук',

@@ -6,6 +6,29 @@ import { useMediaQuery } from '@/hooks/useMediaQuery';
 
 /** Below Tailwind's `sm`: where the toasts sit at the top of the screen. */
 const PHONE = '(width < 40rem)';
+/** Daybook: a screen this short (Minimal Phone 2, a landscape phone) has no room for a stack of toasts over a form. */
+const SHORT = '(height < 520px)';
+
+/** Whether a text field has the focus (someone is typing). */
+function useTyping(): boolean {
+  const [typing, setTyping] = useState(false);
+  useEffect(() => {
+    const check = () => {
+      const el = document.activeElement as HTMLElement | null;
+      setTyping(!!el && (el.isContentEditable || el.tagName === 'TEXTAREA' || (el.tagName === 'INPUT' && !['checkbox', 'radio', 'button', 'submit', 'range', 'color'].includes((el as HTMLInputElement).type))));
+    };
+    // After a focusout the focus has not landed anywhere yet.
+    const later = () => setTimeout(check, 0);
+    document.addEventListener('focusin', check);
+    document.addEventListener('focusout', later);
+    check();
+    return () => {
+      document.removeEventListener('focusin', check);
+      document.removeEventListener('focusout', later);
+    };
+  }, []);
+  return typing;
+}
 /** Space between a dialog's header and the first toast. */
 const GAP = 8;
 
@@ -117,7 +140,12 @@ export function Toasts() {
   const t = useT();
   const box = useRef<HTMLDivElement>(null);
   const phone = useMediaQuery(PHONE);
-  const offset = useHeaderClearance(box, phone && toasts.length > 0);
+  const short = useMediaQuery(SHORT);
+  const typing = useTyping();
+  // On a short screen: the newest only, and none over a field being typed in
+  // (they would sit on it; screen readers still hear them).
+  const shown = short ? (typing ? [] : toasts.slice(-1)) : toasts;
+  const offset = useHeaderClearance(box, phone && shown.length > 0);
   const polite = useRef<HTMLDivElement>(null);
   const assertive = useRef<HTMLDivElement>(null);
   useAnnouncements(toasts, polite, assertive);
@@ -133,7 +161,7 @@ export function Toasts() {
       {/* Inside the box, which stays usable over Settings (Settings marks what is under it inert). Their text is written by useAnnouncements. */}
       <div ref={polite} className="sr-only" aria-live="polite" aria-atomic="true" data-live="polite" />
       <div ref={assertive} className="sr-only" role="alert" aria-atomic="true" data-live="assertive" />
-      {toasts.map((toast) => (
+      {shown.map((toast) => (
         <div
           key={toast.id}
           data-toast={toast.kind}

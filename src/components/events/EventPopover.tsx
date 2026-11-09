@@ -28,6 +28,7 @@ import { OutboxMark } from '@/daybook/OutboxUi';
 import { mapLink } from '@/daybook/maps';
 import { isNative } from '@/lib/platform';
 import { useSettings } from '@/store/settings';
+import { usePanelFocus } from '@/components/ui/panelFocus';
 
 export function EventPopover() {
   const popover = useUi((s) => s.popover);
@@ -36,6 +37,8 @@ export function EventPopover() {
   const backdrop = useBackdropDismiss(close);
   const sheet = useRef<HTMLDivElement>(null);
   const drag = useSheetDrag(sheet, close);
+  // Daybook: on a phone the sheet takes the keyboard focus (its buttons are then a Tab away), and gives it back.
+  usePanelFocus(sheet, close, { active: !!popover && mobile, blockShortcuts: false });
   // Keep popover in sync with store revisions (e.g. after an edit).
   const revision = useData((s) => s.revision);
 

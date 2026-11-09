@@ -1,4 +1,4 @@
-import { useMemo, useState } from 'react';
+import { useMemo, useRef, useState } from 'react';
 import { Sparkles, ChevronDown, Plus, MoreHorizontal, Eye, EyeOff, Pencil, Trash2, Focus, RefreshCw, ListTodo, CalendarPlus, Lock, Rss, PartyPopper, PanelLeftClose } from 'lucide-react';
 import { useData, calendarsFor, isGeneratedCalendar, type Calendar } from '@/store/data';
 import { useUi, errorMessage } from '@/store/ui';
@@ -14,6 +14,7 @@ import { SidebarAccount } from '@/components/account/AccountChip';
 import { UpdateCard } from '@/daybook/UpdateUi';
 import { accountTitle } from '@/components/account/shared';
 import { useBackdropDismiss } from '@/components/ui/backdrop';
+import { usePanelFocus } from '@/components/ui/panelFocus';
 import { SOURCE_URL } from '@/lib/links';
 import { Logo } from './Logo';
 import { MiniCalendar } from './MiniCalendar';
@@ -28,9 +29,25 @@ export function Sidebar() {
 
   if (narrow) {
     if (!open) return null;
-    return (
+    return <SidebarDrawer backdrop={backdrop} onClose={() => setOpen(false)} />;
+  }
+  if (collapsed) return null;
+  return (
+    <aside className="bg-frame text-frame-text flex h-full w-[var(--sidebar-width)] shrink-0 flex-col">
+      <SidebarContent collapsible />
+    </aside>
+  );
+}
+
+
+/** The drawer on a phone or a narrow window: keyboard focus stays in it while it is open. */
+function SidebarDrawer({ backdrop, onClose }: { backdrop: ReturnType<typeof useBackdropDismiss>; onClose: () => void }) {
+  const panel = useRef<HTMLElement>(null);
+  usePanelFocus(panel, onClose);
+  return (
       <div className="animate-fade fixed inset-0 z-40" style={{ background: 'var(--backdrop)' }} {...backdrop}>
         <aside
+          ref={panel}
           // Wider on a touch screen, so that the days of the mini calendar are 44 px targets on most phones.
           className="animate-slide-left bg-frame text-frame-text pt-safe pb-safe flex h-full w-[min(var(--sidebar-width),86vw)] flex-col shadow-2xl pointer-coarse:w-[min(21rem,86vw)]"
           onClick={(e) => e.stopPropagation()}
@@ -38,13 +55,6 @@ export function Sidebar() {
           <SidebarContent />
         </aside>
       </div>
-    );
-  }
-  if (collapsed) return null;
-  return (
-    <aside className="bg-frame text-frame-text flex h-full w-[var(--sidebar-width)] shrink-0 flex-col">
-      <SidebarContent collapsible />
-    </aside>
   );
 }
 
