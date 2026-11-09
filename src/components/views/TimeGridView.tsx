@@ -110,7 +110,7 @@ function timedBox(box: { top: number; bottom: number; col: number; cols: number;
   if (box.cols > 1 && columnPx > 0 && columnPx / box.cols < MIN_SIDE_BY_SIDE) {
     const step = Math.min(CASCADE_STEP, Math.floor((columnPx - MIN_SIDE_BY_SIDE) / Math.max(1, box.cols - 1)));
     const offset = Math.max(2, step) * box.col;
-    return { top: box.top * pxPerMin + 1, height, left: `${offset + 1}px`, width: `calc(100% - ${offset + 4}px)`, zIndex: 1 + box.col, cascade: true };
+    return { top: box.top * pxPerMin + 1, height, left: `${offset + 1}px`, width: `calc(100% - ${offset + 4}px)`, zIndex: box.col === box.cols - 1 ? 5 : 1 + box.col, cascade: true };
   }
   const leftPct = (box.col / box.cols) * 100;
   const widthPct = (box.span / box.cols) * 100;
@@ -120,7 +120,7 @@ function timedBox(box: { top: number; bottom: number; col: number; cols: number;
 /** Daybook: how many more items a stack has behind the one in front. */
 function StackCount({ n }: { n: number }) {
   return (
-    <span aria-hidden className="bg-text text-bg pointer-events-none absolute -top-1.5 -right-1 z-[2] rounded-full px-1 text-[0.625rem] leading-[14px] font-bold">
+    <span aria-hidden className="bg-primary text-primary-contrast border-bg pointer-events-none absolute -right-0.5 -bottom-3 z-[2] rounded-full border px-1.5 text-[0.6875rem] leading-[14px] font-bold">
       +{n}
     </span>
   );
@@ -781,6 +781,7 @@ export function TimeGridView({ days, peers = null }: { days: Date[]; peers?: { b
                         const task = box.item.task;
                         return (
                           <div key={taskItemKey(task)} data-task className={`absolute z-[1] cursor-pointer ${cascade ? STACKED : ''}`} style={{ ...style, height: Math.min(height, 22) }} onClick={(e) => (cascade ? useUi.getState().goTo(task.due!, 'day') : openTaskCard(task, e.currentTarget))} {...taskDragProps(task)}>
+                            {cascade && box.col === box.cols - 1 && <StackCount n={box.cols - 1} />}
                             <TaskChip title={task.title || t('grid.noTitle')} color={calendars.get(task.calendarId)?.color ?? DEFAULT_TASK_COLOR} completed={task.completed} onToggle={() => void toggleTask(task)} dense={phone} />
                           </div>
                         );

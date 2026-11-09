@@ -151,7 +151,7 @@ export function TaskChip({
   if (dense) {
     return (
       <div
-        className={`bg-bg border-border-weak flex h-full items-center gap-1 overflow-hidden rounded-sm border pr-px pl-1 text-[0.6875rem] leading-tight font-medium tracking-[-0.01em] ${completed ? 'opacity-60' : ''}`}
+        className={`bg-bg border-border-weak flex h-full items-center gap-1 overflow-hidden rounded-sm border pr-px pl-1 text-[0.6875rem] leading-tight font-medium tracking-[-0.01em] ${completed ? 'opacity-75' : ''}`}
       >
         <span data-task-ring aria-hidden className="h-2 w-2 shrink-0 rounded-full" style={{ boxShadow: `inset 0 0 0 1.5px ${c}`, background: completed ? c : 'transparent' }} />
         <span className={`${CLIP_FADE} flex-1 ${completed ? 'line-through' : ''}`}>{title}</span>
@@ -160,7 +160,7 @@ export function TaskChip({
   }
   return (
     <div
-      className={`bg-bg border-border-weak flex h-full items-center gap-1.5 overflow-hidden rounded-md border px-1.5 text-[0.75rem] ${completed ? 'opacity-60' : ''}`}
+      className={`bg-bg border-border-weak flex h-full items-center gap-1.5 overflow-hidden rounded-md border px-1.5 text-[0.75rem] ${completed ? 'opacity-75' : ''}`}
     >
       <button
         type="button"
