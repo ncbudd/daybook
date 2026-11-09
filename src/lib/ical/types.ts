@@ -158,6 +158,8 @@ export interface Task extends TaskData {
   dueFloating?: boolean;
   /** The zone its start (or, without one, its due time) is written in: where its rule repeats. None for all-day tasks. */
   zone?: string;
+  /** EXDATE times (ms) of a repeating task: dates its rule gives that do not count. */
+  excluded?: number[];
   /**
    * Set on a later date of a repeating task as the calendar shows it (`due` is
    * that date): the task itself, which is due first.

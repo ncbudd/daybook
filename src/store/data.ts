@@ -444,6 +444,8 @@ const syncLocks = new Map<string, Promise<void>>();
 const epochs = new Map<string, number>();
 /** URLs with a write on its way to the backend; a sync leaves them alone. */
 const writing = new Map<string, number>();
+/** Daybook: ids of outbox entries being sent right now. */
+const sendingEntries = new Set<string>();
 /** Calendars with a visibility or order change on its way; what the backend lists meanwhile is older. */
 const patching = new Map<string, number>();
 /** Calendars being renamed, recoloured or deleted on the server: a listing from meanwhile may be older. */
@@ -945,7 +947,12 @@ export const useData = create<DataState>()(
         const waiting = entryForUrl(url);
         let entry: OutboxEntry | null;
         if (waiting) {
-          entry = fold(waiting, change, at);
+          // A create on its way to the server cannot be called back: deleting it
+          // again waits as a delete, sent once the create has arrived.
+          entry =
+            change.type === 'delete' && waiting.kind === 'create' && sendingEntries.has(waiting.id)
+              ? { ...waiting, kind: 'delete', data: undefined, etag: '', at }
+              : fold(waiting, change, at);
           void replaceEntry(waiting.id, entry);
         } else {
           entry = newEntry({ accountId: cal.accountId, calendarId: cal.id, url, change, baseEtag: previous?.etag, at });
@@ -966,18 +973,27 @@ export const useData = create<DataState>()(
        * the rest waits for the next sync.
        */
       const flushOutbox = async (accountId: string, backend: CalendarBackend, alive: () => boolean) => {
-        for (const sent of pendingFor(accountId)) {
+        const order = pendingFor(accountId).map((e) => e.id);
+        const deferred = new Set<string>();
+        for (let i = 0; i < order.length; i++) {
           if (!alive()) return;
+          // Read again for each: an entry may have been withdrawn, folded or discarded while earlier ones were sent.
+          const sent = outboxEntries().find((e) => e.id === order[i]);
+          if (!sent || sent.state !== 'pending' || sent.accountId !== accountId) continue;
           const cal = calendarById(sent.calendarId);
           if (!cal) {
             await replaceEntry(sent.id, null);
             continue;
           }
           hold(writing, sent.url);
+          sendingEntries.add(sent.id);
           try {
             if (sent.kind === 'delete') {
               await backend.deleteObject(sent.url, sent.etag || undefined);
-              if (entryForUrl(sent.url)?.id === sent.id && entryForUrl(sent.url)?.kind === 'delete') await replaceEntry(sent.id, null);
+              const now = outboxEntries().find((e) => e.id === sent.id);
+              if (now?.kind === 'delete') await replaceEntry(sent.id, null);
+              // Made again (an undo) while the delete was on its way: the server has nothing there now.
+              else if (now) await replaceEntry(sent.id, { ...now, kind: 'create', etag: '' });
               continue;
             }
             const saved = await backend.putObject(cal, sent.url, sent.data ?? '', sent.kind, sent.kind === 'update' ? sent.etag || undefined : undefined);
@@ -992,6 +1008,19 @@ export const useData = create<DataState>()(
             }
           } catch (err) {
             if (isBackendError(err, ...QUEUE_CODES)) throw err;
+            // A server with one UID per account (iCloud, SOGo, ...) refuses the
+            // copy of a move while the original is there: the delete that waits
+            // goes first, then the copy is tried once more. Never a conflict:
+            // nothing was deleted elsewhere.
+            if (sent.kind === 'create' && err instanceof BackendError && err.uidConflict) {
+              if (!deferred.has(sent.id) && pendingFor(accountId).some((e) => e.kind === 'delete' && e.id !== sent.id)) {
+                deferred.add(sent.id);
+                order.push(sent.id);
+                continue;
+              }
+              await replaceEntry(sent.id, { ...sent, ...(outboxEntries().find((e) => e.id === sent.id) ?? {}), state: 'failed', error: clip(errorText(err), MAX_ERROR) });
+              continue;
+            }
             const gone = isBackendError(err, 'not-found');
             if (isBackendError(err, 'conflict') || gone) {
               if (sent.kind === 'delete' && gone) {
@@ -1016,6 +1045,7 @@ export const useData = create<DataState>()(
               await replaceEntry(sent.id, { ...sent, ...(outboxEntries().find((e) => e.id === sent.id) ?? {}), state: 'failed', error: clip(errorText(err), MAX_ERROR) });
             }
           } finally {
+            sendingEntries.delete(sent.id);
             release(writing, sent.url);
           }
         }

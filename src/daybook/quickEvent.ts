@@ -27,6 +27,8 @@ const WEEKDAYS: Record<string, number> = {
 
 const day0 = (d: Date) => new Date(d.getFullYear(), d.getMonth(), d.getDate());
 const addDays = (d: Date, n: number) => new Date(d.getFullYear(), d.getMonth(), d.getDate() + n);
+/** Whether day d exists in that month ("feb 30" does not). */
+const realDay = (y: number, month: number, d: number) => d >= 1 && new Date(y, month, d).getMonth() === month;
 
 interface Clock {
   h: number;
@@ -92,6 +94,7 @@ export function parseQuickEvent(input: string, now = new Date(), defaultMinutes 
     const b = Number(m[3]);
     if (b < a || b > 31) return false;
     let year = today.getFullYear();
+    if (!realDay(2024, month, a) || !realDay(2024, month, b)) return false;
     if (new Date(year, month, b) < today) year += 1;
     date = new Date(year, month, a);
     endDate = new Date(year, month, b);
@@ -105,8 +108,11 @@ export function parseQuickEvent(input: string, now = new Date(), defaultMinutes 
     if (!a || !b) return false;
     // "3-4pm": the first takes the second's half of the day.
     if (!a.sure && b.sure && /[ap]m?$/i.test(m[2]) && !/[ap]m?$/i.test(m[1])) {
+      // ...unless that would put it after the end: "11-1pm" starts at 11 AM.
       const pm = b.h >= 12;
-      a = { h: pm && a.h < 12 ? a.h + 12 : a.h, m: a.m, sure: true };
+      const later = a.h + 12;
+      const fits = later * 60 + a.m < (b.h === 0 ? 24 : b.h) * 60 + b.m;
+      a = { h: pm && a.h < 12 && fits ? later : a.h, m: a.m, sure: true };
     }
     startClock = a;
     endClock = b;
@@ -125,6 +131,9 @@ export function parseQuickEvent(input: string, now = new Date(), defaultMinutes 
       const w = m[1].toLowerCase();
       date = w.startsWith('day after') ? addDays(today, 2) : w.startsWith('tom') || w.startsWith('tmr') ? addDays(today, 1) : today;
       if (w === 'tonight' && !startClock) startClock = { h: 19, m: 0, sure: true };
+      // "dinner tonight at 8" is 8 PM.
+      const sc = startClock as Clock | null;
+      if (w === 'tonight' && sc && !sc.sure && sc.h >= 1 && sc.h <= 11) startClock = { h: sc.h + 12, m: sc.m, sure: true };
       return true;
     });
   }
@@ -144,7 +153,9 @@ export function parseQuickEvent(input: string, now = new Date(), defaultMinutes 
       const d = Number(m[2]);
       if (month === undefined || d > 31) return false;
       let year = m[3] ? Number(m[3]) : today.getFullYear();
+      if (!realDay(m[3] ? year : 2024, month, d)) return false;
       if (!m[3] && new Date(year, month, d) < today) year += 1;
+      while (!m[3] && !realDay(year, month, d)) year += 1; // feb 29: the next leap year
       date = new Date(year, month, d);
       return true;
     });
@@ -153,10 +164,12 @@ export function parseQuickEvent(input: string, now = new Date(), defaultMinutes 
     take(/\s(?:on\s)?(\d{1,2})(?:st|nd|rd|th)?\s(jan|feb|mar|apr|may|jun|jul|aug|sep|sept|oct|nov|dec)[a-z]*(?=\s)/i, (m) => {
       const month = MONTHS[m[2].toLowerCase()];
       const d = Number(m[1]);
+      if (!realDay(2024, month, d)) return false;
       let year = today.getFullYear();
       if (new Date(year, month, d) < today) year += 1;
+      while (!realDay(year, month, d)) year += 1;
       date = new Date(year, month, d);
-      return d <= 31;
+      return true;
     });
   }
   if (!date) {
@@ -166,7 +179,9 @@ export function parseQuickEvent(input: string, now = new Date(), defaultMinutes 
       if (month > 11 || d > 31) return false;
       let year = m[3] ? Number(m[3]) : today.getFullYear();
       if (year < 100) year += 2000;
+      if (!realDay(m[3] ? year : 2024, month, d)) return false;
       if (!m[3] && new Date(year, month, d) < today) year += 1;
+      while (!m[3] && !realDay(year, month, d)) year += 1; // feb 29: the next leap year
       date = new Date(year, month, d);
       return true;
     });
@@ -210,7 +225,11 @@ export function parseQuickEvent(input: string, now = new Date(), defaultMinutes 
     let endHour = ec.sure ? ec.h : guessHour(ec);
     if (!ec.sure && endHour <= startHour && endHour + 12 <= 23) endHour += 12;
     end = new Date(start.getFullYear(), start.getMonth(), start.getDate(), endHour, ec.m);
-    if (end <= start) end = addDays(end, 1);
+    if (end <= start) {
+      // Overnight ("10pm-1am"): the next day, same time.
+      end = new Date(end.getTime());
+      end.setDate(end.getDate() + 1);
+    }
   } else {
     end = new Date(start.getTime() + (minutes ?? defaultMinutes) * 60000);
   }

@@ -12,7 +12,7 @@ import { isNative } from '@/lib/platform';
 import { Button } from '@/components/ui/Button';
 import { Modal } from '@/components/ui/Modal';
 import { splitIcsFile, type ImportItem } from '@/lib/importExport';
-import { useData } from '@/store/data';
+import { uidOf, useData } from '@/store/data';
 import { useUi, errorMessage } from '@/store/ui';
 import { describeItem } from './OutboxUi';
 import { closeIncomingFile, subscribeHere, useIncoming } from './incoming';
@@ -76,9 +76,10 @@ const FASTMAIL_CALENDAR_SETTINGS = 'https://app.fastmail.com/settings/calendars'
 function storedUids(): Set<string> {
   const out = new Set<string>();
   for (const map of Object.values(useData.getState().objects)) {
+    // uidOf unfolds the lines first: an Outlook UID is longer than one line.
     for (const raw of Object.values(map)) {
-      const m = /^UID:(.*)$/m.exec((raw as { data?: string }).data ?? '');
-      if (m) out.add(m[1].trim());
+      const uid = uidOf(raw);
+      if (uid) out.add(uid);
     }
   }
   return out;

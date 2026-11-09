@@ -1,4 +1,4 @@
-import { describe, expect, it } from 'vitest';
+import { describe, expect, it, vi } from 'vitest';
 import { parseObject } from './parse';
 import { createTaskIcs, emptyTask, MAX_TASK_DEPTH, readTask, setTaskCompleted, sortTasks, taskItemKey, tasksInRange, taskTree, updateTaskIcs } from './tasks';
 import type { Task } from './types';
@@ -59,6 +59,28 @@ END:VCALENDAR`),
     }
     const none = readTask(obj(updateTaskIcs(o, { ...readTask(o)!, percent: 0, status: 'NEEDS-ACTION' }), '"2"'));
     expect(none).toMatchObject({ percent: 0 });
+  });
+
+  it('passes over EXDATE dates when completing and showing a repeating task', () => {
+    const ics = `BEGIN:VCALENDAR
+BEGIN:VTODO
+UID:x1
+SUMMARY:Pills
+DUE;VALUE=DATE:20261108
+RRULE:FREQ=DAILY
+EXDATE;VALUE=DATE:20261109
+END:VTODO
+END:VCALENDAR`;
+    const task = readTask(obj(ics))!;
+    const shown = tasksInRange([task], new Date(2026, 10, 8), new Date(2026, 10, 12), false, new Date(2026, 10, 8, 10));
+    expect(shown.map((t) => t.due!.getDate())).toEqual([8, 10, 11]);
+    vi.useFakeTimers();
+    vi.setSystemTime(new Date(2026, 10, 8, 10));
+    try {
+      expect(setTaskCompleted(obj(ics), true)).toMatch(/DUE;VALUE=DATE:20261110/);
+    } finally {
+      vi.useRealTimers();
+    }
   });
 
   it('shows a repeating task in the calendar on each of its dates', () => {

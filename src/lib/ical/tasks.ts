@@ -87,14 +87,25 @@ export function readTaskData(comp: ICAL.Component): TaskData {
  * DUE or TRIGGER parses fine and throws here; one such item in a feed must
  * not take every list and view down with it.
  */
+/** The EXDATE times of a component, in ms. */
+function excludedTimes(comp: ICAL.Component): number[] {
+  const out: number[] = [];
+  for (const prop of comp.getAllProperties('exdate')) {
+    for (const value of prop.getValues()) if (value instanceof ICAL.Time) out.push(value.toJSDate().getTime());
+  }
+  return out;
+}
+
 export function readTask(obj: ParsedObject): Task | undefined {
   const comp = todoOf(obj.root);
   if (!comp) return undefined;
   let data: TaskData;
   let dueFloating: boolean;
   let zone: string | undefined;
+  let excluded: number[] | undefined;
   try {
     data = readTaskData(comp);
+    if (data.rrule || data.ruleAsWritten) excluded = excludedTimes(comp);
     const due = timeValue(comp, 'due');
     dueFloating = !!due && zoneOf(due) === 'floating';
     const anchor = timeValue(comp, 'dtstart') ?? due;
@@ -103,7 +114,7 @@ export function readTask(obj: ParsedObject): Task | undefined {
     console.warn('Could not read task', errorKind(err));
     return undefined;
   }
-  return { ...data, objectUrl: obj.url, calendarId: obj.calendarId, etag: obj.etag, isRecurring: !!(data.rrule || data.ruleAsWritten), dueFloating, zone };
+  return { ...data, objectUrl: obj.url, calendarId: obj.calendarId, etag: obj.etag, isRecurring: !!(data.rrule || data.ruleAsWritten), dueFloating, zone, ...(excluded?.length ? { excluded } : {}) };
 }
 
 function applyTaskData(comp: ICAL.Component, data: TaskData) {
@@ -241,11 +252,13 @@ export function setTaskCompleted(obj: ParsedObject, completed: boolean): string 
     const due = timeValue(comp, 'due');
     const offset = due ? due.toJSDate().getTime() - anchor.toJSDate().getTime() : 0;
     // Skip to the first occurrence after the current one (and after today for overdue tasks).
+    // Dates taken out with EXDATE are passed over (they still use up a COUNT).
+    const excluded = new Set(excludedTimes(comp));
     let passed = 0;
     do {
       next = iter.next();
       passed++;
-    } while (next && next.toJSDate().getTime() + offset < Math.max(now, anchor.toJSDate().getTime() + 1));
+    } while (next && (next.toJSDate().getTime() + offset < Math.max(now, anchor.toJSDate().getTime() + 1) || excluded.has(next.toJSDate().getTime())));
     if (next) {
       const nextDate = next.toJSDate();
       const shifted: TaskData = {
@@ -355,6 +368,7 @@ function laterDates(task: Task, rule: NonNullable<Task['rrule']>, due: Date, fro
     // Only the dates shown count towards the limit; those before `from` are passed over.
     for (let next = iter.next(); next && out.length < MAX_UPCOMING; next = iter.next()) {
       const at = next.toJSDate();
+      if (task.excluded?.includes(at.getTime())) continue;
       const dueAt = task.start ? keepDistance(at, anchor, due) : at;
       if (dueAt >= end) break;
       if (dueAt > due && dueAt >= from) out.push({ start: task.start ? at : undefined, due: dueAt });

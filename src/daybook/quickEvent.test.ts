@@ -54,4 +54,26 @@ describe('quick event', () => {
   it('same weekday as today means next week', () => {
     expect(p('Team sync wed 2pm').start).toEqual(at(2026, 10, 11, 14, 0));
   });
+
+  it('keeps a start before noon when the end is after it', () => {
+    expect(p('Lunch tomorrow 11-1pm')).toMatchObject({ start: at(2026, 10, 5, 11, 0), end: at(2026, 10, 5, 13, 0) });
+    expect(p('Meeting tomorrow 11-12pm')).toMatchObject({ start: at(2026, 10, 5, 11, 0), end: at(2026, 10, 5, 12, 0) });
+    expect(p('Call tomorrow 11:30-1pm').start).toEqual(at(2026, 10, 5, 11, 30));
+    expect(p('Call tomorrow 3-4pm').start).toEqual(at(2026, 10, 5, 15, 0));
+  });
+
+  it('ends an overnight range at its time the next day', () => {
+    expect(p('Party fri 10pm-1am')).toMatchObject({ start: at(2026, 10, 6, 22, 0), end: at(2026, 10, 7, 1, 0) });
+  });
+
+  it('reads a bare hour tonight as the evening', () => {
+    expect(p('Dinner tonight at 8').start).toEqual(at(2026, 10, 4, 20, 0));
+    expect(p('Dinner at 8 tonight').start).toEqual(at(2026, 10, 4, 20, 0));
+  });
+
+  it('does not roll impossible dates into the next month', () => {
+    expect(p('Party feb 30').understood).toBe(false);
+    expect(p('Meet 2/30').understood).toBe(false);
+    expect(p('Leap feb 29').start.getDate()).toBe(29);
+  });
 });
