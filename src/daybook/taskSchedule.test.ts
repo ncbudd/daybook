@@ -41,12 +41,15 @@ describe('snoozeChoices', () => {
     expect(c[0]).toMatchObject({ due: at(2026, 11, 6, 8, 0), allDay: false });
   });
 
-  it('has no weekend from Friday on, and next week is the coming Monday', () => {
+  it('has no weekend from Friday on, and next week is the coming Monday (on a Sunday the one after)', () => {
     const fri = snoozeChoices(task(), at(2026, 11, 6, 9));
     expect(fri.map((x) => x.id)).toEqual(['later', 'tomorrow', 'nextWeek']);
     expect(fri[2].due).toEqual(at(2026, 11, 9));
+    // On a Sunday the coming Monday is tomorrow already: next week is the Monday after.
     const sun = snoozeChoices(task(), at(2026, 11, 8, 9));
-    expect(sun[2].due).toEqual(at(2026, 11, 9));
+    expect(sun[2].due).toEqual(at(2026, 11, 16));
+    // ...so a task due tomorrow still has a choice that moves it, at any hour.
+    expect(snoozeChoices(task({ due: at(2026, 11, 9), dueAllDay: true }), at(2026, 11, 8, 21)).map((x) => x.id)).toEqual(['nextWeek']);
     const mon = snoozeChoices(task(), at(2026, 11, 9, 9));
     expect(mon.find((x) => x.id === 'nextWeek')!.due).toEqual(at(2026, 11, 16));
   });

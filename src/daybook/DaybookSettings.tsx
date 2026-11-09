@@ -211,7 +211,14 @@ function FastmailConnection({ status, trusted, onChanged }: { status: FastmailSt
       setOpen(false);
       setDone('Saved. Fastmail accepted the new app password; you can delete the old one in Fastmail now.');
       noteManagedLoginChanged();
-      if (!managedAccount()) await ensureManagedAccount();
+      // Saved on the server either way: the calendars follow once Fastmail can be reached.
+      if (!managedAccount()) {
+        try {
+          await ensureManagedAccount();
+        } catch {
+          setDone('Saved. Daybook could not reach Fastmail just now; your calendars appear once it can.');
+        }
+      }
       await onChanged();
     } catch (err) {
       setError(message(err));
@@ -291,7 +298,7 @@ function FastmailConnection({ status, trusted, onChanged }: { status: FastmailSt
               <Button type="button" size="sm" variant="ghost" disabled={busy} onClick={() => { reset(); setError(''); setOpen(false); }}>
                 Cancel
               </Button>
-              {status?.source === 'settings' && (
+              {status?.source === 'settings' && status.environment && (
                 <Button type="button" size="sm" variant="ghost" disabled={busy || !password || !code} onClick={() => void switchToServerSetting()}>
                   Use the server’s setting instead
                 </Button>

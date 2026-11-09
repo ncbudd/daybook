@@ -395,7 +395,7 @@ describe('the Fastmail settings page', () => {
   it('shows where the login comes from, never the password', async () => {
     const cookie = await signIn();
     const res = await api('fastmail', { cookie });
-    expect(res.json).toEqual({ origin: 'https://caldav.fastmail.com', carddavOrigin: 'https://carddav.fastmail.com', source: 'environment', username: 'me@example.com', setAt: null });
+    expect(res.json).toEqual({ origin: 'https://caldav.fastmail.com', carddavOrigin: 'https://carddav.fastmail.com', source: 'environment', username: 'me@example.com', setAt: null, environment: true });
   });
 
   it('needs a trusted session and a fresh password + code', async () => {

@@ -217,6 +217,7 @@ function CardBody({ task, shownDue }: { task: Task; shownDue?: Date }) {
 function SnoozeRow({ task }: { task: Task }) {
   const fmt = useFormat();
   const choices = snoozeChoices(task);
+  if (!choices.length) return null;
   const describe = (due: Date, allDay: boolean, label: string) =>
     label === 'Later today' ? fmt.time(due) : `${fmt.date(due, { weekday: 'short' })}${allDay ? '' : ` ${fmt.time(due)}`}`;
   return (

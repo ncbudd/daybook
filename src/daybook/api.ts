@@ -32,6 +32,8 @@ export interface SessionEntry {
 export interface FastmailStatus {
   origin: string;
   source: 'settings' | 'environment' | 'none';
+  /** Whether the server's settings hold a login to go back to. */
+  environment?: boolean;
   username: string | null;
   setAt: number | null;
 }

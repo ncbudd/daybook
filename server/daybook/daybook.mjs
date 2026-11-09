@@ -489,6 +489,11 @@ export function createDaybook(options = {}) {
     return username && password ? { username, password, setAt: null, source: 'environment' } : null;
   }
 
+  /** Whether the server's settings (environment) hold a Fastmail login to fall back on. */
+  function environmentLogin() {
+    return !!((env.DAYBOOK_FASTMAIL_USERNAME ?? '').trim() && (env.DAYBOOK_FASTMAIL_APP_PASSWORD ?? ''));
+  }
+
   // ---- HTTP: /api/daybook/... ----
 
   function requireSameSite(req) {
@@ -580,7 +585,7 @@ export function createDaybook(options = {}) {
     if (path === 'fastmail' && method === 'GET') {
       await requireSession(req);
       const creds = await fastmailCredentials();
-      return sendJson(res, 200, { origin: davOrigin, carddavOrigin, source: creds?.source ?? 'none', username: creds?.username ?? null, setAt: creds?.setAt ?? null });
+      return sendJson(res, 200, { origin: davOrigin, carddavOrigin, source: creds?.source ?? 'none', username: creds?.username ?? null, setAt: creds?.setAt ?? null, environment: environmentLogin() });
     }
 
     if (path === 'places' && method === 'GET') {
@@ -653,6 +658,8 @@ export function createDaybook(options = {}) {
       const session = await requireSession(req);
       requireTrusted(session);
       const body = await readJsonBody(req);
+      // Without a login in the server's settings this would leave Daybook with none at all.
+      if (!environmentLogin()) throw new HttpError(409, 'no-environment', 'The server’s settings hold no Fastmail login to go back to.');
       await checkCredentials(req, body, { needUsername: false });
       await store.write('fastmail.json', {});
       const creds = await fastmailCredentials();

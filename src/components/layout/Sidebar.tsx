@@ -226,7 +226,7 @@ function CalendarGroup({
           </button>
         )}
       </div>
-      {!collapsed && calendars.length === 0 && <p className="text-frame-weak px-3 py-1 text-xs">{t('sidebar.otherEmpty')}</p>}
+      {!collapsed && calendars.length === 0 && kind === 'other' && <p className="text-frame-weak px-3 py-1 text-xs">{t('sidebar.otherEmpty')}</p>}
       {!collapsed && (
         <ul className="mt-0.5">
           {byAccount.map(({ account, cals }) => (

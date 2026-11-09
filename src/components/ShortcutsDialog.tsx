@@ -17,7 +17,7 @@ const GROUPS: { title: MessageKey; items: { keys: string[]; label: MessageKey }[
   {
     title: 'shortcuts.actions',
     items: [
-      { keys: ['N'], label: 'shortcuts.newEvent' },
+      { keys: ['N', 'C'], label: 'shortcuts.newEvent' },
       { keys: ['Q'], label: 'shortcuts.quickAdd' },
       { keys: ['Shift', 'N'], label: 'shortcuts.newTask' },
       { keys: ['E'], label: 'shortcuts.editEvent' },

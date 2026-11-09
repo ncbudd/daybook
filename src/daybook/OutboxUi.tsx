@@ -8,7 +8,7 @@
 // - OutboxMark: the line in an item's popover saying its change waits.
 // - useQueuedNotice: once per spell without a connection, a toast that the
 //   change was kept, not lost.
-import { useEffect, useMemo, useState } from 'react';
+import { useEffect, useMemo, useState, useSyncExternalStore } from 'react';
 import { AlertTriangle, CloudOff, CloudUpload, RefreshCw } from 'lucide-react';
 import { Button } from '@/components/ui/Button';
 import { Modal } from '@/components/ui/Modal';
@@ -62,6 +62,19 @@ export function OutboxNotice({ className = '' }: { className?: string }) {
   const [open, setOpen] = useState(false);
   const [now, setNow] = useState(() => Date.now());
   const counts = useMemo(() => outboxCounts(entries), [entries]);
+  // Follows the connection as it comes and goes.
+  const offline = useSyncExternalStore(
+    (onChange) => {
+      window.addEventListener('online', onChange);
+      window.addEventListener('offline', onChange);
+      return () => {
+        window.removeEventListener('online', onChange);
+        window.removeEventListener('offline', onChange);
+      };
+    },
+    () => navigator.onLine === false,
+    () => false,
+  );
   const oldestPending = useMemo(() => Math.min(...entries.filter((e) => e.state === 'pending').map((e) => e.at)), [entries]);
 
   // Wakes up once the quiet time of the oldest waiting change is over.
@@ -73,7 +86,6 @@ export function OutboxNotice({ className = '' }: { className?: string }) {
     return () => clearTimeout(timer);
   }, [counts.pending, oldestPending]);
 
-  const offline = typeof navigator !== 'undefined' && navigator.onLine === false;
   const showPending = counts.pending > 0 && (offline || now - oldestPending >= QUIET_MS || Date.now() - oldestPending >= QUIET_MS);
   const needsChoice = counts.conflict + counts.failed;
   if (!showPending && !needsChoice) return open ? <OutboxDialog onClose={() => setOpen(false)} /> : null;
