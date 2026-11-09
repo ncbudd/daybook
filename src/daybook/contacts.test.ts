@@ -1,4 +1,7 @@
-import { describe, expect, it } from 'vitest';
+import { describe, expect, it, vi } from 'vitest';
+
+// Dynamic imports of the store make the first tests slow when the whole suite runs at once.
+vi.setConfig({ testTimeout: 20_000 });
 import { formatAdr, matchScore, parseVCards, suggestLocalPlaces, suggestPeople, type Contact } from './contacts';
 import { photonPlaces, toSuggestions } from './places';
 
