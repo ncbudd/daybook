@@ -1,6 +1,10 @@
 import { create } from 'zustand';
 import { DEFAULT_DARK_FROM, DEFAULT_LIGHT_FROM } from '@/theme/schedule';
 import type { MapsProvider } from '@/daybook/maps';
+
+/** Daybook: the round + button: its menu, or one of its entries at once. */
+export type FabAction = 'menu' | 'event' | 'task' | 'quick';
+export const FAB_ACTIONS: readonly FabAction[] = ['menu', 'event', 'task', 'quick'];
 import { createJSONStorage, persist } from 'zustand/middleware';
 import { deviceStorage } from '@/daybook/device';
 import type { ExtraLang } from '@/i18n/languages';
@@ -72,6 +76,8 @@ export interface Settings {
   serifHeadings: boolean;
   /** Daybook: the map site a tapped address opens in a browser (the app uses the phone's maps app). */
   mapsProvider: MapsProvider;
+  /** Daybook: what the round + button on phones does: show its menu, or start one thing straight away. */
+  fabAction: FabAction;
   eventStyle: EventStyle;
   shape: Shape;
   surface: Surface;
@@ -149,6 +155,7 @@ export const DEFAULT_SETTINGS: Settings = {
   density: 'comfortable',
   serifHeadings: true,
   mapsProvider: 'google',
+  fabAction: 'menu',
   eventStyle: 'filled',
   shape: 'rounded',
   surface: 'panel',

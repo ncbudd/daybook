@@ -23,8 +23,9 @@ beforeEach(() => {
       return { matches: max ? width <= Number(max[1]) : false, media: query, addEventListener() {}, removeEventListener() {} };
     },
   });
-  useSettings.setState({ language: 'en' });
+  useSettings.setState({ language: 'en', fabAction: 'menu' });
   actions.openNewEvent.mockReset();
+  actions.openNewTask.mockReset();
   document.body.innerHTML = '<div id="root"></div>';
   host = document.getElementById('root')!;
 });
@@ -41,6 +42,31 @@ async function show(element: Parameters<typeof h>[0], props: Record<string, unkn
 }
 
 describe('Fab', () => {
+  it('starts a new task at once when set to', async () => {
+    useSettings.setState({ fabAction: 'task' });
+    await show(Fab);
+    const button = host.querySelector<HTMLButtonElement>('button[aria-label="New task"]')!;
+    expect(button.hasAttribute('aria-haspopup')).toBe(false);
+    flushSync(() => button.click());
+    expect(actions.openNewTask).toHaveBeenCalledTimes(1);
+    expect(host.querySelector('[role="menu"]')).toBeNull();
+  });
+
+  it('starts a new event at once when set to', async () => {
+    useSettings.setState({ fabAction: 'event' });
+    await show(Fab);
+    flushSync(() => host.querySelector<HTMLButtonElement>('button[aria-label="New event"]')!.click());
+    expect(actions.openNewEvent).toHaveBeenCalledTimes(1);
+    expect(host.querySelector('[role="menu"]')).toBeNull();
+  });
+
+  it('falls back to the menu for an unknown setting', async () => {
+    useSettings.setState({ fabAction: 'nonsense' as never });
+    await show(Fab);
+    flushSync(() => host.querySelector<HTMLButtonElement>('button[aria-haspopup]')!.click());
+    expect(host.querySelectorAll('[role="menuitem"]')).toHaveLength(3);
+  });
+
   it('opens a menu (event, task, quick add) and starts a new event at the next free slot', async () => {
     await show(Fab);
     const button = host.querySelector<HTMLButtonElement>('button[aria-haspopup]')!;

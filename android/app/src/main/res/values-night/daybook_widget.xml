@@ -9,4 +9,6 @@
     <color name="widget_accent_contrast">#1C1612</color>
     <color name="widget_danger">#F2907F</color>
     <color name="widget_divider">#332B24</color>
+    <!-- Dark icons on the light settings screen, light ones on the dark. -->
+    <bool name="widget_light_bars">false</bool>
 </resources>

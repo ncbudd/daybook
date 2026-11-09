@@ -27,8 +27,11 @@ import { parseObject } from './ical/parse';
 import { readTask } from './ical/tasks';
 import { selfEmailsByAccount } from './identity';
 import { isNative } from './platform';
+import { App as CapApp } from '@capacitor/app';
 import { NativeReminders, type NativeReminder } from './nativeReminders';
-import { SUMMARY_SET, computeAgenda, summaryReminders } from '@/daybook/agenda';
+import { SUMMARY_SET, agendaCalendars, computeAgenda, summaryReminders } from '@/daybook/agenda';
+import { standingToken } from './persistent';
+import { dealtWith, type StandingRecord } from './standing';
 
 export interface Reminder {
   id: number;
@@ -52,6 +55,10 @@ export interface Reminder {
    * trigger is relative to it. Moves with the clock when the zone changes.
    */
   floating?: boolean;
+  /** Daybook: its notification stays until the item is dealt with (src/lib/persistent.ts). */
+  persistent?: boolean;
+  /** Daybook: the item's UID (a persistent notification is checked by it). */
+  uid?: string;
 }
 
 const WEB_HORIZON = 24 * 3600000;
@@ -168,6 +175,8 @@ export function computeReminders(now: Date, horizonMs: number, only?: (calendar:
               allDay: occ.allDay,
               location: (!occ.hidden && occ.location.length <= MAX_REMINDER_TEXT && occ.location) || undefined,
               floating: occ.floating && !occ.fixedAlarms?.includes(minutes),
+              uid: occ.uid,
+              ...(occ.persistent ? { persistent: true } : {}),
             };
             if (!occ.fixedAlarms?.includes(minutes)) out.push(reminder);
             else {
@@ -195,6 +204,8 @@ export function computeReminders(now: Date, horizonMs: number, only?: (calendar:
             allDay: task.dueAllDay,
             task: true,
             floating: !!task.dueFloating,
+            uid: task.uid,
+            ...(task.persistent ? { persistent: true } : {}),
           });
         }
       }
@@ -244,6 +255,12 @@ export function toNativeReminder(r: Reminder): NativeReminder {
   const item: NativeReminder = { key: r.key, at: r.at.getTime(), title: r.title, body: r.location ?? '', start: r.start.getTime() };
   if (r.allDay) item.allDay = true;
   if (r.floating) item.floating = true;
+  // Daybook: what a persistent notification is checked by (StandingStore); others need none of it.
+  if (r.persistent && r.uid) {
+    item.persistent = true;
+    item.uid = r.uid;
+    if (r.task) item.task = true;
+  }
   return item;
 }
 
@@ -275,16 +292,47 @@ export async function requestNotificationPermission(): Promise<PermissionState> 
 export const NOTIFICATION_ICON = '/icons/icon-192.png';
 export const NOTIFICATION_BADGE = '/icons/badge-96.png';
 
-function show(title: string, body: string) {
+/** Daybook: the browser's persistent notifications on screen, by token, with what judges them (src/lib/standing.ts). */
+const webStanding = new Map<string, { note: Notification; record: StandingRecord }>();
+let webNotice = 0;
+
+function show(title: string, body: string, r?: Reminder) {
   if (typeof Notification !== 'undefined' && Notification.permission === 'granted') {
     try {
-      new Notification(title, { body, icon: NOTIFICATION_ICON, badge: NOTIFICATION_BADGE, tag: title });
+      // Daybook: a persistent one asks the browser to keep it on screen until closed, one per item.
+      const standing = r?.persistent && r.uid && r.calendarId ? standingToken(r.uid, r.task ? r.start.getTime() : undefined) : undefined;
+      const note = new Notification(title, { body, icon: NOTIFICATION_ICON, badge: NOTIFICATION_BADGE, tag: standing ? `standing:${r!.calendarId}:${standing}` : title, requireInteraction: !!standing });
+      if (standing && r?.uid) {
+        const key = `${r.calendarId}|${standing}`;
+        webStanding.get(key)?.note.close();
+        webStanding.set(key, { note, record: { notice: ++webNotice, cal: r.calendarId, uid: r.uid, token: standing, task: !!r.task, shownAt: Date.now() } });
+        note.onclose = () => {
+          if (webStanding.get(key)?.note === note) webStanding.delete(key);
+        };
+      }
       return;
     } catch {
       /* some browsers only allow notifications from a service worker */
     }
   }
   useUi.getState().toast(`${title} — ${body.split('\n')[0]}`, 'info');
+}
+
+/** Daybook: closes the browser's persistent notifications whose items are dealt with (all of them with reminders off). */
+function sweepWebStanding(enabled: boolean) {
+  const gone = new Set(enabled ? dealtWith([...webStanding.values()].map((s) => s.record)) : [...webStanding.values()].map((s) => s.record.notice));
+  for (const [key, s] of webStanding) {
+    if (!gone.has(s.record.notice)) continue;
+    webStanding.delete(key);
+    s.note.close();
+  }
+}
+
+/** Daybook: takes down Android's persistent notifications whose items the app's data shows dealt with. */
+async function sweepNativeStanding() {
+  const { standing } = await NativeReminders.listStanding();
+  const notices = dealtWith(standing);
+  if (notices.length) await NativeReminders.clearStanding({ notices });
 }
 
 export async function showTestNotification() {
@@ -306,6 +354,7 @@ let webSince: number | undefined;
 function scheduleWeb(enabled: boolean) {
   for (const timer of timers.values()) clearTimeout(timer);
   timers.clear();
+  sweepWebStanding(enabled);
   if (!enabled) return;
   const now = new Date();
   webSince ??= now.getTime();
@@ -316,7 +365,7 @@ function scheduleWeb(enabled: boolean) {
       setTimeout(() => {
         fired.add(r.key);
         // Worded now: set up last night, "Tomorrow" is "Today" by the time it shows.
-        show(r.title, reminderText(r, new Date()));
+        show(r.title, reminderText(r, new Date()), r);
       }, Math.max(0, r.at.getTime() - Date.now())),
     );
   }
@@ -336,8 +385,10 @@ async function scheduleNative(enabled: boolean) {
   const s = useSettings.getState();
   sets[SUMMARY_SET] = summaryReminders(enabled && s.morningSummary, s.morningSummaryMinutes, new Date());
   await NativeReminders.setReminders({ sets, enabled });
+  // Daybook: persistent notifications of items dealt with here (done, deleted, turned off) go.
+  if (enabled) await sweepNativeStanding().catch(() => {});
   // Daybook: and the coming days, for the home-screen widget and the summary's text.
-  await NativeReminders.setAgenda({ items: computeAgenda(new Date()) });
+  await NativeReminders.setAgenda({ items: computeAgenda(new Date()), calendars: agendaCalendars() });
 }
 
 /** Gives the native background worker what it needs to refresh server calendars. */
@@ -389,6 +440,14 @@ async function pushSyncConfig() {
 
 let debounce: ReturnType<typeof setTimeout> | undefined;
 
+/** Daybook: marks done the tasks whose notification's Done the phone could not finish itself. */
+async function takePendingDone() {
+  const { items } = await NativeReminders.takePendingDone().catch(() => ({ items: [] as { cal: string; uid: string; due?: number }[] }));
+  if (!items.length) return;
+  const { taskDone } = await import('@/daybook/incoming');
+  for (const item of items) await taskDone(item.cal, item.uid, item.due);
+}
+
 /** Recomputes reminders; call whenever data or settings change. */
 export function rescheduleReminders() {
   clearTimeout(debounce);
@@ -436,8 +495,18 @@ export function startReminders(): () => void {
     clearTimeout(copyTimer);
     copyTimer = setTimeout(() => void PhoneCalendar.syncNow().catch(() => {}), 5000);
   });
+  // Daybook: Done on a persistent notification works in the background (TaskDoneWorker). A task
+  // completed on the server brings a refresh; one the phone left to the app is done here.
+  const native: Promise<{ remove: () => Promise<void> }>[] = [];
+  if (isNative) {
+    void takePendingDone();
+    native.push(NativeReminders.addListener('pendingDone', () => void takePendingDone()));
+    native.push(NativeReminders.addListener('tasksChanged', () => void import('./actions').then((a) => a.syncNow(true))));
+    native.push(CapApp.addListener('resume', () => void takePendingDone()));
+  }
   const hourly = setInterval(rescheduleReminders, 3600000);
   return () => {
+    for (const handle of native) void handle.then((h) => h.remove());
     unsubData();
     unsubSettings();
     unsubOutbox();

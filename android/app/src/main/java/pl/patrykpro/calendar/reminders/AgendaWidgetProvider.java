@@ -8,6 +8,7 @@ import android.content.Context;
 import android.content.Intent;
 import android.net.Uri;
 import android.os.Build;
+import android.view.View;
 import android.widget.RemoteViews;
 
 import java.text.SimpleDateFormat;
@@ -19,9 +20,11 @@ import pl.patrykpro.calendar.R;
 
 /**
  * Daybook: the home-screen widget. Today's date on top, with a + for a new
- * event, and the coming week below it (AgendaWidgetService), from the agenda
- * the app and the background refresh keep (AgendaStore). A tap on an item or
- * the date opens the app.
+ * event (or task), and the coming days below it (AgendaWidgetService), from
+ * the agenda the app and the background refresh keep (AgendaStore). Each
+ * widget is set up on its own (WidgetConfigActivity, WidgetOptions): days,
+ * tasks, places, calendars, look, background and the +. A tap on the date
+ * opens the app; on an item, that item's day.
  */
 public class AgendaWidgetProvider extends AppWidgetProvider {
     /** Daybook: whether any agenda widget is on the home screen (the worker keeps those fresh even with reminders off). */
@@ -36,6 +39,23 @@ public class AgendaWidgetProvider extends AppWidgetProvider {
     /** The intent extra that asks the app for a new event (IncomingPlugin). */
     public static final String EXTRA_ACTION = "pl.patrykpro.calendar.daybookAction";
     public static final String ACTION_NEW_EVENT = "new-event";
+    public static final String ACTION_NEW_TASK = "new-task";
+    public static final String ACTION_OPEN_DAY = "open-day";
+    /** With ACTION_OPEN_DAY: the day (its local midnight, ms). */
+    public static final String EXTRA_DAY = "pl.patrykpro.calendar.daybookDay";
+
+    @Override
+    public void onDeleted(Context context, int[] ids) {
+        for (int id : ids) WidgetOptions.remove(context, id);
+    }
+
+    /** Draws one widget again, after its settings changed. */
+    public static void refreshOne(Context context, int id) {
+        AppWidgetManager manager = AppWidgetManager.getInstance(context);
+        if (manager == null) return;
+        manager.updateAppWidget(id, views(context, id));
+        manager.notifyAppWidgetViewDataChanged(new int[] {id}, R.id.widget_list);
+    }
 
     @Override
     public void onUpdate(Context context, AppWidgetManager manager, int[] ids) {
@@ -60,6 +80,8 @@ public class AgendaWidgetProvider extends AppWidgetProvider {
 
     private static RemoteViews views(Context context, int id) {
         RemoteViews v = new RemoteViews(context.getPackageName(), R.layout.daybook_widget);
+        WidgetOptions options = WidgetOptions.load(context, id);
+        WidgetLook look = WidgetLook.of(context, options);
         Date now = new Date();
         v.setTextViewText(R.id.widget_weekday, new SimpleDateFormat("EEEE", Locale.getDefault()).format(now));
         v.setTextViewText(R.id.widget_date, new SimpleDateFormat("MMMM d", Locale.getDefault()).format(now));
@@ -79,9 +101,31 @@ public class AgendaWidgetProvider extends AppWidgetProvider {
         int templateFlags = PendingIntent.FLAG_UPDATE_CURRENT | (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S ? PendingIntent.FLAG_MUTABLE : 0);
         v.setPendingIntentTemplate(R.id.widget_list, PendingIntent.getActivity(context, 1, openApp(context), templateFlags));
 
-        Intent add = openApp(context).putExtra(EXTRA_ACTION, ACTION_NEW_EVENT).setData(Uri.parse("daybook-widget://new-event"));
-        v.setOnClickPendingIntent(R.id.widget_add, PendingIntent.getActivity(context, 2, add, PendingIntent.FLAG_IMMUTABLE | PendingIntent.FLAG_UPDATE_CURRENT));
+        boolean task = WidgetOptions.ADD_TASK.equals(options.add);
+        String addAction = task ? ACTION_NEW_TASK : ACTION_NEW_EVENT;
+        Intent add = openApp(context).putExtra(EXTRA_ACTION, addAction).setData(Uri.parse("daybook-widget://" + addAction));
+        v.setOnClickPendingIntent(R.id.widget_add, PendingIntent.getActivity(context, task ? 3 : 2, add, PendingIntent.FLAG_IMMUTABLE | PendingIntent.FLAG_UPDATE_CURRENT));
+        v.setViewVisibility(R.id.widget_add, WidgetOptions.ADD_NONE.equals(options.add) ? View.GONE : View.VISIBLE);
+        v.setContentDescription(R.id.widget_add, context.getString(task ? R.string.widget_add_task : R.string.widget_add));
+        style(v, options, look);
         return v;
+    }
+
+    /** The look and background a widget is set to (WidgetOptions). */
+    private static void style(RemoteViews v, WidgetOptions options, WidgetLook look) {
+        if (look != null) {
+            v.setImageViewResource(R.id.widget_bg, look.background);
+            v.setTextColor(R.id.widget_weekday, look.accent);
+            v.setTextColor(R.id.widget_date, look.text);
+            v.setTextColor(R.id.widget_empty, look.textWeak);
+            v.setInt(R.id.widget_add, "setBackgroundResource", look.addBackground);
+            v.setImageViewResource(R.id.widget_add, R.drawable.widget_add_icon_plain);
+            v.setInt(R.id.widget_add, "setColorFilter", look.accentContrast);
+        }
+        v.setInt(R.id.widget_bg, "setImageAlpha", Math.round(options.opacity * 255 / 100f));
+        // A see-through widget has no header band: it would sit on the wallpaper alone.
+        if (options.opacity < 100) v.setInt(R.id.widget_header, "setBackgroundColor", 0);
+        else if (look != null) v.setInt(R.id.widget_header, "setBackgroundResource", look.header);
     }
 
     static Intent openApp(Context context) {

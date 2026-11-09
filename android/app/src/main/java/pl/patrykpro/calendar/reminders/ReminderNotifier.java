@@ -16,14 +16,21 @@ import android.service.notification.StatusBarNotification;
 import androidx.core.app.NotificationCompat;
 import androidx.core.app.NotificationManagerCompat;
 
+import java.util.List;
+
 import pl.patrykpro.calendar.MainActivity;
 import pl.patrykpro.calendar.R;
+import pl.patrykpro.calendar.vault.VaultException;
 
 /** Builds and posts reminder notifications. */
 public final class ReminderNotifier {
     public static final String CHANNEL_ID = "calendar_reminders";
     public static final String ACTION_SNOOZE = "pl.patrykpro.calendar.REMINDER_SNOOZE";
     public static final String ACTION_DISMISS = "pl.patrykpro.calendar.REMINDER_DISMISS";
+    /** Daybook: a persistent notification was swiped away (or cleared): it is put back. */
+    public static final String ACTION_SWIPED = "pl.patrykpro.calendar.REMINDER_SWIPED";
+    /** Daybook: Done on a task's persistent notification: marked done in the background (TaskDoneWorker). */
+    public static final String ACTION_DONE = "pl.patrykpro.calendar.REMINDER_DONE";
     public static final long SNOOZE_MS = 10 * 60 * 1000L;
     /** The brand ink of the icon: the notification's accent (the system lightens it on a dark shade). */
     private static final int ACCENT = 0xFF2A231E;
@@ -85,11 +92,31 @@ public final class ReminderNotifier {
      * miss is worse than a vague reminder.
      */
     public static boolean show(Context context, Reminder r, boolean late) {
+        return show(context, r, late, false);
+    }
+
+    /**
+     * As above; {@code quiet} puts a persistent notification back without a
+     * sound (after a swipe, a restart or an update).
+     */
+    public static boolean show(Context context, Reminder r, boolean late, boolean quiet) {
         // Daybook: the morning summary is a notification of its own, written when it is shown.
         if (MorningSummary.isSummary(r.key)) return MorningSummary.show(context, r);
         ensureChannel(context);
         NotificationManagerCompat nm = NotificationManagerCompat.from(context);
         if (!nm.areNotificationsEnabled()) return false;
+        // Daybook: a persistent one is kept, to be put back until its item is dealt with.
+        String nonce = null;
+        if (r.standing()) {
+            try {
+                List<StandingStore.Record> replaced = new java.util.ArrayList<>();
+                nonce = StandingStore.get(context).put(r, System.currentTimeMillis(), replaced);
+                cancelStanding(context, replaced);
+            } catch (VaultException e) {
+                // Shown all the same, as an ordinary notification.
+            }
+        }
+        boolean standing = nonce != null;
 
         Intent open = new Intent(context, MainActivity.class)
             .setFlags(Intent.FLAG_ACTIVITY_NEW_TASK | Intent.FLAG_ACTIVITY_CLEAR_TOP | Intent.FLAG_ACTIVITY_SINGLE_TOP);
@@ -125,10 +152,20 @@ public final class ReminderNotifier {
             .setPublicVersion(redacted)
             .setWhen(r.at)
             .setShowWhen(true)
-            .setAutoCancel(true)
-            .setContentIntent(contentIntent)
-            .addAction(0, context.getString(R.string.reminder_snooze), action(context, ACTION_SNOOZE, "snooze", r))
-            .addAction(0, context.getString(R.string.reminder_dismiss), action(context, ACTION_DISMISS, "dismiss", r));
+            .setAutoCancel(!standing)
+            .setContentIntent(contentIntent);
+        if (standing) {
+            // Daybook: stays: not cancelled by a tap, put back when swiped away (Android 14 lets
+            // the user swipe even an ongoing one), and a task's offers Done.
+            b.setOngoing(true).setDeleteIntent(action(context, ACTION_SWIPED, "swiped", r));
+            if (quiet) b.setSilent(true);
+            if (r.task) b.addAction(0, context.getString(R.string.reminder_done), action(context, ACTION_DONE, "done", r));
+            b.addAction(0, context.getString(R.string.reminder_snooze), action(context, ACTION_SNOOZE, "snooze", r));
+            if (!r.task) b.addAction(0, context.getString(R.string.reminder_dismiss), action(context, ACTION_DISMISS, "dismiss", r));
+        } else {
+            b.addAction(0, context.getString(R.string.reminder_snooze), action(context, ACTION_SNOOZE, "snooze", r))
+                .addAction(0, context.getString(R.string.reminder_dismiss), action(context, ACTION_DISMISS, "dismiss", r));
+        }
         if (late) b.setSubText(context.getString(R.string.reminder_missed));
         Bundle extras = new Bundle();
         if (textMissing) extras.putBoolean(EXTRA_TEXT_MISSING, true);
@@ -146,6 +183,27 @@ public final class ReminderNotifier {
             // POST_NOTIFICATIONS revoked.
             return false;
         }
+    }
+
+    /** Daybook: puts every persistent notification back, quietly (after a restart or an update). */
+    public static void repostStanding(Context context) {
+        List<StandingStore.Record> records;
+        try {
+            if (!ReminderStore.get(context).isEnabled()) {
+                StandingStore.get(context).clear();
+                return;
+            }
+            records = StandingStore.get(context).all();
+        } catch (VaultException e) {
+            return;
+        }
+        for (StandingStore.Record r : records) show(context, r.reminder, false, true);
+    }
+
+    /** Daybook: takes down the notifications of records that were removed. */
+    static void cancelStanding(Context context, List<StandingStore.Record> gone) {
+        NotificationManagerCompat nm = NotificationManagerCompat.from(context);
+        for (StandingStore.Record r : gone) nm.cancel(r.reminder.noticeId());
     }
 
     /**

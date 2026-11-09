@@ -48,6 +48,16 @@ public class Reminder {
     public final long start;
     /** The item takes whole days: its time is a day (midnight on the device's clock), not a time of day. */
     public final boolean allDay;
+    /**
+     * Daybook: the item asks for a persistent notification (X-PATRYKPRO-PERSISTENT):
+     * it stays until the task is done or the event dismissed ({@link StandingStore}).
+     */
+    public final boolean persistent;
+    /** Daybook: a task's reminder (its notification offers Done when persistent). */
+    public final boolean task;
+    /** Daybook: the item's UID and calendar (the set's key); empty when not known. */
+    public final String uid;
+    public final String calendar;
 
     public Reminder(String key, long at, String title, String body) {
         this(key, at, title, body, false);
@@ -58,6 +68,11 @@ public class Reminder {
     }
 
     public Reminder(String key, long at, String title, String body, boolean floating, long start, boolean allDay) {
+        this(key, at, title, body, floating, start, allDay, false, false, "", "");
+    }
+
+    public Reminder(String key, long at, String title, String body, boolean floating, long start, boolean allDay,
+                    boolean persistent, boolean task, String uid, String calendar) {
         this.key = key == null ? "" : key;
         this.at = at;
         this.title = clip(title, MAX_TITLE);
@@ -65,6 +80,20 @@ public class Reminder {
         this.floating = floating;
         this.start = start;
         this.allDay = start != NO_START && allDay;
+        this.persistent = persistent;
+        this.task = task;
+        this.uid = uid == null || uid.length() > MAX_KEY ? "" : uid;
+        this.calendar = calendar == null || calendar.length() > MAX_KEY ? "" : calendar;
+    }
+
+    /** Daybook: the same reminder, saying which item of which calendar it is and whether it persists. */
+    public Reminder forItem(boolean persistent, boolean task, String uid, String calendar) {
+        return new Reminder(key, at, title, body, floating, start, allDay, persistent, task, uid, calendar);
+    }
+
+    /** Daybook: whether its notification stays until the item is dealt with (it needs to know the item). */
+    public boolean standing() {
+        return persistent && !uid.isEmpty() && !calendar.isEmpty();
     }
 
     /**
@@ -84,12 +113,12 @@ public class Reminder {
     /** The same reminder at another time, for an item that starts at another time too (moved with the clock). */
     public Reminder moved(long time, long itemStart) {
         if (time == at && itemStart == start) return this;
-        return new Reminder(key, time, title, body, floating, hasStart() ? itemStart : NO_START, allDay);
+        return new Reminder(key, time, title, body, floating, hasStart() ? itemStart : NO_START, allDay, persistent, task, uid, calendar);
     }
 
     /** A copy under another key at another, fixed moment: what a snooze shows again. */
     public Reminder snoozed(String snoozedKey, long time) {
-        return new Reminder(snoozedKey, time, title, body, false, start, allDay);
+        return new Reminder(snoozedKey, time, title, body, false, start, allDay, persistent, task, uid, calendar);
     }
 
     /**
@@ -161,6 +190,10 @@ public class Reminder {
             o.put("start", start);
             if (allDay) o.put("allDay", true);
         }
+        if (persistent) o.put("persistent", true);
+        if (task) o.put("task", true);
+        if (!uid.isEmpty()) o.put("uid", uid);
+        if (!calendar.isEmpty()) o.put("cal", calendar);
         return o;
     }
 
@@ -176,6 +209,7 @@ public class Reminder {
         Object start = o.opt("start");
         // Written by the app, the worker or an earlier version (which had no start and a whole text).
         long itemStart = start instanceof Number ? ((Number) start).longValue() : NO_START;
-        return new Reminder(key, o.optLong("at"), text(o, "title"), text(o, "body"), o.optBoolean("floating", false), itemStart, o.optBoolean("allDay", false));
+        return new Reminder(key, o.optLong("at"), text(o, "title"), text(o, "body"), o.optBoolean("floating", false), itemStart, o.optBoolean("allDay", false),
+            o.optBoolean("persistent", false), o.optBoolean("task", false), text(o, "uid"), text(o, "cal"));
     }
 }

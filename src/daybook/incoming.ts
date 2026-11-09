@@ -9,9 +9,79 @@
 // handlers), or from a ?webcal= start URL.
 import { create } from 'zustand';
 import { useUi } from '@/store/ui';
-import { startNewEvent } from '@/lib/actions';
+import { openNewTask, startNewEvent, toggleTask } from '@/lib/actions';
+import { useData } from '@/store/data';
+import { parseObject } from '@/lib/ical/parse';
+import { readTask } from '@/lib/ical/tasks';
+import type { Task } from '@/lib/ical/types';
 
-export type Incoming = { kind: 'ics'; text: string; name?: string } | { kind: 'webcal'; url: string } | { kind: 'action'; action: 'new-event' };
+export type Incoming =
+  | { kind: 'ics'; text: string; name?: string }
+  | { kind: 'webcal'; url: string }
+  | { kind: 'action'; action: 'new-event' | 'new-task' }
+  /** A day tapped in the widget (its local midnight, ms). */
+  | { kind: 'action'; action: 'open-day'; day: number };
+
+/** The open task `uid` of calendar `cal`, as the app has it now. */
+function findTask(cal: string, uid: string): Task | undefined {
+  for (const raw of Object.values(useData.getState().objects[cal] ?? {})) {
+    const obj = parseObject(raw);
+    if (obj?.kind !== 'task' || obj.uid !== uid) continue;
+    return readTask(obj);
+  }
+  return undefined;
+}
+
+/** Daybook: the day a widget's row was tapped on, in the day view. */
+function openDay(day: Date) {
+  useUi.getState().goTo(day, 'day');
+}
+
+/** How long Done waits for a task the app has not downloaded yet (the background refresh showed it). */
+const DONE_WAIT_MS = 60_000;
+
+/**
+ * Daybook: marks the task of a persistent notification done, with the usual
+ * Undo, once the app's data is loaded: one whose Done the phone could not
+ * finish itself (a repeating task, a calendar kept on the device; reminders.ts). A task that a sync is still bringing is
+ * waited for; one that is already done (or has moved on to its next date) is
+ * left alone.
+ */
+export function taskDone(cal: string, uid: string, due?: number, wait = DONE_WAIT_MS): Promise<boolean> {
+  return new Promise((resolve) => {
+    let finished = false;
+    let unsubscribe = () => {};
+    const finish = (ok: boolean) => {
+      if (finished) return;
+      finished = true;
+      unsubscribe();
+      clearTimeout(timer);
+      resolve(ok);
+    };
+    const attempt = () => {
+      if (!useData.getState().hydrated) return;
+      const task = findTask(cal, uid);
+      if (!task) return;
+      if (task.completed || (due !== undefined && task.due?.getTime() !== due)) {
+        useUi.getState().toast('That task is already done.', 'info');
+        return finish(false);
+      }
+      finished = true;
+      unsubscribe();
+      clearTimeout(timer);
+      void toggleTask(task).then(() => resolve(true));
+    };
+    const timer = setTimeout(() => {
+      if (finished) return;
+      useUi.getState().toast('Daybook could not find that task to mark it done.', 'error');
+      finish(false);
+    }, wait);
+    unsubscribe = useData.subscribe((s, prev) => {
+      if (s.revision !== prev.revision || s.hydrated !== prev.hydrated) attempt();
+    });
+    attempt();
+  });
+}
 
 interface IncomingState {
   ics: { text: string; name?: string } | null;
@@ -43,6 +113,8 @@ export function handleIncoming(item: Incoming): void {
   // The widget's + (AgendaWidgetProvider.java): a new event, as the + in the app makes one.
   if (item.kind === 'action') {
     if (item.action === 'new-event') startNewEvent();
+    else if (item.action === 'new-task') openNewTask();
+    else if (item.action === 'open-day' && typeof item.day === 'number' && Number.isFinite(item.day)) openDay(new Date(item.day));
     return;
   }
   if (item.kind === 'ics') {

@@ -66,6 +66,18 @@
             </intent-filter>
         </receiver>
 
+        <!-- Daybook: the settings of an agenda widget, when it is placed and from the launcher. -->
+        <activity
+            android:name=".reminders.WidgetConfigActivity"
+            android:exported="true"
+            android:excludeFromRecents="true"
+            android:label="@string/widget_settings_title"
+            android:theme="@style/WidgetConfigTheme">
+            <intent-filter>
+                <action android:name="android.appwidget.action.APPWIDGET_CONFIGURE" />
+            </intent-filter>
+        </activity>
+
         <!-- Daybook: the agenda widget on the home screen and its list. -->
         <receiver
             android:name=".reminders.AgendaWidgetProvider"

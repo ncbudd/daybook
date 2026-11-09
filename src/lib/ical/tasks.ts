@@ -6,6 +6,7 @@ import { applyRecurrence, budgetRecurrence, readRecurrence, recurToIcal } from '
 import { dateToIcal, nowUtc, setTextProp, setTimeProp, startOfLocalDay, zoneOf } from './time';
 import { localTimezone } from './timezone';
 import type { Task, TaskData, TaskStatus } from './types';
+import { readPersistent, writePersistent } from '../persistent';
 
 function todoOf(root: ICAL.Component): ICAL.Component | undefined {
   const todos = root.getAllSubcomponents('vtodo');
@@ -76,6 +77,7 @@ export function readTaskData(comp: ICAL.Component): TaskData {
     parentUid: related ? String(related.getFirstValue()) : undefined,
     ...readRecurrence(comp),
     alarms,
+    persistent: readPersistent(comp),
     created: timeValue(comp, 'created')?.toJSDate(),
     modified: timeValue(comp, 'last-modified')?.toJSDate(),
   };
@@ -181,6 +183,8 @@ function applyTaskData(comp: ICAL.Component, data: TaskData) {
       comp.addSubcomponent(alarm);
     }
   }
+
+  writePersistent(comp, data.persistent);
 
   const now = nowUtc();
   comp.updatePropertyWithValue('dtstamp', now);

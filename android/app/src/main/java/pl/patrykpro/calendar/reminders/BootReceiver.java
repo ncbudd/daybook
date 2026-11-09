@@ -54,6 +54,8 @@ public class BootReceiver extends BroadcastReceiver {
         new Thread(() -> {
             try {
                 ReminderScheduler.restore(app, afterBoot);
+                // Daybook: persistent notifications are gone after a restart (and an update): put them back.
+                if (afterBoot || Intent.ACTION_MY_PACKAGE_REPLACED.equals(intent.getAction())) ReminderNotifier.repostStanding(app);
                 ReminderSyncWorker.ensurePeriodic(app);
                 // A refresh that is waiting or running already will do; a newer one would only stop it.
                 ReminderSyncWorker.runOnceUnlessPending(app);

@@ -48,8 +48,29 @@ import pl.patrykpro.calendar.vault.VaultException;
 @CapacitorPlugin(name = "Reminders")
 public class RemindersPlugin extends Plugin {
 
+    /** Daybook: the plugin of the running app, if any, for news from the background (TaskDoneWorker). */
+    private static volatile RemindersPlugin running;
+
+    /** Daybook: tells the app, when it runs, that something changed in the background ("tasksChanged", "pendingDone"). */
+    static void tellApp(String event) {
+        RemindersPlugin plugin = running;
+        if (plugin != null) plugin.notifyListeners(event, new JSObject());
+    }
+
+    /** Daybook: the tasks marked done on notifications that wait for the app (PendingDone): {@code items}, each {cal, uid, due?}. */
+    @PluginMethod
+    public void takePendingDone(PluginCall call) {
+        Context context = getContext();
+        getBridge().execute(() -> {
+            JSObject res = new JSObject();
+            res.put("items", PendingDone.take(context));
+            call.resolve(res);
+        });
+    }
+
     @Override
     public void load() {
+        running = this;
         Context context = getContext();
         // Before the activity starts, as registering a launcher must be.
         NotificationPrompt.register(getActivity());
@@ -73,6 +94,8 @@ public class RemindersPlugin extends Plugin {
                     List<Reminder> items = new ArrayList<>();
                     for (int i = 0; i < arr.length(); i++) {
                         Reminder r = Reminder.fromJson(arr.getJSONObject(i));
+                        // Daybook: the set's key is the item's calendar.
+                        if (r != null && r.calendar.isEmpty() && !r.uid.isEmpty()) r = r.forItem(r.persistent, r.task, r.uid, calendarKey);
                         if (r != null) items.add(r);
                     }
                     parsed.put(calendarKey, items);
@@ -80,6 +103,8 @@ public class RemindersPlugin extends Plugin {
                 ReminderStore store = ReminderStore.get(context);
                 store.setEnabled(enabled);
                 store.replaceAllSets(parsed, "app");
+                // Daybook: reminders turned off take persistent notifications down too.
+                if (!enabled) ReminderNotifier.cancelStanding(context, StandingStore.get(context).removeWhere(r -> true));
                 int scheduled = ReminderScheduler.rescheduleAll(context);
                 JSObject res = new JSObject();
                 res.put("scheduled", scheduled);
@@ -98,8 +123,11 @@ public class RemindersPlugin extends Plugin {
     @PluginMethod
     public void setAgenda(PluginCall call) {
         JSONArray items = call.getArray("items", new JSArray());
+        JSONArray calendars = call.getArray("calendars", null);
         Context context = getContext();
         getBridge().execute(() -> {
+            // Daybook: the calendars first, for the widgets' choice of them.
+            if (calendars != null) AgendaStore.writeCalendars(context, AgendaStore.parseCalendars(calendars));
             AgendaStore.write(context, AgendaStore.parse(items));
             call.resolve();
         });
@@ -281,6 +309,54 @@ public class RemindersPlugin extends Plugin {
         long at = System.currentTimeMillis() + delay * 1000L;
         ReminderScheduler.scheduleOne(getContext(), new Reminder("test|" + at, at, title, body));
         call.resolve();
+    }
+
+    /**
+     * Daybook: the persistent notifications on screen, for the app to check
+     * against its data: {@code standing}, each {notice, cal, uid, token, task,
+     * shownAt}.
+     */
+    @PluginMethod
+    public void listStanding(PluginCall call) {
+        Context context = getContext();
+        getBridge().execute(() -> {
+            JSArray arr = new JSArray();
+            try {
+                for (StandingStore.Record r : StandingStore.get(context).all()) {
+                    JSObject o = new JSObject();
+                    o.put("notice", r.reminder.noticeId());
+                    o.put("cal", r.reminder.calendar);
+                    o.put("uid", r.reminder.uid);
+                    o.put("token", r.token());
+                    o.put("task", r.reminder.task);
+                    o.put("shownAt", r.shownAt);
+                    arr.put(o);
+                }
+            } catch (VaultException e) {
+                call.reject(e.getMessage());
+                return;
+            }
+            JSObject res = new JSObject();
+            res.put("standing", arr);
+            call.resolve(res);
+        });
+    }
+
+    /** Daybook: takes down the persistent notifications whose items the app found dealt with ({@code notices}). */
+    @PluginMethod
+    public void clearStanding(PluginCall call) {
+        JSArray notices = call.getArray("notices", new JSArray());
+        Context context = getContext();
+        getBridge().execute(() -> {
+            try {
+                java.util.Set<Integer> ids = new java.util.HashSet<>();
+                for (int i = 0; i < notices.length(); i++) ids.add(notices.getInt(i));
+                ReminderNotifier.cancelStanding(context, StandingStore.get(context).removeWhere(r -> ids.contains(r.reminder.noticeId())));
+                call.resolve();
+            } catch (Exception e) {
+                call.reject(e.getMessage());
+            }
+        });
     }
 
     @PluginMethod

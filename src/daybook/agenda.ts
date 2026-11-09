@@ -30,9 +30,17 @@ export interface AgendaItem {
 }
 
 /** Days from the start of today that the agenda covers (AgendaStore.DAYS). */
-export const AGENDA_DAYS = 8;
+export const AGENDA_DAYS = 15;
 /** As AgendaStore.MAX_ITEMS. */
-export const MAX_AGENDA_ITEMS = 400;
+export const MAX_AGENDA_ITEMS = 800;
+
+/** The calendars the agenda takes, for the widgets' choice of calendars (AgendaStore.Cal). */
+export function agendaCalendars(): { id: string; name: string; color: string }[] {
+  return useData
+    .getState()
+    .calendars.filter((c) => c.visible)
+    .map((c) => ({ id: c.id, name: c.name, color: c.color ?? '' }));
+}
 const MAX_TEXT = 200;
 
 /**

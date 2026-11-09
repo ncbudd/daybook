@@ -1,5 +1,5 @@
 <?xml version="1.0" encoding="utf-8"?>
-<!-- Daybook: the agenda widget. Redrawn every half hour (the day's heading), and whenever the agenda changes. -->
+<!-- Daybook: the agenda widget, set up on placing and later from the launcher (WidgetConfigActivity). Redrawn every half hour (the day's heading), and whenever the agenda changes. -->
 <appwidget-provider xmlns:android="http://schemas.android.com/apk/res/android"
     android:description="@string/widget_description"
     android:initialLayout="@layout/daybook_widget"
@@ -13,4 +13,6 @@
     android:previewImage="@mipmap/ic_launcher"
     android:resizeMode="horizontal|vertical"
     android:updatePeriodMillis="1800000"
+    android:configure="pl.patrykpro.calendar.reminders.WidgetConfigActivity"
+    android:widgetFeatures="reconfigurable"
     android:widgetCategory="home_screen" />

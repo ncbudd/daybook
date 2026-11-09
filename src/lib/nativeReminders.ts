@@ -1,6 +1,7 @@
 // Bridge to the native reminder engine (android/app/src/main/java/pl/patrykpro/calendar/reminders).
 import { registerPlugin } from '@capacitor/core';
 import type { AgendaItem } from '@/daybook/agenda';
+import type { StandingRecord } from './standing';
 
 export interface NativeReminder {
   key: string;
@@ -24,6 +25,12 @@ export interface NativeReminder {
    * with the clock when the device changes time zone.
    */
   floating?: boolean;
+  /** Daybook: the notification stays until the item is dealt with (src/lib/persistent.ts). */
+  persistent?: boolean;
+  /** Daybook: a task's (its persistent notification offers Done). */
+  task?: boolean;
+  /** Daybook: the item's UID, which a persistent notification is checked by. */
+  uid?: string;
 }
 
 export interface SyncCalendarConfig {
@@ -64,7 +71,7 @@ interface RemindersPlugin {
     config: { enabled: boolean; horizonDays: number; calendars: SyncCalendarConfig[]; phoneCalendar?: boolean; summary?: { enabled: boolean; minutes: number } };
   }): Promise<void>;
   /** Daybook: the coming days, for the home-screen widget and the morning summary (src/daybook/agenda.ts). */
-  setAgenda(options: { items: AgendaItem[] }): Promise<void>;
+  setAgenda(options: { items: AgendaItem[]; calendars?: { id: string; name: string; color: string }[] }): Promise<void>;
   runBackgroundSync(): Promise<void>;
   getStatus(): Promise<ReminderStatus>;
   /**
@@ -78,6 +85,13 @@ interface RemindersPlugin {
   openBatterySettings(): Promise<void>;
   testNotification(options: { delaySeconds: number; title: string; body: string }): Promise<void>;
   listUpcoming(): Promise<{ reminders: NativeReminder[] }>;
+  /** Daybook: the persistent notifications on screen (src/lib/standing.ts). */
+  listStanding(): Promise<{ standing: StandingRecord[] }>;
+  /** Daybook: takes down those whose items are dealt with. */
+  clearStanding(options: { notices: number[] }): Promise<void>;
+  /** Daybook: tasks marked done on notifications that the phone left to the app (repeating, kept on the device). */
+  takePendingDone(): Promise<{ items: { cal: string; uid: string; due?: number }[] }>;
+  addListener(event: 'tasksChanged' | 'pendingDone', listener: () => void): Promise<{ remove: () => Promise<void> }>;
 }
 
 export const NativeReminders = registerPlugin<RemindersPlugin>('Reminders');

@@ -9,8 +9,27 @@
     <color name="widget_accent_contrast">#FFFFFF</color>
     <color name="widget_danger">#B3261E</color>
     <color name="widget_divider">#E6DBCA</color>
+    <!-- Daybook: a widget set to Light or Dark whatever the system's mode (WidgetOptions). -->
+    <color name="widget_light_bg">#FFFBF4</color>
+    <color name="widget_light_header">#EFE6D6</color>
+    <color name="widget_light_text">#2A231E</color>
+    <color name="widget_light_text_weak">#5E5247</color>
+    <color name="widget_light_accent">#9C4219</color>
+    <color name="widget_light_accent_contrast">#FFFFFF</color>
+    <color name="widget_light_danger">#B3261E</color>
+    <color name="widget_dark_bg">#201B17</color>
+    <color name="widget_dark_header">#171310</color>
+    <color name="widget_dark_text">#EFE6D8</color>
+    <color name="widget_dark_text_weak">#B9AB99</color>
+    <color name="widget_dark_accent">#E5AB4F</color>
+    <color name="widget_dark_accent_contrast">#1C1612</color>
+    <color name="widget_dark_danger">#F2907F</color>
     <string name="widget_name">Daybook agenda</string>
-    <string name="widget_description">Today and the week ahead</string>
+    <string name="widget_description">Today and the days ahead, set up your way</string>
     <string name="widget_empty">Nothing coming up. Enjoy the open days.</string>
     <string name="widget_add">New event</string>
+    <string name="widget_add_task">New task</string>
+    <string name="widget_settings_title">Agenda widget</string>
+    <!-- Dark icons on the light settings screen, light ones on the dark. -->
+    <bool name="widget_light_bars">true</bool>
 </resources>

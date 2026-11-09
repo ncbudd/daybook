@@ -1,0 +1,162 @@
+// @vitest-environment jsdom
+import { beforeEach, describe, expect, it, vi } from 'vitest';
+import { createEventIcs, eventDataFor, expandEvent, updateEvent } from './ical/events';
+import { parseObject, type RawObject } from './ical/parse';
+import { createTaskIcs, emptyTask, readTask, setTaskCompleted, updateTaskIcs } from './ical/tasks';
+import type { EventData } from './ical/types';
+import { useData, type Calendar } from '@/store/data';
+import { useSettings } from '@/store/settings';
+import { computeReminders, toNativeReminder } from './reminders';
+import { readPersistent, standingToken } from './persistent';
+import { dealtWith, type StandingRecord } from './standing';
+import { taskDone } from '@/daybook/incoming';
+
+const actions = vi.hoisted(() => ({ toggleTask: vi.fn(async () => {}), startNewEvent: vi.fn() }));
+vi.mock('@/lib/actions', () => actions);
+
+const raw = (data: string, url = 'u.ics', calendarId = 'cal'): RawObject => ({ url, etag: '"1"', calendarId, data: data.replace(/\r?\n/g, '\r\n') });
+const parse = (data: string, url?: string) => parseObject(raw(data, url))!;
+
+const eventData = (over: Partial<EventData> = {}): EventData => ({
+  uid: 'ev',
+  title: 'Take the bins out',
+  description: '',
+  location: '',
+  start: new Date(Date.now() + 2 * 3600_000),
+  end: new Date(Date.now() + 3 * 3600_000),
+  allDay: false,
+  timezone: 'UTC',
+  alarms: [15],
+  busy: true,
+  attendees: [],
+  categories: [],
+  ...over,
+});
+
+const calendar = (id: string, accountId = 'acc'): Calendar => ({ id, accountId, remoteId: id, name: id, color: '#2d772a', components: ['VEVENT', 'VTODO'], readOnly: false, visible: true, order: 0 });
+
+describe('X-PATRYKPRO-PERSISTENT', () => {
+  it('is written on an event and a task, read back, and removed when off', () => {
+    const ev = parse(createEventIcs({ ...eventData(), persistent: true }));
+    expect(ev.data).toContain('X-PATRYKPRO-PERSISTENT:TRUE');
+    expect(eventDataFor(ev, { recurrenceId: undefined, start: new Date() } as never).persistent).toBe(true);
+    const [off] = updateEvent(ev, { recurrenceId: undefined, start: new Date() }, { ...eventData(), persistent: false }, 'all');
+    expect((off as { data: string }).data).not.toContain('X-PATRYKPRO-PERSISTENT');
+
+    const task = parse(createTaskIcs(emptyTask({ uid: 't', title: 'Pay rent', due: new Date(), persistent: true })));
+    expect(readTask(task)?.persistent).toBe(true);
+    expect(updateTaskIcs(task, { ...readTask(task)!, persistent: false })).not.toContain('X-PATRYKPRO-PERSISTENT');
+  });
+
+  it('belongs to a series: one instance turned on turns on all, and the override carries no copy', () => {
+    const start = new Date(2026, 5, 1, 9);
+    const obj = parse(createEventIcs({ ...eventData({ start, end: new Date(2026, 5, 1, 10), timezone: 'floating' }), rrule: { freq: 'DAILY', interval: 1 } } as EventData));
+    const occs = expandEvent(obj, new Date(2026, 5, 1), new Date(2026, 5, 5));
+    const [op] = updateEvent(obj, occs[1], { ...eventDataFor(obj, occs[1]), title: 'Moved', persistent: true }, 'single');
+    const after = parse((op as { data: string }).data);
+    const events = after.root.getAllSubcomponents('vevent');
+    expect(events.filter((c) => readPersistent(c)).length).toBe(1);
+    expect(events.find((c) => readPersistent(c))!.hasProperty('recurrence-id')).toBe(false);
+    expect(expandEvent(after, new Date(2026, 5, 1), new Date(2026, 5, 5)).every((o) => o.persistent)).toBe(true);
+  });
+
+  it('stays with a repeating task that moves on to its next date', () => {
+    const due = new Date(Date.now() - 86400_000);
+    const ics = createTaskIcs(emptyTask({ uid: 'r', title: 'Water plants', due, dueAllDay: true, rrule: { freq: 'DAILY', interval: 1 }, persistent: true } as never));
+    const next = readTask(parse(setTaskCompleted(parse(ics), true)))!;
+    expect(next.completed).toBe(false);
+    expect(next.persistent).toBe(true);
+  });
+});
+
+describe('reminders of persistent items', () => {
+  it('carry the flag, the UID and whether they are a task to the native engine', () => {
+    useSettings.setState({ language: 'en' });
+    const due = new Date(Date.now() + 2 * 3600_000);
+    useData.setState({
+      calendars: [calendar('c1')],
+      objects: {
+        c1: {
+          e: raw(createEventIcs({ ...eventData(), persistent: true }), 'e', 'c1'),
+          t: raw(createTaskIcs(emptyTask({ uid: 'task', title: 'Pay rent', due, dueAllDay: false, alarms: [10], persistent: true })), 't', 'c1'),
+          plain: raw(createEventIcs(eventData({ uid: 'plain' })), 'plain', 'c1'),
+        },
+      },
+    });
+    const native = computeReminders(new Date(), 3 * 3600_000).map(toNativeReminder);
+    expect(native.find((r) => r.uid === 'ev')).toMatchObject({ persistent: true, uid: 'ev' });
+    expect(native.find((r) => r.uid === 'task')).toMatchObject({ persistent: true, task: true });
+    expect(native.find((r) => r.uid === 'plain')?.persistent).toBeUndefined();
+  });
+});
+
+describe('dealtWith', () => {
+  const due = new Date(2026, 10, 20, 9);
+  const record = (over: Partial<StandingRecord>): StandingRecord => ({ notice: 1, cal: 'c1', uid: 'ev', token: 'ev', task: false, shownAt: 1000, ...over });
+
+  beforeEach(() => {
+    useData.setState({
+      hydrated: true,
+      accounts: [{ id: 'acc', kind: 'caldav', name: 'Fastmail', useProxy: false, lastSync: 500 } as never],
+      calendars: [calendar('c1')],
+      objects: {
+        c1: {
+          ev: raw(createEventIcs({ ...eventData(), persistent: true }), 'ev', 'c1'),
+          off: raw(createEventIcs(eventData({ uid: 'off' })), 'off', 'c1'),
+          cancelled: raw(createEventIcs({ ...eventData({ uid: 'cancelled' }), persistent: true, status: 'CANCELLED' } as EventData), 'cancelled', 'c1'),
+          task: raw(createTaskIcs(emptyTask({ uid: 'task', title: 'Pay rent', due, dueAllDay: false, persistent: true })), 'task', 'c1'),
+          done: raw(createTaskIcs(emptyTask({ uid: 'done', title: 'Paid', due, dueAllDay: false, persistent: true, completed: true, status: 'COMPLETED' })), 'done', 'c1'),
+        },
+      },
+    });
+  });
+
+  it('keeps those still wanted and drops those done, turned off, cancelled or moved on', () => {
+    const records = [
+      record({ notice: 1 }),
+      record({ notice: 2, uid: 'off', token: 'off' }),
+      record({ notice: 3, uid: 'cancelled', token: 'cancelled' }),
+      record({ notice: 4, uid: 'task', token: standingToken('task', due.getTime()), task: true }),
+      record({ notice: 5, uid: 'done', token: standingToken('done', due.getTime()), task: true }),
+      record({ notice: 6, uid: 'task', token: standingToken('task', due.getTime() - 86400_000), task: true }),
+      record({ notice: 7, cal: 'gone' }),
+    ];
+    expect(dealtWith(records).sort()).toEqual([2, 3, 5, 6, 7]);
+  });
+
+  it('drops a missing item only once its account synced after it was shown', () => {
+    expect(dealtWith([record({ uid: 'new', token: 'new', shownAt: 1000 })])).toEqual([]);
+    useData.setState({ accounts: [{ id: 'acc', kind: 'caldav', name: 'Fastmail', useProxy: false, lastSync: 2000 } as never] });
+    expect(dealtWith([record({ uid: 'new', token: 'new', shownAt: 1000 })])).toEqual([1]);
+  });
+
+  it('judges nothing before the data is loaded', () => {
+    useData.setState({ hydrated: false });
+    expect(dealtWith([record({ cal: 'gone' })])).toEqual([]);
+  });
+});
+
+describe('Done on a persistent notification', () => {
+  beforeEach(() => actions.toggleTask.mockClear());
+
+  it('marks the open task done, and leaves one already done or moved on alone', async () => {
+    const due = new Date(2026, 10, 20, 9);
+    useData.setState({
+      hydrated: true,
+      calendars: [calendar('c1')],
+      objects: { c1: { task: raw(createTaskIcs(emptyTask({ uid: 'task', title: 'Pay rent', due, dueAllDay: false, persistent: true })), 'task', 'c1') } },
+    });
+    await expect(taskDone('c1', 'task', due.getTime())).resolves.toBe(true);
+    expect(actions.toggleTask).toHaveBeenCalledTimes(1);
+    await expect(taskDone('c1', 'task', due.getTime() + 86400_000)).resolves.toBe(false);
+    expect(actions.toggleTask).toHaveBeenCalledTimes(1);
+  });
+
+  it('waits for a task a sync is still bringing, and gives up after a while', async () => {
+    useData.setState({ hydrated: true, calendars: [calendar('c1')], objects: { c1: {} } });
+    const waiting = taskDone('c1', 'late', undefined, 2000);
+    useData.setState((s) => ({ revision: (s.revision ?? 0) + 1, objects: { c1: { late: raw(createTaskIcs(emptyTask({ uid: 'late', title: 'Late', due: new Date() })), 'late', 'c1') } } }));
+    await expect(waiting).resolves.toBe(true);
+    await expect(taskDone('c1', 'never', undefined, 50)).resolves.toBe(false);
+  });
+});

@@ -11,6 +11,7 @@ import {
   isPrivateAddress,
   proxyNotices,
   publicHosts,
+  withoutZone,
   type DavProxyHandler,
   type DavProxyOptions,
 } from './davProxy.mjs';
@@ -31,6 +32,22 @@ vi.mock('node:dns', async (importOriginal) => {
     callback(null, [{ address: answers[hostname], family: 4 }]);
   };
   return { ...dns, lookup, default: { ...dns, lookup } };
+});
+
+describe('withoutZone', () => {
+  it('drops the zone index and keeps the rest', () => {
+    expect(withoutZone('fe80::1%eth0')).toBe('fe80::1');
+    expect(withoutZone('fe80::1')).toBe('fe80::1');
+    expect(withoutZone('203.0.113.7')).toBe('203.0.113.7');
+    expect(isPrivateAddress('fe80::1%eth0')).toBe(true);
+  });
+
+  it('handles a long run of "%" at once', () => {
+    const start = performance.now();
+    expect(withoutZone('a' + '%'.repeat(200_000) + '\nb')).toBe('a');
+    expect(clientAddress({ socket: { remoteAddress: '%'.repeat(200_000) + '\n' }, headers: {} } as never)).toBe('unknown');
+    expect(performance.now() - start).toBeLessThan(200);
+  });
 });
 
 describe('isPrivateAddress', () => {

@@ -92,12 +92,38 @@ function allDayBox(b: { startCol: number; span: number; lane: number }, n: numbe
   return { left: `calc(${(b.startCol / n) * 100}% + 2px)`, width: `calc(${(b.span / n) * 100}% - 5px)`, top: 4 + b.lane * ALL_DAY_LANE, height: ALL_DAY_LANE - 3 };
 }
 
-/** Where a timed item sits in its day's column. */
-function timedBox(box: { top: number; bottom: number; col: number; cols: number; span: number }, pxPerMin: number) {
+/**
+ * Daybook: the narrowest an item may be when overlapping items share a day's
+ * column side by side. Narrower (a phone's week view, three at once), they are
+ * stacked instead (`cascade`): each nearly the column's width, the later ones
+ * a step to the right and on top, so the one in front can be read and the
+ * ones behind show an edge to tap.
+ */
+const MIN_SIDE_BY_SIDE = 48;
+const CASCADE_STEP = 7;
+/** A stacked item's outline in the page's colour, so that it stands apart from the one behind it. */
+const STACKED = 'rounded-md shadow-[0_0_0_1.5px_var(--color-bg)]';
+
+/** Where a timed item sits in its day's column; `columnPx` is the column's width (0: not known yet). */
+function timedBox(box: { top: number; bottom: number; col: number; cols: number; span: number }, pxPerMin: number, columnPx = 0) {
   const height = Math.max(18, (box.bottom - box.top) * pxPerMin - 2);
+  if (box.cols > 1 && columnPx > 0 && columnPx / box.cols < MIN_SIDE_BY_SIDE) {
+    const step = Math.min(CASCADE_STEP, Math.floor((columnPx - MIN_SIDE_BY_SIDE) / Math.max(1, box.cols - 1)));
+    const offset = Math.max(2, step) * box.col;
+    return { top: box.top * pxPerMin + 1, height, left: `${offset + 1}px`, width: `calc(100% - ${offset + 4}px)`, zIndex: 1 + box.col, cascade: true };
+  }
   const leftPct = (box.col / box.cols) * 100;
   const widthPct = (box.span / box.cols) * 100;
-  return { top: box.top * pxPerMin + 1, height, left: `calc(${leftPct}% + 1px)`, width: `calc(${widthPct}% - ${box.col + box.span === box.cols ? 6 : 2}px)` };
+  return { top: box.top * pxPerMin + 1, height, left: `calc(${leftPct}% + 1px)`, width: `calc(${widthPct}% - ${box.col + box.span === box.cols ? 6 : 2}px)`, cascade: false };
+}
+
+/** Daybook: how many more items a stack has behind the one in front. */
+function StackCount({ n }: { n: number }) {
+  return (
+    <span aria-hidden className="bg-text text-bg pointer-events-none absolute -top-1.5 -right-1 z-[2] rounded-full px-1 text-[0.625rem] leading-[14px] font-bold">
+      +{n}
+    </span>
+  );
 }
 
 /** Days drawn beside the ones on screen during a swipe sit one width off them, to the left (-1) or the right (1). */
@@ -182,6 +208,18 @@ export function TimeGridView({ days, peers = null }: { days: Date[]; peers?: { b
 
   const scrollRef = useRef<HTMLDivElement>(null);
   const columnsRef = useRef<HTMLDivElement>(null);
+  // Daybook: a day column's width, which decides between side by side and stacked (timedBox).
+  const [columnPx, setColumnPx] = useState(0);
+  useLayoutEffect(() => {
+    const el = columnsRef.current;
+    if (!el) return;
+    const measure = () => setColumnPx(el.clientWidth / Math.max(1, days.length));
+    measure();
+    if (typeof ResizeObserver === 'undefined') return;
+    const observer = new ResizeObserver(measure);
+    observer.observe(el);
+    return () => observer.disconnect();
+  }, [days.length]);
   const headRef = useRef<HTMLDivElement>(null);
   const stripRef = useRef<HTMLDivElement>(null);
   // The days, the all-day strip and the grid slide in together; the hour gutter stays.
@@ -291,6 +329,11 @@ export function TimeGridView({ days, peers = null }: { days: Date[]; peers?: { b
     tap.current = null;
     if (!target) return;
     if (target.kind === 'event') {
+      // Daybook: a stack of items too narrow to sit side by side opens its day, where they do.
+      if (target.el.hasAttribute('data-stacked')) {
+        useUi.getState().goTo(target.occ.start, 'day');
+        return;
+      }
       const r = target.el.getBoundingClientRect();
       openPopover({ occurrence: target.occ, anchor: { x: r.left, y: r.top, width: r.width, height: r.height } });
       return;
@@ -732,12 +775,12 @@ export function TimeGridView({ days, peers = null }: { days: Date[]; peers?: { b
                   <div key={day.toISOString()} className="border-border-weak relative border-l">
                     {isToday && <DayProgress height={minutesOfDay(now) * pxPerMin} />}
                     {timedByDay[i].map((box) => {
-                      const style = timedBox(box, pxPerMin);
+                      const { cascade, ...style } = timedBox(box, pxPerMin, columnPx);
                       const height = style.height;
                       if (box.item.kind === 'task') {
                         const task = box.item.task;
                         return (
-                          <div key={taskItemKey(task)} data-task className="absolute z-[1] cursor-pointer" style={{ ...style, height: Math.min(height, 22) }} onClick={(e) => openTaskCard(task, e.currentTarget)} {...taskDragProps(task)}>
+                          <div key={taskItemKey(task)} data-task className={`absolute z-[1] cursor-pointer ${cascade ? STACKED : ''}`} style={{ ...style, height: Math.min(height, 22) }} onClick={(e) => (cascade ? useUi.getState().goTo(task.due!, 'day') : openTaskCard(task, e.currentTarget))} {...taskDragProps(task)}>
                             <TaskChip title={task.title || t('grid.noTitle')} color={calendars.get(task.calendarId)?.color ?? DEFAULT_TASK_COLOR} completed={task.completed} onToggle={() => void toggleTask(task)} dense={phone} />
                           </div>
                         );
@@ -758,9 +801,11 @@ export function TimeGridView({ days, peers = null }: { days: Date[]; peers?: { b
                               openPopover({ occurrence: occ, anchor: { x: r.left, y: r.top, width: r.width, height: r.height } });
                             }
                           }}
-                          className={`group absolute z-[1] cursor-pointer ${beingDragged ? 'opacity-40' : ''}`}
+                          className={`group absolute z-[1] cursor-pointer ${cascade ? STACKED : ''} ${beingDragged ? 'opacity-40' : ''}`}
                           style={style}
+                          data-stacked={cascade ? '' : undefined}
                         >
+                          {cascade && box.col === box.cols - 1 && <StackCount n={box.cols - 1} />}
                           <TimedChipContent
                             title={shownTitle(occ, t)}
                             time={fmt.timeRange(occ.start, occ.end)}
@@ -856,7 +901,7 @@ export function TimeGridView({ days, peers = null }: { days: Date[]; peers?: { b
                       <div key={day.toISOString()} className="border-border-weak relative border-l">
                     {isToday && <DayProgress height={minutesOfDay(now) * pxPerMin} />}
                         {p.timedByDay[i].map((box) => {
-                          const style = timedBox(box, pxPerMin);
+                          const { cascade, ...style } = timedBox(box, pxPerMin, columnPx);
                           if (box.item.kind === 'task') {
                             const task = box.item.task;
                             return (

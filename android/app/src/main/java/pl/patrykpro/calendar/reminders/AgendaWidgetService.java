@@ -19,7 +19,7 @@ public class AgendaWidgetService extends RemoteViewsService {
 
     @Override
     public RemoteViewsFactory onGetViewFactory(Intent intent) {
-        return new Factory(getApplicationContext());
+        return new Factory(getApplicationContext(), intent.getIntExtra(android.appwidget.AppWidgetManager.EXTRA_APPWIDGET_ID, android.appwidget.AppWidgetManager.INVALID_APPWIDGET_ID));
     }
 
     /** A line of the list: a day's heading, or an item under it. */
@@ -30,22 +30,36 @@ public class AgendaWidgetService extends RemoteViewsService {
         final String color;
         final boolean task;
         final boolean overdue;
+        /** Daybook: the place below the title (when the widget shows places), or empty. */
+        final String place;
+        /** Daybook: the day it is listed under (local midnight), which a tap opens. */
+        final long day;
 
-        private Row(String heading, String time, String title, String color, boolean task, boolean overdue) {
+        private Row(String heading, String time, String title, String color, boolean task, boolean overdue, String place, long day) {
             this.heading = heading;
             this.time = time;
             this.title = title;
             this.color = color;
             this.task = task;
             this.overdue = overdue;
+            this.place = place == null ? "" : place;
+            this.day = day;
         }
 
         static Row heading(String text) {
-            return new Row(text, null, null, null, false, false);
+            return heading(text, 0);
+        }
+
+        static Row heading(String text, long day) {
+            return new Row(text, null, null, null, false, false, "", day);
         }
 
         static Row item(String time, String title, String color, boolean task, boolean overdue) {
-            return new Row(null, time, title, color, task, overdue);
+            return item(time, title, color, task, overdue, "", 0);
+        }
+
+        static Row item(String time, String title, String color, boolean task, boolean overdue, String place, long day) {
+            return new Row(null, time, title, color, task, overdue, place, day);
         }
 
         boolean isHeading() {
@@ -69,18 +83,25 @@ public class AgendaWidgetService extends RemoteViewsService {
      * Events over before now are left out.
      */
     static List<Row> rows(List<AgendaStore.Item> items, long now, Words words) {
+        return rows(items, now, words, WidgetOptions.defaults());
+    }
+
+    /** As above, for a widget set up with {@code options}: its days, calendars, tasks and places. */
+    static List<Row> rows(List<AgendaStore.Item> items, long now, Words words, WidgetOptions options) {
         List<Row> out = new ArrayList<>();
         long dayStart = ReminderSyncWorker.startOfDay(now);
-        for (int d = 0; d < AgendaStore.DAYS - 1 && out.size() < MAX_ROWS; d++) {
+        for (int d = 0; d < options.days && out.size() < MAX_ROWS; d++) {
             long from = ReminderSyncWorker.addDays(dayStart, d);
             long to = ReminderSyncWorker.addDays(dayStart, d + 1);
             List<Row> day = new ArrayList<>();
             for (AgendaStore.Item item : items) {
+                if (!options.shows(item.calendar)) continue;
                 String title = item.title.isEmpty() ? "(No title)" : item.title;
                 if (item.task) {
+                    if (!options.tasks) continue;
                     boolean overdue = item.start < dayStart;
                     if ((d == 0 && overdue) || (item.start >= from && item.start < to)) {
-                        day.add(Row.item(overdue ? "Overdue" : item.allDay ? "Task" : words.time(item.start), title, item.color, true, overdue));
+                        day.add(Row.item(overdue ? "Overdue" : item.allDay ? "Task" : words.time(item.start), title, item.color, true, overdue, "", from));
                     }
                     continue;
                 }
@@ -89,10 +110,10 @@ public class AgendaWidgetService extends RemoteViewsService {
                 if (d == 0 && !item.allDay && item.end <= now && item.end > item.start) continue;
                 boolean wholeDay = item.allDay || (item.start <= from && item.end >= to);
                 String time = wholeDay ? "All day" : item.start < from ? "until " + words.time(item.end) : words.time(item.start);
-                day.add(Row.item(time, title, item.color, false, false));
+                day.add(Row.item(time, title, item.color, false, false, options.places ? item.place : "", from));
             }
             if (day.isEmpty() && d > 0) continue;
-            out.add(Row.heading(words.day(from, d)));
+            out.add(Row.heading(words.day(from, d), from));
             out.addAll(day);
         }
         return out.size() > MAX_ROWS ? new ArrayList<>(out.subList(0, MAX_ROWS)) : out;
@@ -116,10 +137,13 @@ public class AgendaWidgetService extends RemoteViewsService {
 
     static final class Factory implements RemoteViewsFactory {
         private final Context context;
+        private final int widgetId;
         private List<Row> rows = new ArrayList<>();
+        private WidgetLook look;
 
-        Factory(Context context) {
+        Factory(Context context, int widgetId) {
             this.context = context;
+            this.widgetId = widgetId;
         }
 
         @Override
@@ -129,6 +153,8 @@ public class AgendaWidgetService extends RemoteViewsService {
         public void onDataSetChanged() {
             DateFormat timeFormat = android.text.format.DateFormat.getTimeFormat(context);
             SimpleDateFormat dayFormat = new SimpleDateFormat("EEEE, MMM d", Locale.getDefault());
+            WidgetOptions options = WidgetOptions.load(context, widgetId);
+            look = WidgetLook.of(context, options);
             rows = rows(AgendaStore.read(context), System.currentTimeMillis(), new Words() {
                 @Override
                 public String time(long millis) {
@@ -141,7 +167,7 @@ public class AgendaWidgetService extends RemoteViewsService {
                     if (index == 1) return "Tomorrow";
                     return dayFormat.format(new Date(dayStart));
                 }
-            });
+            }, options);
         }
 
         @Override
@@ -162,18 +188,37 @@ public class AgendaWidgetService extends RemoteViewsService {
             if (row.isHeading()) {
                 RemoteViews v = new RemoteViews(context.getPackageName(), R.layout.daybook_widget_day);
                 v.setTextViewText(R.id.widget_day, row.heading);
-                v.setOnClickFillInIntent(R.id.widget_day, new Intent());
+                if (look != null) v.setTextColor(R.id.widget_day, look.text);
+                v.setOnClickFillInIntent(R.id.widget_day, openDay(row.day));
                 return v;
             }
             RemoteViews v = new RemoteViews(context.getPackageName(), R.layout.daybook_widget_item);
-            int fallback = context.getColor(R.color.widget_accent);
+            int fallback = look != null ? look.accent : context.getColor(R.color.widget_accent);
             v.setInt(R.id.widget_item_color, "setColorFilter", parseColor(row.color, fallback));
             v.setImageViewResource(R.id.widget_item_color, row.task ? R.drawable.widget_dot_task : R.drawable.widget_dot_event);
             v.setTextViewText(R.id.widget_item_time, row.time);
-            v.setTextColor(R.id.widget_item_time, row.overdue ? context.getColor(R.color.widget_danger) : context.getColor(R.color.widget_text_weak));
+            int weak = look != null ? look.textWeak : context.getColor(R.color.widget_text_weak);
+            v.setTextColor(R.id.widget_item_time, row.overdue ? (look != null ? look.danger : context.getColor(R.color.widget_danger)) : weak);
             v.setTextViewText(R.id.widget_item_title, row.title);
-            v.setOnClickFillInIntent(R.id.widget_item, new Intent());
+            if (look != null) v.setTextColor(R.id.widget_item_title, look.text);
+            boolean place = !row.place.isEmpty();
+            v.setViewVisibility(R.id.widget_item_place, place ? android.view.View.VISIBLE : android.view.View.GONE);
+            if (place) {
+                v.setTextViewText(R.id.widget_item_place, row.place);
+                v.setTextColor(R.id.widget_item_place, weak);
+            }
+            v.setOnClickFillInIntent(R.id.widget_item, openDay(row.day));
             return v;
+        }
+
+        /** What a tap on a row fills into the widget's template: open the app on that day. */
+        private static Intent openDay(long day) {
+            Intent fill = new Intent();
+            if (day > 0) {
+                fill.putExtra(AgendaWidgetProvider.EXTRA_ACTION, AgendaWidgetProvider.ACTION_OPEN_DAY);
+                fill.putExtra(AgendaWidgetProvider.EXTRA_DAY, day);
+            }
+            return fill;
         }
 
         @Override

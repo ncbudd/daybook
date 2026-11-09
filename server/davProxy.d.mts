@@ -6,6 +6,7 @@ export const PROXY_ERROR_HEADER: string;
 export const PROXY_RELAY_HEADER: string;
 export function hostAllowed(hostname: string, allowList: string[]): boolean;
 export function isPrivateAddress(address: string): boolean;
+export function withoutZone(address: string): string;
 /** An IP address, a name without a dot or one under a local-only suffix: an exact listing of it may open private networks. */
 export function isLocalName(hostname: string): boolean;
 /** The lines the server logs about the proxy's configuration when it starts. */

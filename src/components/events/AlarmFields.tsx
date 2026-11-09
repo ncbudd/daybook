@@ -1,10 +1,11 @@
-import { useState } from 'react';
+import { useId, useState } from 'react';
 import { X, Plus } from 'lucide-react';
 import { useT } from '@/i18n';
 import { useFormat } from '@/hooks/useFormat';
 import { describeAlarm } from '@/lib/describe';
 import { MAX_ALARMS_PER_ITEM } from '@/lib/reminders';
 import { TOUCH_MIN, TOUCH_MIN_H } from '@/components/ui/touch';
+import { Toggle } from '@/components/ui/Controls';
 
 type Unit = 'minutes' | 'hours' | 'days' | 'weeks';
 const FACTOR: Record<Unit, number> = { minutes: 1, hours: 60, days: 1440, weeks: 10080 };
@@ -120,6 +121,27 @@ export function AlarmFields({
           {t('editor.addNotification')}
         </button>
       )}
+    </div>
+  );
+}
+
+/**
+ * Daybook: "Persistent notification" below an item's notifications: they stay
+ * until the task is done or the event is dismissed (src/lib/persistent.ts).
+ */
+export function PersistentToggle({ checked, onChange, task }: { checked: boolean; onChange: (v: boolean) => void; task?: boolean }) {
+  const id = useId();
+  return (
+    <div className="flex items-center justify-between gap-3 pt-1">
+      <div className="min-w-0">
+        <div id={`${id}-label`} className="text-[0.8125rem] font-medium">
+          Persistent notification
+        </div>
+        <div id={`${id}-hint`} className="text-text-weak text-xs">
+          {task ? 'Stays until the task is done, even after a swipe or a restart' : 'Stays until you dismiss it, even after a swipe or a restart'}
+        </div>
+      </div>
+      <Toggle checked={checked} onChange={onChange} labelledBy={`${id}-label`} describedBy={`${id}-hint`} />
     </div>
   );
 }

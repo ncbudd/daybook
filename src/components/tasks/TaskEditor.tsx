@@ -14,7 +14,7 @@ import { Button } from '@/components/ui/Button';
 import { IconRow as Row, SegmentedControl, Toggle } from '@/components/ui/Controls';
 import { DateField, TimeField } from '@/components/ui/DateTimeFields';
 import { RecurrenceFields } from '@/components/events/RecurrenceFields';
-import { AlarmFields } from '@/components/events/AlarmFields';
+import { AlarmFields, PersistentToggle } from '@/components/events/AlarmFields';
 import { TaskItem } from './TaskItem';
 import { useDiscardGuard } from '@/components/ui/discardGuard';
 
@@ -222,7 +222,10 @@ function TaskForm({ state }: { state: TaskEditorState }) {
 
         {data.due && (
           <Row icon={<Bell size={18} />}>
-            <AlarmFields alarms={data.alarms} allDay={data.dueAllDay} onChange={(alarms) => set({ alarms })} />
+            <div className="flex flex-col gap-2">
+              <AlarmFields alarms={data.alarms} allDay={data.dueAllDay} onChange={(alarms) => set({ alarms })} />
+              {(data.alarms.length > 0 || data.persistent) && <PersistentToggle task checked={!!data.persistent} onChange={(persistent) => set({ persistent })} />}
+            </div>
           </Row>
         )}
 

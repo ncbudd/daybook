@@ -14,7 +14,7 @@ import { Button } from '@/components/ui/Button';
 import { IconRow as Row } from '@/components/ui/Controls';
 import { CalendarRow, DateTimeRow, DescriptionRow, LocationRow, MilestoneRow, ParticipantsRow, TitleRow } from './EventFields';
 import { RecurrenceFields } from './RecurrenceFields';
-import { AlarmFields } from './AlarmFields';
+import { AlarmFields, PersistentToggle } from './AlarmFields';
 import { useDiscardGuard } from '@/components/ui/discardGuard';
 
 export function EventEditor() {
@@ -179,6 +179,7 @@ function EditorForm({ state }: { state: EventEditorState }) {
               set({ alarms });
             }}
           />
+          {(data.alarms.length > 0 || data.persistent) && <PersistentToggle checked={!!data.persistent} onChange={(persistent) => set({ persistent })} />}
         </Row>
 
         <DescriptionRow data={data} set={set} rows={3} />

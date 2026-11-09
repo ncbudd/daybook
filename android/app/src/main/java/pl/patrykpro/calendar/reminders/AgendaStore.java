@@ -18,7 +18,7 @@ import pl.patrykpro.calendar.vault.VaultException;
 
 /**
  * Daybook: the coming days as the home-screen widget and the morning summary
- * show them: events and open tasks from today on, a week ahead. The app
+ * show them: events and open tasks from today on, two weeks ahead. The app
  * writes it whenever its data changes (RemindersPlugin.setAgenda), and the
  * background refresh writes what it fetched from the server every half hour
  * (ReminderSyncWorker), keeping what it did not fetch. Titles and places are
@@ -27,9 +27,10 @@ import pl.patrykpro.calendar.vault.VaultException;
 public final class AgendaStore {
     private static final String VAULT_AGENDA = "daybook.agenda";
     /** More items than this is not a week of a real calendar; the rest is left out. */
-    static final int MAX_ITEMS = 400;
-    /** How far ahead the agenda reaches, in days from the start of today. */
-    public static final int DAYS = 8;
+    static final int MAX_ITEMS = 800;
+    /** How far ahead the agenda reaches, in days from the start of today (a widget shows up to 14). */
+    public static final int DAYS = 15;
+    private static final String VAULT_CALENDARS = "daybook.agendaCalendars";
     private static final Object LOCK = new Object();
     private static List<Item> cached;
 
@@ -139,6 +140,50 @@ public final class AgendaStore {
         for (Collection<Item> items : fresh.values()) next.addAll(items);
         sort(next);
         return next.size() > MAX_ITEMS ? new ArrayList<>(next.subList(0, MAX_ITEMS)) : next;
+    }
+
+    /** Daybook: a calendar the app shows, for the widget's choice of calendars. */
+    public static final class Cal {
+        public final String id;
+        public final String name;
+        public final String color;
+
+        public Cal(String id, String name, String color) {
+            this.id = id == null ? "" : id;
+            this.name = name == null ? "" : Reminder.clip(name, Reminder.MAX_TITLE);
+            this.color = color == null ? "" : color;
+        }
+    }
+
+    static List<Cal> parseCalendars(JSONArray arr) {
+        List<Cal> out = new ArrayList<>();
+        if (arr == null) return out;
+        for (int i = 0; i < arr.length() && out.size() < 200; i++) {
+            JSONObject o = arr.optJSONObject(i);
+            if (o == null || o.optString("id").isEmpty()) continue;
+            out.add(new Cal(o.optString("id"), o.optString("name"), o.optString("color")));
+        }
+        return out;
+    }
+
+    /** The calendars the app shows, as it last said (names are the user's: in the vault). */
+    public static List<Cal> readCalendars(Context context) {
+        try {
+            String json = SecretVault.get(context).getString(VAULT_CALENDARS);
+            return json == null ? new ArrayList<>() : parseCalendars(new JSONArray(json));
+        } catch (VaultException | JSONException e) {
+            return new ArrayList<>();
+        }
+    }
+
+    public static void writeCalendars(Context context, List<Cal> calendars) {
+        JSONArray arr = new JSONArray();
+        try {
+            for (Cal c : calendars) arr.put(new JSONObject().put("id", c.id).put("name", c.name).put("color", c.color));
+            SecretVault.get(context).putString(VAULT_CALENDARS, arr.toString());
+        } catch (JSONException | VaultException e) {
+            // The choice offers what it had.
+        }
     }
 
     private static void store(Context context, List<Item> items) {

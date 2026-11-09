@@ -5,6 +5,7 @@ import { useT } from '@/i18n';
 import { nextSlot } from '@/lib/date';
 import { openNewEvent, openNewTask } from '@/lib/actions';
 import { openQuickAddEvent } from '@/daybook/QuickAddEvent';
+import { FAB_ACTIONS, useSettings } from '@/store/settings';
 
 /**
  * The round "new" button over the calendar on phones, where the sidebar's
@@ -14,12 +15,15 @@ import { openQuickAddEvent } from '@/daybook/QuickAddEvent';
  *
  * Daybook: as in Google Calendar, a tap opens a short menu (event, task,
  * quick add) above the button, over a scrim; a tap on the scrim, the button
- * again or Escape closes it.
+ * again or Escape closes it. Settings > General can make it start a new
+ * event, a new task or a quick add straight away instead.
  */
 export function Fab() {
   const t = useT();
   const mobile = useIsMobile();
   const [open, setOpen] = useState(false);
+  const stored = useSettings((s) => s.fabAction);
+  const action = FAB_ACTIONS.includes(stored) ? stored : 'menu';
   useEffect(() => {
     if (!open) return;
     const onKey = (e: KeyboardEvent) => e.key === 'Escape' && setOpen(false);
@@ -33,10 +37,11 @@ export function Fab() {
     run();
   };
   const options = [
-    { label: 'Quick add event', icon: <Sparkles size={20} />, run: openQuickAddEvent },
-    { label: t('sidebar.newTask'), icon: <ListTodo size={20} />, run: () => openNewTask() },
-    { label: t('sidebar.newEvent'), icon: <CalendarPlus size={20} />, run: () => openNewEvent(nextSlot()) },
+    { key: 'quick', label: 'Quick add event', icon: <Sparkles size={20} />, run: openQuickAddEvent },
+    { key: 'task', label: t('sidebar.newTask'), icon: <ListTodo size={20} />, run: () => openNewTask() },
+    { key: 'event', label: t('sidebar.newEvent'), icon: <CalendarPlus size={20} />, run: () => openNewEvent(nextSlot()) },
   ];
+  const direct = options.find((o) => o.key === action);
 
   return (
     <>
@@ -59,10 +64,10 @@ export function Fab() {
       )}
       <button
         type="button"
-        aria-label={open ? t('common.close') : t('sidebar.newEvent')}
-        aria-haspopup="menu"
-        aria-expanded={open}
-        onClick={() => setOpen((v) => !v)}
+        aria-label={open ? t('common.close') : (direct?.label ?? t('sidebar.newEvent'))}
+        aria-haspopup={direct ? undefined : 'menu'}
+        aria-expanded={direct ? undefined : open}
+        onClick={direct ? direct.run : () => setOpen((v) => !v)}
         className="bg-primary text-primary-contrast shadow-elevated fixed right-4 bottom-[calc(3.5rem+1rem+var(--safe-bottom))] z-30 flex h-14 w-14 items-center justify-center rounded-2xl"
       >
         <Plus size={26} strokeWidth={2.5} className={`transition-transform motion-reduce:transition-none ${open ? 'rotate-45' : ''}`} />

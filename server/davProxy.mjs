@@ -225,12 +225,18 @@ function ipv6Groups(address) {
   return [...head, ...Array(halves.length === 2 ? missing : 0).fill('0'), ...tail].map((g) => parseInt(g, 16));
 }
 
+/** An address without its zone index ("fe80::1%eth0" -> "fe80::1"). No regex: a long run of "%" cannot slow it down. */
+export function withoutZone(address) {
+  const at = address.indexOf('%');
+  return at === -1 ? address : address.slice(0, at);
+}
+
 /** True for addresses that are not publicly routable (or not addresses at all). */
 export function isPrivateAddress(address) {
   const family = isIP(address);
   if (family === 4) return PRIVATE_RANGES.check(address, 'ipv4');
   if (family !== 6) return true;
-  const groups = ipv6Groups(address.replace(/%.*$/, ''));
+  const groups = ipv6Groups(withoutZone(address));
   if (!groups) return true;
   // IPv4-mapped (::ffff:a.b.c.d) and IPv4-compatible (::a.b.c.d) addresses.
   if (groups.slice(0, 5).every((g) => g === 0) && (groups[5] === 0xffff || groups[5] === 0)) {
@@ -241,7 +247,7 @@ export function isPrivateAddress(address) {
   // ::ffff:0:a.b.c.d, ULA, link-local, multicast, the unassigned rest) is not
   // a DAV server on the internet.
   if ((groups[0] & 0xe000) !== 0x2000) return true;
-  return PRIVATE_RANGES.check(address.replace(/%.*$/, ''), 'ipv6');
+  return PRIVATE_RANGES.check(withoutZone(address), 'ipv6');
 }
 
 /** Suffixes that never resolve on the public internet (RFC 6761, 6762, 8375; ICANN's .internal; the common .lan). */
@@ -417,7 +423,7 @@ function normaliseAddress(value) {
   const bracketed = /^\[([^\]]+)\](?::\d+)?$/.exec(address);
   if (bracketed) address = bracketed[1];
   else if (/^\d+\.\d+\.\d+\.\d+:\d+$/.test(address)) address = address.slice(0, address.lastIndexOf(':'));
-  address = address.replace(/%.*$/, '');
+  address = withoutZone(address);
   // Dual-stack sockets report IPv4 peers as ::ffff:a.b.c.d.
   const mapped = /^::ffff:(\d+\.\d+\.\d+\.\d+)$/i.exec(address);
   if (mapped) address = mapped[1];

@@ -10,6 +10,15 @@ import { SegmentedControl, SettingGroup, SettingRow, ToggleRow } from '@/compone
 import { SELECT, SELECT_INLINE } from './styles';
 import { MAPS_PROVIDERS, type MapsProvider } from '@/daybook/maps';
 import { isNative } from '@/lib/platform';
+import type { FabAction } from '@/store/settings';
+
+/** Daybook: the choices for the round + button. */
+const FAB_CHOICES: { value: FabAction; label: string }[] = [
+  { value: 'menu', label: 'Show a menu' },
+  { value: 'event', label: 'New event' },
+  { value: 'task', label: 'New task' },
+  { value: 'quick', label: 'Quick add event' },
+];
 
 function allTimezones(): string[] {
   try {
@@ -57,6 +66,16 @@ export function GeneralSection() {
             onChange={(weekStartsOn) => changeSettings({ weekStartsOn })}
             options={([1, 0, 6] as const).map((d) => ({ value: d, label: cap(fmt.date(new Date(2023, 0, 1 + d), { weekday: 'long' })) }))}
           />
+        </SettingRow>
+        {/* Daybook: what the round + button on a phone-sized screen does. */}
+        <SettingRow label="The round + button" hint="On a phone-sized screen" htmlFor="set-fab">
+          <select id="set-fab" className={SELECT} value={s.fabAction} onChange={(e) => changeSettings({ fabAction: e.target.value as FabAction })}>
+            {FAB_CHOICES.map((c) => (
+              <option key={c.value} value={c.value}>
+                {c.label}
+              </option>
+            ))}
+          </select>
         </SettingRow>
         {/* Daybook: the app opens the phone's maps app; a browser opens this map site. */}
         {!isNative && (

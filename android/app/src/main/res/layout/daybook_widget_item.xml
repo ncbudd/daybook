@@ -29,13 +29,30 @@
         android:textColor="@color/widget_text_weak"
         android:textSize="12sp" />
 
-    <TextView
-        android:id="@+id/widget_item_title"
+    <LinearLayout
         android:layout_width="0dp"
         android:layout_height="wrap_content"
         android:layout_weight="1"
-        android:maxLines="1"
-        android:ellipsize="end"
-        android:textColor="@color/widget_text"
-        android:textSize="14sp" />
+        android:orientation="vertical">
+
+        <TextView
+            android:id="@+id/widget_item_title"
+            android:layout_width="match_parent"
+            android:layout_height="wrap_content"
+            android:maxLines="1"
+            android:ellipsize="end"
+            android:textColor="@color/widget_text"
+            android:textSize="14sp" />
+
+        <!-- Daybook: the place, when the widget is set to show places. -->
+        <TextView
+            android:id="@+id/widget_item_place"
+            android:layout_width="match_parent"
+            android:layout_height="wrap_content"
+            android:maxLines="1"
+            android:ellipsize="end"
+            android:textColor="@color/widget_text_weak"
+            android:textSize="12sp"
+            android:visibility="gone" />
+    </LinearLayout>
 </LinearLayout>

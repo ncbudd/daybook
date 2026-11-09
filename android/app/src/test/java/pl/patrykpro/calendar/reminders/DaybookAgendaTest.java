@@ -175,6 +175,65 @@ public class DaybookAgendaTest {
     }
 
     @Test
+    public void aWidgetShowsItsDaysCalendarsTasksAndPlaces() {
+        long day = thursday();
+        long now = day + 7 * HOUR;
+        List<AgendaStore.Item> items = new ArrayList<>(Arrays.asList(
+            task("Pay rent", day + 10 * HOUR, false),
+            new AgendaStore.Item("Dentist", day + 9 * HOUR, day + 10 * HOUR, false, false, "#9c4219", "Main St 4", "cal"),
+            new AgendaStore.Item("Gym", day + 18 * HOUR, day + 19 * HOUR, false, false, "#123456", "Gym", "other"),
+            event("Next week", day + 9 * DAY + 9 * HOUR, day + 9 * DAY + 10 * HOUR)));
+        AgendaStore.sort(items);
+        AgendaWidgetService.Words words = new AgendaWidgetService.Words() {
+            @Override
+            public String time(long millis) {
+                return HOURS.time(millis);
+            }
+
+            @Override
+            public String day(long dayStart, int index) {
+                return "D" + index;
+            }
+        };
+        // Today only, one calendar, no tasks, with places.
+        WidgetOptions narrow = new WidgetOptions(1, false, true, new java.util.HashSet<>(Arrays.asList("cal", "tasks")), WidgetOptions.LOOK_DARK, 60, WidgetOptions.ADD_TASK);
+        List<AgendaWidgetService.Row> rows = AgendaWidgetService.rows(items, now, words, narrow);
+        List<String> shown = new ArrayList<>();
+        for (AgendaWidgetService.Row r : rows) shown.add(r.isHeading() ? r.heading : r.time + " " + r.title + " @" + r.place);
+        assertEquals(Arrays.asList("D0", "9:00 Dentist @Main St 4"), shown);
+        assertEquals(day, rows.get(1).day);
+
+        // Two weeks reach the event next week; the default (a week) does not, nor shows places.
+        WidgetOptions wide = new WidgetOptions(14, true, false, null, WidgetOptions.LOOK_SYSTEM, 100, WidgetOptions.ADD_EVENT);
+        assertEquals("Next week", AgendaWidgetService.rows(items, now, words, wide).get(AgendaWidgetService.rows(items, now, words, wide).size() - 1).title);
+        List<AgendaWidgetService.Row> week = AgendaWidgetService.rows(items, now, words);
+        for (AgendaWidgetService.Row r : week) {
+            assertTrue(r.isHeading() || !"Next week".equals(r.title));
+            assertTrue(r.isHeading() || r.place.isEmpty());
+        }
+    }
+
+    @Test
+    public void widgetOptionsAreKeptAndCheckedWhenRead() throws Exception {
+        WidgetOptions o = new WidgetOptions(3, false, true, new java.util.HashSet<>(Arrays.asList("a")), WidgetOptions.LOOK_LIGHT, 35, WidgetOptions.ADD_NONE);
+        WidgetOptions back = WidgetOptions.fromJson(new org.json.JSONObject(o.toJson().toString()));
+        assertEquals(3, back.days);
+        assertEquals(false, back.tasks);
+        assertEquals(true, back.places);
+        assertTrue(back.shows("a"));
+        assertEquals(false, back.shows("b"));
+        assertEquals(WidgetOptions.LOOK_LIGHT, back.look);
+        assertEquals(35, back.opacity);
+        assertEquals(WidgetOptions.ADD_NONE, back.add);
+        WidgetOptions odd = WidgetOptions.fromJson(new org.json.JSONObject("{\"days\":99,\"look\":\"neon\",\"opacity\":-5,\"add\":\"rocket\"}"));
+        assertEquals(AgendaStore.DAYS - 1, odd.days);
+        assertEquals(WidgetOptions.LOOK_SYSTEM, odd.look);
+        assertEquals(0, odd.opacity);
+        assertEquals(WidgetOptions.ADD_EVENT, odd.add);
+        assertTrue(odd.shows("anything"));
+    }
+
+    @Test
     public void colorsAreReadAsTheAppWritesThem() {
         assertEquals(0xFF9C4219, AgendaWidgetService.parseColor("#9c4219", 0));
         assertEquals(0xFFAABBCC, AgendaWidgetService.parseColor("#abc", 0));

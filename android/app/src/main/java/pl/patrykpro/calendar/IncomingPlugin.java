@@ -48,8 +48,10 @@ public class IncomingPlugin extends Plugin {
     @PluginMethod
     public void take(PluginCall call) {
         JSObject out = new JSObject();
-        out.put("item", pending != null ? pending : JSObject.NULL);
-        pending = null;
+        synchronized (this) {
+            out.put("item", pending != null ? pending : JSObject.NULL);
+            pending = null;
+        }
         call.resolve(out);
     }
 
@@ -59,12 +61,20 @@ public class IncomingPlugin extends Plugin {
         String action = intent.getAction();
         JSObject item = null;
         try {
-            // Daybook: the widget's + (AgendaWidgetProvider).
-            if (AgendaWidgetProvider.ACTION_NEW_EVENT.equals(intent.getStringExtra(AgendaWidgetProvider.EXTRA_ACTION))) {
+            // Daybook: the widget's + (a new event or task) and a tapped day (AgendaWidgetProvider).
+            String widgetAction = intent.getStringExtra(AgendaWidgetProvider.EXTRA_ACTION);
+            if (AgendaWidgetProvider.ACTION_NEW_EVENT.equals(widgetAction) || AgendaWidgetProvider.ACTION_NEW_TASK.equals(widgetAction)) {
                 item = new JSObject();
                 item.put("kind", "action");
-                item.put("action", AgendaWidgetProvider.ACTION_NEW_EVENT);
+                item.put("action", widgetAction);
                 intent.removeExtra(AgendaWidgetProvider.EXTRA_ACTION);
+            } else if (AgendaWidgetProvider.ACTION_OPEN_DAY.equals(widgetAction) && intent.getLongExtra(AgendaWidgetProvider.EXTRA_DAY, 0) > 0) {
+                item = new JSObject();
+                item.put("kind", "action");
+                item.put("action", widgetAction);
+                item.put("day", intent.getLongExtra(AgendaWidgetProvider.EXTRA_DAY, 0));
+                intent.removeExtra(AgendaWidgetProvider.EXTRA_ACTION);
+                intent.removeExtra(AgendaWidgetProvider.EXTRA_DAY);
             } else if (Intent.ACTION_VIEW.equals(action) && intent.getData() != null) {
                 Uri uri = intent.getData();
                 String scheme = uri.getScheme() == null ? "" : uri.getScheme().toLowerCase(Locale.ROOT);
