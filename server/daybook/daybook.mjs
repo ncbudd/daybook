@@ -46,6 +46,9 @@
 //                                  "off" switches it off.
 //   DAYBOOK_TRUSTED_DAYS           Lifetime of a trusted session, renewed while
 //                                  used. Default 30.
+//   DAYBOOK_SESSION_MAX_DAYS       Longest any session lasts from its sign-in,
+//                                  however often it is used; then the password
+//                                  and code are asked for again. Default 90.
 //   DAYBOOK_UNTRUSTED_HOURS        Lifetime of a "not my device" session, never
 //                                  renewed. Default 2.
 //
@@ -78,6 +81,18 @@ const MAX_LOCK_MS = DAY;
 const ATTEMPT_GAP_MS = 250;
 const BUSY_ATTEMPT_GAP_MS = 3000;
 const BUSY_FAILURES_PER_HOUR = 20;
+/**
+ * Wrong one-time or recovery codes typed with the RIGHT user name and password,
+ * from any address, before codes are locked for the account. Each further one
+ * doubles the lock (from FIRST_LOCK_MS up to MAX_LOCK_MS); a day without one,
+ * or a sign-in that works, starts the count again. A wrong password never
+ * counts, so nobody without the password can lock the owner out.
+ */
+const CODE_FAILURES_BEFORE_LOCK = 5;
+/** Addresses that signed in before keep a lane of their own in the sign-in line. */
+const KNOWN_KEYS = 10;
+/** Sign-ins from strangers waiting at once; each address (IPv6: each /48) may have one. */
+const MAX_IN_LINE = 20;
 
 const envFlag = (env, name, fallback) => {
   const value = (env[name] ?? '').trim();
@@ -260,7 +275,7 @@ export function testDavCredentials(origin, username, password, { timeoutMs = 15_
 /**
  * The Daybook part of the server. Options (all optional, for tests): `dataDir`,
  * `env`, `now`, `davOrigin`, `trustProxy`, `publicHosts`, `testCredentials`,
- * `secureCookies`, `attemptGapMs`.
+ * `secureCookies`, `attemptGapMs`, `busyGapMs`, `maxInLine`.
  */
 export function createDaybook(options = {}) {
   const env = options.env ?? process.env;
@@ -289,12 +304,16 @@ export function createDaybook(options = {}) {
   const cookieMode = options.secureCookies !== undefined ? (options.secureCookies ? 'true' : 'false') : String(env.DAYBOOK_COOKIE_SECURE ?? 'true').trim().toLowerCase();
   /** Whether this request gets the HTTPS-only cookie. */
   const secureFor = (req) => {
-    if (cookieMode === 'auto') return Boolean(req.socket?.encrypted) || (trustProxy > 0 && String(req.headers['x-forwarded-proto'] ?? '').split(',')[0].trim() === 'https');
+    // X-Forwarded-Proto counts only from a listed reverse proxy (CALENDAR_TRUSTED_PROXIES), as the client address does.
+    if (cookieMode === 'auto') return Boolean(req.socket?.encrypted) || (trustProxy > 0 && fromTrustedProxy(req, trustedProxies) && String(req.headers['x-forwarded-proto'] ?? '').split(',')[0].trim() === 'https');
     return !/^(0|false|no|off)$/.test(cookieMode);
   };
   const cookieNameFor = (req) => (secureFor(req) ? '__Host-daybook' : 'daybook');
   const trustedMs = envNumber(env, 'DAYBOOK_TRUSTED_DAYS', 30) * DAY;
   const untrustedMs = envNumber(env, 'DAYBOOK_UNTRUSTED_HOURS', 2) * HOUR;
+  const maxSessionMs = envNumber(env, 'DAYBOOK_SESSION_MAX_DAYS', 90) * DAY;
+  /** When a session ends at the latest, counted from its sign-in. */
+  const endOf = (session) => (Number.isFinite(session.created) ? session.created + maxSessionMs : Infinity);
   const testCredentials = options.testCredentials ?? ((username, password) => testDavCredentials(davOrigin, username, password));
   const attemptGapMs = options.attemptGapMs ?? ATTEMPT_GAP_MS;
   const placesUrl = (options.placesUrl ?? env.DAYBOOK_PLACES_URL ?? 'https://photon.komoot.io/api/').trim();
@@ -305,6 +324,7 @@ export function createDaybook(options = {}) {
   /** Searches per session per minute: a person types, a script hammers. */
   const placeBudget = new Map();
   const busyGapMs = options.busyGapMs ?? BUSY_ATTEMPT_GAP_MS;
+  const maxInLine = options.maxInLine ?? MAX_IN_LINE;
 
   // ---- auth.json (written by the command line, read fresh when it changes) ----
 
@@ -333,7 +353,7 @@ export function createDaybook(options = {}) {
   }
   async function saveSessions() {
     const t = now();
-    sessions = sessions.filter((s) => s.expires > t);
+    sessions = sessions.filter((s) => s.expires > t && endOf(s) > t);
     await store.write('sessions.json', sessions);
     sessionsAt = await store.changedAt('sessions.json');
   }
@@ -359,10 +379,11 @@ export function createDaybook(options = {}) {
     const hash = sha256(token);
     const t = now();
     const session = list.find((s) => safeEqual(s.tokenHash, hash));
-    if (!session || session.expires <= t) return null;
+    if (!session || session.expires <= t || endOf(session) <= t) return null;
+    session.expires = Math.min(session.expires, endOf(session));
     if (session.trusted && t - session.lastSeen > RENEW_EVERY_MS) {
       session.lastSeen = t;
-      session.expires = t + trustedMs;
+      session.expires = Math.min(t + trustedMs, endOf(session));
       await saveSessions().catch((err) => console.warn('daybook: could not save sessions', err));
     }
     return session;
@@ -377,7 +398,7 @@ export function createDaybook(options = {}) {
       tokenHash: sha256(token),
       created: t,
       lastSeen: t,
-      expires: t + (trusted ? trustedMs : untrustedMs),
+      expires: t + Math.min(trusted ? trustedMs : untrustedMs, maxSessionMs),
       trusted: Boolean(trusted),
       agent: String(req.headers['user-agent'] ?? '').slice(0, 160),
       address: clientAddress(req, trustProxy),
@@ -394,7 +415,6 @@ export function createDaybook(options = {}) {
 
   const failures = new Map();
   const recentFailures = [];
-  let gate = Promise.resolve();
 
   function lockedFor(key) {
     const entry = failures.get(key);
@@ -417,70 +437,144 @@ export function createDaybook(options = {}) {
     failures.set(key, entry);
     if (failures.size > 10_000) failures.delete(failures.keys().next().value);
   }
-  // Sign-ins wait in one line. Its length is capped, and each address may have
-  // one attempt in it, so a flood of bad attempts cannot keep everyone else out.
-  const MAX_IN_LINE = 20;
-  const inLineFor = new Map();
-  let inLineTotal = 0;
-  /** Runs `check` after the ones before it, spaced out; slower while many attempts fail. */
-  function inLine(key, req, check) {
-    if (inLineTotal >= MAX_IN_LINE || inLineFor.has(key)) throw new HttpError(503, 'busy', 'Too many sign-ins at once. Try again in a moment.', 5000);
-    inLineTotal += 1;
-    inLineFor.set(key, true);
+  // Sign-ins are checked one at a time, in two lines. Addresses that signed in
+  // before (auth.json `knownKeys`, at most KNOWN_KEYS) wait in their own line,
+  // which goes first and is never full, so strangers flooding the other line
+  // cannot keep the owner out. The strangers' line is capped at MAX_IN_LINE,
+  // one attempt per address (IPv6: per /48, so one cheap allocation cannot
+  // take every place). Either way an address has one attempt waiting at most.
+  const waiting = { known: [], strangers: [] };
+  const holding = new Set();
+  let strangersInLine = 0;
+  let pumping = false;
+  /** The strangers' line counts IPv6 per /48: the first three groups of the /64 key. */
+  const lineKeyOf = (key) => (key.includes(':') ? key.split(':').slice(0, 3).join(':') : key);
+
+  async function attempt({ key, req, check }) {
+    // Given up on by the client meanwhile: nobody waits for the answer.
+    if (req.socket?.destroyed) throw new HttpError(499, 'gone', 'The client went away');
+    const locked = lockedFor(key);
+    if (locked) throw new HttpError(429, 'locked', 'Too many failed sign-ins from this address. Try again later.', locked);
+    const t = now();
+    const busy = recentFailures.filter((f) => f > t - HOUR).length >= BUSY_FAILURES_PER_HOUR;
+    const gap = busy ? busyGapMs : attemptGapMs;
+    if (gap > 0) await new Promise((r) => setTimeout(r, gap));
+    return check();
+  }
+  async function pump() {
+    if (pumping) return;
+    pumping = true;
+    try {
+      for (let item; (item = waiting.known.shift() ?? waiting.strangers.shift()); ) {
+        try {
+          item.resolve(await attempt(item));
+        } catch (err) {
+          item.reject(err);
+        } finally {
+          item.leave();
+        }
+      }
+    } finally {
+      pumping = false;
+    }
+  }
+  /** Runs `check` after the ones before it (known addresses first), spaced out; slower while many attempts fail. */
+  function inLine(key, req, check, known = false) {
+    const slot = known ? `known ${key}` : `stranger ${lineKeyOf(key)}`;
+    if (holding.has(slot) || (!known && strangersInLine >= maxInLine)) throw new HttpError(503, 'busy', 'Too many sign-ins at once. Try again in a moment.', 5000);
+    holding.add(slot);
+    if (!known) strangersInLine += 1;
     const leave = () => {
-      inLineTotal -= 1;
-      inLineFor.delete(key);
+      holding.delete(slot);
+      if (!known) strangersInLine -= 1;
     };
-    const run = gate.then(async () => {
-      // Given up on by the client meanwhile: nobody waits for the answer.
-      if (req.socket?.destroyed) throw new HttpError(499, 'gone', 'The client went away');
-      const locked = lockedFor(key);
-      if (locked) throw new HttpError(429, 'locked', 'Too many failed sign-ins from this address. Try again later.', locked);
-      const t = now();
-      const busy = recentFailures.filter((f) => f > t - HOUR).length >= BUSY_FAILURES_PER_HOUR;
-      const gap = busy ? busyGapMs : attemptGapMs;
-      if (gap > 0) await new Promise((r) => setTimeout(r, gap));
-      return check();
+    return new Promise((resolve, reject) => {
+      (known ? waiting.known : waiting.strangers).push({ key, req, check, resolve, reject, leave });
+      void pump();
     });
-    run.then(leave, leave);
-    gate = run.catch(() => {});
-    return run;
+  }
+
+  /** How long one-time codes stay locked for the account (auth.json `codeLock`), 0 when they are not. */
+  function codesLockedFor(auth, t = now()) {
+    const until = Number(auth?.codeLock?.until) || 0;
+    return until > t ? until - t : 0;
+  }
+  /** A wrong code typed with the right user name and password: counts toward the account's lock. */
+  async function noteCodeFailure(auth) {
+    const t = now();
+    const prev = auth.codeLock && typeof auth.codeLock === 'object' ? auth.codeLock : null;
+    // A day without a wrong code (after any lock ended) starts the count again.
+    const quietSince = Math.max(Number(prev?.lastAt) || 0, Number(prev?.until) || 0);
+    const fresh = !prev || t - quietSince > DAY;
+    const count = fresh ? 1 : (Number(prev.count) || 0) + 1;
+    let until = fresh ? 0 : Number(prev.until) || 0;
+    if (count >= CODE_FAILURES_BEFORE_LOCK) {
+      until = Math.max(until, t + Math.min(FIRST_LOCK_MS * 2 ** (count - CODE_FAILURES_BEFORE_LOCK), MAX_LOCK_MS));
+      console.warn(
+        `daybook: ${count} wrong authenticator codes typed with the right password; one-time codes are locked for the account until ${new Date(until).toISOString()}. ` +
+          'The password may be known to someone else: change it (cli.mjs set-password). Recovery codes still work; cli.mjs unlock ends the lock.',
+      );
+    }
+    await writeAuth({ ...auth, codeLock: { count, lastAt: t, until } });
   }
 
   /**
    * Checks user name, password and code (or a recovery code) as one, so an
    * answer never says which of them was wrong. Spends the code: a one-time
    * code cannot be used twice, a recovery code is struck off.
+   *
+   * Wrong codes typed with the right user name and password also count for the
+   * whole account, whatever the address (see CODE_FAILURES_BEFORE_LOCK): while
+   * that lock lasts a 6-digit code is not even checked, but a recovery code
+   * still works. The answer stays the same generic 401, so it never says that
+   * the password was right.
    */
   async function checkCredentials(req, { username, password, code }, { needUsername = true } = {}) {
     const key = clientKey(clientAddress(req, trustProxy));
     const locked = lockedFor(key);
     if (locked) throw new HttpError(429, 'locked', 'Too many failed sign-ins from this address. Try again later.', locked);
-    return inLine(key, req, async () => {
-      const auth = await readAuth();
-      if (!auth) throw new HttpError(503, 'setup', 'Daybook is not set up yet. Run the setup command on the server.');
-      const nameOk = !needUsername || safeEqual(String(username ?? '').trim().toLowerCase(), String(auth.username).toLowerCase());
-      const passwordOk = await verifyPassword(String(password ?? ''), auth.passwordHash);
-      const typed = String(code ?? '').trim();
-      let step = null;
-      let recoveryIndex = -1;
-      if (/^\d{3}\s?\d{3}$/.test(typed)) {
-        step = verifyTotp(auth.totpSecret, typed, { nowMs: now(), lastStep: auth.lastTotpStep ?? -1 });
-      } else if (typed) {
-        const hash = sha256(normaliseRecoveryCode(typed));
-        recoveryIndex = (auth.recoveryCodes ?? []).findIndex((h) => safeEqual(h, hash));
-      }
-      if (!(nameOk && passwordOk && (step !== null || recoveryIndex >= 0))) {
-        noteFailure(key);
-        throw new HttpError(401, 'credentials', 'Wrong user name, password or code.');
-      }
-      failures.delete(key);
-      const next = { ...auth };
-      if (step !== null) next.lastTotpStep = step;
-      if (recoveryIndex >= 0) next.recoveryCodes = auth.recoveryCodes.filter((_, i) => i !== recoveryIndex);
-      await writeAuth(next);
-      return { usedRecoveryCode: recoveryIndex >= 0, recoveryCodesLeft: (next.recoveryCodes ?? []).length };
-    });
+    const knownKeys = (await readAuth())?.knownKeys;
+    const known = Array.isArray(knownKeys) && knownKeys.includes(key);
+    return inLine(
+      key,
+      req,
+      async () => {
+        const auth = await readAuth();
+        if (!auth) throw new HttpError(503, 'setup', 'Daybook is not set up yet. Run the setup command on the server.');
+        const nameOk = !needUsername || safeEqual(String(username ?? '').trim().toLowerCase(), String(auth.username).toLowerCase());
+        const passwordOk = await verifyPassword(String(password ?? ''), auth.passwordHash);
+        const typed = String(code ?? '').trim();
+        const codesLocked = codesLockedFor(auth) > 0;
+        let step = null;
+        let recoveryIndex = -1;
+        let checked = false;
+        if (/^\d{3}\s?\d{3}$/.test(typed)) {
+          if (!codesLocked) {
+            step = verifyTotp(auth.totpSecret, typed, { nowMs: now(), lastStep: auth.lastTotpStep ?? -1 });
+            checked = true;
+          }
+        } else if (typed) {
+          const hash = sha256(normaliseRecoveryCode(typed));
+          recoveryIndex = (auth.recoveryCodes ?? []).findIndex((h) => safeEqual(h, hash));
+          checked = true;
+        }
+        if (!(nameOk && passwordOk && (step !== null || recoveryIndex >= 0))) {
+          noteFailure(key);
+          // Only a guess at the code with the right password counts for the account; a wrong password never does.
+          if (nameOk && passwordOk && checked) await noteCodeFailure(auth);
+          throw new HttpError(401, 'credentials', 'Wrong user name, password or code.');
+        }
+        failures.delete(key);
+        const next = { ...auth };
+        delete next.codeLock;
+        if (step !== null) next.lastTotpStep = step;
+        if (recoveryIndex >= 0) next.recoveryCodes = auth.recoveryCodes.filter((_, i) => i !== recoveryIndex);
+        next.knownKeys = [key, ...(Array.isArray(auth.knownKeys) ? auth.knownKeys : []).filter((k) => k !== key)].slice(0, KNOWN_KEYS);
+        await writeAuth(next);
+        return { usedRecoveryCode: recoveryIndex >= 0, recoveryCodesLeft: (next.recoveryCodes ?? []).length };
+      },
+      known,
+    );
   }
 
   // ---- the Fastmail app password ----
@@ -546,11 +640,18 @@ export function createDaybook(options = {}) {
     if (path === 'session' && method === 'GET') {
       const setup = Boolean(await readAuth());
       const session = setup ? await authenticate(req) : null;
-      return sendJson(res, 200, {
-        setup,
-        authenticated: Boolean(session),
-        ...(session ? { username: (await readAuth()).username, trusted: session.trusted, expires: session.expires, sessionId: session.id } : {}),
-      });
+      // The server renews a trusted session while it is used; the cookie's Max-Age follows here (the app asks at every start).
+      const token = parseCookies(req.headers.cookie)[cookieNameFor(req)];
+      return sendJson(
+        res,
+        200,
+        {
+          setup,
+          authenticated: Boolean(session),
+          ...(session ? { username: (await readAuth()).username, trusted: session.trusted, expires: session.expires, sessionId: session.id } : {}),
+        },
+        session?.trusted ? { 'set-cookie': cookieFor(req, token, session) } : {},
+      );
     }
 
     if (path === 'login' && method === 'POST') {
@@ -576,7 +677,7 @@ export function createDaybook(options = {}) {
 
     if (path === 'sessions' && method === 'GET') {
       const session = await requireSession(req);
-      const list = (await loadSessions()).filter((s) => s.expires > now());
+      const list = (await loadSessions()).filter((s) => s.expires > now() && endOf(s) > now());
       return sendJson(res, 200, { sessions: list.map((s) => publicSession(s, session)) });
     }
 

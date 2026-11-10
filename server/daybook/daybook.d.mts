@@ -37,6 +37,8 @@ export interface DaybookOptions {
   secureCookies?: boolean;
   attemptGapMs?: number;
   busyGapMs?: number;
+  /** Strangers' sign-ins waiting at once (default 20); addresses that signed in before are never refused for it. */
+  maxInLine?: number;
   placesUrl?: string;
   addressUrl?: string;
   fetchPlaces?: (url: string) => Promise<unknown>;

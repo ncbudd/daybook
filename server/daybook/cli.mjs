@@ -6,6 +6,7 @@
 //   node server/daybook/cli.mjs reset-2fa        new authenticator secret + recovery codes (signs everybody out)
 //   node server/daybook/cli.mjs recovery-codes   ten new recovery codes (the old ones stop working)
 //   node server/daybook/cli.mjs revoke-sessions  sign every browser out
+//   node server/daybook/cli.mjs unlock           end the lock on one-time codes after repeated wrong codes
 //   node server/daybook/cli.mjs status           what is set up (shows no secrets)
 //
 // The data folder is DAYBOOK_DATA_DIR (default /data).
@@ -115,7 +116,10 @@ async function main() {
       case 'set-password': {
         if (!auth) throw new Error('Run setup first.');
         const passwordHash = await hashPassword(await askPassword(io));
-        await store.write('auth.json', { ...auth, passwordHash });
+        // A new password ends any lock on codes (it was there because the old password was known).
+        const rest = { ...auth };
+        delete rest.codeLock;
+        await store.write('auth.json', { ...rest, passwordHash });
         await store.write('sessions.json', []);
         console.log('Password changed. Every browser has been signed out.');
         return;
@@ -124,7 +128,9 @@ async function main() {
         if (!auth) throw new Error('Run setup first.');
         const { secret, step } = await enrollAuthenticator(io, auth.username);
         const codes = newRecoveryCodes();
-        await store.write('auth.json', { ...auth, totpSecret: secret, lastTotpStep: step, recoveryCodes: codes.map((c) => sha256(normaliseRecoveryCode(c))) });
+        const rest = { ...auth };
+        delete rest.codeLock;
+        await store.write('auth.json', { ...rest, totpSecret: secret, lastTotpStep: step, recoveryCodes: codes.map((c) => sha256(normaliseRecoveryCode(c))) });
         await store.write('sessions.json', []);
         printRecoveryCodes(codes);
         console.log('New authenticator set. Remove the old Daybook entry from the app. Every browser has been signed out.');
@@ -143,18 +149,28 @@ async function main() {
         console.log('Every browser has been signed out.');
         return;
       }
+      case 'unlock': {
+        if (!auth) throw new Error('Run setup first.');
+        const rest = { ...auth };
+        delete rest.codeLock;
+        await store.write('auth.json', rest);
+        console.log('One-time codes work again. If you did not type the wrong codes yourself, change the password (set-password).');
+        return;
+      }
       case 'status': {
         const sessions = (await store.read('sessions.json', [])).filter((s) => s.expires > Date.now());
         const fastmail = await store.read('fastmail.json');
         console.log(`Set up:          ${auth ? `yes, user "${auth.username}"` : 'no (run setup)'}`);
         if (auth) console.log(`Recovery codes:  ${(auth.recoveryCodes ?? []).length} left`);
+        if (auth?.codeLock?.until > Date.now()) console.log(`Codes locked:    until ${new Date(auth.codeLock.until).toLocaleString()} after ${auth.codeLock.count} wrong codes with the right password (unlock ends it)`);
+        else if (auth?.codeLock?.count) console.log(`Wrong codes:     ${auth.codeLock.count} recently, typed with the right password`);
         console.log(`Signed in:       ${sessions.length} browser(s)`);
         const envSet = Boolean(process.env.DAYBOOK_FASTMAIL_USERNAME && process.env.DAYBOOK_FASTMAIL_APP_PASSWORD);
         console.log(`Fastmail login:  ${fastmail?.box ? `set in Settings (${fastmail.username})` : envSet ? `from the environment (${process.env.DAYBOOK_FASTMAIL_USERNAME})` : 'not set'}`);
         return;
       }
       default:
-        console.log('Commands: setup, set-password, reset-2fa, recovery-codes, revoke-sessions, status');
+        console.log('Commands: setup, set-password, reset-2fa, recovery-codes, revoke-sessions, unlock, status');
     }
   } finally {
     io.close();

@@ -1,7 +1,9 @@
 // Daybook: the few files the server keeps in its data folder.
 //
 //   auth.json      user name, password hash, authenticator secret, recovery
-//                  code hashes, the last one-time code step used
+//                  code hashes, the last one-time code step used, the count
+//                  and lock for wrong codes typed with the right password
+//                  (codeLock), addresses that signed in before (knownKeys)
 //   sessions.json  signed-in browsers (hashes of their tokens, never the tokens)
 //   fastmail.json  the Fastmail app password set from the settings page, sealed
 //   secret.key     the 32-byte key that seals it (unless DAYBOOK_ENCRYPTION_KEY)

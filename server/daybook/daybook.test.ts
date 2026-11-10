@@ -304,6 +304,173 @@ describe('sign-in', () => {
     expect((await api('session', { cookie: shared })).json.authenticated).toBe(false);
     expect((await api('session', { cookie: own })).json.authenticated).toBe(true);
   });
+
+  it('refuses an older code once a newer one was used (no replay inside the window)', async () => {
+    expect((await api('login', { method: 'POST', body: { username: 'nick', password: PASSWORD, code: code() } })).status).toBe(200);
+    expect((await api('login', { method: 'POST', body: { username: 'nick', password: PASSWORD, code: code(-1) }, ip: '198.51.100.9' })).status).toBe(401);
+  });
+});
+
+const readAuthFile = async () => JSON.parse(await readFile(join(dir, 'auth.json'), 'utf8'));
+const MIN = 60 * 1000;
+
+describe('account-wide lock on codes (wrong codes with the right password)', () => {
+  beforeEach(async () => {
+    await writeAuth();
+    await start();
+  });
+
+  const wrongCode = (ip: string) => api('login', { method: 'POST', body: { username: 'nick', password: PASSWORD, code: '000000' }, ip });
+  const rightCode = (ip: string) => api('login', { method: 'POST', body: { username: 'nick', password: PASSWORD, code: code() }, ip });
+
+  it('locks one-time codes for the account after five wrong ones, whatever the address', async () => {
+    for (let i = 0; i < 5; i++) expect((await wrongCode(`198.51.100.${i + 1}`)).status).toBe(401);
+    expect((await readAuthFile()).codeLock).toMatchObject({ count: 5, until: clock + 15 * MIN });
+    // A new address with the right password and the right code: the same generic answer, nothing given away.
+    const locked = await rightCode('192.0.2.77');
+    expect(locked.status).toBe(401);
+    expect(locked.json).toEqual({ error: 'Wrong user name, password or code.', code: 'credentials' });
+    // Codes that weren't checked while locked don't count.
+    expect((await readAuthFile()).codeLock.count).toBe(5);
+    clock += 15 * MIN + 1000;
+    expect((await rightCode('192.0.2.78')).status).toBe(200);
+    expect((await readAuthFile()).codeLock).toBeUndefined();
+  });
+
+  it('never trips on wrong passwords, so a stranger cannot lock the owner out', async () => {
+    for (let i = 0; i < 12; i++) {
+      const res = await api('login', { method: 'POST', body: { username: 'nick', password: 'guess', code: code() }, ip: `198.51.100.${i + 1}` });
+      expect(res.status).toBe(401);
+    }
+    expect((await readAuthFile()).codeLock).toBeUndefined();
+    expect((await rightCode('192.0.2.10')).status).toBe(200);
+  });
+
+  it('still takes a recovery code while codes are locked, and that ends the lock', async () => {
+    for (let i = 0; i < 5; i++) await wrongCode(`198.51.100.${i + 1}`);
+    const res = await api('login', { method: 'POST', body: { username: 'nick', password: PASSWORD, code: recoveryCodes[0] }, ip: '192.0.2.10' });
+    expect(res.status).toBe(200);
+    expect((await readAuthFile()).codeLock).toBeUndefined();
+    clock += 31_000;
+    expect((await rightCode('192.0.2.11')).status).toBe(200);
+  });
+
+  it('doubles the lock for each further wrong code, and survives a restart', async () => {
+    for (let i = 0; i < 5; i++) await wrongCode(`198.51.100.${i + 1}`);
+    // A restart (new server, same data folder) keeps the lock.
+    await new Promise<void>((resolve) => server.close(() => resolve()));
+    await start();
+    expect((await rightCode('192.0.2.20')).status).toBe(401);
+    clock += 15 * MIN + 1000;
+    expect((await wrongCode('192.0.2.21')).status).toBe(401);
+    expect((await readAuthFile()).codeLock).toMatchObject({ count: 6, until: clock + 30 * MIN });
+    clock += 30 * MIN + 1000;
+    expect((await wrongCode('192.0.2.22')).status).toBe(401);
+    expect((await readAuthFile()).codeLock.until).toBe(clock + 60 * MIN);
+  });
+
+  it('starts the count again after a quiet day', async () => {
+    for (let i = 0; i < 4; i++) await wrongCode(`198.51.100.${i + 1}`);
+    clock += 24 * 60 * MIN + 1000;
+    expect((await wrongCode('198.51.100.9')).status).toBe(401);
+    expect((await readAuthFile()).codeLock).toMatchObject({ count: 1, until: 0 });
+    expect((await rightCode('198.51.100.10')).status).toBe(200);
+  });
+
+  it('counts wrong codes on the Fastmail settings page too', async () => {
+    const cookie = await signIn();
+    for (let i = 0; i < 5; i++) {
+      const res = await api('fastmail', { method: 'PUT', cookie, body: { password: PASSWORD, code: '000000', username: 'me@example.com', appPassword: 'x' }, ip: `198.51.100.${i + 1}` });
+      expect(res.status).toBe(401);
+    }
+    expect((await readAuthFile()).codeLock.count).toBe(5);
+  });
+});
+
+describe('the sign-in line', () => {
+  const wrong = (ip: string) => api('login', { method: 'POST', body: { username: 'nick', password: 'nope', code: '000000' }, ip });
+
+  it('keeps a lane for addresses that signed in before, while strangers fill the line', async () => {
+    await writeAuth();
+    await start({ attemptGapMs: 300, busyGapMs: 300, maxInLine: 3 });
+    await signIn(true, '203.0.113.5');
+    let done = 0;
+    const strangers = Array.from({ length: 3 }, (_, i) => wrong(`198.51.100.${i + 1}`).then((r) => (done++, r)));
+    await new Promise((r) => setTimeout(r, 100));
+    // The line for strangers is full...
+    expect((await wrong('192.0.2.200')).status).toBe(503);
+    // ...but the owner's address goes in its own lane, ahead of them.
+    const owner = await api('login', { method: 'POST', body: { username: 'nick', password: PASSWORD, code: code() }, ip: '203.0.113.5' });
+    expect(owner.status).toBe(200);
+    expect(done).toBeLessThan(3);
+    const results = await Promise.all(strangers);
+    expect(results.every((r) => r.status === 401)).toBe(true);
+  });
+
+  it('gives an IPv6 /48 one place among strangers', async () => {
+    await writeAuth();
+    await start({ attemptGapMs: 300, busyGapMs: 300 });
+    const [a, b, c] = await Promise.all([wrong('2001:db8:1:1::5'), wrong('2001:db8:1:2::5'), wrong('2001:db8:2:1::5')]);
+    // Two /64s of one /48 share a place; another /48 has its own.
+    expect([a.status, b.status].sort()).toEqual([401, 503]);
+    expect(c.status).toBe(401);
+  });
+
+  it('remembers the last ten addresses that signed in', async () => {
+    await writeAuth();
+    await start();
+    for (let i = 1; i <= 12; i++) await signIn(true, `198.51.100.${i}`);
+    const { knownKeys } = await readAuthFile();
+    expect(knownKeys).toHaveLength(10);
+    expect(knownKeys[0]).toBe('198.51.100.12');
+    expect(knownKeys).not.toContain('198.51.100.1');
+  });
+});
+
+describe('the longest a session lasts (DAYBOOK_SESSION_MAX_DAYS)', () => {
+  const DAY = 24 * 60 * MIN;
+
+  it('ends a trusted session 90 days after sign-in, however often it is used', async () => {
+    await writeAuth();
+    await start();
+    const signedInAt = clock;
+    const own = await signIn(true);
+    for (let day = 20; day <= 80; day += 20) {
+      clock = signedInAt + day * DAY;
+      const res = await api('session', { cookie: own });
+      expect(res.json.authenticated).toBe(true);
+      expect(res.json.expires).toBe(Math.min(clock + 30 * DAY, signedInAt + 90 * DAY));
+      // The cookie follows the renewal.
+      expect(res.headers.get('set-cookie')).toContain(`Max-Age=${Math.floor((res.json.expires - clock) / 1000)}`);
+    }
+    clock = signedInAt + 90 * DAY + 1000;
+    expect((await api('session', { cookie: own })).json.authenticated).toBe(false);
+  });
+
+  it('can be set shorter', async () => {
+    await writeAuth();
+    await start({}, { DAYBOOK_SESSION_MAX_DAYS: '1' });
+    const res = await api('login', { method: 'POST', body: { username: 'nick', password: PASSWORD, code: code(), trusted: true } });
+    expect(res.headers.get('set-cookie')).toContain(`Max-Age=${24 * 3600}`);
+    const own = (res.headers.get('set-cookie') ?? '').split(';')[0];
+    for (let hour = 0; hour < 23; hour++) {
+      clock += 60 * MIN;
+      expect((await api('session', { cookie: own })).json.authenticated).toBe(true);
+    }
+    clock += 61 * MIN;
+    expect((await api('session', { cookie: own })).json.authenticated).toBe(false);
+  });
+
+  it('keeps sessions saved before the upgrade working', async () => {
+    await writeAuth();
+    const token = 'a'.repeat(43);
+    await writeFile(
+      join(dir, 'sessions.json'),
+      JSON.stringify([{ id: 'old', tokenHash: sha256(token), created: clock - 5 * DAY, lastSeen: clock - 2 * DAY, expires: clock + 28 * DAY, trusted: true, agent: 'x', address: '203.0.113.5' }]),
+    );
+    await start();
+    expect((await api('session', { cookie: `daybook=${token}` })).json).toMatchObject({ authenticated: true, sessionId: 'old' });
+  });
 });
 
 describe('the proxy guard', () => {
@@ -443,6 +610,24 @@ describe('cookies in "auto" mode', () => {
     // Each cookie belongs to its own way in.
     expect((await api('session', { cookie: cookie.split(';')[0] })).json.authenticated).toBe(true);
     expect((await api('session', { cookie: cookie.split(';')[0], headers: { 'x-forwarded-proto': 'https' } })).json.authenticated).toBe(false);
+  });
+});
+
+describe('cookies in "auto" mode with a list of trusted proxies', () => {
+  it('believe X-Forwarded-Proto only from a listed proxy', async () => {
+    await writeAuth();
+    await start({ secureCookies: undefined, trustedProxies: '10.0.0.0/8' }, { DAYBOOK_COOKIE_SECURE: 'auto' });
+    const direct = await api('login', { method: 'POST', body: { username: 'nick', password: PASSWORD, code: code() }, headers: { 'x-forwarded-proto': 'https' } });
+    expect(direct.status).toBe(200);
+    expect(direct.headers.get('set-cookie')).toMatch(/^daybook=/);
+    expect(direct.headers.get('set-cookie')).not.toContain('Secure');
+  });
+
+  it('do so from the listed proxy', async () => {
+    await writeAuth();
+    await start({ secureCookies: undefined, trustedProxies: '127.0.0.1' }, { DAYBOOK_COOKIE_SECURE: 'auto' });
+    const viaProxy = await api('login', { method: 'POST', body: { username: 'nick', password: PASSWORD, code: code() }, headers: { 'x-forwarded-proto': 'https' } });
+    expect(viaProxy.headers.get('set-cookie')).toMatch(/^__Host-daybook=.*Secure/);
   });
 });
 
