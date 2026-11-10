@@ -63,6 +63,14 @@ function QuickAddEventDialog({ onClose }: { onClose: () => void }) {
     if (ok) onClose();
   };
 
+  // What a screen reader hears of the preview: a short line, said once typing pauses (not on every key).
+  const summary = parsed ? `${parsed.title || text.trim()}, ${describeWhen(fmt, parsed.start, parsed.end, parsed.allDay)}${parsed.location ? `, ${parsed.location}` : ''}` : '';
+  const [spoken, setSpoken] = useState('');
+  useEffect(() => {
+    const timer = setTimeout(() => setSpoken(summary), 600);
+    return () => clearTimeout(timer);
+  }, [summary]);
+
   const more = () => {
     const draft = draftFor();
     if (!draft) return;
@@ -107,7 +115,10 @@ function QuickAddEventDialog({ onClose }: { onClose: () => void }) {
           enterKeyHint="done"
         />
       </form>
-      <div className="mt-3 min-h-16 text-[0.8125rem]" aria-live="polite">
+      <div className="sr-only" aria-live="polite">
+        {spoken}
+      </div>
+      <div className="mt-3 min-h-16 text-[0.8125rem]">
         {parsed ? (
           <div className="bg-bg-weak flex flex-col gap-1.5 rounded-xl p-3">
             <span className="font-semibold">{parsed.title || text.trim()}</span>

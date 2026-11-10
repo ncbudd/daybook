@@ -283,7 +283,7 @@ function AboutSection() {
         <a href={UPSTREAM_SOURCE_URL} target="_blank" rel="noopener noreferrer" className="text-primary hover:underline">
           Calendar CE
         </a>{' '}
-        by patryk.pro, under the same licence (AGPL-3.0), set up for Fastmail with sign-in and offline sync.
+        by patryk.pro, under the same license (AGPL-3.0), set up for Fastmail with sign-in and offline sync.
       </p>
       <UpdateRow />
       <div className="flex flex-wrap items-center gap-x-6 gap-y-2">

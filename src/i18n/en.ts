@@ -3,6 +3,7 @@ import { accountEn } from './account.en';
 import { welcomeEn } from './welcome.en';
 import { brandEn } from './brand.en';
 import { phoneEn } from './phone.en';
+import { uiuxEn } from './uiux.en';
 import { syncEn } from './sync.en';
 import { remindersEn } from './reminders.en';
 
@@ -97,7 +98,7 @@ export const en = {
   'event.busy': 'Busy',
   'event.free': 'Free',
   'event.readOnly': 'This calendar is read-only',
-  'event.cancelled': 'Cancelled',
+  'event.cancelled': 'Canceled',
   'event.tentative': 'Tentative',
   'event.hidden': 'Hidden event',
   'event.hiddenNote': 'Name hidden in the calendar',
@@ -441,7 +442,7 @@ export const en = {
   'settings.defaultCalendar': 'Default calendar',
   'settings.defaultTaskList': 'Default task list',
   'settings.myEmails': 'My email addresses',
-  'settings.myEmailsHint': 'Used to find your own reply in invitations. Addresses of your CalDAV accounts are recognised automatically.',
+  'settings.myEmailsHint': 'Used to find your own reply in invitations. Addresses of your CalDAV accounts are recognized automatically.',
   'settings.showTasksInCalendar': 'Show tasks with due dates in the calendar',
   'settings.showCompletedTasks': 'Show completed tasks',
   'settings.notificationsEnabled': 'Show reminders',
@@ -456,12 +457,12 @@ export const en = {
   'settings.chooseFile': 'Choose file',
   'settings.resetSettings': 'Reset settings',
   'settings.about.text': 'Your calendar and tasks on Fastmail, on the web and Android. Changes made offline wait on the device and are sent when you are back online.',
-  'settings.about.copyright': '© 2026 <home>patryk.pro</home>. Free software under the <license>GNU AGPL-3.0</license>, without any warranty.',
+  'settings.about.copyright': 'Daybook is a fork of Calendar CE, © 2026 <home>patryk.pro</home>. Free software under the <license>GNU AGPL-3.0</license>, without any warranty.',
   'settings.about.source': 'Source code',
-  'settings.about.licenses': 'Open-source licences',
-  'settings.about.licensesIntro': 'Daybook includes the open-source components listed here. Each of them remains under its own licence.',
-  'settings.about.licensesLoading': 'Loading the licences…',
-  'settings.about.licensesError': 'The licences could not be loaded.',
+  'settings.about.licenses': 'Open-source licenses',
+  'settings.about.licensesIntro': 'Daybook includes the open-source components listed here. Each of them remains under its own license.',
+  'settings.about.licensesLoading': 'Loading the licenses…',
+  'settings.about.licensesError': 'The licenses could not be loaded.',
   'settings.about.licensesRetry': 'Try again',
   'settings.version': 'Version {v}',
   'settings.save': 'Save',
@@ -626,6 +627,7 @@ export const en = {
   ...phoneEn,
   ...syncEn,
   ...remindersEn,
+  ...uiuxEn,
 };
 
 export type MessageKey = keyof typeof en;

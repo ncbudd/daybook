@@ -107,11 +107,25 @@ describe('the sign-in gate', () => {
     expect(reload).not.toHaveBeenCalled();
   });
 
+  it('asks for the missing fields without going to the server', async () => {
+    routes['/api/daybook/session'] = () => json(200, { setup: true, authenticated: false });
+    void runDaybookGate(container());
+    await vi.waitFor(() => expect(text()).toContain('Sign in to your calendar'));
+    await act(async () => document.querySelector('form')!.requestSubmit());
+    expect(text()).toContain('Enter your user name, password and code.');
+    expect(requests.some((r) => r.url.includes('/api/daybook/login'))).toBe(false);
+  });
+
   it('says how long a lockout lasts', async () => {
     routes['/api/daybook/session'] = () => json(200, { setup: true, authenticated: false });
     routes['/api/daybook/login'] = () => json(429, { error: 'Too many', code: 'locked' }, { 'retry-after': '900' });
     void runDaybookGate(container());
     await vi.waitFor(() => expect(text()).toContain('Sign in to your calendar'));
+    await act(async () => {
+      type('User name', 'nick');
+      type('Password', 'pw');
+      type('Code from your authenticator app', '123456');
+    });
     await act(async () => document.querySelector('form')!.requestSubmit());
     await vi.waitFor(() => expect(text()).toContain('Try again in 15 minutes'));
   });
@@ -123,6 +137,11 @@ describe('the sign-in gate', () => {
     await vi.waitFor(() => expect(text()).toContain('Not my device'));
     await act(async () => (document.querySelector('input[type="checkbox"]') as HTMLInputElement).click());
     expect(text()).toContain('Nothing is saved in this browser');
+    await act(async () => {
+      type('User name', 'nick');
+      type('Password', 'pw');
+      type('Code from your authenticator app', '123456');
+    });
     await act(async () => document.querySelector('form')!.requestSubmit());
     await vi.waitFor(() => expect(reload).toHaveBeenCalled());
     expect(sessionStorage.getItem('daybook.ephemeral')).toBe('1');
@@ -139,6 +158,22 @@ describe('the sign-in gate', () => {
     routes['/api/daybook/session'] = () => Promise.reject(new TypeError('Failed to fetch'));
     void runDaybookGate(container());
     await vi.waitFor(() => expect(text()).toContain("Can't reach the server"));
+  });
+
+  it('lets "Try again" be pressed again after a second failure', async () => {
+    let calls = 0;
+    routes['/api/daybook/session'] = () => {
+      calls++;
+      return Promise.reject(new TypeError('Failed to fetch'));
+    };
+    void runDaybookGate(container());
+    await vi.waitFor(() => expect(text()).toContain("Can't reach the server"));
+    const retry = () => [...document.querySelectorAll('button')].find((b) => b.textContent?.includes('Try again')) as HTMLButtonElement;
+    await act(async () => retry().click());
+    await vi.waitFor(() => expect(calls).toBe(2));
+    await vi.waitFor(() => expect(retry().disabled).toBe(false));
+    await act(async () => retry().click());
+    await vi.waitFor(() => expect(calls).toBe(3));
   });
 
   it('asks for setup on a fresh server', async () => {
@@ -229,6 +264,57 @@ describe('unsent changes at sign-in', () => {
     await vi.waitFor(() => expect(text()).toContain('2 changes you made are kept on this device'));
     expect(localStorage.getItem('calendar.data')).not.toBeNull();
     queue.entries = [];
+  });
+
+  it('keep the device from starting offline once the server has refused its session (audit SEC-6)', async () => {
+    queue.entries = [{ id: 'e1' }];
+    localStorage.setItem('daybook.session', JSON.stringify({ username: 'nick', trusted: true, expires: Date.now() + 1e9, sessionId: 's1', verifiedAt: Date.now() }));
+    routes['/api/daybook/session'] = () => json(200, { setup: true, authenticated: false });
+    void runDaybookGate(container());
+    await vi.waitFor(() => expect(text()).toContain('1 change you made is kept on this device'));
+    expect(JSON.parse(localStorage.getItem('daybook.session')!)).toMatchObject({ revoked: true });
+    // Opened again with the network blocked: no calendar without signing in.
+    document.body.innerHTML = '';
+    routes['/api/daybook/session'] = () => Promise.reject(new TypeError('Failed to fetch'));
+    void runDaybookGate(container());
+    await vi.waitFor(() => expect(text()).toContain("Can't reach the server"));
+    queue.entries = [];
+  });
+
+  it('are not wiped when the list of them cannot be read', async () => {
+    queue.entries = null as unknown as unknown[];
+    localStorage.setItem('daybook.session', JSON.stringify({ username: 'nick', trusted: true, expires: Date.now() + 1e9, sessionId: 's1' }));
+    localStorage.setItem('calendar.data', '{"accounts":[]}');
+    routes['/api/daybook/session'] = () => json(200, { setup: true, authenticated: false });
+    void runDaybookGate(container());
+    await vi.waitFor(() => expect(text()).toContain('Your session ended. Sign in again.'));
+    expect(localStorage.getItem('calendar.data')).not.toBeNull();
+    queue.entries = [];
+  });
+});
+
+describe('starting offline (audit SEC-6)', () => {
+  const marker = (extra: object) => localStorage.setItem('daybook.session', JSON.stringify({ username: 'nick', trusted: true, expires: Date.now() + 20 * 86400000, sessionId: 's1', ...extra }));
+
+  it('remembers when the server last confirmed the session', async () => {
+    routes['/api/daybook/session'] = () => json(200, { setup: true, authenticated: true, username: 'nick', trusted: true, expires: Date.now() + 1e9, sessionId: 's1' });
+    await runDaybookGate(container());
+    expect(JSON.parse(localStorage.getItem('daybook.session')!).verifiedAt).toBeGreaterThan(Date.now() - 60_000);
+  });
+
+  it('is allowed for a week after the server last confirmed the session', async () => {
+    marker({ verifiedAt: Date.now() - 6 * 86400000 });
+    routes['/api/daybook/session'] = () => Promise.reject(new TypeError('Failed to fetch'));
+    await expect(runDaybookGate(container())).resolves.toEqual({ enabled: true, offline: true });
+  });
+
+  it('is refused after that, though the session has not expired, and nothing is wiped', async () => {
+    marker({ verifiedAt: Date.now() - 8 * 86400000 });
+    localStorage.setItem('calendar.data', '{"accounts":[]}');
+    routes['/api/daybook/session'] = () => Promise.reject(new TypeError('Failed to fetch'));
+    void runDaybookGate(container());
+    await vi.waitFor(() => expect(text()).toContain("Can't reach the server"));
+    expect(localStorage.getItem('calendar.data')).not.toBeNull();
   });
 });
 

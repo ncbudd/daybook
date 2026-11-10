@@ -42,8 +42,8 @@ describe('import/export', () => {
     expect(a.data.match(/BEGIN:VEVENT/g)).toHaveLength(2);
     expect(a.data).toContain('TZID:Custom/Zone');
     expect(items.find((i) => i.kind === 'task')!.uid).toBe('t');
-    // An event without a UID gets a fresh one, a random id at the app's domain.
-    expect(items.some((i) => /^[0-9a-f-]{36}@[a-z0-9.-]+$/.test(i.uid))).toBe(true);
+    // An event without a UID gets one at the app's domain, from what it says (audit BUG-8).
+    expect(items.some((i) => /^nouid-[0-9a-z]+@[a-z0-9.-]+$/.test(i.uid))).toBe(true);
   });
 
   it('splits a file of many objects that share one UID in linear time', () => {
@@ -65,5 +65,26 @@ describe('import/export', () => {
     expect(merged.match(/BEGIN:VTIMEZONE/g)).toHaveLength(1);
     expect(merged.match(/BEGIN:VEVENT/g)).toHaveLength(3);
     expect(merged).toContain('X-WR-CALNAME:My cal');
+  });
+});
+
+describe('items without a UID (audit BUG-8)', () => {
+  const item = (summary: string, start = '20261110T150000Z') => `BEGIN:VEVENT\r\nDTSTART:${start}\r\nDTEND:20261110T160000Z\r\nSUMMARY:${summary}\r\nEND:VEVENT\r\n`;
+  const file = (...items: string[]) => `BEGIN:VCALENDAR\r\nVERSION:2.0\r\nPRODID:x\r\n${items.join('')}END:VCALENDAR\r\n`;
+
+  it('get the same UID each time the file is read', () => {
+    const feed = file(item('No UID game'));
+    const [a] = splitIcsFile(feed);
+    const [b] = splitIcsFile(feed);
+    expect(a.uid).toBe(b.uid);
+    expect(a.uid).toMatch(/^nouid-.+@daybook\.ncbudd\.org$/);
+    expect(a.data).toContain(`UID:${a.uid}`);
+  });
+
+  it('get different UIDs when they say different things, or the same thing twice', () => {
+    const items = splitIcsFile(file(item('Game 1'), item('Game 2'), item('Game 1', '20261111T150000Z'), item('Game 1')));
+    expect(items).toHaveLength(4);
+    expect(new Set(items.map((i) => i.uid)).size).toBe(4);
+    expect(items[3].uid).toBe(items[0].uid.replace('@', '-2@'));
   });
 });

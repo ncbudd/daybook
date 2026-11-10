@@ -1,12 +1,28 @@
 // .ics import (split a calendar file into one object per UID) and export.
 import ICAL from 'ical.js';
 import { addMissingTimezones } from './ical/events';
-import { newUid, parseIcs, wrapCalendar, type RawObject } from './ical/parse';
+import { hash } from './backend/names';
+import { parseIcs, wrapCalendar, type RawObject } from './ical/parse';
 
 export interface ImportItem {
   uid: string;
   data: string;
   kind: 'event' | 'task';
+}
+
+/**
+ * A UID for an item written without one, from what it says: the same item
+ * gets the same UID each time the file is read (a feed refreshed every 15
+ * minutes, the same file imported twice), so it keeps its address, its
+ * reminders and what is shown of it. A second item that says the same in one
+ * file gets -2, the next -3, in the order of the file.
+ */
+function uidFromContent(comp: ICAL.Component, taken: (uid: string) => boolean): string {
+  const said = ['dtstart', 'due', 'summary', 'rrule', 'recurrence-id'].map((name) => comp.getFirstProperty(name)?.toICALString() ?? '');
+  const base = `nouid-${hash([comp.name, ...said].join('|'))}`;
+  let uid = `${base}@daybook.ncbudd.org`;
+  for (let n = 2; taken(uid); n++) uid = `${base}-${n}@daybook.ncbudd.org`;
+  return uid;
 }
 
 /** Splits an .ics file into storable calendar objects. */
@@ -15,10 +31,14 @@ export function splitIcsFile(text: string): ImportItem[] {
   // By TZID once, and each object pushed onto its group: a file of many objects sharing one UID stays linear.
   const timezones = new Map(root.getAllSubcomponents('vtimezone').map((tz) => [String(tz.getFirstPropertyValue('tzid')), tz]));
   const groups = new Map<string, ICAL.Component[]>();
-  for (const comp of [...root.getAllSubcomponents('vevent'), ...root.getAllSubcomponents('vtodo')]) {
+  const items = [...root.getAllSubcomponents('vevent'), ...root.getAllSubcomponents('vtodo')];
+  const written = new Set(items.map((c) => c.getFirstPropertyValue('uid')).filter(Boolean).map(String));
+  const derived = new Set<string>();
+  for (const comp of items) {
     let uid = comp.getFirstPropertyValue('uid') as string | null;
     if (!uid) {
-      uid = newUid();
+      uid = uidFromContent(comp, (candidate) => written.has(candidate) || derived.has(candidate));
+      derived.add(uid);
       comp.updatePropertyWithValue('uid', uid);
     }
     const group = groups.get(uid);

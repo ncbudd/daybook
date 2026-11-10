@@ -109,6 +109,7 @@ function EditorForm({ state }: { state: EventEditorState }) {
               {t('editor.delete')}
             </Button>
           )}
+          {calendar?.readOnly && <span className="text-text-weak mr-auto text-xs">{t('event.readOnly')}</span>}
           <Button onClick={() => void requestClose()}>{t('editor.cancel')}</Button>
           <Button variant="primary" onClick={() => void submit()} loading={saving} disabled={invalid || calendar?.readOnly}>
             {t('editor.save')}
@@ -179,7 +180,7 @@ function EditorForm({ state }: { state: EventEditorState }) {
               set({ alarms });
             }}
           />
-          {(data.alarms.length > 0 || data.persistent) && <PersistentToggle checked={!!data.persistent} onChange={(persistent) => set({ persistent })} />}
+          <PersistentToggle checked={!!data.persistent} disabled={data.alarms.length === 0 && !data.persistent} onChange={(persistent) => set({ persistent })} />
         </Row>
 
         <DescriptionRow data={data} set={set} rows={3} />

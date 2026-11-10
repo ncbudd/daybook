@@ -14,6 +14,7 @@ import { useData } from '@/store/data';
 import { parseObject } from '@/lib/ical/parse';
 import { readTask } from '@/lib/ical/tasks';
 import type { Task } from '@/lib/ical/types';
+import type { DoneOutcome } from '@/lib/pendingDone';
 
 export type Incoming =
   | { kind: 'ics'; text: string; name?: string }
@@ -48,15 +49,24 @@ const DONE_WAIT_MS = 60_000;
  * left alone.
  */
 export function taskDone(cal: string, uid: string, due?: number, wait = DONE_WAIT_MS): Promise<boolean> {
+  return taskDoneOutcome(cal, uid, due, wait).then((outcome) => outcome === 'done');
+}
+
+/**
+ * As taskDone, saying what became of it (src/lib/pendingDone.ts): `done`,
+ * `already` (done before, or moved on), `missing` (not found in time) or
+ * `failed` (the change did not go through).
+ */
+export function taskDoneOutcome(cal: string, uid: string, due?: number, wait = DONE_WAIT_MS): Promise<DoneOutcome> {
   return new Promise((resolve) => {
     let finished = false;
     let unsubscribe = () => {};
-    const finish = (ok: boolean) => {
+    const finish = (outcome: DoneOutcome) => {
       if (finished) return;
       finished = true;
       unsubscribe();
       clearTimeout(timer);
-      resolve(ok);
+      resolve(outcome);
     };
     const attempt = () => {
       if (!useData.getState().hydrated) return;
@@ -64,17 +74,21 @@ export function taskDone(cal: string, uid: string, due?: number, wait = DONE_WAI
       if (!task) return;
       if (task.completed || (due !== undefined && task.due?.getTime() !== due)) {
         useUi.getState().toast('That task is already done.', 'info');
-        return finish(false);
+        return finish('already');
       }
       finished = true;
       unsubscribe();
       clearTimeout(timer);
-      void toggleTask(task).then(() => resolve(true));
+      // A change that fails is tried again on the next start, never left waiting forever.
+      void toggleTask(task).then(
+        () => resolve('done'),
+        () => resolve('failed'),
+      );
     };
     const timer = setTimeout(() => {
       if (finished) return;
       useUi.getState().toast('Daybook could not find that task to mark it done.', 'error');
-      finish(false);
+      finish('missing');
     }, wait);
     unsubscribe = useData.subscribe((s, prev) => {
       if (s.revision !== prev.revision || s.hydrated !== prev.hydrated) attempt();

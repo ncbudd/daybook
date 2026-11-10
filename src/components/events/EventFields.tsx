@@ -17,6 +17,7 @@ import { Checkbox, IconRow } from '@/components/ui/Controls';
 import { ColorPicker } from '@/components/ui/ColorPicker';
 import { DateField, TimeField } from '@/components/ui/DateTimeFields';
 import { Menu, Popover } from '@/components/ui/Menu';
+import { TOUCH_HIT, TOUCH_MIN } from '@/components/ui/touch';
 import { presetLabel, REPEAT_PRESETS } from './RecurrenceFields';
 import { FIELD_REFRESH_MS, loadContacts, suggestPeople, useContacts } from '@/daybook/contacts';
 import { LocationField } from '@/daybook/LocationField';
@@ -41,7 +42,7 @@ export function TitleRow({ data, set, autoFocus = false }: RowProps & { autoFocu
           aria-label={t('editor.hideName')}
           aria-describedby={data.hidden ? hintId : undefined}
           title={t('editor.hideName')}
-          className={`border-border hover:bg-bg-weak flex h-9 w-9 shrink-0 items-center justify-center rounded-lg border ${data.hidden ? 'bg-primary-weak text-primary border-transparent' : 'text-text-weak'}`}
+          className={`border-border hover:bg-bg-weak ${TOUCH_MIN} flex h-9 w-9 shrink-0 items-center justify-center rounded-lg border ${data.hidden ? 'bg-primary-weak text-primary border-transparent' : 'text-text-weak'}`}
           onClick={() => set({ hidden: !data.hidden })}
         >
           {data.hidden ? <EyeOff size={16} /> : <Eye size={16} />}
@@ -77,7 +78,11 @@ export function DateTimeRow({ data, set, children }: RowProps & { children?: Rea
             <TimeField className="min-w-0 flex-1" label={`${t('editor.to')} – ${time}`} value={data.end} from={data.start} onChange={(m) => set(withEndTime(data, m))} />
           )}
         </div>
-        {isRangeInvalid(data) && <p className="text-danger text-xs">{t('editor.endBeforeStart')}</p>}
+        {isRangeInvalid(data) && (
+          <p role="alert" className="text-danger text-xs">
+            {t('editor.endBeforeStart')}
+          </p>
+        )}
         <div className="flex flex-wrap items-center justify-between gap-x-4 gap-y-2">
           <Checkbox checked={data.allDay} onChange={(allDay) => set(withAllDay(data, allDay, duration))}>
             {t('editor.allDay')}
@@ -129,7 +134,7 @@ export function MilestoneRow({ data, set, repeats, repeatYearly }: RowProps & { 
       <div className="flex items-center gap-2">
         <input type="date" className="field min-w-0 flex-1" value={typed} min={`${MIN_SINCE_YEAR}-01-01`} max={sinceToInput(new Date())} onChange={(e) => choose(e.target.value)} aria-label={label} title={label} />
         {data.since && (
-          <button type="button" aria-label={t('milestone.clear')} title={t('milestone.clear')} className="hover:bg-bg-weak text-text-weak shrink-0 rounded-full p-1.5" onClick={() => set({ since: undefined })}>
+          <button type="button" aria-label={t('milestone.clear')} title={t('milestone.clear')} className={`hover:bg-bg-weak text-text-weak ${TOUCH_MIN} flex shrink-0 items-center justify-center rounded-full p-1.5`} onClick={() => set({ since: undefined })}>
             <X size={16} />
           </button>
         )}
@@ -259,7 +264,7 @@ export function ParticipantsRow({ data, set, calendarId, hint = false }: RowProp
         {data.attendees.map((a) => (
           <span key={a.email} className="bg-bg-strong flex items-center gap-1 rounded-full py-0.5 pr-1 pl-2.5 text-[0.8125rem]">
             {a.name ?? a.email}
-            <button type="button" aria-label={t('editor.removeParticipant')} className="hover:bg-border rounded-full p-0.5" onClick={() => set({ attendees: data.attendees.filter((x) => x.email !== a.email) })}>
+            <button type="button" aria-label={`${t('editor.removeParticipant')}: ${a.name ?? a.email}`} className={`hover:bg-border ${TOUCH_HIT} rounded-full p-0.5`} onClick={() => set({ attendees: data.attendees.filter((x) => x.email !== a.email) })}>
               <X size={12} />
             </button>
           </span>

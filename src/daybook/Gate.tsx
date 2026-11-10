@@ -13,7 +13,7 @@ import { Button } from '@/components/ui/Button';
 import { Checkbox } from '@/components/ui/Controls';
 import { applyTheme, DEFAULT_DARK_THEME, DEFAULT_LIGHT_THEME, themeById } from '@/theme/themes';
 import { daybookApi, DaybookError, DaybookUnreachable, type SessionInfo } from './api';
-import { modeMatches, readMarker, wipeLocalData, writeMarker, type SessionMarker } from './device';
+import { mayStartOffline, modeMatches, readMarker, wipeLocalData, writeMarker, type SessionMarker } from './device';
 import { setStartNotice } from './mode';
 
 export interface GateResult {
@@ -23,10 +23,24 @@ export interface GateResult {
   offline: boolean;
 }
 
+/** The light and dark theme this browser's Settings chose, if it has kept any (the app's settings are not loaded yet). */
+function storedThemes(): { light?: string; dark?: string } {
+  try {
+    const state = (JSON.parse(localStorage.getItem('calendar.settings') ?? 'null') as { state?: { lightTheme?: unknown; darkTheme?: unknown } } | null)?.state;
+    return {
+      light: typeof state?.lightTheme === 'string' ? state.lightTheme : undefined,
+      dark: typeof state?.darkTheme === 'string' ? state.darkTheme : undefined,
+    };
+  } catch {
+    return {};
+  }
+}
+
 function useDefaultTheme() {
   useEffect(() => {
     const dark = window.matchMedia?.('(prefers-color-scheme: dark)').matches;
-    applyTheme(themeById(dark ? DEFAULT_DARK_THEME : DEFAULT_LIGHT_THEME));
+    const stored = storedThemes();
+    applyTheme(themeById((dark ? stored.dark : stored.light) ?? (dark ? DEFAULT_DARK_THEME : DEFAULT_LIGHT_THEME)));
   }, []);
 }
 
@@ -68,6 +82,10 @@ export function LoginScreen({ onSignedIn, notice }: { onSignedIn: (marker: Sessi
   const submit = async (e: FormEvent) => {
     e.preventDefault();
     if (busy) return;
+    if (!username.trim() || !password || !code.trim()) {
+      setError('Enter your user name, password and code.');
+      return;
+    }
     setBusy(true);
     setError('');
     try {
@@ -194,6 +212,9 @@ export async function runDaybookGate(container: HTMLElement): Promise<GateResult
   };
   const waitFor = <T,>(render: (resolve: (value: T) => void) => React.ReactNode) => new Promise<T>((resolve) => show(render(resolve)));
 
+  // Each failed attempt renders a fresh MessageScreen (new key) so its busy
+  // spinner does not stay on from the previous attempt.
+  let attempt = 0;
   for (;;) {
     let info: SessionInfo;
     try {
@@ -201,10 +222,12 @@ export async function runDaybookGate(container: HTMLElement): Promise<GateResult
     } catch (err) {
       if (err instanceof DaybookError && err.code === 'not-daybook') return done({ enabled: false, offline: false });
       const marker = readMarker();
-      // A trusted device has its own copy and the app works offline.
-      if (marker?.trusted && marker.expires > Date.now()) return done({ enabled: true, offline: true });
+      // A trusted device has its own copy and the app works offline, for a
+      // while after the server last confirmed its session (audit SEC-6).
+      if (mayStartOffline(marker)) return done({ enabled: true, offline: true });
       await waitFor<void>((retry) => (
         <MessageScreen
+          key={`unreach-${attempt++}`}
           icon={<CloudOff size={20} />}
           title="Can't reach the server"
           text="Daybook couldn't reach its server, so it can't sign you in right now. Check your connection, or try again in a minute if the server is restarting."
@@ -217,6 +240,7 @@ export async function runDaybookGate(container: HTMLElement): Promise<GateResult
     if (!info.setup) {
       await waitFor<void>((retry) => (
         <MessageScreen
+          key={`setup-${attempt++}`}
           icon={<ServerCog size={20} />}
           title="Not set up yet"
           text="Create your sign-in first: open the Daybook container's console on the server and run: node server/daybook/cli.mjs setup"
@@ -227,7 +251,7 @@ export async function runDaybookGate(container: HTMLElement): Promise<GateResult
     }
 
     if (info.authenticated && info.sessionId && info.expires) {
-      const marker: SessionMarker = { username: info.username ?? '', trusted: info.trusted === true, expires: info.expires, sessionId: info.sessionId };
+      const marker: SessionMarker = { username: info.username ?? '', trusted: info.trusted === true, expires: info.expires, sessionId: info.sessionId, verifiedAt: Date.now() };
       writeMarker(marker);
       if (!modeMatches(marker)) {
         window.location.reload();
@@ -245,16 +269,22 @@ export async function runDaybookGate(container: HTMLElement): Promise<GateResult
       // stay, and go out once signed in again.
       // Loaded here, not with this file: main.tsx may load nothing that reads stored data before the tab is the app's (main.test.ts).
       const { loadQueue } = await import('@/lib/storage');
-      const unsent = (await loadQueue()) ?? [];
-      if (unsent.length) {
-        notice = `Your session ended. ${unsent.length === 1 ? '1 change you made is' : `${unsent.length} changes you made are`} kept on this device and will sync after you sign in.`;
+      // Unreadable is not empty: it may hold such changes.
+      const unsent = await loadQueue();
+      if (!unsent || unsent.length) {
+        // Kept for the owner to sign in again, but never opened again
+        // without signing in, also offline (audit SEC-6).
+        writeMarker({ ...previous, revoked: true });
+        notice = !unsent
+          ? 'Your session ended. Sign in again.'
+          : `Your session ended. ${unsent.length === 1 ? '1 change you made is' : `${unsent.length} changes you made are`} kept on this device and will sync after you sign in.`;
       } else {
         await wipeLocalData();
         notice = previous.expires <= Date.now() ? 'Your session ended. Sign in again.' : 'You were signed out, so Daybook removed what it kept in this browser. Sign in again.';
       }
     }
     const marker = await waitFor<SessionMarker>((resolve) => <LoginScreen notice={notice} onSignedIn={resolve} />);
-    writeMarker(marker);
+    writeMarker({ ...marker, verifiedAt: Date.now() });
     if (!modeMatches(marker)) {
       window.location.reload();
       return new Promise(() => {});

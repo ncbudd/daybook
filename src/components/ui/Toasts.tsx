@@ -137,6 +137,8 @@ function useAnnouncements(toasts: Toast[], polite: RefObject<HTMLDivElement | nu
 export function Toasts() {
   const toasts = useUi((s) => s.toasts);
   const dismiss = useUi((s) => s.dismissToast);
+  const pause = useUi((s) => s.pauseToast);
+  const resume = useUi((s) => s.resumeToast);
   const t = useT();
   const box = useRef<HTMLDivElement>(null);
   const phone = useMediaQuery(PHONE);
@@ -167,6 +169,11 @@ export function Toasts() {
         <div
           key={toast.id}
           data-toast={toast.kind}
+          // A toast under the pointer or with the focus in it stays until they leave (Undo can be reached in peace).
+          onPointerEnter={() => pause(toast.id)}
+          onPointerLeave={() => resume(toast.id)}
+          onFocus={() => pause(toast.id)}
+          onBlur={() => resume(toast.id)}
           className="animate-slide-up bg-bg-elevated border-border-weak text-text shadow-elevated pointer-events-auto flex max-w-[min(480px,100%)] items-center gap-3 rounded-xl border py-2.5 pr-2 pl-4"
         >
           {toast.kind === 'error' ? (

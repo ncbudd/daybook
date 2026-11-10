@@ -1,7 +1,7 @@
 // File names for calendar objects, derived from their UID.
 
 /** cyrb53: a fast, well-mixed 53-bit string hash. Not for anything secret. */
-function hash(text: string): string {
+export function hash(text: string): string {
   let h1 = 0xdeadbeef;
   let h2 = 0x41c6ce57;
   for (let i = 0; i < text.length; i++) {

@@ -264,7 +264,7 @@ function CalendarItem({ calendar }: { calendar: Calendar }) {
         trigger={
           <button
             type="button"
-            aria-label={t('common.more')}
+            aria-label={`${t('common.more')}: ${calendar.name}`}
             className="text-frame-weak hover:bg-frame-active flex items-center justify-center rounded-md p-1 opacity-0 group-hover:opacity-100 focus:opacity-100 max-lg:opacity-100 pointer-coarse:size-11 pointer-coarse:opacity-100"
           >
             <MoreHorizontal size={16} />

@@ -14,8 +14,13 @@ import { readMarker, wipeLocalData } from './device';
 import { daybookMode } from './mode';
 import { outboxEntries } from '@/store/outbox';
 import { useUi } from '@/store/ui';
+import { useFormat } from '@/hooks/useFormat';
 
-const dateTime = (ms: number) => new Date(ms).toLocaleString(undefined, { dateStyle: 'medium', timeStyle: 'short' });
+/** A moment in the app's own date and time format (Settings: language, 12/24 h). */
+function useDateTime() {
+  const fmt = useFormat();
+  return (ms: number) => `${fmt.date(new Date(ms), { dateStyle: 'medium' })}, ${fmt.time(new Date(ms))}`;
+}
 
 /** "Firefox on Windows" from a user agent, roughly. */
 export function describeAgent(agent: string): string {
@@ -54,6 +59,7 @@ export function DaybookSettings() {
 }
 
 function DaybookPanel() {
+  const dateTime = useDateTime();
   const marker = readMarker();
   const trusted = marker?.trusted === true;
   const [sessions, setSessions] = useState<SessionEntry[] | null>(null);
@@ -86,6 +92,13 @@ function DaybookPanel() {
   };
 
   const revokeOthers = async () => {
+    const ok = await useUi.getState().confirm({
+      title: 'Sign out everywhere else?',
+      message: 'Every other browser will need to sign in again.',
+      confirmLabel: 'Sign out',
+      danger: true,
+    });
+    if (!ok) return;
     setBusy(true);
     try {
       await daybookApi.revokeOthers();
@@ -155,7 +168,7 @@ function DaybookPanel() {
                   </p>
                 </div>
                 {!s.current && trusted && (
-                  <Button size="sm" variant="ghost" disabled={busy} onClick={() => void revoke(s.id)}>
+                  <Button size="sm" variant="ghost" aria-label={`Sign out ${describeAgent(s.agent)}`} disabled={busy} onClick={() => void revoke(s.id)}>
                     Sign out
                   </Button>
                 )}
@@ -173,6 +186,7 @@ function DaybookPanel() {
 }
 
 function FastmailConnection({ status, trusted, onChanged }: { status: FastmailStatus | null; trusted: boolean; onChanged: () => Promise<void> }) {
+  const dateTime = useDateTime();
   const ids = { user: useId(), app: useId(), password: useId(), code: useId() };
   const [open, setOpen] = useState(false);
   const [username, setUsername] = useState('');
@@ -283,7 +297,7 @@ function FastmailConnection({ status, trusted, onChanged }: { status: FastmailSt
               </div>
               <div>
                 <label htmlFor={ids.code} className="mb-1.5 block text-[0.8125rem]">Authenticator code</label>
-                <input id={ids.code} className="field w-full tracking-widest" autoComplete="one-time-code" inputMode="numeric" value={code} onChange={(e) => setCode(e.target.value)} />
+                <input id={ids.code} className="field w-full tracking-widest" autoComplete="one-time-code" inputMode="text" value={code} onChange={(e) => setCode(e.target.value)} />
               </div>
             </div>
             {error && (
@@ -291,6 +305,7 @@ function FastmailConnection({ status, trusted, onChanged }: { status: FastmailSt
                 {error}
               </p>
             )}
+            {(!username || !appPassword || !password || !code) && <p className="text-text-weak mb-3 text-xs">Fill in all four fields to test and save.</p>}
             <div className="flex flex-wrap gap-2">
               <Button type="submit" size="sm" variant="primary" loading={busy} disabled={!username || !appPassword || !password || !code}>
                 Test and save

@@ -31,6 +31,18 @@ services:
       CALENDAR_TRUST_PROXY: "1"
       # ...and connects from Docker's networks (container Unraid-Cloudflared-Tunnel, bridge).
       # Only those may name the visitor's address; a LAN device that opens the port cannot.
+      # Recommended, tighter: this range also trusts every other container on Tower and Docker's
+      # gateway (connections to the published port from the host itself, hairpin traffic and IPv6
+      # via docker-proxy appear from there), and each of those could pick a fresh lockout address.
+      # Pin it to cloudflared alone: put both containers on one network with a fixed subnet, e.g.
+      #   daybook:  networks: [tunnel]   and   CALENDAR_TRUSTED_PROXIES: 172.31.250.2
+      #   networks:
+      #     tunnel:
+      #       name: daybook-tunnel
+      #       ipam: { config: [{ subnet: 172.31.250.0/29, gateway: 172.31.250.1 }] }
+      # then give Unraid-Cloudflared-Tunnel Network = daybook-tunnel, Fixed IP 172.31.250.2, and point
+      # the tunnel's ingress at http://daybook:8787. Keep the 8797 port for the LAN redirect. All three
+      # changes go together, or the tunnel can't reach Daybook (or isn't trusted).
       CALENDAR_TRUSTED_PROXIES: 172.16.0.0/12
       # Only the tunnel is answered: http:// on the LAN goes to https://calendar.ncbudd.org.
       DAYBOOK_TUNNEL_ONLY: "true"

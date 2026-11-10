@@ -5,10 +5,10 @@ import { Button } from '@/components/ui/Button';
 import { Toggle } from '@/components/ui/Controls';
 import { GroupHeading } from '@/components/account/shared';
 import { useSettings } from '@/store/settings';
+import { useFormat } from '@/hooks/useFormat';
 import { useUi } from '@/store/ui';
 import { disablePhoneCalendar, enablePhoneCalendar, PhoneCalendar, phoneCalendarAvailable, type PhoneCalendarStatus } from './phoneCalendar';
 
-const when = (ms: number) => (ms ? new Date(ms).toLocaleString(undefined, { dateStyle: 'medium', timeStyle: 'short' }) : 'not yet');
 
 export function PhoneCalendarSettings() {
   if (!phoneCalendarAvailable) return null;
@@ -17,6 +17,8 @@ export function PhoneCalendarSettings() {
 
 function PhoneCalendarCard() {
   const on = useSettings((s) => s.phoneCalendar);
+  const fmt = useFormat();
+  const when = (ms: number) => (ms ? `${fmt.date(new Date(ms), { dateStyle: 'medium' })}, ${fmt.time(new Date(ms))}` : 'not yet');
   const [status, setStatus] = useState<PhoneCalendarStatus | null>(null);
   const [busy, setBusy] = useState(false);
 

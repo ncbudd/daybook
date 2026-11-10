@@ -135,7 +135,7 @@ export function AgendaView() {
                         className="hover:bg-bg-weak flex w-full items-start gap-3 rounded-lg px-2 py-2 text-left"
                         onClick={(e) => {
                           const r = e.currentTarget.getBoundingClientRect();
-                          openPopover({ occurrence: occ, anchor: { x: r.left, y: r.top, width: Math.min(r.width, 320), height: r.height } });
+                          openPopover({ occurrence: occ, anchor: { x: r.left, y: r.top, width: Math.min(r.width, 320), height: r.height }, viaKeyboard: e.detail === 0 });
                         }}
                       >
                         <EventDot color={color} reply={occ.selfStatus} className="mt-1.5 h-2.5 w-2.5" />

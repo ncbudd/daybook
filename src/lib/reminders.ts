@@ -32,6 +32,8 @@ import { NativeReminders, type NativeReminder } from './nativeReminders';
 import { SUMMARY_SET, agendaCalendars, computeAgenda, summaryReminders } from '@/daybook/agenda';
 import { standingToken } from './persistent';
 import { dealtWith, type StandingRecord } from './standing';
+// Daybook: marks done the tasks whose notification's Done the phone could not finish itself.
+import { takePendingDone } from './pendingDone';
 
 export interface Reminder {
   id: number;
@@ -127,6 +129,19 @@ function nearerAfter(a: Date, b: Date, at: Date): boolean {
 }
 
 /**
+ * The moment `minutes` before `start`, its whole days counted on the
+ * calendar, as RFC 5545 (3.3.6) counts the days and weeks of a duration: a
+ * reminder a day or a week before stays at the same time on the clock when
+ * the clocks change in between. The rest is exact time. Days are those of
+ * the device's calendar, the one the app shows.
+ */
+export function triggerAt(start: Date, minutes: number): Date {
+  const days = Math.trunc(minutes / 1440);
+  const day = new Date(start.getFullYear(), start.getMonth(), start.getDate() - days, start.getHours(), start.getMinutes(), start.getSeconds(), start.getMilliseconds());
+  return new Date(day.getTime() - (minutes - days * 1440) * 60000);
+}
+
+/**
  * All reminders that fire between now and now + horizon, for every calendar
  * (hidden calendars still remind you; hiding only declutters the view), or
  * for the calendars `only` picks. With `lateMs`, also those that came due
@@ -161,7 +176,8 @@ export function computeReminders(now: Date, horizonMs: number, only?: (calendar:
           // No reminders for cancelled events or invitations the user declined.
           if (occ.status === 'CANCELLED' || occ.selfStatus === 'DECLINED') continue;
           for (const minutes of cappedAlarms(occ.alarms)) {
-            const at = new Date(occ.start.getTime() - minutes * 60000);
+            // A trigger at a fixed instant is that instant; one relative to the start counts its days on the calendar.
+            const at = occ.fixedAlarms?.includes(minutes) ? new Date(occ.start.getTime() - minutes * 60000) : triggerAt(occ.start, minutes);
             if (at < from || at > end) continue;
             const key = reminderKey(occ.key, occ.start, minutes);
             const reminder: Reminder = {
@@ -190,7 +206,7 @@ export function computeReminders(now: Date, horizonMs: number, only?: (calendar:
         const task = readTask(obj);
         if (!task || task.completed || !task.due) continue;
         for (const minutes of cappedAlarms(task.alarms)) {
-          const at = new Date(task.due.getTime() - minutes * 60000);
+          const at = triggerAt(task.due, minutes);
           if (at < from || at > end) continue;
           const key = reminderKey(task.objectUrl, task.due, minutes);
           out.push({
@@ -347,9 +363,15 @@ export async function showTestNotification() {
 // Schedulers
 
 const timers = new Map<string, ReturnType<typeof setTimeout>>();
-const fired = new Set<string>();
+/** Reminders this page has shown, by key, with when each was due: kept until it can no longer come back (see scheduleWeb). */
+const fired = new Map<string, number>();
 /** When this page began to set off reminders: a late one is one it set up and missed, not one from before it opened. */
 let webSince: number | undefined;
+
+/** How many shown reminders the page keeps track of (for tests). */
+export function webFiredCount(): number {
+  return fired.size;
+}
 
 function scheduleWeb(enabled: boolean) {
   for (const timer of timers.values()) clearTimeout(timer);
@@ -358,12 +380,14 @@ function scheduleWeb(enabled: boolean) {
   if (!enabled) return;
   const now = new Date();
   webSince ??= now.getTime();
+  // One due longer ago than a late one is looked for is never set off again: forgotten.
+  for (const [key, at] of fired) if (at < now.getTime() - LATE_MS - 3600000) fired.delete(key);
   for (const r of computeReminders(now, WEB_HORIZON, undefined, Math.min(LATE_MS, Math.max(0, now.getTime() - webSince)))) {
     if (fired.has(r.key)) continue;
     timers.set(
       r.key,
       setTimeout(() => {
-        fired.add(r.key);
+        fired.set(r.key, r.at.getTime());
         // Worded now: set up last night, "Tomorrow" is "Today" by the time it shows.
         show(r.title, reminderText(r, new Date()), r);
       }, Math.max(0, r.at.getTime() - Date.now())),
@@ -439,14 +463,6 @@ async function pushSyncConfig() {
 }
 
 let debounce: ReturnType<typeof setTimeout> | undefined;
-
-/** Daybook: marks done the tasks whose notification's Done the phone could not finish itself. */
-async function takePendingDone() {
-  const { items } = await NativeReminders.takePendingDone().catch(() => ({ items: [] as { cal: string; uid: string; due?: number }[] }));
-  if (!items.length) return;
-  const { taskDone } = await import('@/daybook/incoming');
-  for (const item of items) await taskDone(item.cal, item.uid, item.due);
-}
 
 /** Recomputes reminders; call whenever data or settings change. */
 export function rescheduleReminders() {

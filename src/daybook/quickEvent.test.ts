@@ -71,6 +71,29 @@ describe('quick event', () => {
     expect(p('Dinner at 8 tonight').start).toEqual(at(2026, 10, 4, 20, 0));
   });
 
+  it('reads lines it got wrong before (audit BUG-10)', () => {
+    // "@" before a time is the time, not a place.
+    expect(p('Meeting @ 3pm')).toMatchObject({ title: 'Meeting', start: at(2026, 10, 4, 15), end: at(2026, 10, 4, 16), location: '' });
+    expect(p('Call @ 4:30')).toMatchObject({ title: 'Call', start: at(2026, 10, 4, 16, 30), location: '' });
+    // A word that starts like a month is not one.
+    expect(p('Decorate 3 rooms')).toMatchObject({ title: 'Decorate 3 rooms', understood: false });
+    expect(p('Mark 12 essays')).toMatchObject({ title: 'Mark 12 essays', understood: false });
+    expect(p('Dinner december 3')).toMatchObject({ title: 'Dinner', start: at(2026, 11, 3), allDay: true });
+    expect(p('Party sept 5')).toMatchObject({ title: 'Party', start: at(2027, 8, 5), allDay: true });
+    // A bare hour ending the line after a day.
+    expect(p('Brunch sunday 11')).toMatchObject({ title: 'Brunch', start: at(2026, 10, 8, 11), allDay: false });
+    expect(p('Party next friday 8')).toMatchObject({ title: 'Party', start: at(2026, 10, 6, 8), allDay: false });
+    expect(p('Dinner tonight 8')).toMatchObject({ title: 'Dinner', start: at(2026, 10, 4, 20) });
+    expect(p('Call tomorrow 3:30')).toMatchObject({ title: 'Call', start: at(2026, 10, 5, 15, 30) });
+    // ...but not a number that goes on into the title.
+    expect(p('Meet sunday 3 friends')).toMatchObject({ title: 'Meet 3 friends', start: at(2026, 10, 8), allDay: true });
+    // "-12" after an evening start is midnight.
+    expect(p('Dinner 8pm-12')).toMatchObject({ start: at(2026, 10, 4, 20), end: at(2026, 10, 5, 0) });
+    // A range across months, and across the year.
+    expect(p('Trip dec 30-jan 2')).toMatchObject({ title: 'Trip', start: at(2026, 11, 30), end: at(2027, 0, 3), allDay: true });
+    expect(p('Trip nov 28-dec 2')).toMatchObject({ start: at(2026, 10, 28), end: at(2026, 11, 3), allDay: true });
+  });
+
   it('does not roll impossible dates into the next month', () => {
     expect(p('Party feb 30').understood).toBe(false);
     expect(p('Meet 2/30').understood).toBe(false);

@@ -48,7 +48,7 @@ export function DaybookSignedOutBar() {
   }, []);
   if (!signedOut) return null;
   return (
-    <div role="alert" className="bg-bg-elevated text-text border-border pb-safe fixed inset-x-0 bottom-0 z-50 flex flex-wrap items-center justify-center gap-3 border-t px-4 py-3 shadow-lg">
+    <div role="alert" className="bg-bg-elevated text-text border-border pb-safe flex shrink-0 flex-wrap items-center justify-center gap-3 border-t px-4 py-3">
       <p className="text-sm">Your Daybook session ended. Changes you make are kept on this device; sign in again to sync them.</p>
       <Button size="sm" variant="primary" icon={<KeyRound size={14} />} onClick={() => window.location.reload()}>
         Sign in again

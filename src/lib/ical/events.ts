@@ -1,14 +1,14 @@
 // Reading, expanding and modifying VEVENTs.
 import ICAL from 'ical.js';
 import { normalizeItemColor } from '../color';
-import { readHidden, writeHidden } from '../hidden';
-import { readPersistent, writePersistent } from '../persistent';
-import { readSince, writeSince } from '../milestone';
-import { cloneRoot, newUid, wrapCalendar, type ParsedObject } from './parse';
-import { applyRecurrence, budgetExpansion, budgetRecurrence, keepsRule, readRecurrence } from './recurrence';
+import { HIDDEN_PROPERTY, readHidden, writeHidden } from '../hidden';
+import { PERSISTENT_PROPERTY, readPersistent, writePersistent } from '../persistent';
+import { readSince, SINCE_PROPERTY, writeSince } from '../milestone';
+import { cloneRoot, newUid, parseIcs, wrapCalendar, type ParsedObject } from './parse';
+import { applyRecurrence, budgetExpansion, budgetRecurrence, keepsRule, readRecurrence, recurToIcal } from './recurrence';
 import { dateToIcal, nowUtc, setTextProp, setTimeProp, zoneOf } from './time';
 import { buildVTimezone } from './timezone';
-import type { Attendee, EditScope, EventData, EventStatus, Occurrence, PartStat } from './types';
+import type { Attendee, EditScope, EventData, EventStatus, Occurrence, PartStat, RecurrenceRule } from './types';
 
 const MAX_ITERATIONS = 20000;
 const DAY_MS = 86400000;
@@ -658,10 +658,11 @@ function copyProperty(prop: ICAL.Property, values?: unknown[]): ICAL.Property {
 
 /**
  * Ends the series before `rid`: every RRULE gets an UNTIL, and the dates of
- * RDATE and EXDATE from `rid` on leave the master. Those are returned, for a
- * series that continues from there.
+ * RDATE and EXDATE from `rid` on leave the master, as do the overrides of
+ * instances from `rid` on. Those are returned (the overrides as copies), for
+ * a series that continues from there.
  */
-function endSeriesBefore(root: ICAL.Component, master: ICAL.Component, rid: ICAL.Time): ICAL.Property[] {
+function endSeriesBefore(root: ICAL.Component, master: ICAL.Component, rid: ICAL.Time): { listed: ICAL.Property[]; overrides: ICAL.Component[] } {
   for (const prop of master.getAllProperties('rrule')) {
     const recur = prop.getFirstValue();
     if (!(recur instanceof ICAL.Recur)) continue;
@@ -687,12 +688,16 @@ function endSeriesBefore(root: ICAL.Component, master: ICAL.Component, rid: ICAL
     master.removeProperty(prop);
     if (before.length) master.addProperty(copyProperty(prop, before));
   }
+  const overrides: ICAL.Component[] = [];
   for (const c of root.getAllSubcomponents('vevent')) {
     const r = c.getFirstPropertyValue('recurrence-id');
-    if (r instanceof ICAL.Time && r.toJSDate().getTime() >= cut) root.removeSubcomponent(c);
+    if (r instanceof ICAL.Time && r.toJSDate().getTime() >= cut) {
+      overrides.push(ICAL.Component.fromString(c.toString()));
+      root.removeSubcomponent(c);
+    }
   }
   touch(master);
-  return later;
+  return { listed: later, overrides };
 }
 
 /**
@@ -725,11 +730,258 @@ function rulesFrom(master: ICAL.Component, rid: ICAL.Time): ICAL.Property[] {
   return out;
 }
 
-/** `date` moved as `from` moved to `to`: by as many days on the calendar, and as much time on the clock. */
-function shiftedLike(date: Date, from: Date, to: Date): Date {
-  const days = Math.round((Date.UTC(to.getFullYear(), to.getMonth(), to.getDate()) - Date.UTC(from.getFullYear(), from.getMonth(), from.getDate())) / DAY_MS);
-  const clock = (d: Date) => ((d.getHours() * 60 + d.getMinutes()) * 60 + d.getSeconds()) * 1000 + d.getMilliseconds();
-  return new Date(date.getFullYear(), date.getMonth(), date.getDate() + days, date.getHours(), date.getMinutes(), date.getSeconds(), date.getMilliseconds() + clock(to) - clock(from));
+/** Where an instance of a series lands once the series has moved (see seriesMover). */
+type Mover = (time: ICAL.Time) => ICAL.Time;
+
+const WEEK_CODES = ['SU', 'MO', 'TU', 'WE', 'TH', 'FR', 'SA'];
+const dayNumber = (t: ICAL.Time) => Math.round(Date.UTC(t.year, t.month - 1, t.day) / DAY_MS);
+const clockOf = (t: ICAL.Time) => (t.isDate ? 0 : t.hour * 3600 + t.minute * 60 + t.second);
+const daysIn = (year: number, month: number) => new Date(Date.UTC(year, month, 0)).getUTCDate();
+
+/**
+ * `time` on the wall clock of the series that starts at `start`: read in the
+ * series' zone. A floating time or a date stays as written; on a floating or
+ * all-day series a time with a zone is read on the device's clock, as the
+ * series' instances are.
+ */
+function onSeriesClock(time: ICAL.Time, start: ICAL.Time): ICAL.Time {
+  if (time.isDate) return time;
+  const zone = zoneOf(start);
+  const own = zoneOf(time);
+  if (own === 'floating' || own === zone) return time;
+  if (zone === 'floating') {
+    const d = time.toJSDate();
+    return ICAL.Time.fromData({ year: d.getFullYear(), month: d.getMonth() + 1, day: d.getDate(), hour: d.getHours(), minute: d.getMinutes(), second: d.getSeconds(), isDate: false });
+  }
+  return time.convertToZone(start.zone!);
+}
+
+/** The day of month `month` a monthly rule falls on, undefined when the rule names none there or is not one the editor writes. */
+function monthlyRuleDay(rule: unknown, start: ICAL.Time, year: number, month: number): number | undefined {
+  if (!(rule instanceof ICAL.Recur) || rule.freq !== 'MONTHLY') return undefined;
+  const parts = rule.parts as Record<string, (string | number)[] | undefined>;
+  const others = Object.entries(parts).filter(([name, v]) => v?.length && name !== 'BYDAY' && name !== 'BYMONTHDAY');
+  if (others.length) return undefined;
+  const monthDays = (parts.BYMONTHDAY ?? []).map(Number);
+  const days = (parts.BYDAY ?? []).map(String);
+  const length = daysIn(year, month);
+  let day: number | undefined;
+  if (!monthDays.length && !days.length) day = start.day;
+  else if (monthDays.length === 1 && !days.length) day = monthDays[0] > 0 ? monthDays[0] : length + 1 + monthDays[0];
+  else if (days.length === 1 && !monthDays.length) {
+    const m = /^([+-]?[1-5])(SU|MO|TU|WE|TH|FR|SA)$/.exec(days[0]);
+    if (!m) return undefined;
+    const n = Number(m[1]);
+    const weekday = WEEK_CODES.indexOf(m[2]);
+    if (n > 0) day = 1 + ((weekday - new Date(Date.UTC(year, month - 1, 1)).getUTCDay() + 7) % 7) + (n - 1) * 7;
+    else day = length - ((new Date(Date.UTC(year, month - 1, length)).getUTCDay() - weekday + 7) % 7) + (n + 1) * 7;
+  }
+  return day && day >= 1 && day <= length ? day : undefined;
+}
+
+/**
+ * How the instances of a series move when the instance at `from` moves to
+ * `to` (the new DTSTART, as written, with `rule` its new RRULE): by as many
+ * days on the calendar and as much time on the clock of the series, which
+ * keeps every instance at its wall-clock time across changes of the clocks.
+ * A monthly rule moves by months instead, onto the day the rule names in each
+ * of them (the 2nd Tuesday, the 6th). The value comes out like `to`: a date,
+ * or a time in its zone. Undefined when nothing moved.
+ */
+function seriesMover(from: ICAL.Time, to: ICAL.Time, rule?: unknown): Mover | undefined {
+  const days = dayNumber(to) - dayNumber(from);
+  const seconds = clockOf(to) - clockOf(from);
+  if (!days && !seconds && from.isDate === to.isDate && zoneOf(from) === zoneOf(to)) return undefined;
+  const months = to.year * 12 + to.month - (from.year * 12 + from.month);
+  return (time) => {
+    const w = onSeriesClock(time, from);
+    const t = ICAL.Time.fromData({ year: w.year, month: w.month, day: w.day, hour: 0, minute: 0, second: 0, isDate: false });
+    let projected = false;
+    if (days) {
+      const index = w.year * 12 + w.month - 1 + months;
+      const year = Math.floor(index / 12);
+      const month = (index % 12) + 1;
+      const day = monthlyRuleDay(rule, to, year, month);
+      if (day) {
+        t.year = year;
+        t.month = month;
+        t.day = day;
+        projected = true;
+      }
+    }
+    t.adjust(projected ? 0 : days, 0, 0, clockOf(w) + seconds);
+    if (to.isDate) return ICAL.Time.fromData({ year: t.year, month: t.month, day: t.day, isDate: true });
+    return ICAL.Time.fromData({ year: t.year, month: t.month, day: t.day, hour: t.hour, minute: t.minute, second: t.second, isDate: false }, to.zone);
+  };
+}
+
+/** Sets the values of a date property (EXDATE, RDATE), all of one kind, with the TZID and VALUE they need. */
+function setTimeValues(prop: ICAL.Property, values: (ICAL.Time | ICAL.Period)[]) {
+  const first = values[0];
+  const time = first instanceof ICAL.Period ? first.start : first;
+  const tzid = time.isDate ? undefined : time.zone?.tzid;
+  if (!tzid || tzid === 'UTC' || tzid === 'floating') prop.removeParameter('tzid');
+  else prop.setParameter('tzid', tzid);
+  prop.resetType(first instanceof ICAL.Period ? 'period' : time.isDate ? 'date' : 'date-time');
+  if (prop.isMultiValue) prop.setValues(values);
+  else prop.setValue(values[0]);
+}
+
+/** Moves every value of the EXDATE and RDATE properties of `comp`, each property keeping its values together and its other parameters. */
+function moveListed(comp: ICAL.Component, move: Mover) {
+  for (const name of ['exdate', 'rdate']) {
+    for (const prop of comp.getAllProperties(name)) {
+      const values = prop.getValues().filter((v): v is ICAL.Time | ICAL.Period => v instanceof ICAL.Time || v instanceof ICAL.Period);
+      if (!values.length) continue;
+      const moved = values.map((v) => {
+        if (!(v instanceof ICAL.Period)) return move(v);
+        const start = move(v.start);
+        // A period of a series that became all-day is the day it starts on.
+        if (start.isDate) return start;
+        const period = v.clone();
+        period.start = start;
+        if (period.end) period.end = move(v.end!);
+        return period;
+      });
+      // A period among dates (once the series is all-day) is one of them.
+      const kinds = new Set(moved.map((v) => (v instanceof ICAL.Period ? 'period' : v.isDate ? 'date' : 'date-time')));
+      setTimeValues(prop, kinds.size > 1 ? moved.map((v) => (v instanceof ICAL.Period ? v.start : v)) : moved);
+    }
+  }
+}
+
+/** Properties that belong to one VEVENT of a series and never pass from the master to an override. */
+const OWN_PROPERTIES = new Set([
+  'uid', 'dtstart', 'dtend', 'duration', 'recurrence-id', 'rrule', 'rdate', 'exdate', 'exrule',
+  'dtstamp', 'last-modified', 'sequence', 'created', SINCE_PROPERTY, HIDDEN_PROPERTY, PERSISTENT_PROPERTY,
+]);
+
+/** The properties of one name as text, in an order of their own: for telling whether two VEVENTs have the same. */
+function propertiesText(comp: ICAL.Component, name: string): string {
+  return comp.getAllProperties(name).map((p) => p.toICALString()).sort().join('\n');
+}
+
+/** The reminders as text, without the DESCRIPTION each carries (the title of its own VEVENT). */
+function alarmsText(comp: ICAL.Component): string {
+  return comp
+    .getAllSubcomponents('valarm')
+    .map((a) => {
+      const copy = ICAL.Component.fromString(a.toString());
+      copy.removeAllProperties('description');
+      return copy.toString();
+    })
+    .sort()
+    .join('\n');
+}
+
+/** What a master says before an edit of the series, for bringing the edit to its overrides (followSeries). */
+interface SeriesSnapshot {
+  props: Map<string, string>;
+  alarms: string;
+  /** The length of an instance. */
+  seconds: number;
+}
+
+function snapshotSeries(master: ICAL.Component): SeriesSnapshot {
+  const props = new Map<string, string>();
+  for (const p of master.getAllProperties()) if (!OWN_PROPERTIES.has(p.name) && !props.has(p.name)) props.set(p.name, propertiesText(master, p.name));
+  return { props, alarms: alarmsText(master), seconds: new ICAL.Event(master).duration.toSeconds() };
+}
+
+/**
+ * Brings an edit of a whole series (from `before` to `master` as it is now)
+ * to one of its overrides, three ways: what the edit changed on the master
+ * changes on the override wherever the override still has what the master
+ * had (a property, its reminders, its time), and what the override changed
+ * itself stays. With `move`, the series moved: the override's RECURRENCE-ID
+ * follows its instance, and so does its start when the instance was never
+ * moved on its own. True when anything changed.
+ */
+function followSeries(o: ICAL.Component, before: SeriesSnapshot, master: ICAL.Component, move?: Mover): boolean {
+  let changed = false;
+  const names = new Set([...before.props.keys(), ...master.getAllProperties().map((p) => p.name)].filter((n) => !OWN_PROPERTIES.has(n)));
+  for (const name of names) {
+    const was = before.props.get(name) ?? '';
+    const now = propertiesText(master, name);
+    if (was === now || propertiesText(o, name) !== was) continue;
+    o.removeAllProperties(name);
+    for (const p of master.getAllProperties(name)) o.addProperty(copyProperty(p));
+    changed = true;
+  }
+  const alarms = alarmsText(master);
+  if (alarms !== before.alarms && alarmsText(o) === before.alarms) {
+    for (const a of o.getAllSubcomponents('valarm')) o.removeSubcomponent(a);
+    const title = textValue(o, 'summary');
+    for (const a of master.getAllSubcomponents('valarm')) {
+      const copy = ICAL.Component.fromString(a.toString());
+      if (copy.hasProperty('description')) copy.updatePropertyWithValue('description', title || 'Reminder');
+      o.addSubcomponent(copy);
+    }
+    changed = true;
+  }
+  const rid = o.getFirstPropertyValue('recurrence-id');
+  if (move && rid instanceof ICAL.Time) {
+    const start = o.getFirstPropertyValue('dtstart');
+    const unmoved =
+      start instanceof ICAL.Time && start.isDate === rid.isDate && sameRecurrenceId(start, rid) && new ICAL.Event(o).duration.toSeconds() === before.seconds;
+    const moved = move(rid);
+    setTimeProp(o, 'recurrence-id', moved);
+    if (unmoved) {
+      const duration = new ICAL.Event(master).duration;
+      setTimeProp(o, 'dtstart', moved.clone());
+      if (o.hasProperty('dtend')) {
+        const end = moved.clone();
+        end.addDuration(duration);
+        setTimeProp(o, 'dtend', end);
+      } else if (o.hasProperty('duration')) o.updatePropertyWithValue('duration', duration);
+    }
+    changed = true;
+  }
+  return changed;
+}
+
+/**
+ * The RECURRENCE-IDs among `rids` that the series in `root` has an instance at. One past
+ * where its expansion ran out of budget counts as one, as nothing says it is not.
+ */
+function instancesOf(root: ICAL.Component, rids: ICAL.Time[]): Set<ICAL.Time> {
+  const found = new Set<ICAL.Time>();
+  if (!rids.length) return found;
+  try {
+    // Expanded as written, as every reader of the object will: a rule built in
+    // memory is not always walked by ical.js as the same rule read back.
+    const copy = masterOf(parseIcs(root.toString() + '\r\n'))!;
+    return instancesIn(copy, rids, found);
+  } catch {
+    // Nothing tells which are gone: all stay.
+    return new Set(rids);
+  }
+}
+
+function instancesIn(series: ICAL.Component, rids: ICAL.Time[], found: Set<ICAL.Time>): Set<ICAL.Time> {
+  const last = Math.max(...rids.map((r) => r.toJSDate().getTime()));
+  const event = new ICAL.Event(series);
+  const iterator = event.iterator();
+  const budget = budgetExpansion(iterator);
+  const left = new Set(rids);
+  let n = 0;
+  let next: ICAL.Time | null;
+  let ended = false;
+  while (left.size && (next = iterator.next())) {
+    if (++n > MAX_ITERATIONS) break;
+    for (const r of left) {
+      if (sameRecurrenceId(r, next)) {
+        found.add(r);
+        left.delete(r);
+      }
+    }
+    if (next.toJSDate().getTime() > last + DAY_MS) {
+      ended = true;
+      break;
+    }
+  }
+  if (!ended && (budget.cut || n > MAX_ITERATIONS)) for (const r of left) found.add(r);
+  return found;
 }
 
 export function updateEvent(
@@ -770,24 +1022,79 @@ export function updateEvent(
     // Shift the series by however much the clicked instance moved: by days on
     // the calendar and time on the clock, which an instance on the other side
     // of a change of the clocks than the first one keeps as it is.
+    // Counted on the clock of the series (its zone), as its instances are.
     const duration = data.end.getTime() - data.start.getTime();
-    const moved = shiftedLike(masterStart.toJSDate(), occ.start, data.start);
-    const newStart = data.allDay && !masterStart.isDate ? new Date(new Date(moved).setHours(0, 0, 0, 0)) : moved;
+    const to = dateToIcal(data.start, data.allDay ? 'floating' : data.timezone, data.allDay);
+    const rule = data.rrule ? recurToIcal(data.rrule, data.allDay) : master.getFirstPropertyValue('rrule');
+    const shift = seriesMover(dateToIcal(occ.start, zoneOf(masterStart), masterStart.isDate), to, rule);
+    const newStart = (shift ? shift(masterStart) : masterStart).toJSDate();
+    const before = snapshotSeries(master);
+    const from = masterStart.clone();
     applyEventData(master, { ...data, start: newStart, end: new Date(newStart.getTime() + duration) }, { rrule: true });
+    // Excluded and added dates, and the overrides' instances, move with the
+    // series; the overrides take on what the edit changed and they did not.
+    const move = seriesMover(from, master.getFirstPropertyValue('dtstart') as ICAL.Time, master.getFirstPropertyValue('rrule'));
+    if (move) moveListed(master, move);
+    for (const c of root.getAllSubcomponents('vevent')) {
+      if (c !== master && c.hasProperty('recurrence-id') && followSeries(c, before, master, move)) touch(c);
+    }
     return [{ type: 'update', url: obj.url, etag: obj.etag, data: serialize(root) }];
   }
 
   // 'future': end the current series and start a new one, which carries on
-  // the recurrence as written (with its later dates) when the user left it as
-  // it was. A COUNT goes on with the instances the old series did not use.
+  // the recurrence as written (with its later dates and overrides) when the
+  // user left it as it was. A COUNT goes on with the instances the old series
+  // did not use.
   const unchanged = !!data.rrule && keepsRule(master, data.rrule, data.allDay);
+  let model: RecurrenceRule | undefined;
+  try {
+    model = readRecurrence(master).rrule;
+  } catch {
+    model = undefined;
+  }
   const rules = [...rulesFrom(master, rid), ...master.getAllProperties('exrule').map((p) => copyProperty(p))];
-  const later = endSeriesBefore(root, master, rid);
+  const before = snapshotSeries(master);
+  // The new series is a copy of the master, which keeps what the app does not show.
+  const base = ICAL.Component.fromString(master.toString());
+  const { listed: later, overrides } = endSeriesBefore(root, master, rid);
+  // The same count as before (also with its days moved by a drag): the instances left of it.
+  const sameCount = !!data.rrule && !!model && data.rrule.count === model.count && data.rrule.freq === model.freq && data.rrule.interval === model.interval;
   const carried =
-    unchanged && data.rrule && rules.length === 1 ? { ...data, rrule: { ...data.rrule, count: (rules[0].getFirstValue() as ICAL.Recur).count ?? undefined } } : data;
+    (unchanged || sameCount) && data.rrule && rules.length === 1 ? { ...data, rrule: { ...data.rrule, count: (rules[0].getFirstValue() as ICAL.Recur).count ?? undefined } } : data;
   const uid = newUid();
+  for (const name of ['rrule', 'rdate', 'exdate', 'exrule', 'created', 'dtstamp', 'last-modified', 'sequence']) base.removeAllProperties(name);
+  for (const c of [base, ...overrides]) c.updatePropertyWithValue('uid', uid);
+  // Parsed again as one object, so each time is read in the zone its TZID names there.
+  const draft = wrapCalendar(...root.getAllSubcomponents('vtimezone').map((z) => ICAL.Component.fromString(z.toString())), base, ...overrides);
+  const created = parseIcs(draft.toString());
+  const series = masterOf(created)!;
+  series.updatePropertyWithValue('created', nowUtc());
+  for (const prop of [...rules, ...later]) series.addProperty(prop);
+  applyEventData(series, { ...carried, uid }, { rrule: true });
+  series.updatePropertyWithValue('sequence', 0);
+  const move = seriesMover(rid, series.getFirstPropertyValue('dtstart') as ICAL.Time, series.getFirstPropertyValue('rrule'));
+  if (move) moveListed(series, move);
+  // Later overrides go on in the new series, the clicked instance's own
+  // excepted (the edit replaces it); one whose instance the new rule no longer
+  // has is dropped, as the old series dropped it before.
+  const carriedOverrides = created.getAllSubcomponents('vevent').filter((c) => c !== series);
+  for (const o of carriedOverrides) {
+    const r = o.getFirstPropertyValue('recurrence-id');
+    if (!(r instanceof ICAL.Time) || sameRecurrenceId(r, rid)) {
+      created.removeSubcomponent(o);
+      continue;
+    }
+    followSeries(o, before, series, move);
+    touch(o, false);
+  }
+  const left = created.getAllSubcomponents('vevent').filter((c) => c !== series);
+  const rids = left.map((o) => o.getFirstPropertyValue('recurrence-id') as ICAL.Time);
+  const found = instancesOf(created, rids);
+  left.forEach((o, i) => {
+    if (!found.has(rids[i])) created.removeSubcomponent(o);
+  });
   const ops: WriteOp[] = [{ type: 'update', url: obj.url, etag: obj.etag, data: serialize(root) }];
-  ops.push({ type: 'create', calendarId: obj.calendarId, uid, data: createEventIcs({ ...carried, uid }, [...rules, ...later]) });
+  ops.push({ type: 'create', calendarId: obj.calendarId, uid, data: serialize(created) });
   return ops;
 }
 

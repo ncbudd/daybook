@@ -31,6 +31,6 @@ describe('AlarmFields', () => {
     const text = render([0, 5, 10, 15, 30, 60, 120]);
     expect(text).not.toContain('Add notification');
     expect(text).toContain('An event or a task can have up to 5 notifications.');
-    expect(document.querySelectorAll('[aria-label="Remove notification"]')).toHaveLength(7);
+    expect(document.querySelectorAll('[aria-label^="Remove notification"]')).toHaveLength(7);
   });
 });

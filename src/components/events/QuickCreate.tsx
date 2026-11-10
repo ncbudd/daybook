@@ -16,6 +16,7 @@ import type { EventData } from '@/lib/ical/types';
 import { Button, IconButton } from '@/components/ui/Button';
 import { useBackdropDismiss } from '@/components/ui/backdrop';
 import { placedStyle, popIn } from '@/components/ui/floating';
+import { TOUCH_AREA } from '@/components/ui/touch';
 import { CalendarRow, DateTimeRow, DescriptionRow, LocationRow, MilestoneRow, ParticipantsRow, RepeatButton, TitleRow } from './EventFields';
 
 /**
@@ -191,7 +192,7 @@ function QuickCreateForm({ qc }: { qc: QuickCreateState }) {
             role="dialog"
             aria-label={t('editor.create')}
             data-form-layer
-            className="animate-slide-up bg-bg-elevated pb-safe absolute inset-x-0 bottom-0 max-h-[92%] overflow-y-auto rounded-t-2xl"
+            className={`animate-slide-up bg-bg-elevated pb-safe absolute inset-x-0 bottom-0 max-h-[92%] overflow-y-auto rounded-t-2xl ${TOUCH_AREA}`}
             onClick={(e) => e.stopPropagation()}
           >
             <div className="flex items-center justify-between pt-2 pr-2 pl-4">

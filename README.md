@@ -133,7 +133,7 @@ docker compose -p daybook -f compose.yaml -f compose.override.yaml up -d --build
 ```
 
 First run only, in the container's console: `node server/daybook/cli.mjs setup` creates the login (password and
-authenticator). The same tool has `set-password`, `reset-2fa`, `recovery-codes`, `revoke-sessions` and `status`.
+authenticator). The same tool has `set-password`, `reset-2fa`, `recovery-codes`, `revoke-sessions`, `unlock` and `status`.
 Then sign in and save the Fastmail app password in **Settings → Account & storage**, or set it in the compose file.
 
 The root [`docker-compose.yml`](docker-compose.yml) builds and runs the same container anywhere else
@@ -162,6 +162,7 @@ environment file for running without Docker (`npm ci && npm run build && npm sta
 | `DAYBOOK_TUNNEL_ONLY`           | `false`                       | `true`: only the reverse proxy is answered; direct visits (http:// on the LAN) go to `VITE_APP_URL` |
 | `DAYBOOK_TRUSTED_DAYS`          | `30`                          | How long a trusted sign-in lasts, renewed while used                                             |
 | `DAYBOOK_UNTRUSTED_HOURS`       | `2`                           | How long a "not my device" sign-in lasts; never renewed                                          |
+| `DAYBOOK_SESSION_MAX_DAYS`      | `90`                          | Longest any sign-in lasts from when it was made, however often it is used; then sign in again    |
 | `DAYBOOK_DISABLED`              | `false`                       | `true` removes the sign-in, leaving a plain DAV proxy (only on a network you trust)              |
 
 **The app**
@@ -185,7 +186,7 @@ environment file for running without Docker (`npm ci && npm run build && npm sta
 | `CALENDAR_PROXY_DISABLED`      | `false`        | Turn the proxy off                                                                                 |
 | `CALENDAR_PUBLIC_HOSTS`        | *(empty)*      | Extra host names this server is reached by                                                         |
 | `CALENDAR_TRUST_PROXY`         | `0`            | Number of proxies in front adding the client address (`1` behind the Cloudflare tunnel)            |
-| `CALENDAR_TRUSTED_PROXIES`     | (any)          | Addresses or CIDR ranges the proxy connects from; only they may set the client address            |
+| `CALENDAR_TRUSTED_PROXIES`     | (any)          | Addresses or CIDR ranges the proxy connects from; only they may set the client address (and, with `DAYBOOK_COOKIE_SECURE=auto`, say it was HTTPS). Keep it narrow: one fixed proxy address beats a Docker-wide range |
 | `CALENDAR_PROXY_RATE` / `_BURST` / `_CLIENT_CONCURRENCY` / `_CONCURRENCY` | `600` / `300` / `6` / `32` | Request budget per client address  |
 | `CALENDAR_PROXY_AUTH_FAILURES` | `20`           | Wrong-password answers one client may get in 10 minutes before it's slowed down                    |
 | `CALENDAR_PROXY_LOG`           | `true`         | One log line per relayed request (client, method, host, status; never paths or credentials)        |
@@ -252,6 +253,11 @@ Daybook-only screens are written in English directly. New dependencies need a li
 - The Fastmail app password is sealed on the server and only ever sent to the two Fastmail origins. The browser holds a
   session cookie (HttpOnly) and never a Fastmail password.
 - Sign-in needs a password and an authenticator code; recovery codes and session revocation are in the CLI.
+  Wrong sign-ins lock out the address they come from. Wrong codes typed with the *right* password also count for the
+  whole account, from any address: after 5, one-time codes stop being accepted for a while (15 minutes, doubling up to
+  a day), and the log says the password may be known. Recovery codes still work then; `cli.mjs unlock` ends the lock,
+  `set-password` changes the password. Addresses that signed in before keep their own place in the sign-in line, so a
+  flood of strangers can't keep the owner out.
 - The DAV proxy relays signed-in requests only, to an allow-list of hosts, drops any credentials a browser sends, and
   refuses private and loopback addresses. The server sends a strict Content-Security-Policy and asks search engines not
   to index it.

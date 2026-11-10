@@ -212,14 +212,19 @@ function Root() {
 
   return (
     <>
-      {screen === 'failed' && failed && <ErrorScreen kind="start" code={failed} />}
-      {screen === 'loading' && <StartingScreen since={startedAt} />}
-      {screen === 'onboarding' && <Onboarding />}
-      {screen === 'shell' && <Shell />}
+      {/* Daybook: the "session ended" bar takes its own row under the app, so it covers nothing. */}
+      <div className="flex h-full flex-col">
+        <div className="min-h-0 flex-1">
+          {screen === 'failed' && failed && <ErrorScreen kind="start" code={failed} />}
+          {screen === 'loading' && <StartingScreen since={startedAt} />}
+          {screen === 'onboarding' && <Onboarding />}
+          {screen === 'shell' && <Shell />}
+        </div>
+        <DaybookSignedOutBar />
+      </div>
       <ScopeDialog />
       <ConfirmDialog />
       <Toasts />
-      <DaybookSignedOutBar />
     </>
   );
 }

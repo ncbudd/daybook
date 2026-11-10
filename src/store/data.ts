@@ -31,7 +31,7 @@ import { deleteObjects, deleteObjectsWithPrefix, loadObjects, saveObjects } from
 import { changeAccounts, tabIsCurrent } from '@/lib/tabs';
 import { randomCalendarColor } from '@/theme/themes';
 import { useApp } from './app';
-import { entryForUrl, fold, loadOutbox, newEntry, notifyQueued, outboxEntries, pendingFor, setOutbox, type OutboxEntry } from './outbox';
+import { entryForUrl, fold, loadOutbox, newEntry, notifyQueued, outboxEntries, outboxUnread, pendingFor, retryUnreadOutbox, setOutbox, type OutboxEntry } from './outbox';
 import { useSettings } from './settings';
 import { deviceStorage } from '@/daybook/device';
 
@@ -753,23 +753,32 @@ export const useData = create<DataState>()(
         const queued = new Map(outboxEntries().filter((e) => e.calendarId === cal.id).map((e) => [e.url, e.state]));
         const untouched = (url: string) => now[url] === snapshot[url] && !writing.has(url) && !queued.has(url);
         let raced = false;
-        const skip = (url: string) => {
+        // A conflict's server copy is kept as the server has it now: the
+        // cursor moves past this change, and "keep theirs" shows that copy.
+        const theirs = new Map<string, { etag: string; data: string } | null>();
+        const skip = (url: string, server?: { etag: string; data: string } | null) => {
           const state = queued.get(url);
+          if (state === 'conflict' && server !== undefined) theirs.set(url, server);
           if (state === 'conflict' || state === 'failed') return;
           raced = true;
         };
         for (const url of deleted) {
           if (untouched(url)) delete next[url];
-          else skip(url);
+          else skip(url, null);
         }
         const etags = new Map(changed.map((c) => [c.url, c.etag]));
         for (const f of fetched) {
-          if (untouched(f.url)) next[f.url] = { url: f.url, etag: f.etag || etags.get(f.url) || '', calendarId: cal.id, data: f.data };
-          else skip(f.url);
+          const etag = f.etag || etags.get(f.url) || '';
+          if (untouched(f.url)) next[f.url] = { url: f.url, etag, calendarId: cal.id, data: f.data };
+          else skip(f.url, { etag, data: f.data });
         }
         if (changed.length || deleted.length || !hasData) {
           setObjects(cal.id, next);
           cacheObjects(cal.id);
+        }
+        for (const [url, server] of theirs) {
+          const entry = outboxEntries().find((e) => e.calendarId === cal.id && e.url === url && e.state === 'conflict');
+          if (entry) await replaceEntry(entry.id, { ...entry, server });
         }
         // Something was skipped: keep the old cursor so the next sync looks again.
         if (raced) return;
@@ -962,6 +971,26 @@ export const useData = create<DataState>()(
         setOutbox(next ? outboxEntries().map((e) => (e.id === id ? next : e)) : outboxEntries().filter((e) => e.id !== id));
 
       /**
+       * The server's copy of a conflict's item as it is now (`null`: gone
+       * there). Out of reach, the copy kept with the conflict, and a full sync
+       * is asked for to bring a newer one.
+       */
+      const serverCopyNow = async (entry: OutboxEntry): Promise<{ etag: string; data: string } | null> => {
+        const kept = entry.server ?? null;
+        const cal = calendarById(entry.calendarId);
+        const account = cal && accountById(cal.accountId);
+        if (!cal?.remoteId || !account) return kept;
+        try {
+          if (knownOffline()) throw new BackendError('network', 'offline');
+          const got = await backendFor(account).getObjects(cal.remoteId, [entry.url]);
+          return got[0] ? { etag: got[0].etag, data: got[0].data } : null;
+        } catch {
+          void get().syncAccount(account.id, { full: true }).catch(() => {});
+          return kept;
+        }
+      };
+
+      /**
        * Daybook: keeps a write on the device to send with the next sync. It is
        * on screen already; now it is on disk too, and in the outbox, folded
        * into a change of the same item that waits already.
@@ -997,6 +1026,8 @@ export const useData = create<DataState>()(
        * the rest waits for the next sync.
        */
       const flushOutbox = async (accountId: string, backend: CalendarBackend, alive: () => boolean) => {
+        // Changes on disk that could not be read at start are sent too, once they can be.
+        if (outboxUnread()) await retryUnreadOutbox();
         const order = pendingFor(accountId).map((e) => e.id);
         const deferred = new Set<string>();
         for (let i = 0; i < order.length; i++) {
@@ -1453,7 +1484,8 @@ export const useData = create<DataState>()(
         resolveConflict: async (entryId, choice) => {
           const entry = outboxEntries().find((e) => e.id === entryId);
           if (!entry || entry.state !== 'conflict') return;
-          const server = entry.server ?? null;
+          // "Keep mine" sends over the copy the user saw; theirs is shown as the server has it now.
+          const server = choice === 'mine' ? (entry.server ?? null) : await serverCopyNow(entry);
           if (choice === 'theirs') {
             await replaceEntry(entry.id, null);
             showServerVersion(entry.calendarId, entry.url, server);
@@ -1491,11 +1523,13 @@ export const useData = create<DataState>()(
         discardChange: async (entryId) => {
           const entry = outboxEntries().find((e) => e.id === entryId);
           if (!entry) return;
-          await replaceEntry(entry.id, null);
           if (entry.state === 'conflict') {
-            showServerVersion(entry.calendarId, entry.url, entry.server ?? null);
+            const server = await serverCopyNow(entry);
+            await replaceEntry(entry.id, null);
+            showServerVersion(entry.calendarId, entry.url, server);
             return;
           }
+          await replaceEntry(entry.id, null);
           // What the server has: asked for, or nothing when it never had it.
           const cal = calendarById(entry.calendarId);
           const account = cal && accountById(cal.accountId);

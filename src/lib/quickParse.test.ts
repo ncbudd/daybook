@@ -37,6 +37,24 @@ describe('quickParse', () => {
   });
 });
 
+describe('dates that do not exist, and Polish abbreviations (audit BUG-11)', () => {
+  it('keeps an impossible date in the title instead of rolling it over', () => {
+    expect(quickParse('Pay rent 30.02', now)).toEqual({ title: 'Pay rent 30.02', priority: undefined });
+    expect(quickParse('Pay rent 31.04.2027', now)).toEqual({ title: 'Pay rent 31.04.2027', priority: undefined });
+    expect(quickParse('Taxes 2027-02-29', now)).toEqual({ title: 'Taxes 2027-02-29', priority: undefined });
+    // 29 February without a year: the next one there is.
+    expect(quickParse('Leap day 29.02', now).due).toEqual(new Date(2028, 1, 29));
+  });
+
+  it('reads Polish abbreviations of weekdays only in Polish', () => {
+    expect(quickParse('Buy pt', now, 'en')).toEqual({ title: 'Buy pt', priority: undefined });
+    expect(quickParse('Sob story', now, 'en').due).toBeUndefined();
+    expect(quickParse('Zakupy pt', now, 'pl').due).toEqual(new Date(2026, 9, 16));
+    // Whole Polish names still work in English.
+    expect(quickParse('Spotkanie w piątek', now, 'en').due).toEqual(new Date(2026, 9, 16));
+  });
+});
+
 describe('Daybook: dates with a slash follow the device', () => {
   it('knows who writes month first', async () => {
     const { writesMonthFirst } = await import('./quickParse');

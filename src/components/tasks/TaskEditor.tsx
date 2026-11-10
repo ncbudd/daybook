@@ -1,5 +1,5 @@
 import { useEffect, useMemo, useState } from 'react';
-import { CalendarClock, Flag, AlignLeft, ListTodo, Repeat, Bell, ListTree, X, Gauge, Plus } from 'lucide-react';
+import { CalendarClock, Check, Flag, AlignLeft, ListTodo, Repeat, Bell, ListTree, X, Gauge, Plus } from 'lucide-react';
 import { useUi, type TaskEditorState } from '@/store/ui';
 import { calendarsFor, canDeleteItems, useData } from '@/store/data';
 import { useT } from '@/i18n';
@@ -8,8 +8,9 @@ import { deleteTask, saveTask } from '@/lib/actions';
 import { minutesOfDay, setMinutesOfDay } from '@/lib/date';
 import type { TaskData } from '@/lib/ical/types';
 import { createTaskIcs, emptyTask } from '@/lib/ical/tasks';
-import { normalizeItemColor } from '@/lib/color';
+import { DEFAULT_TASK_COLOR, normalizeItemColor, readableText } from '@/lib/color';
 import { Modal } from '@/components/ui/Modal';
+import { TOUCH_MIN } from '@/components/ui/touch';
 import { Button } from '@/components/ui/Button';
 import { IconRow as Row, SegmentedControl, Toggle } from '@/components/ui/Controls';
 import { DateField, TimeField } from '@/components/ui/DateTimeFields';
@@ -111,6 +112,7 @@ function TaskForm({ state }: { state: TaskEditorState }) {
               {t('editor.delete')}
             </Button>
           )}
+          {list?.readOnly && <span className="text-text-weak mr-auto text-xs">{t('event.readOnly')}</span>}
           <Button onClick={() => void requestClose()}>{t('editor.cancel')}</Button>
           <Button variant="primary" onClick={() => void submit()} loading={saving} disabled={!data.title.trim() || list?.readOnly}>
             {t('editor.save')}
@@ -143,7 +145,9 @@ function TaskForm({ state }: { state: TaskEditorState }) {
             }
             className="flex h-6 w-6 shrink-0 items-center justify-center rounded-full border-2"
             style={{ borderColor: normalizeItemColor(list?.color), background: data.completed ? normalizeItemColor(list?.color) : 'transparent' }}
-          />
+          >
+            {data.completed && <Check size={14} strokeWidth={3.5} color={readableText(normalizeItemColor(list?.color) ?? DEFAULT_TASK_COLOR)} aria-hidden />}
+          </button>
           <input
             name="title"
             value={data.title}
@@ -194,7 +198,7 @@ function TaskForm({ state }: { state: TaskEditorState }) {
               </label>
             )}
             {data.due && (
-              <button type="button" aria-label={t('tasks.clearDue')} title={t('tasks.clearDue')} className="text-text-weak hover:bg-bg-weak rounded-lg p-2" onClick={() => set({ due: undefined, rrule: undefined, ruleAsWritten: undefined, alarms: [] })}>
+              <button type="button" aria-label={t('tasks.clearDue')} title={t('tasks.clearDue')} className={`text-text-weak hover:bg-bg-weak ${TOUCH_MIN} flex items-center justify-center rounded-lg p-2`} onClick={() => set({ due: undefined, rrule: undefined, ruleAsWritten: undefined, alarms: [] })}>
                 <X size={16} />
               </button>
             )}
@@ -205,7 +209,7 @@ function TaskForm({ state }: { state: TaskEditorState }) {
                 const now = new Date();
                 const d = new Date(now.getFullYear(), now.getMonth(), now.getDate() + n);
                 return (
-                  <button key={n} type="button" className="border-border hover:bg-bg-weak rounded-full border px-3 py-1 text-[0.8125rem]" onClick={() => set({ due: d, dueAllDay: true })}>
+                  <button key={n} type="button" className={`border-border hover:bg-bg-weak ${TOUCH_MIN} rounded-full border px-3 py-1 text-[0.8125rem]`} onClick={() => set({ due: d, dueAllDay: true })}>
                     {n === 0 ? t('tasks.group.today') : n === 1 ? t('tasks.group.tomorrow') : t('tasks.nextWeek')}
                   </button>
                 );
@@ -224,7 +228,7 @@ function TaskForm({ state }: { state: TaskEditorState }) {
           <Row icon={<Bell size={18} />}>
             <div className="flex flex-col gap-2">
               <AlarmFields alarms={data.alarms} allDay={data.dueAllDay} onChange={(alarms) => set({ alarms })} />
-              {(data.alarms.length > 0 || data.persistent) && <PersistentToggle task checked={!!data.persistent} onChange={(persistent) => set({ persistent })} />}
+              <PersistentToggle task checked={!!data.persistent} disabled={data.alarms.length === 0 && !data.persistent} onChange={(persistent) => set({ persistent })} />
             </div>
           </Row>
         )}
@@ -254,7 +258,12 @@ function TaskForm({ state }: { state: TaskEditorState }) {
               step={10}
               value={data.completed ? 100 : data.percent}
               disabled={data.completed}
-              onChange={(e) => set({ percent: Number(e.target.value), status: Number(e.target.value) > 0 ? 'IN-PROCESS' : 'NEEDS-ACTION' })}
+              onChange={(e) => {
+                const percent = Number(e.target.value);
+                // 100 % is done: the same patch as the check circle, so the task leaves Today and Overdue.
+                if (percent >= 100) set({ percent, completed: true, status: 'COMPLETED', completedAt: new Date() });
+                else set({ percent, status: percent > 0 ? 'IN-PROCESS' : 'NEEDS-ACTION' });
+              }}
               className="flex-1 accent-[var(--primary)]"
               aria-label={t('tasks.progress')}
             />
@@ -278,6 +287,7 @@ function TaskForm({ state }: { state: TaskEditorState }) {
                 ))}
               </select>
             )}
+            {state.mode !== 'edit' && <p className="text-text-hint text-xs">{t('tasks.subtasksAfterSave')}</p>}
             {state.mode === 'edit' && (
               <div>
                 <div className="text-text-weak mb-1 text-xs font-semibold">{t('tasks.subtasks')}</div>

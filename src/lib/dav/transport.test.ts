@@ -1,6 +1,6 @@
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import { useSettings } from '@/store/settings';
-import { assertHttpUrl, crossOriginRedirect, DavNetworkError, DirectFetchUnavailable, directTransport, fetchFeedDirect, normalizeServerUrl, proxyTransport, resolveRedirect, sendsInClear } from './transport';
+import { assertHttpUrl, crossOriginRedirect, DavHttpError, DavNetworkError, DirectFetchUnavailable, directTransport, fetchFeedDirect, normalizeServerUrl, proxyTransport, resolveRedirect, sendsInClear } from './transport';
 
 const TARGET = 'https://dav.example.com/calendars/me/';
 
@@ -57,6 +57,14 @@ describe('proxyTransport', () => {
     const page = `<html><body>${'<p>gateway</p>'.repeat(80_000)}</body></html>`;
     expect((await failure(proxyAnswer(502, page))).message.length).toBeLessThanOrEqual(200);
     expect((await failure(proxyAnswer(403, { error: 'x'.repeat(1_000_000), code: 'cross-site' }))).message.length).toBeLessThanOrEqual(200);
+  });
+
+  it('turns a request the proxy refuses as too large into an HTTP error, not a lost connection (audit BUG-9)', async () => {
+    useSettings.getState().update({ language: 'en' });
+    vi.stubGlobal('fetch', vi.fn(async () => proxyAnswer(413, { error: 'Request body too large', code: 'too-large' })));
+    const err = await proxyTransport()({ method: 'PUT', url: TARGET, body: 'x' }).catch((e: unknown) => e);
+    expect(err).toBeInstanceOf(DavHttpError);
+    expect(err).toMatchObject({ status: 413 });
   });
 
   it('tells a reverse proxy in front of the app\'s server apart from the calendar server', async () => {

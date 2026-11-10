@@ -1,5 +1,6 @@
 // RRULE <-> RecurrenceRule conversion, and a bound on the work of expanding one.
 import ICAL from 'ical.js';
+import { zonedParts } from './timezone';
 import type { RecurrenceFreq, RecurrenceRule, RuleAsWritten, WrittenFreq, WrittenRule } from './types';
 
 // ical.js looks for the next instance of a rule in a loop without a limit. A
@@ -473,6 +474,67 @@ export function presetRule(preset: RepeatPreset, start: Date): RecurrenceRule | 
     default:
       return undefined;
   }
+}
+
+/** `date` on the wall clock of `timezone` (an IANA zone; 'floating' or none: the device's clock), as a local Date. */
+function onZoneClock(date: Date, timezone?: string): Date {
+  if (!timezone || timezone === 'floating') return date;
+  try {
+    const p = zonedParts(timezone === 'UTC' ? 'UTC' : timezone, date);
+    return new Date(p.year, p.month - 1, p.day, p.hour, p.minute, p.second);
+  } catch {
+    return date; // a zone the platform does not know: the device's clock
+  }
+}
+
+/** Days on the calendar of the series (in `timezone`) from `from` to `to`. */
+export function daysMoved(from: Date, to: Date, timezone?: string): number {
+  const a = onZoneClock(from, timezone);
+  const b = onZoneClock(to, timezone);
+  return Math.round((Date.UTC(b.getFullYear(), b.getMonth(), b.getDate()) - Date.UTC(a.getFullYear(), a.getMonth(), a.getDate())) / 86400000);
+}
+
+/**
+ * The editor's rule of a series whose instance at `from` is dragged to `to`
+ * for all its instances, or for those from there on: the days the rule names
+ * move with it, as the whole series moves by as many days. A weekly rule's
+ * days all move by that many (MO,WE,FR one day later is TU,TH,SA), a monthly
+ * one takes the day or the weekday of the month `to` is on (the 6th, the 2nd
+ * Tuesday), and a daily or yearly one, which follows its start, stays as it
+ * is. Its end (COUNT, UNTIL) and interval stay too. `timezone` is the
+ * series' zone, whose calendar the days are counted on.
+ */
+export function ruleFollowingStart(rule: RecurrenceRule | undefined, from: Date, to: Date, timezone?: string): RecurrenceRule | undefined {
+  if (!rule) return rule;
+  const days = daysMoved(from, to, timezone);
+  if (!days) return rule;
+  const at = onZoneClock(to, timezone);
+  const out: RecurrenceRule = { ...rule };
+  if (rule.freq === 'WEEKLY' && rule.byDay?.length && rule.byDay.every((d) => PLAIN_DAY.test(d))) {
+    const moved = new Set(rule.byDay.map((d) => WEEK_ORDER[(((WEEK_ORDER.indexOf(d) + days) % 7) + 7) % 7]));
+    out.byDay = WEEK_ORDER.filter((d) => moved.has(d));
+  }
+  if (rule.freq === 'MONTHLY') {
+    if (rule.byMonthDay?.length === 1) out.byMonthDay = [at.getDate()];
+    const nth = rule.byDay?.length === 1 ? NTH_DAY.exec(rule.byDay[0]) : null;
+    if (nth) {
+      // The last weekday stays the last one where `to` is one; otherwise the n-th, or the last for a fifth.
+      const last = weekdayPosition(at) === -1;
+      const n = (nth[1] === '-1' && last) || Math.ceil(at.getDate() / 7) > 4 ? -1 : Math.ceil(at.getDate() / 7);
+      out.byDay = [`${n}${weekdayCode(at)}`];
+    }
+  }
+  return out;
+}
+
+/**
+ * True when a recurrence the editor shows read-only names days of its own
+ * (BYDAY, BYMONTHDAY, ...) or excludes by a rule: its instances do not move
+ * with a drag of one of them to another day, as nothing rewrites it.
+ */
+export function namesDays(asWritten: RuleAsWritten): boolean {
+  const dayParts = ['BYDAY', 'BYMONTHDAY', 'BYYEARDAY', 'BYWEEKNO', 'BYMONTH', 'BYSETPOS'];
+  return asWritten.excludeRules || asWritten.rules.some((r) => dayParts.some((p) => r.by[p]?.length));
 }
 
 export function detectPreset(rule: RecurrenceRule | undefined, start: Date): RepeatPreset {

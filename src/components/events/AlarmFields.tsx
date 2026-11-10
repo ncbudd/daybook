@@ -86,7 +86,7 @@ export function AlarmFields({
             ) : (
               <div className="flex flex-1 items-center gap-2">
                 <input type="number" min={0} value={n} className="field w-20" onFocus={() => setCustom(i)} onChange={(e) => update(i, Math.max(0, Number(e.target.value) || 0) * FACTOR[unit], true)} aria-label={fieldLabel} />
-                <select className="field" value={unit} onFocus={() => setCustom(i)} onChange={(e) => update(i, n * FACTOR[e.target.value as Unit], true)}>
+                <select className="field" aria-label={t('alarm.unitLabel')} value={unit} onFocus={() => setCustom(i)} onChange={(e) => update(i, n * FACTOR[e.target.value as Unit], true)}>
                   {(Object.keys(FACTOR) as Unit[]).map((u) => (
                     <option key={u} value={u}>
                       {t(`alarm.unit.${u}`)}
@@ -96,7 +96,7 @@ export function AlarmFields({
                 <span className="text-text-weak shrink-0">{t('alarm.before')}</span>
               </div>
             )}
-            <button type="button" aria-label={t('alarm.remove')} title={t('alarm.remove')} className={`text-text-weak hover:bg-bg-weak flex shrink-0 items-center justify-center rounded-lg p-2 disabled:opacity-50 ${TOUCH_MIN}`} onClick={() => {
+            <button type="button" aria-label={`${t('alarm.remove')}: ${describeAlarm(m, allDay, t, fmt)}`} title={t('alarm.remove')} className={`text-text-weak hover:bg-bg-weak flex shrink-0 items-center justify-center rounded-lg p-2 disabled:opacity-50 ${TOUCH_MIN}`} onClick={() => {
               setCustom(null);
               onChange(normalize(alarms.filter((_, j) => j !== i)));
             }}>
@@ -129,19 +129,20 @@ export function AlarmFields({
  * Daybook: "Persistent notification" below an item's notifications: they stay
  * until the task is done or the event is dismissed (src/lib/persistent.ts).
  */
-export function PersistentToggle({ checked, onChange, task }: { checked: boolean; onChange: (v: boolean) => void; task?: boolean }) {
+export function PersistentToggle({ checked, onChange, task, disabled }: { checked: boolean; onChange: (v: boolean) => void; task?: boolean; disabled?: boolean }) {
   const id = useId();
+  const t = useT();
   return (
     <div className="flex items-center justify-between gap-3 pt-1">
       <div className="min-w-0">
         <div id={`${id}-label`} className="text-[0.8125rem] font-medium">
-          Persistent notification
+          {t('alarm.persistent')}
         </div>
         <div id={`${id}-hint`} className="text-text-weak text-xs">
-          {task ? 'Stays until the task is done, even after a swipe or a restart' : 'Stays until you dismiss it, even after a swipe or a restart'}
+          {disabled ? t('alarm.persistent.needAlarm') : task ? t('alarm.persistent.task') : t('alarm.persistent.event')}
         </div>
       </div>
-      <Toggle checked={checked} onChange={onChange} labelledBy={`${id}-label`} describedBy={`${id}-hint`} />
+      <Toggle checked={checked} disabled={disabled} onChange={onChange} labelledBy={`${id}-label`} describedBy={`${id}-hint`} />
     </div>
   );
 }

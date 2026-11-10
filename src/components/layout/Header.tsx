@@ -76,7 +76,15 @@ export function Header() {
   const narrow = useIsNarrow();
   const keys = useKeyboardUi();
   const now = useNow();
-  const { view, date, setView, setDate, goTo, step, setSidebarOpen, setSearch, openSettings } = useUi();
+  const view = useUi((s) => s.view);
+  const date = useUi((s) => s.date);
+  const setView = useUi((s) => s.setView);
+  const setDate = useUi((s) => s.setDate);
+  const goTo = useUi((s) => s.goTo);
+  const step = useUi((s) => s.step);
+  const setSidebarOpen = useUi((s) => s.setSidebarOpen);
+  const setSearch = useUi((s) => s.setSearch);
+  const openSettings = useUi((s) => s.openSettings);
   const updateItems = useUpdateMenuItems();
   const weekStartsOn = useSettings((s) => s.weekStartsOn);
   const customDays = useSettings((s) => s.customDays);
@@ -158,11 +166,14 @@ export function Header() {
           <MenuIcon size={20} />
         </IconButton>
       )}
-      {collapsed && (
+      {(collapsed || narrow) && (
         <>
-          <IconButton tone="frame" label={t('sidebar.expand')} onClick={() => updateSettings({ sidebarCollapsed: false })}>
-            <PanelLeftOpen size={20} />
-          </IconButton>
+          {collapsed && (
+            <IconButton tone="frame" label={t('sidebar.expand')} onClick={() => updateSettings({ sidebarCollapsed: false })}>
+              <PanelLeftOpen size={20} />
+            </IconButton>
+          )}
+          {/* Below the width of the desktop sidebar the drawer holds "New event"; the button is here too. */}
           <button
             type="button"
             aria-label={t('sidebar.newEvent')}
@@ -263,7 +274,10 @@ function PhoneHeader({ title, todayShown }: { title: ReactNode; todayShown: bool
   const now = useNow();
   const tasks = useTasks();
   const tasksPanelOpen = useSettings((s) => s.tasksPanelOpen);
-  const { setDate, setSidebarOpen, setSearch, openSettings } = useUi();
+  const setDate = useUi((s) => s.setDate);
+  const setSidebarOpen = useUi((s) => s.setSidebarOpen);
+  const setSearch = useUi((s) => s.setSearch);
+  const openSettings = useUi((s) => s.openSettings);
   const updateItems = useUpdateMenuItems();
   const { due, overdue } = useMemo(() => dueTasks(tasks, now), [tasks, now]);
 

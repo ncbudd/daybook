@@ -5,7 +5,7 @@ import { createTaskIcs, emptyTask } from '@/lib/ical/tasks';
 import { makeFormatter } from '@/hooks/useFormat';
 import { useData, type Calendar } from '@/store/data';
 import { useSettings } from '@/store/settings';
-import { NOTIFICATION_BADGE, NOTIFICATION_ICON, cappedAlarms, computeReminders, reminderText, rescheduleReminders, toNativeReminder, whenText, type Reminder } from './reminders';
+import { NOTIFICATION_BADGE, NOTIFICATION_ICON, cappedAlarms, computeReminders, reminderText, rescheduleReminders, toNativeReminder, triggerAt, webFiredCount, whenText, type Reminder } from './reminders';
 
 const calendar = (id: string, components: Calendar['components']): Calendar => ({
   id,
@@ -86,6 +86,37 @@ describe('computeReminders', () => {
     const tasks = reminders.filter((r) => r.task);
     expect(tasks.map((r) => (due.getTime() - r.at.getTime()) / 60_000).sort((a, b) => a - b)).toEqual([0, 5, 10, 15, 20]);
     expect(tasks[0].title).toBe('Task reminder');
+  });
+});
+
+describe('reminders days or weeks ahead, across a change of the clocks (audit BUG-7)', () => {
+  // The tests run on Warsaw's clocks: summer time ended on 25 October 2026 and begins on 29 March 2026.
+  it('counts whole days on the calendar and the rest as exact time', () => {
+    // An all-day event on Friday 30 October, "1 week before at 09:00" (TRIGGER:-P6DT15H): Friday 23 October at 09:00.
+    expect(triggerAt(new Date(2026, 9, 30), 6 * 1440 + 15 * 60)).toEqual(new Date(2026, 9, 23, 9, 0));
+    // A day before 09:00 on the Sunday the clocks go forward: 09:00 on Saturday, 23 hours earlier.
+    expect(triggerAt(new Date(2026, 2, 29, 9, 0), 1440)).toEqual(new Date(2026, 2, 28, 9, 0));
+    // Hours and minutes stay exact: 2 hours before 03:00 on that Sunday is 00:00.
+    expect(triggerAt(new Date(2026, 2, 29, 3, 0), 120)).toEqual(new Date(2026, 2, 29, 0, 0));
+    // After the start (a negative offset), a day later.
+    expect(triggerAt(new Date(2026, 9, 24, 9, 0), -1440)).toEqual(new Date(2026, 9, 25, 9, 0));
+  });
+
+  it('computes an event reminder a day before by the clock, a fixed instant as that instant', () => {
+    const start = new Date(2026, 9, 26, 9, 0);
+    const ics = createEventIcs({ uid: 'dst', title: 'Dentist', description: '', location: '', start, end: start, allDay: false, timezone: 'Europe/Warsaw', alarms: [1440], busy: true, attendees: [], categories: [] });
+    const fixed = ics.replace(/BEGIN:VALARM[\s\S]*?END:VALARM\r\n/, 'BEGIN:VALARM\r\nACTION:DISPLAY\r\nDESCRIPTION:x\r\nTRIGGER;VALUE=DATE-TIME:20261025T080000Z\r\nEND:VALARM\r\n');
+    useData.setState({ calendars: [calendar('local|events', ['VEVENT'])], objects: { 'local|events': { dst: raw('local|events', 'dst', ics) } } });
+    expect(computeReminders(new Date(2026, 9, 24, 12, 0), 3 * 86400_000).map((r) => r.at)).toEqual([new Date(2026, 9, 25, 9, 0)]);
+    useData.setState({ objects: { 'local|events': { dst: raw('local|events', 'dst', fixed) } } });
+    expect(computeReminders(new Date(2026, 9, 24, 12, 0), 3 * 86400_000).map((r) => r.at)).toEqual([new Date('2026-10-25T08:00:00Z')]);
+  });
+
+  it('computes a task reminder a week before by the clock', () => {
+    const due = new Date(2026, 9, 30, 17, 0);
+    const task = createTaskIcs(emptyTask({ uid: 'wk', title: 'Report', due, dueAllDay: false, alarms: [7 * 1440] }));
+    useData.setState({ calendars: [calendar('local|tasks', ['VTODO'])], objects: { 'local|tasks': { wk: raw('local|tasks', 'wk', task) } } });
+    expect(computeReminders(new Date(2026, 9, 20, 12, 0), 5 * 86400_000).map((r) => r.at)).toEqual([new Date(2026, 9, 23, 17, 0)]);
   });
 });
 
@@ -355,6 +386,40 @@ describe('a notification in the browser', () => {
     // Shown once: the next recomputation does not set it off again.
     rescheduleReminders();
     await vi.advanceTimersByTimeAsync(2000);
+    expect(shown).toHaveLength(1);
+  });
+
+  it('forgets a shown reminder once it can no longer come back (audit BUG-12)', async () => {
+    vi.useFakeTimers({ now: new Date(2026, 9, 21, 9, 50), toFake: ['setTimeout', 'clearTimeout', 'setInterval', 'clearInterval', 'Date'] });
+    vi.stubGlobal(
+      'Notification',
+      class {
+        static permission = 'granted';
+        constructor(title: string) {
+          shown.push({ title });
+        }
+      },
+    );
+    const start = new Date(2026, 9, 21, 10, 15);
+    useSettings.setState({ notificationsEnabled: true, language: 'en', timeFormat: '24h' });
+    useData.setState({
+      hydrated: true,
+      calendars: [calendar('local|events', ['VEVENT'])],
+      objects: {
+        'local|events': {
+          once: raw('local|events', 'once', createEventIcs({ uid: 'once', title: 'Water the plants', description: '', location: '', start, end: start, allDay: false, timezone: 'UTC', alarms: [15], busy: true, attendees: [], categories: [] })),
+        },
+      },
+    });
+    rescheduleReminders();
+    await vi.advanceTimersByTimeAsync(11 * 60_000);
+    expect(shown).toEqual([{ title: 'Water the plants' }]);
+    const tracked = webFiredCount();
+    expect(tracked).toBeGreaterThan(0);
+    await vi.advanceTimersByTimeAsync(2 * 3600_000);
+    rescheduleReminders();
+    await vi.advanceTimersByTimeAsync(1000);
+    expect(webFiredCount()).toBe(tracked - 1);
     expect(shown).toHaveLength(1);
   });
 

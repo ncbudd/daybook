@@ -174,6 +174,19 @@ function summarize(body: string): string {
   return body.slice(0, SUMMARY_SOURCE).replace(/<[^>]+>/g, ' ').replace(/\s+/g, ' ').trim().slice(0, 160);
 }
 
+/** Proxy refusals of a request as it is, which no later try changes (server/davProxy.mjs). */
+const REQUEST_REFUSED = new Set(['too-large']);
+
+/** The `code` of the proxy's error answer, '' when it names none. */
+function proxyCode(body: string): string {
+  try {
+    const code = (JSON.parse(body) as { code?: unknown } | null)?.code;
+    return typeof code === 'string' ? code : '';
+  } catch {
+    return '';
+  }
+}
+
 /** The proxy's error answer in the user's language where there is a text for it, else a summary of it. */
 function proxyMessage(body: string, target: string): string {
   let answer: { error?: unknown; code?: unknown } = {};
@@ -224,6 +237,10 @@ export function proxyTransport(proxyUrl = '/dav-proxy'): Transport {
     if (res.headers.has('x-dav-proxy-error')) {
       // Daybook: the session ended; the app goes back to the sign-in screen.
       if (res.status === 401 && /"code"\s*:\s*"daybook-signin"/.test(body)) window.dispatchEvent(new Event(SIGNED_OUT_EVENT));
+      // A refusal of this request itself (too large, say) comes back the same
+      // on every try: an HTTP error, not "out of reach", or a change waiting
+      // in the outbox would be tried again forever and hold up every sync.
+      if (REQUEST_REFUSED.has(proxyCode(body))) throw new DavHttpError(res.status, proxyMessage(body, req.url), body);
       throw new DavNetworkError(proxyMessage(body, req.url));
     }
     // The proxy marks what it relays. A gateway error without the mark comes

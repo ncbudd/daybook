@@ -20,6 +20,7 @@ import { useUi } from '@/store/ui';
 import { useT } from '@/i18n';
 import { zonedParts } from '@/lib/ical/timezone';
 import { BarChip, TaskChip, TimedChipContent } from './EventChip';
+import { chipColors } from './chipColors';
 import { DEFAULT_TASK_COLOR, eventColor } from '@/lib/color';
 import { shownTitle } from '@/lib/hidden';
 
@@ -171,7 +172,12 @@ export function TimeGridView({ days, peers = null }: { days: Date[]; peers?: { b
   const now = useNow();
   const settings = useSettings();
   const calendars = useCalendarMap();
-  const { openPopover, openQuickCreate, goTo, popover, quickCreate } = useUi();
+  // Selectors: a toast or a search keystroke elsewhere does not redraw the whole grid.
+  const openPopover = useUi((s) => s.openPopover);
+  const openQuickCreate = useUi((s) => s.openQuickCreate);
+  const goTo = useUi((s) => s.goTo);
+  const popover = useUi((s) => s.popover);
+  const quickCreate = useUi((s) => s.quickCreate);
   const phone = useIsMobile();
   const hourHeight = settings.density === 'compact' ? 40 : 56; // matches --hour-height
   const pxPerMin = hourHeight / 60;
@@ -629,7 +635,7 @@ export function TimeGridView({ days, peers = null }: { days: Date[]; peers?: { b
                     style={style}
                     onClick={(e) => {
                       const r = e.currentTarget.getBoundingClientRect();
-                      openPopover({ occurrence: occ, anchor: { x: r.left, y: r.top, width: r.width, height: r.height } });
+                      openPopover({ occurrence: occ, anchor: { x: r.left, y: r.top, width: r.width, height: r.height }, viaKeyboard: e.detail === 0 });
                     }}
                   >
                     <BarChip
@@ -795,11 +801,13 @@ export function TimeGridView({ days, peers = null }: { days: Date[]; peers?: { b
                           data-occ={occ.key}
                           role="button"
                           tabIndex={0}
-                          aria-label={`${shownTitle(occ, t)}, ${fmt.timeRange(occ.start, occ.end)}`}
+                          aria-label={`${shownTitle(occ, t)}, ${fmt.date(occ.start, { weekday: 'long', month: 'long', day: 'numeric' })}, ${fmt.timeRange(occ.start, occ.end)}${occ.status === 'CANCELLED' ? `, ${t('event.cancelled')}` : ''}${occ.status === 'TENTATIVE' ? `, ${t('event.tentative')}` : ''}${occ.location && !occ.hidden ? `, ${occ.location}` : ''}`}
                           onKeyDown={(e) => {
                             if (e.key === 'Enter' || e.key === ' ') {
+                              // Space would also scroll the grid.
+                              e.preventDefault();
                               const r = e.currentTarget.getBoundingClientRect();
-                              openPopover({ occurrence: occ, anchor: { x: r.left, y: r.top, width: r.width, height: r.height } });
+                              openPopover({ occurrence: occ, anchor: { x: r.left, y: r.top, width: r.width, height: r.height }, viaKeyboard: true });
                             }
                           }}
                           className={`group absolute z-[1] cursor-pointer ${cascade ? STACKED : ''} ${beingDragged ? 'opacity-40' : ''}`}
@@ -826,9 +834,11 @@ export function TimeGridView({ days, peers = null }: { days: Date[]; peers?: { b
                             // A finger needs a taller handle; it shows while the event is held.
                             <div
                               data-resize
-                              className={`absolute inset-x-0 bottom-0 h-2 cursor-ns-resize opacity-0 group-hover:opacity-100 pointer-coarse:h-3 ${beingDragged ? 'pointer-coarse:opacity-100' : ''}`}
+                              className={`absolute inset-x-0 bottom-0 h-2 cursor-ns-resize opacity-0 group-hover:opacity-100 pointer-coarse:h-3 ${beingDragged ? 'pointer-coarse:opacity-100' : ''} `}
+                              style={{ color: chipColors(colorOf(occ), settings.eventStyle, { past: settings.dimPastEvents && occ.end < now, tentative: occ.status === 'TENTATIVE', cancelled: occ.status === 'CANCELLED', reply: occ.selfStatus }).style.color }}
                             >
-                              <div className="mx-auto mt-0.5 h-1 w-6 rounded-full bg-white/70" />
+                              {/* In the chip's own text colour, so it shows on light and dark chips alike. */}
+                              <div className="mx-auto mt-0.5 h-1 w-6 rounded-full bg-current opacity-60" />
                             </div>
                           )}
                         </div>

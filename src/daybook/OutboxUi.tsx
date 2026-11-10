@@ -16,12 +16,16 @@ import { useData } from '@/store/data';
 import { parseIcs } from '@/lib/ical/parse';
 import { onQueued, outboxCounts, useOutbox, type OutboxEntry } from '@/store/outbox';
 import { useUi } from '@/store/ui';
+import { useFormat, type Formatter } from '@/hooks/useFormat';
 
 /** Waiting changes are said only once they have waited this long: a quick send needs no notice. */
 const QUIET_MS = 4000;
 
 /** A short summary of an item's text: its title and when it is. */
-export function describeItem(data: string | undefined): { title: string; when: string; where: string } {
+export function describeItem(data: string | undefined, fmt?: Formatter): { title: string; when: string; where: string } {
+  /** The app's own date and time formats (Settings: 12/24 h, language) when given; else the browser's. */
+  const show = (date: Date, withTime: boolean) =>
+    fmt ? (withTime ? `${fmt.date(date, { day: 'numeric', month: 'short', year: 'numeric' })}, ${fmt.time(date)}` : fmt.date(date, { day: 'numeric', month: 'short', year: 'numeric' })) : date.toLocaleString(undefined, withTime ? { dateStyle: 'medium', timeStyle: 'short' } : { dateStyle: 'medium' });
   if (!data) return { title: '(deleted)', when: '', where: '' };
   // Only the event or task itself: a VTIMEZONE before it has DTSTARTs of its own (1970...).
   const all = data.replace(/\r?\n[ \t]/g, '');
@@ -39,7 +43,7 @@ export function describeItem(data: string | undefined): { title: string; when: s
     const value = (comp?.getFirstPropertyValue('dtstart') ?? comp?.getFirstPropertyValue('due')) as { isDate?: boolean; toJSDate?: () => Date } | null;
     if (value?.toJSDate) {
       const date = value.toJSDate();
-      when = date.toLocaleString(undefined, value.isDate ? { dateStyle: 'medium' } : { dateStyle: 'medium', timeStyle: 'short' });
+      when = show(date, !value.isDate);
     }
   } catch {
     // Falls through to the plain reading.
@@ -47,7 +51,7 @@ export function describeItem(data: string | undefined): { title: string; when: s
   const m = when ? null : /^(\d{4})(\d{2})(\d{2})(?:T(\d{2})(\d{2}))?/.exec(stamp);
   if (m) {
     const date = new Date(Number(m[1]), Number(m[2]) - 1, Number(m[3]), Number(m[4] ?? 0), Number(m[5] ?? 0));
-    when = date.toLocaleString(undefined, m[4] ? { dateStyle: 'medium', timeStyle: 'short' } : { dateStyle: 'medium' });
+    when = show(date, !!m[4]);
   }
   return { title: prop('SUMMARY') || '(untitled)', when, where: prop('LOCATION') };
 }
@@ -119,7 +123,8 @@ export function OutboxNotice({ className = '' }: { className?: string }) {
 }
 
 function VersionCard({ label, data }: { label: string; data: string | undefined }) {
-  const item = describeItem(data);
+  const fmt = useFormat();
+  const item = describeItem(data, fmt);
   return (
     <div className="border-border-weak min-w-0 flex-1 rounded-lg border p-3">
       <p className="text-text-weak mb-1 text-xs font-semibold tracking-wide uppercase">{label}</p>
@@ -178,21 +183,22 @@ function EntryRow({ entry }: { entry: OutboxEntry }) {
         {theirs === undefined ? 'You changed this while offline, but it was deleted on another device.' : mine === undefined ? 'You deleted this while offline, but it was changed on another device.' : 'You changed this while offline, and it was also changed on another device.'}
       </p>
       <div className="flex flex-col gap-3 sm:flex-row">
-        <VersionCard label="Yours" data={mine} />
-        <VersionCard label="The other" data={theirs} />
+        <VersionCard label="This device" data={mine} />
+        <VersionCard label="Fastmail (changed elsewhere)" data={theirs} />
       </div>
+      {/* The safe choice first; the one that overwrites what changed elsewhere last. */}
       <div className="flex flex-wrap gap-2">
-        <Button size="sm" variant="primary" loading={busy} onClick={run(() => store.resolveConflict(entry.id, 'mine'))}>
-          Keep mine
-        </Button>
-        <Button size="sm" variant="outline" disabled={busy} onClick={run(() => store.resolveConflict(entry.id, 'theirs'))}>
-          Keep the other
-        </Button>
         {both && (
           <Button size="sm" variant="outline" disabled={busy} onClick={run(() => store.resolveConflict(entry.id, 'both'))}>
             Keep both
           </Button>
         )}
+        <Button size="sm" variant="outline" disabled={busy} onClick={run(() => store.resolveConflict(entry.id, 'theirs'))}>
+          Keep Fastmail’s
+        </Button>
+        <Button size="sm" variant="primary" loading={busy} onClick={run(() => store.resolveConflict(entry.id, 'mine'))}>
+          Keep this device’s
+        </Button>
       </div>
     </li>
   );

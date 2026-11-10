@@ -47,10 +47,75 @@ export const useOutbox = create<OutboxStore>(() => ({ entries: [], loaded: false
 
 let writeChain: Promise<unknown> = Promise.resolve();
 
+/**
+ * The copy on disk could not be read at start. Unreadable is not empty: it
+ * may hold changes made before, so it is not written over until it has been
+ * read and merged with what was queued since (`mergeStored`).
+ */
+let unreadable = false;
+
+function validEntries(stored: OutboxEntry[]): OutboxEntry[] {
+  return stored.filter((e) => e && typeof e.url === 'string' && typeof e.accountId === 'string' && ['create', 'update', 'delete'].includes(e.kind));
+}
+
+/**
+ * What was on disk, first, then what is queued here. A change queued here
+ * for an item the stored list also has a change of is folded into that one
+ * (`fold`): the newer content, sent the way the older change has to be.
+ */
+function mergeStored(stored: OutboxEntry[], current: OutboxEntry[]): OutboxEntry[] {
+  const out = stored.filter((e) => !current.some((x) => x.id === e.id || x.url === e.url));
+  for (const x of current) {
+    const older = stored.find((e) => e.url === x.url && e.id !== x.id);
+    if (!older) {
+      out.push(x);
+      continue;
+    }
+    const folded = fold(older, x.kind === 'delete' ? { type: 'delete' } : { type: x.kind, data: x.data ?? '' }, x.at);
+    if (folded) out.push({ ...folded, id: x.id, state: x.state, error: x.error, server: x.server });
+  }
+  return out;
+}
+
+/** Reads the copy on disk that could not be read before; true once it has been (or never needed to be). */
+async function readUnreadable(): Promise<boolean> {
+  if (!unreadable) return true;
+  const again = await loadQueue<OutboxEntry>();
+  if (again === null) return false;
+  unreadable = false;
+  useOutbox.setState((s) => ({ entries: mergeStored(validEntries(again), s.entries) }));
+  return true;
+}
+
 function persist(entries: OutboxEntry[]): Promise<void> {
-  const next = writeChain.then(() => saveQueue(entries));
+  const next = writeChain.then(async () => {
+    if (unreadable) {
+      // Still unreadable: the list stays in memory only, the copy on disk as it was.
+      if (!(await readUnreadable())) return;
+      entries = useOutbox.getState().entries;
+    }
+    await saveQueue(entries);
+  });
   writeChain = next.catch((err) => console.warn('Could not save the changes waiting to sync', err));
   return next;
+}
+
+/** True while the copy on disk could not be read yet (see retryUnreadOutbox). */
+export function outboxUnread(): boolean {
+  return unreadable;
+}
+
+/**
+ * Tries again to read a copy on disk that could not be read at start, and
+ * merges it in (a sync asks before sending). Never rejects.
+ */
+export function retryUnreadOutbox(): Promise<void> {
+  if (!unreadable) return Promise.resolve();
+  const next = writeChain.then(async () => {
+    if (await readUnreadable()) await saveQueue(useOutbox.getState().entries);
+  });
+  writeChain = next.catch((err) => console.warn('Could not save the changes waiting to sync', err));
+  return next.catch(() => {});
 }
 
 export function outboxEntries(): OutboxEntry[] {
@@ -65,7 +130,13 @@ export function setOutbox(entries: OutboxEntry[]): Promise<void> {
 /** Reads the list from disk; what was queued before a restart waits again. */
 export async function loadOutbox(): Promise<void> {
   const stored = await loadQueue<OutboxEntry>();
-  const valid = (stored ?? []).filter((e) => e && typeof e.url === 'string' && typeof e.accountId === 'string' && ['create', 'update', 'delete'].includes(e.kind));
+  if (stored === null) {
+    unreadable = true;
+    useOutbox.setState({ loaded: true });
+    return;
+  }
+  unreadable = false;
+  const valid = validEntries(stored);
   // Anything queued while loading comes after what was there.
   useOutbox.setState((s) => ({ entries: [...valid, ...s.entries.filter((e) => !valid.some((v) => v.id === e.id))], loaded: true }));
 }

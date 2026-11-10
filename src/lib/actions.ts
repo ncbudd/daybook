@@ -9,6 +9,7 @@ import { refreshNow } from './autoSync';
 import { defaultAlarmsFor } from './calendarAlarms';
 import { createEventIcs, deleteEvent, duplicateEventIcs, eventDataFor, respondToEvent, updateEvent, type WriteOp } from './ical/events';
 import { newUid, type RawObject } from './ical/parse';
+import { daysMoved, namesDays, ruleFollowingStart } from './ical/recurrence';
 import { completedCopy, createTaskIcs, emptyTask, setTaskCompleted, updateTaskIcs } from './ical/tasks';
 import { localTimezone } from './ical/timezone';
 import { nextSlot } from './date';
@@ -192,6 +193,31 @@ export async function deleteOccurrence(occ: Occurrence): Promise<boolean> {
   }
 }
 
+/**
+ * The event data a drag of `occ` to `start`–`end` saves, and the scope it is
+ * saved with. Dragged to another day for all instances or those from there
+ * on, the days the rule names move with the series (ruleFollowingStart). A
+ * recurrence the editor shows read-only that names days of its own cannot be
+ * rewritten so; the drag then moves the instance alone rather than leave the
+ * series on its old days and lose the instance dropped off them.
+ */
+export function movedEventData(
+  base: EventData,
+  occ: Pick<Occurrence, 'start' | 'recurrenceId'>,
+  start: Date,
+  end: Date,
+  allDay: boolean,
+  scope: EditScope,
+): { data: EventData; scope: EditScope } {
+  const data = { ...base, start, end, allDay };
+  if (scope === 'single' || !occ.recurrenceId) return { data, scope };
+  const timezone = base.allDay ? 'floating' : base.timezone;
+  if (!daysMoved(occ.start, start, timezone)) return { data, scope };
+  if (base.rrule) return { data: { ...data, rrule: ruleFollowingStart(base.rrule, occ.start, start, timezone) }, scope };
+  if (base.ruleAsWritten && namesDays(base.ruleAsWritten)) return { data, scope: 'single' };
+  return { data, scope };
+}
+
 /** Drag & drop / resize. */
 export async function moveOccurrence(occ: Occurrence, start: Date, end: Date, allDay = occ.allDay) {
   const obj = getParsedObject(occ.objectUrl);
@@ -201,9 +227,9 @@ export async function moveOccurrence(occ: Occurrence, start: Date, end: Date, al
     toast(t('event.readOnly'), 'error');
     return;
   }
-  const scope = await chooseScope(occ, 'edit');
-  if (!scope) return;
-  const data = { ...eventDataFor(obj, occ), start, end, allDay };
+  const chosen = await chooseScope(occ, 'edit');
+  if (!chosen) return;
+  const { data, scope } = movedEventData(eventDataFor(obj, occ), occ, start, end, allDay, chosen);
   try {
     await applyWithUndo(updateEvent(obj, occ, data, scope), t('toast.eventSaved'));
   } catch (err) {

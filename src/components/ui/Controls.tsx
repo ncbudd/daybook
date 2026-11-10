@@ -40,7 +40,7 @@ export function Toggle({
       disabled={disabled}
       onClick={() => onChange(!checked)}
       className={`relative inline-flex h-6 w-10 shrink-0 items-center rounded-full transition-colors disabled:opacity-50 ${SWITCH_HIT} ${
-        checked ? 'bg-primary' : 'bg-border'
+        checked ? 'bg-primary' : 'bg-field-border'
       }`}
     >
       <span
@@ -63,7 +63,7 @@ export function Checkbox({ checked, onChange, children, id }: { checked: boolean
       <input id={id} type="checkbox" checked={checked} onChange={(e) => onChange(e.target.checked)} className="peer sr-only" />
       <span
         className={`peer-focus-visible:outline-primary flex h-5 w-5 shrink-0 items-center justify-center rounded-sm border transition-colors peer-focus-visible:outline-2 peer-focus-visible:outline-offset-1 ${
-          checked ? 'bg-primary border-primary text-primary-contrast' : 'border-border bg-bg'
+          checked ? 'bg-primary border-primary text-primary-contrast' : 'border-field-border bg-bg'
         }`}
       >
         {checked && <Check size={14} strokeWidth={3} />}
@@ -298,7 +298,7 @@ export function SegmentedControl<T extends string | number>({
           title={o.name}
           onClick={() => onChange(o.value)}
           className={`flex min-w-0 items-center justify-center rounded-[calc(var(--radius-lg)-2px)] py-1.5 text-[0.8125rem] font-medium transition-colors ${full ? 'px-2' : 'px-3'} ${TOUCH_MIN_H} ${
-            o.value === value ? 'bg-bg text-text shadow-sm' : 'text-text-weak hover:text-text'
+            o.value === value ? 'bg-bg text-text ring-border ring-1 font-semibold shadow-sm' : 'text-text-weak hover:text-text'
           }`}
         >
           {full ? <span className="min-w-0 truncate">{o.label}</span> : o.label}

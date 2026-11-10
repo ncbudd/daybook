@@ -27,7 +27,7 @@ function TaskCheckbox({ task, color, size = 20 }: { task: Task; color: string; s
         e.stopPropagation();
         void toggleTask(task);
       }}
-      className="group/check flex shrink-0 items-center justify-center rounded-full border-2 transition-colors"
+      className="group/check pointer-coarse:after:absolute pointer-coarse:after:-inset-3 relative flex shrink-0 items-center justify-center rounded-full border-2 transition-colors"
       style={{ width: size, height: size, borderColor: color, background: task.completed ? color : 'transparent' }}
     >
       <Check

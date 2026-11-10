@@ -116,7 +116,7 @@ describe('The drawer on a touch screen', () => {
     expect(headings.map((b) => b.textContent)).toEqual(['My calendars', 'Task lists', 'Other calendars']);
     // Daybook: each section's own + (a new calendar, a new task list, a calendar from elsewhere).
     const add = [...aside.querySelectorAll('section > div > button:last-child')].filter((b) => b.querySelector('svg') && !b.textContent);
-    const more = [...aside.querySelectorAll('li button[aria-label="More"]')];
+    const more = [...aside.querySelectorAll('li button[aria-label^="More"]')];
     // My calendars, Task lists, Other calendars; one menu per calendar.
     expect([headings.length, add.length, more.length]).toEqual([3, 3, 2]);
 

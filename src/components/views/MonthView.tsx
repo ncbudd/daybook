@@ -119,7 +119,12 @@ const MonthGrid = memo(function MonthGrid({ month, height, peer }: { month: Date
   const { lane: LANE, header: HEADER } = monthMetrics(mobile, textScale);
   const settings = useSettings();
   const calendars = useCalendarMap();
-  const { goTo, openPopover, openQuickCreate, popover, quickCreate } = useUi();
+  // Selectors: a toast or a search keystroke elsewhere does not redraw the whole grid.
+  const goTo = useUi((s) => s.goTo);
+  const openPopover = useUi((s) => s.openPopover);
+  const openQuickCreate = useUi((s) => s.openQuickCreate);
+  const popover = useUi((s) => s.popover);
+  const quickCreate = useUi((s) => s.quickCreate);
   const range = useMemo(() => viewRange('month', month, settings.weekStartsOn), [month, settings.weekStartsOn]);
   const occurrences = useOccurrences(range);
   const tasks = useTasks();
@@ -283,7 +288,7 @@ const MonthGrid = memo(function MonthGrid({ month, height, peer }: { month: Date
         onClick={(e) => {
           if (dragging || dragEnded.current) return;
           const r = e.currentTarget.getBoundingClientRect();
-          openPopover({ occurrence: occ, anchor: { x: r.left, y: r.top, width: r.width, height: r.height } });
+          openPopover({ occurrence: occ, anchor: { x: r.left, y: r.top, width: r.width, height: r.height }, viaKeyboard: e.detail === 0 });
         }}
       >
         {multi ? (
@@ -372,7 +377,14 @@ const MonthGrid = memo(function MonthGrid({ month, height, peer }: { month: Date
                   }}
                 >
                   {/* The whole strip above the chips opens the day; the number's circle inside it looks as it always did. */}
-                  <button type="button" data-daynum onClick={() => goTo(d, 'day')} className={`group flex w-full justify-center focus-visible:outline-none ${mobile ? 'pt-0.5' : 'pt-1'}`}>
+                  <button
+                    type="button"
+                    data-daynum
+                    aria-label={`${fmt.date(d, { weekday: 'long', month: 'long', day: 'numeric' })}${today ? `, ${t('nav.today')}` : ''}`}
+                    aria-current={today ? 'date' : undefined}
+                    onClick={() => goTo(d, 'day')}
+                    className={`group flex w-full justify-center focus-visible:outline-none ${mobile ? 'pt-0.5' : 'pt-1'}`}
+                  >
                     <span
                       className={`group-focus-visible:outline-primary flex items-center justify-center db-serif rounded-full px-1 text-[0.75rem] font-semibold transition-colors group-focus-visible:outline-2 group-focus-visible:outline-offset-1 ${mobile ? 'h-5 min-w-5' : 'h-6 min-w-6'} ${
                         today ? 'bg-primary text-primary-contrast' : `group-hover:bg-bg-strong ${inMonth ? '' : 'text-text-hint'}`

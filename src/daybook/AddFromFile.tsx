@@ -15,6 +15,7 @@ import { splitIcsFile, type ImportItem } from '@/lib/importExport';
 import { uidOf, useData } from '@/store/data';
 import { useUi, errorMessage } from '@/store/ui';
 import { describeItem } from './OutboxUi';
+import { useFormat } from '@/hooks/useFormat';
 import { closeIncomingFile, subscribeHere, useIncoming } from './incoming';
 
 export function AddFromFileHost() {
@@ -86,6 +87,7 @@ function storedUids(): Set<string> {
 }
 
 function AddFromFile({ text, name }: { text: string; name?: string }) {
+  const fmt = useFormat();
   const calendars = useData((s) => s.calendars);
   const parsed = useMemo(() => {
     try {
@@ -142,7 +144,7 @@ function AddFromFile({ text, name }: { text: string; name?: string }) {
           {name && <p className="text-text-weak text-[0.8125rem] break-all">{name}</p>}
           <ul className="flex max-h-72 flex-col gap-2 overflow-y-auto">
             {shown.map((item) => {
-              const d = describeItem(item.data);
+              const d = describeItem(item.data, fmt);
               const have = known.has(item.uid);
               return (
                 <li key={item.uid} className="bg-bg-weak flex items-start gap-2.5 rounded-xl p-3">

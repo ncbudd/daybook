@@ -2,6 +2,7 @@ import { accountPl } from './account.pl';
 import { welcomePl } from './welcome.pl';
 import { brandPl } from './brand.pl';
 import { phonePl } from './phone.pl';
+import { uiuxPl } from './uiux.pl';
 import { syncPl } from './sync.pl';
 import { remindersPl } from './reminders.pl';
 import type { MessageKey } from './en';
@@ -602,4 +603,5 @@ export const pl: Record<MessageKey, string> = {
   ...phonePl,
   ...syncPl,
   ...remindersPl,
+  ...uiuxPl,
 };

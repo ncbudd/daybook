@@ -45,7 +45,7 @@ export function Fab() {
 
   return (
     <>
-      {open && <div data-fab-scrim className="fixed inset-0 z-20 bg-black/30" onClick={() => setOpen(false)} aria-hidden />}
+      {open && <div data-fab-scrim className="fixed inset-0 z-20" style={{ background: 'var(--backdrop)' }} onClick={() => setOpen(false)} aria-hidden />}
       {open && (
         <div role="menu" aria-label={t('sidebar.newEvent')} className="fixed right-4 bottom-[calc(3.5rem+1rem+3.5rem+0.75rem+var(--safe-bottom))] z-30 flex flex-col items-end gap-3">
           {options.map((o) => (

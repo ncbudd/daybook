@@ -109,6 +109,10 @@ export function SuggestionList({ items, open, onPick, footer, listId, active, se
       window.removeEventListener('resize', update);
     };
   }, [shown, items.length]);
+  // The highlighted row stays in view as the arrows move it.
+  useEffect(() => {
+    if (shown) document.getElementById(`${listId}-${active}`)?.scrollIntoView?.({ block: 'nearest' });
+  }, [shown, active, listId]);
   if (!shown) return null;
   return (
     <div

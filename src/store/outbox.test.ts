@@ -187,6 +187,43 @@ describe('the outbox', () => {
     expect(again.onServer()).toEqual(['Before restart']);
   });
 
+  it('keeps the changes on disk it could not read at start, and sends them with the new ones (audit BUG-6)', async () => {
+    const first = await ready();
+    await first.sync();
+    first.offline();
+    await first.state().applyOps([{ type: 'create', calendarId: first.cal().id, uid: 'a', data: ics('a', 'Before restart') }]);
+    await vi.waitFor(async () => expect(await first.storage.loadQueue()).toHaveLength(1));
+
+    // The next start cannot read the list (Safari losing its IndexedDB connection, say).
+    let failOnce = true;
+    vi.doMock('@/lib/storage', async (importOriginal) => {
+      const real = await importOriginal<typeof import('@/lib/storage')>();
+      return {
+        ...real,
+        loadQueue: async <T,>() => {
+          if (failOnce) {
+            failOnce = false;
+            return null;
+          }
+          return real.loadQueue<T>();
+        },
+      };
+    });
+    const again = await boot(first.fake);
+    vi.doUnmock('@/lib/storage');
+    expect(failOnce).toBe(false);
+    expect(again.entries()).toEqual([]);
+    again.offline();
+    await again.state().applyOps([{ type: 'create', calendarId: again.cal().id, uid: 'b', data: ics('b', 'After restart') }]);
+    await vi.waitFor(async () => expect(((await again.storage.loadQueue()) as { data?: string }[] | null)?.map((e) => title(e.data)).sort()).toEqual(['After restart', 'Before restart']));
+    expect(again.entries().map((e) => title(e.data))).toEqual(['Before restart', 'After restart']);
+
+    again.online();
+    await again.sync();
+    expect(again.entries()).toEqual([]);
+    expect(again.onServer()).toEqual(['After restart', 'Before restart']);
+  });
+
   it('settles silently when an earlier send arrived and only its answer was lost', async () => {
     const app = await ready();
     await app.sync();
@@ -288,6 +325,47 @@ describe('conflicts', () => {
     expect(app.entries()).toEqual([]);
   });
 
+  it('keep the other after the server changed again shows the newest server version (audit BUG-5)', async () => {
+    const app = await conflicted();
+    // Changed once more on another device before the user picks; a regular sync runs meanwhile.
+    app.fake.seed('work', 'dentist', ics('dentist', 'Dentist v3'));
+    await app.sync();
+    expect(title(app.entries()[0].server?.data)).toBe('Dentist v3');
+    await app.state().resolveConflict(app.entries()[0].id, 'theirs');
+    await app.sync();
+    expect(app.titles()).toEqual(['Dentist v3']);
+    expect(app.onServer()).toEqual(['Dentist v3']);
+  });
+
+  it('keep the other fetches the server copy at the moment of the choice', async () => {
+    const app = await conflicted();
+    // Changed elsewhere with no sync in between.
+    app.fake.seed('work', 'dentist', ics('dentist', 'Dentist v4'));
+    await app.state().resolveConflict(app.entries()[0].id, 'theirs');
+    expect(app.titles()).toEqual(['Dentist v4']);
+  });
+
+  it('discarding a conflict shows the server copy as it is now, or the kept one when out of reach', async () => {
+    const app = await conflicted();
+    app.fake.seed('work', 'dentist', ics('dentist', 'Dentist v5'));
+    app.offline();
+    await app.state().discardChange(app.entries()[0].id);
+    expect(app.entries()).toEqual([]);
+    expect(app.titles()).toEqual(['Dentist new address']);
+    app.online();
+    await app.state().syncAccount(USER, { full: true });
+    expect(app.titles()).toEqual(['Dentist v5']);
+  });
+
+  it('a conflict whose item is deleted on the server meanwhile: keep the other removes it here', async () => {
+    const app = await conflicted();
+    app.fake.remove('work', app.url);
+    await app.sync();
+    expect(app.entries()).toMatchObject([{ state: 'conflict', server: null }]);
+    await app.state().resolveConflict(app.entries()[0].id, 'theirs');
+    expect(app.titles()).toEqual([]);
+  });
+
   it('a change of something deleted elsewhere: keep mine puts it back', async () => {
     const app = await ready();
     const url = app.fake.seed('work', 'a', ics('a', 'Kept'));
@@ -323,6 +401,21 @@ describe('refused changes', () => {
     await app.state().discardChange(app.entries()[0].id);
     expect(app.entries()).toEqual([]);
     expect(app.titles()).toEqual(['Server copy']);
+  });
+
+  it('one refused as too large does not hold up the sync of the account (audit BUG-9)', async () => {
+    const app = await ready();
+    await app.sync();
+    app.offline();
+    await app.state().applyOps([{ type: 'create', calendarId: app.cal().id, uid: 'big', data: ics('big', 'Huge attachment') }]);
+    // Reachable again, but the relay refuses that item as too large (an HTTP error since BUG-9).
+    app.fake.before = (call) => {
+      if (call.startsWith('putObject')) throw new app.BackendError('other', 'The item is too large to send', { status: 413 });
+    };
+    app.fake.seed('work', 'other', ics('other', 'From another device'));
+    await app.sync();
+    expect(app.entries()).toMatchObject([{ state: 'failed' }]);
+    expect(app.titles()).toEqual(['From another device', 'Huge attachment']);
   });
 
   it('are still taken back at once when the server is reachable', async () => {

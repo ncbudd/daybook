@@ -25,6 +25,15 @@ const WEEKDAYS: Record<string, number> = {
   thu: 4, thur: 4, thurs: 4, thursday: 4, fri: 5, friday: 5, sat: 6, saturday: 6,
 };
 
+/**
+ * A month's name or its abbreviation, as a whole word ("dec", "december",
+ * "sept"): not the start of another word ("Decorate", "Mark").
+ */
+const MONTH = '(jan(?:uary)?|feb(?:ruary)?|mar(?:ch)?|apr(?:il)?|may|june?|july?|aug(?:ust)?|sep(?:t(?:ember)?)?|oct(?:ober)?|nov(?:ember)?|dec(?:ember)?)';
+const monthOf = (name: string) => MONTHS[name.toLowerCase().slice(0, 3)];
+/** A time alone as written after "@": "3pm", "15:30", "noon". */
+const TIME_ONLY = /^(\d{1,2}(:\d{2})?\s?(am|pm|a|p)?|noon|midnight)$/i;
+
 const day0 = (d: Date) => new Date(d.getFullYear(), d.getMonth(), d.getDate());
 const addDays = (d: Date, n: number) => new Date(d.getFullYear(), d.getMonth(), d.getDate() + n);
 /** Whether day d exists in that month ("feb 30" does not). */
@@ -78,7 +87,13 @@ export function parseQuickEvent(input: string, now = new Date(), defaultMinutes 
   };
 
   // A place: "@ somewhere" anywhere, else a trailing "at <not a time>".
-  take(/\s@\s?([^@]+?)\s*$/i, (m) => ((location = m[1].trim()), !!location));
+  // "Meeting @ 3pm" names a time, not a place.
+  take(/\s@\s?([^@]+?)\s*$/i, (m) => {
+    const v = m[1].trim();
+    if (TIME_ONLY.test(v)) return false;
+    location = v;
+    return !!location;
+  });
 
   // Length: "for 2h", "for 90 min", "for 1.5 hours".
   take(/\sfor\s(\d+(?:\.\d+)?)\s?(h|hr|hrs|hour|hours|m|min|mins|minute|minutes)\b/i, (m) => {
@@ -88,16 +103,19 @@ export function parseQuickEvent(input: string, now = new Date(), defaultMinutes 
   });
 
   // Date range first: "nov 20-23" is days, not 20:00–23:00.
-  take(/\s(jan|feb|mar|apr|may|jun|jul|aug|sep|sept|oct|nov|dec)[a-z]*\.?\s(\d{1,2})(?:st|nd|rd|th)?\s?(?:-|–|to)\s?(\d{1,2})(?:st|nd|rd|th)?(?=\s)/i, (m) => {
-    const month = MONTHS[m[1].toLowerCase()];
+  // Across months too: "dec 30-jan 2" ends in the next year.
+  take(new RegExp(`\\s${MONTH}\\.?\\s(\\d{1,2})(?:st|nd|rd|th)?\\s?(?:-|–|to)\\s?(?:${MONTH}\\.?\\s?)?(\\d{1,2})(?:st|nd|rd|th)?(?=\\s)`, 'i'), (m) => {
+    const month = monthOf(m[1]);
+    const endMonth = m[3] ? monthOf(m[3]) : month;
     const a = Number(m[2]);
-    const b = Number(m[3]);
-    if (b < a || b > 31) return false;
+    const b = Number(m[4]);
+    if (b > 31 || (endMonth === month && b < a)) return false;
+    if (!realDay(2024, month, a) || !realDay(2024, endMonth, b)) return false;
+    const wraps = endMonth < month ? 1 : 0;
     let year = today.getFullYear();
-    if (!realDay(2024, month, a) || !realDay(2024, month, b)) return false;
-    if (new Date(year, month, b) < today) year += 1;
+    if (new Date(year + wraps, endMonth, b) < today) year += 1;
     date = new Date(year, month, a);
-    endDate = new Date(year, month, b);
+    endDate = new Date(year + wraps, endMonth, b);
     return true;
   });
 
@@ -121,15 +139,21 @@ export function parseQuickEvent(input: string, now = new Date(), defaultMinutes 
 
   // A single time: "at 3pm", "3:30pm", "noon", "at 15:30", "at 9".
   if (!startClock) {
-    take(/\s(?:at\s)?(\d{1,2}:\d{2}\s?(?:am|pm|a|p)?|\d{1,2}\s?(?:am|pm|a|p)|noon|midnight)(?=\s)/i, (m) => ((startClock = parseClock(m[1])), !!startClock));
+    take(/\s(?:at\s|@\s?)?(\d{1,2}:\d{2}\s?(?:am|pm|a|p)?|\d{1,2}\s?(?:am|pm|a|p)|noon|midnight)(?=\s)/i, (m) => ((startClock = parseClock(m[1])), !!startClock));
   }
-  if (!startClock) take(/\sat\s(\d{1,2})(?=\s)/i, (m) => ((startClock = parseClock(m[1])), !!startClock));
+  if (!startClock) take(/\s(?:at\s|@\s?)(\d{1,2})(?=\s)/i, (m) => ((startClock = parseClock(m[1])), !!startClock));
+  /** A bare hour that ends the line right after a day: "Brunch sunday 11". */
+  const hourAfterDay = (text: string | undefined) => {
+    if (!text || startClock) return;
+    startClock = parseClock(text);
+  };
 
   // A date: today / tomorrow / weekday / "nov 12" / "12 nov" / "11/12" / "in 3 days" / "next week".
   if (!date) {
-    take(/\s(today|tonight|tomorrow|tmrw?|day after tomorrow)(?=\s)/i, (m) => {
+    take(/\s(today|tonight|tomorrow|tmrw?|day after tomorrow)(?:\s(?:at\s)?(\d{1,2}(?::\d{2})?)(?=\s$))?(?=\s)/i, (m) => {
       const w = m[1].toLowerCase();
       date = w.startsWith('day after') ? addDays(today, 2) : w.startsWith('tom') || w.startsWith('tmr') ? addDays(today, 1) : today;
+      hourAfterDay(m[2]);
       if (w === 'tonight' && !startClock) startClock = { h: 19, m: 0, sure: true };
       // "dinner tonight at 8" is 8 PM.
       const sc = startClock as Clock | null;
@@ -138,8 +162,9 @@ export function parseQuickEvent(input: string, now = new Date(), defaultMinutes 
     });
   }
   if (!date) {
-    take(/\s(?:on\s|this\s|next\s)?(sun|sunday|mon|monday|tue|tues|tuesday|wed|weds|wednesday|thu|thur|thurs|thursday|fri|friday|sat|saturday)(?=\s)/i, (m) => {
+    take(/\s(?:on\s|this\s|next\s)?(sun|sunday|mon|monday|tue|tues|tuesday|wed|weds|wednesday|thu|thur|thurs|thursday|fri|friday|sat|saturday)(?:\s(?:at\s)?(\d{1,2}(?::\d{2})?)(?=\s$))?(?=\s)/i, (m) => {
       const target = WEEKDAYS[m[1].toLowerCase()];
+      hourAfterDay(m[2]);
       let diff = (target - today.getDay() + 7) % 7;
       // "fri", "this fri" and "next fri" all mean the coming Friday; the same weekday as today means a week on.
       if (diff === 0) diff = 7;
@@ -148,8 +173,8 @@ export function parseQuickEvent(input: string, now = new Date(), defaultMinutes 
     });
   }
   if (!date) {
-    take(/\s(?:on\s)?(jan|feb|mar|apr|may|jun|jul|aug|sep|sept|oct|nov|dec)[a-z]*\.?\s(\d{1,2})(?:st|nd|rd|th)?(?:,?\s(\d{4}))?(?=\s)/i, (m) => {
-      const month = MONTHS[m[1].toLowerCase()];
+    take(new RegExp(`\\s(?:on\\s)?${MONTH}\\.?\\s(\\d{1,2})(?:st|nd|rd|th)?(?:,?\\s(\\d{4}))?(?=\\s)`, 'i'), (m) => {
+      const month = monthOf(m[1]);
       const d = Number(m[2]);
       if (month === undefined || d > 31) return false;
       let year = m[3] ? Number(m[3]) : today.getFullYear();
@@ -161,8 +186,8 @@ export function parseQuickEvent(input: string, now = new Date(), defaultMinutes 
     });
   }
   if (!date) {
-    take(/\s(?:on\s)?(\d{1,2})(?:st|nd|rd|th)?\s(jan|feb|mar|apr|may|jun|jul|aug|sep|sept|oct|nov|dec)[a-z]*(?=\s)/i, (m) => {
-      const month = MONTHS[m[2].toLowerCase()];
+    take(new RegExp(`\\s(?:on\\s)?(\\d{1,2})(?:st|nd|rd|th)?\\s${MONTH}\\.?(?=\\s)`, 'i'), (m) => {
+      const month = monthOf(m[2]);
       const d = Number(m[1]);
       if (!realDay(2024, month, d)) return false;
       let year = today.getFullYear();
@@ -223,6 +248,8 @@ export function parseQuickEvent(input: string, now = new Date(), defaultMinutes 
   let end: Date;
   if (ec) {
     let endHour = ec.sure ? ec.h : guessHour(ec);
+    // "8pm-12" ends at midnight, not at noon the next day.
+    if (!ec.sure && ec.h === 12 && startHour >= 12) endHour = 24;
     if (!ec.sure && endHour <= startHour && endHour + 12 <= 23) endHour += 12;
     end = new Date(start.getFullYear(), start.getMonth(), start.getDate(), endHour, ec.m);
     if (end <= start) {

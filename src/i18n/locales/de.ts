@@ -1,9 +1,12 @@
 // German: the interface texts (src/i18n/en.ts) and the holiday names
 // (src/lib/holidays.ts, by their English name), translated.
 import type { MessageKey } from '../en';
+import { uiuxEn } from '../uiux.en';
 import type { LocaleModule } from './types';
 
 const messages: Record<MessageKey, string> = {
+  // Texts not translated yet (src/i18n/uiux.en.ts): English until they are.
+  ...uiuxEn,
   'app.name': 'Daybook',
   'app.failure.title': 'Etwas ist schiefgelaufen',
   'app.failure.render': 'Die App ist auf ein Problem gestoßen, das sie nicht beheben konnte. Neu laden hilft meistens.',

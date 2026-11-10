@@ -1,4 +1,4 @@
-import { useEffect, useMemo, useRef, useState } from 'react';
+import { useEffect, useId, useMemo, useRef, useState } from 'react';
 import { autoUpdate, flip, offset, size, useDismiss, useFloating, useInteractions, FloatingPortal } from '@floating-ui/react';
 import { useFormat } from '@/hooks/useFormat';
 import { useT } from '@/i18n';
@@ -26,11 +26,13 @@ export function DateField({
   className?: string;
 }) {
   const fmt = useFormat();
+  const text = value ? fmt.date(value, { day: 'numeric', month: 'short', year: 'numeric' }) : placeholder;
   return (
     <Popover
       trigger={
-        <button type="button" aria-label={label} title={label} className={`field truncate text-left ${value ? 'font-medium' : 'text-text-hint'} ${className}`}>
-          {value ? fmt.date(value, { day: 'numeric', month: 'short', year: 'numeric' }) : placeholder}
+        // The name holds the value too ("From: 9 Dec 2026"), so a screen reader and voice control hear what the button shows.
+        <button type="button" aria-label={text ? `${label}: ${text}` : label} title={label} className={`field truncate text-left ${value ? 'font-medium' : 'text-text-hint'} ${className}`}>
+          {text}
         </button>
       }
     >
@@ -81,6 +83,7 @@ export function TimeField({
   /** Text being typed; null while the field just shows its value. */
   const [text, setText] = useState<string | null>(null);
   const [active, setActive] = useState(-1);
+  const listId = useId();
   const list = useRef<HTMLUListElement | null>(null);
   const current = minutesOfDay(value);
   const base = from && isSameDay(from, value) ? minutesOfDay(from) : undefined;
@@ -148,10 +151,13 @@ export function TimeField({
         role="combobox"
         aria-expanded={open}
         aria-autocomplete="list"
+        aria-controls={open && options.length > 0 ? listId : undefined}
+        aria-activedescendant={open && active >= 0 ? `${listId}-${active}` : undefined}
         aria-label={label}
         title={label}
         autoComplete="off"
-        inputMode="numeric"
+        // Not "numeric": that keypad has no colon or am/pm, which this field takes ("9:30", "930 pm").
+        inputMode="text"
         className={`field font-medium tabular-nums ${className}`}
         value={text ?? fmt.time(value)}
         {...getReferenceProps({
@@ -192,6 +198,7 @@ export function TimeField({
               list.current = el;
               refs.setFloating(el);
             }}
+            id={listId}
             role="listbox"
             aria-label={label}
             style={placedStyle(floatingStyles, isPositioned)}
@@ -201,6 +208,7 @@ export function TimeField({
             {options.map((m, i) => (
               <li
                 key={m}
+                id={`${listId}-${i}`}
                 role="option"
                 aria-selected={m === current}
                 // Keeps the focus in the field, so picking does not count as leaving it.

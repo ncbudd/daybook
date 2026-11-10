@@ -111,7 +111,7 @@ describe('a new event in the editor', () => {
   it('keeps notifications removed altogether as none', () => {
     useUi.setState({ eventEditor: newEventDraft(new Date(2026, 9, 14, 9))! });
     draw(h(EventEditor));
-    act(() => document.querySelector<HTMLButtonElement>(`button[aria-label="${en['alarm.remove']}"]`)!.click());
+    act(() => document.querySelector<HTMLButtonElement>(`button[aria-label^="${en['alarm.remove']}"]`)!.click());
     expect(shown()).toEqual([]);
     choose(calendarSelect(), WORK);
     expect(shown()).toEqual([]);

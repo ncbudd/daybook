@@ -87,6 +87,8 @@ export interface TaskEditorState {
 export interface PopoverState {
   occurrence: Occurrence;
   anchor: { x: number; y: number; width: number; height: number };
+  /** Opened with the keyboard: the popover takes the focus (see EventPopover). */
+  viaKeyboard?: boolean;
 }
 
 export interface QuickCreateState {
@@ -197,6 +199,9 @@ interface UiState {
   setShortcutsOpen: (open: boolean) => void;
   toast: (message: string, kind?: Toast['kind'], action?: Toast['action'], tag?: string) => void;
   dismissToast: (id: number) => void;
+  /** Holds a toast while it is hovered or focused (WCAG 2.2.1); `resumeToast` starts its time again. */
+  pauseToast: (id: number) => void;
+  resumeToast: (id: number) => void;
   /** Takes away every toast with this tag. */
   dismissToasts: (tag: string) => void;
   askScope: (kind: 'edit' | 'delete', allowFuture?: boolean) => Promise<EditScope | null>;
@@ -208,6 +213,8 @@ interface UiState {
 }
 
 let toastId = 0;
+/** The running timer of each toast that closes by itself, and how long it runs. */
+const toastTimers = new Map<number, { ms: number; timer: ReturnType<typeof setTimeout> }>();
 let quickCreateId = 0;
 
 /** The tag of the toasts that report a change of the settings (lib/saveFeedback.ts). */
@@ -329,9 +336,24 @@ export const useUi = create<UiState>()((set, get) => {
       const id = ++toastId;
       set((s) => ({ toasts: [...s.toasts.slice(-3), { id, message, kind, action, ...(tag ? { tag } : {}) }] }));
       const ms = toastDuration({ kind, action, tag });
-      if (ms !== null) setTimeout(() => get().dismissToast(id), ms);
+      if (ms !== null) toastTimers.set(id, { ms, timer: setTimeout(() => get().dismissToast(id), ms) });
     },
-    dismissToast: (id) => set((s) => ({ toasts: s.toasts.filter((t) => t.id !== id) })),
+    dismissToast: (id) => {
+      const running = toastTimers.get(id);
+      if (running) clearTimeout(running.timer);
+      toastTimers.delete(id);
+      set((s) => ({ toasts: s.toasts.filter((t) => t.id !== id) }));
+    },
+    pauseToast: (id) => {
+      const running = toastTimers.get(id);
+      if (running) clearTimeout(running.timer);
+    },
+    resumeToast: (id) => {
+      const running = toastTimers.get(id);
+      if (!running) return;
+      clearTimeout(running.timer);
+      running.timer = setTimeout(() => get().dismissToast(id), running.ms);
+    },
     dismissToasts: (tag) => set((s) => (s.toasts.some((t) => t.tag === tag) ? { toasts: s.toasts.filter((t) => t.tag !== tag) } : {})),
     askScope: (kind, allowFuture = true) =>
       new Promise((resolve) => {

@@ -86,7 +86,7 @@ function change(el: HTMLInputElement | HTMLSelectElement, value: string) {
   });
 }
 
-const button = (name: string) => [...document.querySelectorAll('button')].find((b) => b.textContent === name || b.getAttribute('aria-label') === name)!;
+const button = (name: string) => [...document.querySelectorAll('button')].find((b) => b.textContent === name || b.getAttribute('aria-label') === name || b.getAttribute('aria-label')?.startsWith(`${name}: `))!;
 
 async function save() {
   await act(async () => button('Save').click());

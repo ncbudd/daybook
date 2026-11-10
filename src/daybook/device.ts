@@ -51,6 +51,27 @@ export interface SessionMarker {
   trusted: boolean;
   expires: number;
   sessionId: string;
+  /** When the server last confirmed the session (a sign-in, or a start that reached it). */
+  verifiedAt?: number;
+  /** The server said the session is no more (it ended, or was signed out from elsewhere): no start without signing in. */
+  revoked?: boolean;
+}
+
+/** How long after the server last confirmed its session a trusted device may start on its own copy. */
+export const OFFLINE_START_MS = 7 * 86400000;
+
+/**
+ * Whether a device that cannot reach the server may start with what it
+ * kept: trusted, its session not ended or refused by the server, and
+ * confirmed by the server within OFFLINE_START_MS. A lost device opened
+ * offline shows the calendar for that long at most, not until its session
+ * would have expired (up to 30 days). A marker from before `verifiedAt` was
+ * kept counts until its expiry, once: the next start that reaches the server
+ * writes it.
+ */
+export function mayStartOffline(marker: SessionMarker | null, now = Date.now()): boolean {
+  if (!marker?.trusted || marker.revoked || marker.expires <= now) return false;
+  return marker.verifiedAt === undefined || now - marker.verifiedAt < OFFLINE_START_MS;
 }
 
 export function readMarker(): SessionMarker | null {

@@ -29,6 +29,7 @@ import { mapLink } from '@/daybook/maps';
 import { isNative } from '@/lib/platform';
 import { useSettings } from '@/store/settings';
 import { usePanelFocus } from '@/components/ui/panelFocus';
+import { TOUCH_AREA } from '@/components/ui/touch';
 
 export function EventPopover() {
   const popover = useUi((s) => s.popover);
@@ -38,7 +39,7 @@ export function EventPopover() {
   const sheet = useRef<HTMLDivElement>(null);
   const drag = useSheetDrag(sheet, close);
   // Daybook: on a phone the sheet takes the keyboard focus (its buttons are then a Tab away), and gives it back.
-  usePanelFocus(sheet, close, { active: !!popover && mobile, blockShortcuts: false });
+  usePanelFocus(sheet, close, { active: !!popover && (mobile || !!popover.viaKeyboard), blockShortcuts: false });
   // Keep popover in sync with store revisions (e.g. after an edit).
   const revision = useData((s) => s.revision);
 
@@ -77,7 +78,11 @@ export function EventPopover() {
       if (el && !el.contains(target) && !target.closest('[data-occ],[role="dialog"],[role="menu"],[role="listbox"]')) close();
     };
     const onKey = (e: KeyboardEvent) => {
-      if (e.key === 'Escape') close();
+      if (e.key !== 'Escape') return;
+      // An open menu or picker inside the popover closes first.
+      const target = e.target as HTMLElement;
+      if (target.closest?.('[aria-expanded="true"],[role="menu"],[role="listbox"]')) return;
+      close();
     };
     window.addEventListener('pointerdown', onDown, true);
     window.addEventListener('keydown', onKey);
@@ -97,7 +102,7 @@ export function EventPopover() {
             ref={sheet}
             role="dialog"
             aria-label={titleWithYears(popover.occurrence)}
-            className="animate-slide-up bg-bg-elevated pb-safe absolute inset-x-0 bottom-0 max-h-[85%] overflow-y-auto rounded-t-2xl"
+            className={`animate-slide-up bg-bg-elevated pb-safe absolute inset-x-0 bottom-0 max-h-[85%] overflow-y-auto rounded-t-2xl ${TOUCH_AREA}`}
             onClick={(e) => e.stopPropagation()}
           >
             {/* The handle: pulled down, the sheet goes. */}
@@ -114,7 +119,10 @@ export function EventPopover() {
   return (
     <FloatingPortal>
       <div
-        ref={refs.setFloating}
+        ref={(el) => {
+          refs.setFloating(el);
+          sheet.current = el;
+        }}
         style={placedStyle(floatingStyles, isPositioned)}
         className={`${popIn(isPositioned)} bg-bg-elevated border-border-weak shadow-elevated text-text z-40 w-[380px] max-w-[calc(100vw-24px)] overflow-y-auto rounded-2xl border`}
         role="dialog"
@@ -330,7 +338,7 @@ function PopoverBody({ onClose }: { onClose: () => void }) {
                       type="button"
                       aria-pressed={active}
                       onClick={() => !active && void respondToOccurrence(occ, r.status)}
-                      className={`h-8 rounded-lg border px-3.5 text-[0.8125rem] font-semibold transition-colors ${active ? r.active : 'border-border hover:bg-bg-weak'}`}
+                      className={`pointer-coarse:h-11 h-8 rounded-lg border px-3.5 text-[0.8125rem] font-semibold transition-colors ${active ? r.active : 'border-border hover:bg-bg-weak'}`}
                     >
                       {t(r.label)}
                     </button>
@@ -360,7 +368,7 @@ function PopoverBody({ onClose }: { onClose: () => void }) {
         {(data.attendees.length > 0 || data.organizer) && (
           <IconRow icon={<Users size={18} />} align="text">
             <div className="text-text-weak mb-1.5 text-xs">
-              {guests.length} {t('event.participants').toLowerCase()}
+              {guests.length} {t(guests.length === 1 ? 'event.participant' : 'event.participants').toLowerCase()}
               {counts.length > 0 && ` · ${counts.map((c) => `${c.n} ${t(`rsvp.status.${c.s}`).toLowerCase()}`).join(', ')}`}
             </div>
             <ul className="flex flex-col gap-1.5">
@@ -393,7 +401,7 @@ function PopoverBody({ onClose }: { onClose: () => void }) {
             {data.alarms.map((m) => (
               <div key={m}>{describeAlarm(m, data.allDay, t, fmt)}</div>
             ))}
-            {data.persistent && <div className="text-text-weak text-xs">Persistent notification</div>}
+            {data.persistent && <div className="text-text-weak text-xs">{t('alarm.persistent')}</div>}
           </IconRow>
         )}
         {/* Only worth a line when it is not what such an event usually is. */}

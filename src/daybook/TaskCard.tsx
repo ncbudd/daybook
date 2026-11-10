@@ -17,6 +17,7 @@ import type { Task } from '@/lib/ical/types';
 import { useBackdropDismiss } from '@/components/ui/backdrop';
 import { placedStyle, popIn } from '@/components/ui/floating';
 import { IconButton } from '@/components/ui/Button';
+import { TOUCH_AREA } from '@/components/ui/touch';
 import { useT } from '@/i18n';
 
 interface CardState {
@@ -93,7 +94,7 @@ function TaskCardView({ task, shownDue, anchor }: { task: Task; shownDue?: Date;
             ref={card}
             role="dialog"
             aria-label={task.title || t('grid.noTitle')}
-            className="animate-slide-up bg-bg-elevated pb-safe absolute inset-x-0 bottom-0 max-h-[85%] overflow-y-auto rounded-t-2xl"
+            className={`animate-slide-up bg-bg-elevated pb-safe absolute inset-x-0 bottom-0 max-h-[85%] overflow-y-auto rounded-t-2xl ${TOUCH_AREA}`}
             onClick={(e) => e.stopPropagation()}
           >
             <div aria-hidden className="flex h-5 justify-center pt-2">
@@ -202,7 +203,7 @@ function CardBody({ task, shownDue }: { task: Task; shownDue?: Date }) {
               void toggleTask(task);
               closeTaskCard();
             }}
-            className={`flex h-10 items-center gap-2 rounded-full px-5 text-[0.875rem] font-semibold ${task.completed ? 'border-border hover:bg-bg-weak border' : 'bg-primary text-primary-contrast hover:bg-primary-hover'}`}
+            className={`pointer-coarse:h-11 flex h-10 items-center gap-2 rounded-full px-5 text-[0.875rem] font-semibold ${task.completed ? 'border-border hover:bg-bg-weak border' : 'bg-primary text-primary-contrast hover:bg-primary-hover'}`}
           >
             {task.completed ? <Undo2 size={16} /> : <Check size={16} />}
             {task.completed ? 'Mark uncompleted' : 'Mark completed'}
