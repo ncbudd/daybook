@@ -8,6 +8,9 @@ import { t } from '@/i18n';
 import { isModalOpen } from '@/components/ui/Modal';
 import { isPanelOpen } from '@/components/ui/panelFocus';
 import { openQuickAddEvent } from '@/daybook/QuickAddEvent';
+import { openCommandPalette } from '@/components/CommandPalette';
+import { openDatePicker } from '@/lib/commands';
+import { undoLast } from '@/lib/undoStack';
 
 /**
  * R: brings every account and feed up to date at once, although the app
@@ -48,6 +51,20 @@ function anyOverlayOpen() {
 export function useShortcuts() {
   useEffect(() => {
     const onKey = (e: KeyboardEvent) => {
+      // Daybook: Ctrl/Cmd+K opens the command palette; Ctrl/Cmd+Z undoes the last change (not in a field, where
+      // the browser undoes the typing, and not under a dialog).
+      if (!e.defaultPrevented && (e.ctrlKey || e.metaKey) && !e.altKey && !e.shiftKey && !anyOverlayOpen()) {
+        const key = e.key.toLowerCase();
+        if (key === 'k') {
+          e.preventDefault();
+          openCommandPalette();
+          return;
+        }
+        if (key === 'z' && !isTyping(e) && undoLast()) {
+          e.preventDefault();
+          return;
+        }
+      }
       if (e.defaultPrevented || e.ctrlKey || e.metaKey || e.altKey || isTyping(e) || anyOverlayOpen()) return;
       const ui = useUi.getState();
       const settings = useSettings.getState();
@@ -78,7 +95,11 @@ export function useShortcuts() {
       }
       else if (k === 'e' && editable) openEditEvent(selected);
       else if ((k === 'Delete' || k === 'Backspace') && deletable) void deleteOccurrence(selected);
-      else if (k === '/') {
+      // Daybook: Shift+G goes to a typed date (D is the day view).
+      else if (k === 'g' && e.shiftKey) {
+        e.preventDefault();
+        openDatePicker();
+      } else if (k === '/') {
         e.preventDefault();
         ui.setSearch(true);
       } else if (k === 'g') settings.update({ tasksPanelOpen: !settings.tasksPanelOpen });

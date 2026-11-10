@@ -56,6 +56,11 @@ screenshots use sample data.
 - **Addresses that work**: the Where field suggests places from your contacts, past events and an address search
   (exact US house numbers and ZIP codes), and tapping an address opens the phone's maps app
 - **Guests** suggested from your Fastmail contacts as you type
+- **Task lists**: Today, Upcoming, Anytime and Done, a start (defer) date that keeps a task out of Today until its day,
+  sorting, and Schedule on a task, which suggests free times today and tomorrow within your working hours
+- **Birthdays** from your Fastmail contacts as a read-only calendar kept on the device (Settings, General); never
+  written to Fastmail
+- **Weather** (opt-in, off by default) under each day: Open-Meteo, asked through the Daybook server, never by the browser
 - Invitations: accept them in Fastmail and they appear here; reply Yes / Maybe / No from an event
 - `.ics` files and `webcal://` links open in Daybook (Android, and the installed web app): add an invitation to a
   calendar, or subscribe to a calendar in Fastmail so it reaches every device
@@ -157,6 +162,7 @@ environment file for running without Docker (`npm ci && npm run build && npm sta
 | `DAYBOOK_FEED_HOSTS`            | *(empty)*                     | Extra hosts calendar feeds may be read from, without credentials. Empty means Fastmail only; `*` means any public host, read only, and needs `CALENDAR_PROXY_OPEN=true` |
 | `DAYBOOK_ENCRYPTION_KEY`        | *(secret.key in the data folder)* | 32-byte key (64 hex or base64) that seals the app password saved from Settings               |
 | `DAYBOOK_PLACES_URL`            | `https://photon.komoot.io/api/` | Address search for the Where field (`off` switches it off)                                     |
+| `DAYBOOK_WEATHER_URL`           | `https://api.open-meteo.com/v1/forecast` | Weather in the day headings (opt-in in Settings), asked through the server with coordinates rounded to two decimals; kept 3 hours (`off` switches it off) |
 | `DAYBOOK_ADDRESS_URL`           | US Census `onelineaddress` geocoder | Exact US street addresses when a search starts with a house number (`off` switches it off) |
 | `DAYBOOK_COOKIE_SECURE`         | `true`                        | `auto`: HTTPS-only cookie behind HTTPS, a plain one on http:// (LAN). `false`: always plain      |
 | `DAYBOOK_TUNNEL_ONLY`           | `false`                       | `true`: only the reverse proxy is answered; direct visits (http:// on the LAN) go to `VITE_APP_URL` |

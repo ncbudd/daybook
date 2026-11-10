@@ -1,5 +1,5 @@
 import { useEffect, useMemo, useState } from 'react';
-import { CalendarClock, Check, Flag, AlignLeft, ListTodo, Repeat, Bell, ListTree, X, Gauge, Plus } from 'lucide-react';
+import { CalendarClock, CalendarPlus, Check, Flag, AlignLeft, ListTodo, Repeat, Bell, ListTree, X, Gauge, Plus } from 'lucide-react';
 import { useUi, type TaskEditorState } from '@/store/ui';
 import { calendarsFor, canDeleteItems, useData } from '@/store/data';
 import { useT } from '@/i18n';
@@ -18,6 +18,8 @@ import { RecurrenceFields } from '@/components/events/RecurrenceFields';
 import { AlarmFields, PersistentToggle } from '@/components/events/AlarmFields';
 import { TaskItem } from './TaskItem';
 import { useDiscardGuard } from '@/components/ui/discardGuard';
+import { ScheduleTask } from '@/daybook/ScheduleTask';
+import { startAfterDue } from '@/daybook/taskLists';
 
 export function TaskEditor() {
   const state = useUi((s) => s.taskEditor);
@@ -54,13 +56,15 @@ function TaskForm({ state }: { state: TaskEditorState }) {
   // Daybook: closing with changes asks first.
   const dirty = JSON.stringify(data) !== JSON.stringify(state.data) || calendarId !== state.calendarId || subtaskInput.trim() !== '';
   const requestClose = useDiscardGuard(dirty, close);
+  // Daybook: a task cannot start after it is due.
+  const badStart = startAfterDue(data);
 
   const subtasks = allTasks.filter((x) => x.calendarId === calendarId && x.parentUid === data.uid);
   const parentCandidates = allTasks.filter((x) => x.calendarId === calendarId && x.uid !== data.uid && x.parentUid !== data.uid && !x.completed);
 
   const submit = async () => {
     // Enter and Ctrl+Enter bypass the disabled button.
-    if (saving || !data.title.trim() || list?.readOnly) return;
+    if (saving || !data.title.trim() || list?.readOnly || badStart) return;
     setSaving(true);
     const ok = await saveTask(state, { ...data, title: data.title.trim() }, calendarId);
     setSaving(false);
@@ -114,7 +118,7 @@ function TaskForm({ state }: { state: TaskEditorState }) {
           )}
           {list?.readOnly && <span className="text-text-weak mr-auto text-xs">{t('event.readOnly')}</span>}
           <Button onClick={() => void requestClose()}>{t('editor.cancel')}</Button>
-          <Button variant="primary" onClick={() => void submit()} loading={saving} disabled={!data.title.trim() || list?.readOnly}>
+          <Button variant="primary" onClick={() => void submit()} loading={saving} disabled={!data.title.trim() || list?.readOnly || badStart}>
             {t('editor.save')}
           </Button>
         </>
@@ -217,6 +221,37 @@ function TaskForm({ state }: { state: TaskEditorState }) {
             </div>
           )}
         </Row>
+
+        <Row icon={<CalendarPlus size={18} />}>
+          <div className="flex flex-wrap items-center gap-2">
+            <DateField
+              className="w-auto min-w-[9rem] flex-1"
+              label={t('tasks.start')}
+              placeholder={t('tasks.start')}
+              value={data.start}
+              // A start that has a time keeps it when the day changes.
+              onChange={(d) => set({ start: data.start && (data.start.getHours() || data.start.getMinutes()) ? setMinutesOfDay(d, minutesOfDay(data.start)) : d })}
+            />
+            {data.start && (
+              <button type="button" aria-label={t('tasks.clearStart')} title={t('tasks.clearStart')} className={`text-text-weak hover:bg-bg-weak ${TOUCH_MIN} flex items-center justify-center rounded-lg p-2`} onClick={() => set({ start: undefined })}>
+                <X size={16} />
+              </button>
+            )}
+          </div>
+          {badStart ? (
+            <p role="alert" className="text-danger mt-1 text-xs">
+              {t('tasks.startAfterDue')}
+            </p>
+          ) : (
+            data.start && <p className="text-text-hint mt-1 text-xs">{t('tasks.startHint')}</p>
+          )}
+        </Row>
+
+        {!list?.readOnly && !data.completed && (
+          <Row icon={<CalendarClock size={18} />} align="center">
+            <ScheduleTask onPick={(start) => set({ due: start, dueAllDay: false })} />
+          </Row>
+        )}
 
         {data.due && (
           <Row icon={<Repeat size={18} />}>

@@ -2,14 +2,19 @@
 // Enter to save (offline too: it goes through the same outbox as any edit).
 // Opened from the New event menu or with the Q key.
 import { useEffect, useMemo, useState } from 'react';
-import { CalendarClock, MapPin, Sparkles } from 'lucide-react';
+import { Bell, CalendarClock, MapPin, Repeat, Sparkles } from 'lucide-react';
 import { Button } from '@/components/ui/Button';
 import { Modal } from '@/components/ui/Modal';
-import { newEventDraft, saveEvent } from '@/lib/actions';
+import { defaultEventCalendarId, newEventDraft, saveEvent } from '@/lib/actions';
+import { defaultAlarmsFor } from '@/lib/calendarAlarms';
+import { calendarColor } from '@/lib/color';
+import { describeAlarm, describeRule } from '@/lib/describe';
+import { calendarsFor, useData } from '@/store/data';
 import { useSettings } from '@/store/settings';
 import { useUi } from '@/store/ui';
 import { useFormat, type Formatter } from '@/hooks/useFormat';
-import { parseQuickEvent } from './quickEvent';
+import { useT } from '@/i18n';
+import { parseQuickLine } from './quickTokens';
 
 export const QUICK_ADD_EVENT = 'daybook:quick-add-event';
 
@@ -44,13 +49,25 @@ function QuickAddEventDialog({ onClose }: { onClose: () => void }) {
   const [busy, setBusy] = useState(false);
   const minutes = useSettings((s) => s.defaultEventDuration);
   const fmt = useFormat();
-  const parsed = useMemo(() => (text.trim() ? parseQuickEvent(text, new Date(), minutes) : null), [text, minutes]);
+  const t = useT();
+  const allCalendars = useData((s) => s.calendars);
+  // The calendars an event can go to (#name matches these).
+  const writable = useMemo(() => calendarsFor('VEVENT', allCalendars).filter((c) => !c.readOnly), [allCalendars]);
+  const parsed = useMemo(() => (text.trim() ? parseQuickLine(text, writable, new Date(), minutes) : null), [text, minutes, writable]);
+  // Where the event goes: the calendar named with #, else the default one.
+  const target = writable.find((c) => c.id === (parsed?.calendar?.id ?? defaultEventCalendarId()));
 
   const draftFor = () => {
     if (!parsed) return null;
     const draft = newEventDraft(parsed.start, parsed.end, parsed.allDay);
     if (!draft) return null;
     draft.data = { ...draft.data, title: parsed.title || text.trim(), location: parsed.location };
+    if (parsed.calendar) {
+      draft.calendarId = parsed.calendar.id;
+      draft.data.alarms = defaultAlarmsFor(parsed.calendar.id, parsed.allDay);
+    }
+    if (parsed.alarms.length) draft.data.alarms = [...parsed.alarms];
+    if (parsed.rrule) draft.data.rrule = parsed.rrule;
     return draft;
   };
 
@@ -64,7 +81,12 @@ function QuickAddEventDialog({ onClose }: { onClose: () => void }) {
   };
 
   // What a screen reader hears of the preview: a short line, said once typing pauses (not on every key).
-  const summary = parsed ? `${parsed.title || text.trim()}, ${describeWhen(fmt, parsed.start, parsed.end, parsed.allDay)}${parsed.location ? `, ${parsed.location}` : ''}` : '';
+  const alarmText = parsed?.alarms.map((m) => describeAlarm(m, parsed.allDay, t, fmt)).join(', ') ?? '';
+  const repeatText = parsed?.rrule ? describeRule(parsed.rrule, t, fmt) : '';
+  const calendarText = !target ? '' : parsed?.unknownCalendar ? t('quick.calendarUnknown', { name: parsed.unknownCalendar, fallback: target.name }) : parsed?.calendar ? t('quick.calendarLine', { name: target.name }) : t('quick.calendarDefault', { name: target.name });
+  const summary = parsed
+    ? `${parsed.title || text.trim()}, ${describeWhen(fmt, parsed.start, parsed.end, parsed.allDay)}${parsed.location ? `, ${parsed.location}` : ''}${calendarText ? `, ${calendarText}` : ''}${repeatText ? `, ${t('quick.repeatLine', { rule: repeatText })}` : ''}${alarmText ? `, ${t('quick.reminderLine', { when: alarmText })}` : ''}`
+    : '';
   const [spoken, setSpoken] = useState('');
   useEffect(() => {
     const timer = setTimeout(() => setSpoken(summary), 600);
@@ -133,11 +155,29 @@ function QuickAddEventDialog({ onClose }: { onClose: () => void }) {
                 {parsed.location}
               </span>
             )}
+            {target && (
+              <span data-quick-calendar className={`flex items-center gap-1.5 ${parsed.unknownCalendar ? 'text-warning' : 'text-text-weak'}`}>
+                <span className="size-2.5 shrink-0 rounded-full" style={{ background: calendarColor(target.color) }} aria-hidden />
+                {calendarText}
+              </span>
+            )}
+            {repeatText && (
+              <span data-quick-repeat className="text-text-weak flex items-center gap-1.5">
+                <Repeat size={14} aria-hidden />
+                {t('quick.repeatLine', { rule: repeatText })}
+              </span>
+            )}
+            {alarmText && (
+              <span data-quick-alarm className="text-text-weak flex items-center gap-1.5">
+                <Bell size={14} aria-hidden />
+                {t('quick.reminderLine', { when: alarmText })}
+              </span>
+            )}
           </div>
         ) : (
           <p className="text-text-weak flex items-start gap-1.5">
             <Sparkles size={14} className="mt-0.5 shrink-0" aria-hidden />
-            Type it the way you’d say it: a day (fri, tomorrow, nov 12, 11/12), a time (3pm, 3-4:30pm, noon), a length (for 2h) and a place (at Panera, @ 2100 Henderson Mill Rd).
+            Type it the way you’d say it: a day (fri, tomorrow, nov 12, 11/12), a time (3pm, 3-4:30pm, noon), a length (for 2h) and a place (at Panera, @ 2100 Henderson Mill Rd). {t('quick.tokensHint')}
           </p>
         )}
       </div>

@@ -14,6 +14,8 @@ import { Button } from '@/components/ui/Button';
 import { IconRow as Row } from '@/components/ui/Controls';
 import { CalendarRow, DateTimeRow, DescriptionRow, LocationRow, MilestoneRow, ParticipantsRow, TitleRow } from './EventFields';
 import { RecurrenceFields } from './RecurrenceFields';
+import { TravelTimeRow } from './TravelTimeRow';
+import { useTitleAutofill } from '@/daybook/titleSuggest';
 import { AlarmFields, PersistentToggle } from './AlarmFields';
 import { useDiscardGuard } from '@/components/ui/discardGuard';
 
@@ -63,6 +65,20 @@ function EditorForm({ state }: { state: EventEditorState }) {
     setCalendarId(id);
     if (!alarmsTouched) setData((d) => ({ ...d, alarms: defaultAlarmsFor(id, d.allDay) }));
   };
+  // Daybook: a new event's title suggests past ones and fills in what they had (src/daybook/titleSuggest.tsx).
+  const titleSuggest = useTitleAutofill({
+    enabled: state.mode === 'create',
+    data,
+    initial: state.data,
+    calendarId,
+    initialCalendarId: state.calendarId,
+    alarmsTouched,
+    apply: ({ patch, calendarId: id }) => {
+      if (id) setCalendarId(id);
+      if (patch.alarms) setAlarmsTouched(true);
+      setData((d) => ({ ...d, ...patch }));
+    },
+  });
   const invalid = isRangeInvalid(data);
   // Daybook: closing with changes asks first.
   const dirty = JSON.stringify(data) !== JSON.stringify(state.data) || calendarId !== state.calendarId || categories !== state.data.categories.join(', ');
@@ -124,7 +140,7 @@ function EditorForm({ state }: { state: EventEditorState }) {
         }}
         className="flex flex-col gap-4 pb-2"
       >
-        <TitleRow data={data} set={set} />
+        <TitleRow data={data} set={set} suggest={titleSuggest} />
 
         <DateTimeRow data={data} set={set}>
           {!data.allDay && !showTz && (
@@ -170,6 +186,8 @@ function EditorForm({ state }: { state: EventEditorState }) {
         <CalendarRow data={data} set={set} calendars={writable} calendarId={calendarId} onCalendar={chooseCalendar} />
         <ParticipantsRow data={data} set={set} calendarId={calendarId} hint />
         <LocationRow data={data} set={set} />
+        {/* Daybook: travel time and its "Leave now" reminder (src/lib/travel.ts). */}
+        <TravelTimeRow value={data.travel} allDay={data.allDay} onChange={(travel) => set({ travel })} />
 
         <Row icon={<Bell size={18} />} label={t('editor.notifications')}>
           <AlarmFields

@@ -1,11 +1,11 @@
 import { useRef, type KeyboardEvent } from 'react';
 import { useIsMobile } from '@/hooks/useMediaQuery';
 import { useT } from '@/i18n';
-import type { ViewType } from '@/store/settings';
+import { useSettings, type ViewType } from '@/store/settings';
 import { useUi } from '@/store/ui';
 
-/** The phone's views, in the bar's order. The "N days" view is chosen in Settings (default view). */
-export const PHONE_VIEWS: ViewType[] = ['agenda', 'day', 'week', 'month', 'year'];
+/** The phone's views, in the bar's order. The "N days" view (3 or 4 days wide, Settings) is one tap away; Year is in the header's menu. */
+export const PHONE_VIEWS: ViewType[] = ['agenda', 'day', 'days', 'week', 'month'];
 
 /**
  * The bar of views under the calendar on phones: one tap to another view,
@@ -18,6 +18,7 @@ export function ViewBar() {
   const t = useT();
   const mobile = useIsMobile();
   const view = useUi((s) => s.view);
+  const customDays = useSettings((s) => s.customDays);
   const setView = useUi((s) => s.setView);
   const tabs = useRef<(HTMLButtonElement | null)[]>([]);
   if (!mobile) return null;
@@ -54,7 +55,7 @@ export function ViewBar() {
                 selected ? 'bg-primary-weak text-frame-text font-semibold' : 'text-frame-weak hover:bg-frame-hover font-medium'
               }`}
             >
-              {t(`view.${v}`)}
+              {t(`view.${v}`, { n: customDays })}
             </button>
           );
         })}

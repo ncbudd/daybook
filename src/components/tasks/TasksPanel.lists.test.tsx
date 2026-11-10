@@ -1,0 +1,153 @@
+// @vitest-environment jsdom
+import { createElement as h } from 'react';
+import { flushSync } from 'react-dom';
+import { createRoot, type Root } from 'react-dom/client';
+import { afterEach, beforeAll, beforeEach, describe, expect, it, vi } from 'vitest';
+import { useData, type Calendar } from '@/store/data';
+import { useSettings } from '@/store/settings';
+import { TasksPanel } from './TasksPanel';
+
+const list: Calendar = { id: 'local|tasks', accountId: 'local', remoteId: 'tasks', name: 'Tasks', color: '#2d772a', components: ['VTODO'], readOnly: false, visible: true, order: 0 };
+
+// "Now" is Monday 9 November 2026, 2:30 PM.
+const NOW = new Date(2026, 10, 9, 14, 30);
+const ymd = (n: number) => {
+  const d = new Date(2026, 10, 9 + n);
+  return `${d.getFullYear()}${String(d.getMonth() + 1).padStart(2, '0')}${String(d.getDate()).padStart(2, '0')}`;
+};
+
+interface T {
+  title: string;
+  due?: number;
+  start?: number;
+  done?: string;
+}
+const todo = (i: number, t: T) => ({
+  url: `t${i}.ics`,
+  etag: '1',
+  calendarId: list.id,
+  data: [
+    'BEGIN:VCALENDAR',
+    'VERSION:2.0',
+    'BEGIN:VTODO',
+    `UID:u${i}`,
+    `SUMMARY:${t.title}`,
+    ...(t.due !== undefined ? [`DUE;VALUE=DATE:${ymd(t.due)}`] : []),
+    ...(t.start !== undefined ? [`DTSTART;VALUE=DATE:${ymd(t.start)}`] : []),
+    ...(t.done ? ['STATUS:COMPLETED', `COMPLETED:${t.done}`] : []),
+    'END:VTODO',
+    'END:VCALENDAR',
+    '',
+  ].join('\r\n'),
+});
+
+let root: Root | null = null;
+
+beforeAll(() => {
+  Object.defineProperty(window, 'matchMedia', {
+    configurable: true,
+    value: (query: string) => ({ matches: false, media: query, addEventListener() {}, removeEventListener() {} }),
+  });
+});
+beforeEach(() => {
+  vi.useFakeTimers({ toFake: ['Date'] });
+  vi.setSystemTime(NOW);
+});
+afterEach(() => {
+  vi.useRealTimers();
+  root?.unmount();
+  root = null;
+  document.body.innerHTML = '';
+  useData.setState({ calendars: [], objects: {} });
+});
+
+function show(tasks: T[], smartList: 'today' | 'upcoming' | 'anytime' | 'done' = 'today') {
+  useSettings.setState({ language: 'en', tasksPanelOpen: true, tasksSmartList: smartList, tasksSort: 'date' });
+  const objects = tasks.map((t, i) => todo(i, t));
+  useData.setState({ calendars: [list], objects: { [list.id]: Object.fromEntries(objects.map((o) => [o.url, o])) } });
+  root = createRoot(document.body.appendChild(document.createElement('div')));
+  flushSync(() => root!.render(h(TasksPanel)));
+}
+const text = () => document.body.textContent ?? '';
+const segment = (name: RegExp) => [...document.querySelectorAll<HTMLButtonElement>('[role=group] button')].find((b) => name.test(b.getAttribute('aria-label') ?? ''))!;
+const click = (el: Element) => flushSync(() => (el as HTMLElement).click());
+const headings = () => [...document.querySelectorAll('section > button')].map((b) => b.textContent);
+
+describe('the tasks panel lists', () => {
+  it('shows four lists with the number of tasks in each, and Today first by default', () => {
+    show([{ title: 'Pay rent', due: 0 }, { title: 'Late', due: -2 }, { title: 'Next week', due: 6 }, { title: 'Someday' }, { title: 'Defer', start: 3 }, { title: 'Done one', done: '20261108T100000Z' }]);
+    const names = [...document.querySelectorAll('[role=group] button')].map((b) => b.getAttribute('aria-label'));
+    expect(names).toEqual(['Today: 2', 'Upcoming: 2', 'Anytime: 1', 'Done']);
+    expect(segment(/^Today/).getAttribute('aria-pressed')).toBe('true');
+    expect(text()).toContain('Pay rent');
+    expect(text()).toContain('Late');
+    expect(text()).not.toContain('Next week');
+    expect(text()).not.toContain('Someday');
+    expect(headings().map((x) => x?.replace(/\d+$/, ''))).toEqual(['Overdue', 'Today']);
+  });
+
+  it('keeps a task whose start date has not come out of Today, and shows it in Upcoming with its start', () => {
+    show([{ title: 'Deferred', due: 0, start: 2 }, { title: 'Ready', start: -1 }]);
+    expect(text()).not.toContain('Deferred');
+    expect(text()).toContain('Ready');
+    expect(headings().map((x) => x?.replace(/\d+$/, ''))).toEqual(['Ready to start']);
+    click(segment(/^Upcoming/));
+    expect(text()).toContain('Deferred');
+    expect(text()).toContain('Starts Nov 11');
+    expect(useSettings.getState().tasksSmartList).toBe('upcoming');
+  });
+
+  it('remembers the list chosen in the settings', () => {
+    show([{ title: 'Someday' }], 'anytime');
+    expect(segment(/^Anytime/).getAttribute('aria-pressed')).toBe('true');
+    expect(text()).toContain('Someday');
+    click(segment(/^Today/));
+    expect(useSettings.getState().tasksSmartList).toBe('today');
+    expect(text()).toContain('Nothing for today. Enjoy your day!');
+  });
+
+  it('falls back to Today for a stored choice that is not a list', () => {
+    show([{ title: 'Pay rent', due: 0 }]);
+    flushSync(() => useSettings.setState({ tasksSmartList: 'bogus' as never }));
+    expect(segment(/^Today/).getAttribute('aria-pressed')).toBe('true');
+    expect(text()).toContain('Pay rent');
+  });
+
+  it('groups Done by the day the tasks were completed, newest first', () => {
+    show(
+      [
+        { title: 'This morning', done: '20261109T080000' },
+        { title: 'Yesterday noon', done: '20261108T120000' },
+        { title: 'Last week', done: '20261102T120000' },
+      ],
+      'done',
+    );
+    // Each heading ends with its count (1): "Monday, Nov 2" + "1".
+    expect(headings()).toEqual(['Today1', 'Yesterday1', 'Monday, Nov 21']);
+    expect(text().indexOf('This morning')).toBeLessThan(text().indexOf('Yesterday noon'));
+    expect(text().indexOf('Yesterday noon')).toBeLessThan(text().indexOf('Last week'));
+  });
+
+  it('sorts a list by the choice in the sort menu', () => {
+    show([{ title: 'Zebra', due: 0 }, { title: 'Apple', due: 0 }, { title: 'Mango', due: 0 }]);
+    const sort = document.querySelector<HTMLButtonElement>('button[aria-label^="Sort"]')!;
+    expect(sort.getAttribute('aria-label')).toBe('Sort: Date');
+    flushSync(() => useSettings.setState({ tasksSort: 'title' }));
+    const order = [...document.querySelectorAll('[role=button]')].map((e) => e.textContent ?? '');
+    expect(order.findIndex((x) => x.includes('Apple'))).toBeLessThan(order.findIndex((x) => x.includes('Mango')));
+    expect(order.findIndex((x) => x.includes('Mango'))).toBeLessThan(order.findIndex((x) => x.includes('Zebra')));
+    expect(document.querySelector('button[aria-label^="Sort"]')!.getAttribute('aria-label')).toBe('Sort: Title');
+  });
+
+  it('shows a subtask due today as a task of its own when its parent has no date', () => {
+    const parent = todo(0, { title: 'Project' });
+    const child = todo(1, { title: 'Call the bank', due: 0 });
+    child.data = child.data.replace('SUMMARY:Call the bank', 'SUMMARY:Call the bank\r\nRELATED-TO:u0');
+    useSettings.setState({ language: 'en', tasksPanelOpen: true, tasksSmartList: 'today', tasksSort: 'date' });
+    useData.setState({ calendars: [list], objects: { [list.id]: { [parent.url]: parent, [child.url]: child } } });
+    root = createRoot(document.body.appendChild(document.createElement('div')));
+    flushSync(() => root!.render(h(TasksPanel)));
+    expect(text()).toContain('Call the bank');
+    expect(text()).not.toContain('Project');
+  });
+});

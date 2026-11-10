@@ -702,6 +702,75 @@ describe('address search for the Where field', () => {
   });
 });
 
+describe('weather for the day headings', () => {
+  const FORECAST = { daily: { time: ['2026-11-09', '2026-11-10', 'bad'], weather_code: [3, 61, 0], temperature_2m_max: [15.24, 16.6, 1], temperature_2m_min: [8.1, null, 0] } };
+
+  it('turns Open-Meteo answers into short records and leaves out what is malformed', async () => {
+    const { weatherFrom } = await import('./daybook.mjs');
+    expect(weatherFrom(FORECAST)).toEqual([{ date: '2026-11-09', code: 3, hi: 15.2, lo: 8.1 }]);
+    expect(weatherFrom({ daily: { time: ['2026-11-09'], weather_code: [500], temperature_2m_max: [1], temperature_2m_min: [0] } })).toEqual([{ date: '2026-11-09', code: -1, hi: 1, lo: 0 }]);
+    expect(weatherFrom(null)).toEqual([]);
+  });
+
+  it('needs a session and the request header, sends only rounded coordinates to the fixed host, and caches for 3 hours', async () => {
+    await writeAuth();
+    const asked: string[] = [];
+    await start({ fetchPlaces: async (url) => (asked.push(url), FORECAST) });
+    expect((await api('weather?lat=33.84&lon=-84.25')).status).toBe(401);
+    const cookie = await signIn();
+    expect((await api('weather?lat=33.84&lon=-84.25', { cookie, headers: { 'x-daybook-request': '0' } })).status).toBe(403);
+    const res = await api('weather?lat=33.8467&lon=-84.2571', { cookie });
+    expect(res.status).toBe(200);
+    expect(res.json.days).toEqual([{ date: '2026-11-09', code: 3, hi: 15.2, lo: 8.1 }]);
+    expect(asked).toEqual(['https://api.open-meteo.com/v1/forecast?latitude=33.85&longitude=-84.26&daily=weather_code,temperature_2m_max,temperature_2m_min&timezone=auto&past_days=7&forecast_days=14']);
+    // The same town again, a different house in it: served from the cache.
+    await api('weather?lat=33.8501&lon=-84.2599', { cookie });
+    expect(asked).toHaveLength(1);
+    clock += 3 * 3600_000 + 1000;
+    await api('weather?lat=33.85&lon=-84.26', { cookie });
+    expect(asked).toHaveLength(2);
+  });
+
+  it('refuses positions that are not coordinates, and no one can choose the host', async () => {
+    await writeAuth();
+    const asked: string[] = [];
+    await start({ fetchPlaces: async (url) => (asked.push(url), FORECAST) });
+    const cookie = await signIn();
+    for (const q of ['', 'lat=abc&lon=1', 'lat=95&lon=1', 'lat=1&lon=181', 'lat=1', 'lat=1&lon=2&url=https://evil.example/']) {
+      const res = await api(`weather?${q}`, { cookie });
+      if (q.endsWith('evil.example/')) expect(res.status).toBe(200);
+      else expect(res.status).toBe(400);
+    }
+    expect(asked.every((u) => u.startsWith('https://api.open-meteo.com/v1/forecast?latitude=1.00&longitude=2.00'))).toBe(true);
+  });
+
+  it('limits a session to 20 requests a minute', async () => {
+    await writeAuth();
+    let n = 0;
+    await start({ fetchPlaces: async () => (n++, FORECAST) });
+    const cookie = await signIn();
+    for (let i = 0; i < 20; i++) expect((await api(`weather?lat=${i}&lon=1`, { cookie })).status).toBe(200);
+    expect((await api('weather?lat=40&lon=1', { cookie })).status).toBe(429);
+    expect(n).toBe(20);
+  });
+
+  it('says so when the service is out of reach', async () => {
+    await writeAuth();
+    await start({ fetchPlaces: async () => Promise.reject(new Error('down')) });
+    const cookie = await signIn();
+    const res = await api('weather?lat=1&lon=2', { cookie });
+    expect(res.status).toBe(502);
+    expect(res.json.code).toBe('weather-unreachable');
+  });
+
+  it('is switched off with DAYBOOK_WEATHER_URL=off', async () => {
+    await writeAuth();
+    await start({}, { DAYBOOK_WEATHER_URL: 'off' });
+    const cookie = await signIn();
+    expect((await api('weather?lat=1&lon=2', { cookie })).json.code).toBe('off');
+  });
+});
+
 describe('hardening from the security pass', () => {
   it('turns a foreign host name away at the relay before anything else', async () => {
     await writeAuth();

@@ -16,6 +16,7 @@ import { useT } from '@/i18n';
 import { EventDot } from './EventChip';
 import { DEFAULT_TASK_COLOR, calendarColor, eventColor, readableText } from '@/lib/color';
 import { shownTitle } from '@/lib/hidden';
+import { DayWeather } from '@/daybook/DayWeather';
 
 type Row = { kind: 'event'; occ: Occurrence } | { kind: 'task'; task: Task };
 
@@ -79,7 +80,9 @@ export function AgendaView() {
           const today = isSameDay(day, now);
           return (
             <section key={k} className="border-border-weak flex gap-4 border-b py-3 last:border-b-0">
-              <button type="button" onClick={() => goTo(day, 'day')} className="flex w-14 shrink-0 flex-col items-center gap-0.5 self-start pt-0.5 sm:w-24 sm:flex-row sm:gap-2.5">
+              {/* Daybook: the date stays at the top of the screen while its day scrolls past. */}
+              <div className="sticky top-2 flex w-14 shrink-0 flex-col items-stretch gap-1 self-start sm:w-24">
+              <button type="button" data-agenda-day-header onClick={() => goTo(day, 'day')} className="flex flex-col items-center gap-0.5 pt-0.5 sm:flex-row sm:gap-2.5">
                 <span
                   className={`flex h-9 w-9 shrink-0 db-serif items-center justify-center rounded-full text-xl font-semibold ${today ? 'bg-primary text-primary-contrast' : ''}`}
                 >
@@ -90,6 +93,8 @@ export function AgendaView() {
                   <span className="font-normal">{fmt.date(day, { month: 'short' }).replace('.', '')}</span>
                 </span>
               </button>
+              <DayWeather day={day} className="sm:justify-start" />
+              </div>
               <ul className="min-w-0 flex-1">
                 {rows.map((row) => {
                   if (row.kind === 'task') {

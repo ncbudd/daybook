@@ -39,6 +39,12 @@ import pl.patrykpro.calendar.vault.VaultException;
 public class ReminderSyncWorker extends Worker {
     /** Daybook: X-PATRYKPRO-PERSISTENT, as src/lib/persistent.ts. */
     static final String PERSISTENT = "X-PATRYKPRO-PERSISTENT";
+    /** Daybook: X-PATRYKPRO-TRAVEL, an event's travel time in minutes, as src/lib/travel.ts. */
+    static final String TRAVEL = "X-PATRYKPRO-TRAVEL";
+    /** The longest travel time taken (src/lib/travel.ts, MAX_TRAVEL_MINUTES). */
+    static final int MAX_TRAVEL_MINUTES = 720;
+    /** The "Leave now" title when no resource is at hand (tests): R.string.reminder_leave_now, as the app's travel.leaveNow. */
+    static final String LEAVE_NOW_DEFAULT = "Leave now: %1$s";
     private static final String TAG = "CalendarReminders";
     private static final String PERIODIC = "calendar-reminder-sync";
     private static final String ONCE = "calendar-reminder-sync-now";
@@ -128,6 +134,7 @@ public class ReminderSyncWorker extends Worker {
         JSONArray calendars = remindersOn || widgets ? config.optJSONArray("calendars") : null;
         String untitled = context.getString(R.string.reminder_no_title);
         String hiddenTitle = context.getString(R.string.reminder_hidden_title);
+        String leaveNow = context.getString(R.string.reminder_leave_now);
         List<String> errors = new ArrayList<>();
         List<String> log = new ArrayList<>();
         int refreshed = 0;
@@ -137,7 +144,7 @@ public class ReminderSyncWorker extends Worker {
             // Daybook: the same download also brings the home-screen widget and the morning summary up to date.
             Map<String, List<AgendaStore.Item>> agenda = new HashMap<>();
             Map<String, StandingFindings> standing = new HashMap<>();
-            refreshed += refreshCalDav(remindersOn ? store : null, calendars, CalDavFetcher::new, now, horizon, untitled, hiddenTitle, failed, this::isStopped, errors, log, agenda, standing);
+            refreshed += refreshCalDav(remindersOn ? store : null, calendars, CalDavFetcher::new, now, horizon, untitled, hiddenTitle, failed, this::isStopped, errors, log, agenda, standing, leaveNow);
             for (String line : log) Log.w(TAG, line);
             // Daybook: persistent notifications whose items the server shows dealt with go.
             if (!standing.isEmpty()) try {
@@ -284,6 +291,13 @@ public class ReminderSyncWorker extends Worker {
     static int refreshCalDav(ReminderStore store, JSONArray calendars, CalendarSources sources, long now, long horizon,
                              String untitled, String hiddenTitle, String failed, BooleanSupplier stopped, List<String> errors, List<String> log,
                              Map<String, List<AgendaStore.Item>> agenda, Map<String, StandingFindings> standing) {
+        return refreshCalDav(store, calendars, sources, now, horizon, untitled, hiddenTitle, failed, stopped, errors, log, agenda, standing, LEAVE_NOW_DEFAULT);
+    }
+
+    /** As above; Daybook: {@code leaveNow} titles the "Leave now" reminders of events with a travel time ("Leave now: %1$s"). */
+    static int refreshCalDav(ReminderStore store, JSONArray calendars, CalendarSources sources, long now, long horizon,
+                             String untitled, String hiddenTitle, String failed, BooleanSupplier stopped, List<String> errors, List<String> log,
+                             Map<String, List<AgendaStore.Item>> agenda, Map<String, StandingFindings> standing, String leaveNow) {
         long dayStart = startOfDay(now);
         long agendaEnd = addDays(dayStart, AgendaStore.DAYS);
         // Look past the horizon by the longest common lead time (4 weeks).
@@ -307,7 +321,7 @@ public class ReminderSyncWorker extends Worker {
                 StandingFindings found = new StandingFindings();
                 if (events) {
                     for (String ics : source.events(cal.optString("url"), now, to)) {
-                        if (!collectEvents(key, ics, now, now + horizon, untitled, hiddenTitle, self, reminders)) expanded = false;
+                        if (!collectEvents(key, ics, now, now + horizon, untitled, hiddenTitle, self, leaveNow, reminders)) expanded = false;
                         if (items != null) collectAgendaEvents(key, color, ics, dayStart, agendaEnd, untitled, hiddenTitle, self, items);
                         noteStandingEvents(found, ics, self);
                     }
@@ -371,6 +385,14 @@ public class ReminderSyncWorker extends Worker {
      * addresses, as the app's selfEmailsByAccount) is left out, as in the app.
      */
     static boolean collectEvents(String calendarKey, String ics, long from, long to, String untitled, String hiddenTitle, Set<String> self, List<Reminder> out) {
+        return collectEvents(calendarKey, ics, from, to, untitled, hiddenTitle, self, LEAVE_NOW_DEFAULT, out);
+    }
+
+    /**
+     * As above; Daybook: an event with a travel time (X-PATRYKPRO-TRAVEL) also
+     * gets a "Leave now" reminder titled by {@code leaveNow} (see leaveNowReminder).
+     */
+    static boolean collectEvents(String calendarKey, String ics, long from, long to, String untitled, String hiddenTitle, Set<String> self, String leaveNow, List<Reminder> out) {
         boolean expanded = true;
         // A fixed-time alarm of a series is one notification, not one per instance.
         Set<String> absolute = new HashSet<>();
@@ -391,7 +413,7 @@ public class ReminderSyncWorker extends Worker {
                 try {
                     if (declinedBy(ev, self)) continue;
                     String uid = String.valueOf(ev.text("UID"));
-                    collectEvent(calendarKey, ev, from, to, hidden.contains(uid) ? hiddenTitle : null, untitled, absolute, persistent.contains(uid), out);
+                    collectEvent(calendarKey, ev, from, to, hidden.contains(uid) ? hiddenTitle : null, untitled, absolute, persistent.contains(uid), leaveNow, out);
                 } catch (RuntimeException e) {
                     // One odd event costs its own reminders, not the calendar's.
                 }
@@ -401,7 +423,7 @@ public class ReminderSyncWorker extends Worker {
     }
 
     /** {@code hiddenTitle} names a hidden event (no place then); null for one that is not. */
-    private static void collectEvent(String calendarKey, IcsMini.Component ev, long from, long to, String hiddenTitle, String untitled, Set<String> absolute, boolean persistent, List<Reminder> out) {
+    private static void collectEvent(String calendarKey, IcsMini.Component ev, long from, long to, String hiddenTitle, String untitled, Set<String> absolute, boolean persistent, String leaveNow, List<Reminder> out) {
         if ("CANCELLED".equalsIgnoreCase(ev.text("STATUS"))) return;
         IcsMini.Time start = IcsMini.parseTime(ev.prop("DTSTART"));
         if (start == null) return;
@@ -424,6 +446,8 @@ public class ReminderSyncWorker extends Worker {
         if (uid != null && uid.length() > MAX_UID) return;
         List<IcsMini.Component> alarms = ev.all("VALARM");
         Set<Long> kept = keptOffsets(alarms, start.millis, end, start.millis);
+        // Daybook: the offsets that fire, before the loop uses them up: a "Leave now" at one of them would be a second notification at the same moment.
+        Set<Long> firing = new HashSet<>(kept);
         for (int i = 0; i < alarms.size() && i < MAX_ALARMS_PER_ITEM; i++) {
             if (out.size() >= MAX_REMINDERS) return;
             IcsMini.Component alarm = alarms.get(i);
@@ -435,6 +459,52 @@ public class ReminderSyncWorker extends Worker {
             if (!Reminder.keyFits(key)) continue;
             out.add(new Reminder(key, at, title, place, start.floating && !absoluteTrigger(alarm), start.millis, start.allDay, persistent, false, uid, calendarKey));
         }
+        if (out.size() >= MAX_REMINDERS) return;
+        Reminder leave = leaveNowReminder(calendarKey, uid, start, travelMinutes(ev.text(TRAVEL)), firing, from, to, title, place, persistent, leaveNow);
+        if (leave != null) out.add(leave);
+    }
+
+    /**
+     * Daybook: an event's travel time as written ("30", " 45 "): whole minutes
+     * from 1 to {@link #MAX_TRAVEL_MINUTES}, else null. As src/lib/travel.ts parseTravel.
+     */
+    static Integer travelMinutes(String value) {
+        if (value == null) return null;
+        String text = value.trim();
+        if (!text.matches("\\d{1,4}")) return null;
+        int minutes = Integer.parseInt(text);
+        return minutes >= 1 && minutes <= MAX_TRAVEL_MINUTES ? minutes : null;
+    }
+
+    /**
+     * Daybook: when the "Leave now" reminder of an instance starting at
+     * {@code start} fires, or null when it has none: an all-day event, no
+     * travel time, or one of its reminders ({@code firing}: their offsets
+     * from the start, in ms) already fires at that moment. The same rule as
+     * src/lib/travel.ts leaveNowAt.
+     */
+    static Long leaveNowAt(long start, boolean allDay, Integer travel, Set<Long> firing) {
+        if (allDay || travel == null) return null;
+        long offset = -travel * 60000L;
+        if (firing.contains(offset)) return null;
+        return start + offset;
+    }
+
+    /**
+     * Daybook: the "Leave now" reminder of an instance, when it fires between
+     * {@code from} and {@code to}, as src/lib/reminders.ts leaveNowReminder:
+     * titled "Leave now: " and the event's title, with its place, keyed by
+     * the instance and "leave" with the minutes (never a number, so never
+     * taken for an offset by ReminderStore.earlierKey).
+     */
+    static Reminder leaveNowReminder(String calendarKey, String uid, IcsMini.Time start, Integer travel, Set<Long> firing, long from, long to,
+                                     String title, String place, boolean persistent, String leaveNow) {
+        Long at = leaveNowAt(start.millis, start.allDay, travel, firing);
+        if (at == null || at < from || at >= to) return null;
+        String key = calendarKey + "|" + uid + "|" + start.millis + "|leave" + travel;
+        if (!Reminder.keyFits(key)) return null;
+        String format = leaveNow == null || !leaveNow.contains("%1$s") ? LEAVE_NOW_DEFAULT : leaveNow;
+        return new Reminder(key, at, format.replace("%1$s", title), place, start.floating, start.millis, false, persistent, false, uid, calendarKey);
     }
 
     /** As {@link #collectEvents}, for the tasks in {@code ics}. */

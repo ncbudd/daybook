@@ -71,6 +71,12 @@ export function TaskItem({
     if (!task.dueAllDay) dueLabel += `, ${fmt.time(task.due)}`;
   }
 
+  // Daybook: a start (defer) date still ahead.
+  const startsLabel =
+    !task.completed && task.start && task.start >= new Date(now.getFullYear(), now.getMonth(), now.getDate() + 1)
+      ? t('tasks.startsOn', { date: fmt.date(task.start, { day: 'numeric', month: 'short', year: task.start.getFullYear() === now.getFullYear() ? undefined : 'numeric' }) })
+      : undefined;
+
   return (
     <div
       role="button"
@@ -91,7 +97,7 @@ export function TaskItem({
       </div>
       <div className="min-w-0 flex-1">
         <div className={`break-words ${task.completed ? 'text-text-hint line-through' : ''}`}>{task.title || t('grid.noTitle')}</div>
-        {(dueLabel || showList || task.isRecurring || subtaskCount > 0 || task.description || task.percent > 0) && (
+        {(dueLabel || startsLabel || showList || task.isRecurring || subtaskCount > 0 || task.description || task.percent > 0) && (
           <div className="text-text-weak mt-0.5 flex flex-wrap items-center gap-x-3 gap-y-0.5 text-[0.75rem]">
             {dueLabel && (
               <span className={`flex items-center gap-1 ${overdue ? 'text-danger font-medium' : ''}`}>
@@ -99,6 +105,7 @@ export function TaskItem({
                 {dueLabel}
               </span>
             )}
+            {startsLabel && <span>{startsLabel}</span>}
             {task.isRecurring && <Repeat size={12} aria-label={t('tasks.recurring')} />}
             {subtaskCount > 0 && (
               <span className="flex items-center gap-1">

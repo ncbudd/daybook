@@ -13,6 +13,7 @@ import { daysMoved, namesDays, ruleFollowingStart } from './ical/recurrence';
 import { completedCopy, createTaskIcs, emptyTask, setTaskCompleted, updateTaskIcs } from './ical/tasks';
 import { localTimezone } from './ical/timezone';
 import { nextSlot } from './date';
+import { undoable } from './undoStack';
 import { movedTaskData } from '@/daybook/taskSchedule';
 import type { EditScope, EventData, Occurrence, PartStat, Task, TaskData } from './ical/types';
 
@@ -35,13 +36,13 @@ function currentRaw(url: string): RawObject | undefined {
 
 /**
  * Applies ops and offers an Undo that restores every touched object to its
- * previous content.
+ * previous content. Exported for the event tools (src/daybook/eventActions.ts).
  */
-async function applyWithUndo(ops: WriteOp[], message: string) {
+export async function applyWithUndo(ops: WriteOp[], message: string) {
   const before = snapshot(ops.filter((o) => o.type !== 'create').map((o) => (o as { url: string }).url));
   const touched = await useData.getState().applyOps(ops);
   const created = touched.filter((_, i) => ops[i].type === 'create');
-  toast(message, 'success', {
+  toast(message, 'success', undoable(message, {
     label: t('toast.undo'),
     run: () => {
       void (async () => {
@@ -65,7 +66,7 @@ async function applyWithUndo(ops: WriteOp[], message: string) {
         }
       })();
     },
-  });
+  }));
 }
 
 // -----------------------------------------------------------------------------

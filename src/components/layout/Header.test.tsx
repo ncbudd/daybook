@@ -115,17 +115,17 @@ describe('Header on a phone', () => {
     expect(marked.map((b) => b.getAttribute('aria-label'))).toEqual(['More']);
   });
 
-  it('holds Tasks and Settings in More, and the shortcuts only with a keyboard', async () => {
+  it('holds Tasks, Year and Settings in More, and the shortcuts only with a keyboard', async () => {
     let bar = await header();
-    expect(await openMore(bar)).toEqual(['Tasks', 'Settings']);
-    flushSync(() => document.querySelectorAll<HTMLElement>('[role="menuitem"]')[1].click());
+    expect(await openMore(bar)).toEqual(['Tasks', 'Year', 'Settings']);
+    flushSync(() => document.querySelectorAll<HTMLElement>('[role="menuitem"]')[2].click());
     expect(useUi.getState().settings).toBe('general');
     expect(useUi.getState().settingsList).toBe(true);
     useUi.getState().closeSettings();
     root!.unmount();
     useKeyboardUiState.setState({ hardware: true });
     bar = await header();
-    expect(await openMore(bar)).toEqual(['Tasks', 'SettingsS', 'Keyboard shortcuts?']);
+    expect(await openMore(bar)).toEqual(['Tasks', 'Year', 'SettingsS', 'Keyboard shortcuts?']);
   });
 
   it('opens the tasks from More, with their count and a dot on More when one is overdue', async () => {

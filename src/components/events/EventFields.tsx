@@ -22,19 +22,25 @@ import { presetLabel, REPEAT_PRESETS } from './RecurrenceFields';
 import { FIELD_REFRESH_MS, loadContacts, suggestPeople, useContacts } from '@/daybook/contacts';
 import { LocationField } from '@/daybook/LocationField';
 import { SuggestionList, useSuggestionKeys, type SuggestionItem } from '@/daybook/Suggestions';
+import { SuggestingTitleInput, type TitleSuggest } from '@/daybook/titleSuggest';
 
 interface RowProps {
   data: EventData;
   set: (patch: Partial<EventData>) => void;
 }
 
-export function TitleRow({ data, set, autoFocus = false }: RowProps & { autoFocus?: boolean }) {
+export function TitleRow({ data, set, autoFocus = false, suggest }: RowProps & { autoFocus?: boolean; suggest?: TitleSuggest }) {
   const t = useT();
   const hintId = useId();
   return (
     <IconRow icon={<Text size={18} />} label={t('editor.title')}>
       <div className="flex items-center gap-2">
-        <input name="title" className="field min-w-0 flex-1" autoFocus={autoFocus} value={data.title} onChange={(e) => set({ title: e.target.value })} placeholder={t('editor.title')} aria-label={t('editor.title')} maxLength={255} />
+        {/* Daybook: a new event's title suggests past events (src/daybook/titleSuggest.tsx). */}
+        {suggest ? (
+          <SuggestingTitleInput value={data.title} onChange={(title) => set({ title })} suggest={suggest} autoFocus={autoFocus} placeholder={t('editor.title')} label={t('editor.title')} />
+        ) : (
+          <input name="title" className="field min-w-0 flex-1" autoFocus={autoFocus} value={data.title} onChange={(e) => set({ title: e.target.value })} placeholder={t('editor.title')} aria-label={t('editor.title')} maxLength={255} />
+        )}
         {/* Hides the name in the calendar until the event is opened (src/lib/hidden.ts). */}
         <button
           type="button"

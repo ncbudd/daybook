@@ -2,11 +2,17 @@
 // (src/lib/holidays.ts, by their English name), translated.
 import type { MessageKey } from '../en';
 import { uiuxEn } from '../uiux.en';
+import { eventToolsEn } from '../eventtools.en';
+import { tasksdataEn } from '../tasksdata.en';
+import { inputNavEn } from '../inputnav.en';
 import type { LocaleModule } from './types';
 
 const messages: Record<MessageKey, string> = {
   // Texts not translated yet (src/i18n/uiux.en.ts): English until they are.
   ...uiuxEn,
+  ...eventToolsEn,
+  ...tasksdataEn,
+  ...inputNavEn,
   'app.name': 'Daybook',
   'app.failure.title': 'Er is iets misgegaan',
   'app.failure.render': 'De app is op een probleem gestuit waar hij niet voorbij kon. Opnieuw laden helpt meestal.',
@@ -271,9 +277,6 @@ const messages: Record<MessageKey, string> = {
   'tasks.title': 'Taken',
   'tasks.add': 'Taak toevoegen',
   'tasks.addPlaceholder': 'Voeg een taak toe, bijv. "Morgen Anna bellen"',
-  'tasks.showCompleted': 'Voltooide tonen',
-  'tasks.hideCompleted': 'Voltooide verbergen',
-  'tasks.empty': 'Geen taken hier. Fijne dag!',
   'tasks.noLists': 'Geen takenlijsten. Je serveragenda\'s ondersteunen mogelijk geen taken.',
   'tasks.group.overdue': 'Achterstallig',
   'tasks.group.today': 'Vandaag',

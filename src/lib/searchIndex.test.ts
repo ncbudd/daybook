@@ -1,0 +1,160 @@
+import { describe, expect, it } from 'vitest';
+import { createEventIcs } from './ical/events';
+import { parseObject, type RawObject } from './ical/parse';
+import { emptyTask } from './ical/tasks';
+import type { EventData, Task } from './ical/types';
+import { fold, foldWithMap, splitMatch } from './fold';
+import { filterRange, matchingOccurrence, NO_FILTERS, parseDay, parseQuery, searchEvents, searchTasks, type SearchFilters } from './searchIndex';
+import type { Calendar } from '@/store/data';
+
+const NOW = new Date(2026, 10, 9, 12);
+
+const event = (over: Partial<EventData> = {}): EventData => ({
+  uid: `e${Math.random()}`,
+  title: 'Dentist',
+  description: '',
+  location: '',
+  start: new Date(2019, 2, 14, 9),
+  end: new Date(2019, 2, 14, 10),
+  allDay: false,
+  timezone: 'Europe/Warsaw',
+  alarms: [],
+  busy: true,
+  attendees: [],
+  categories: [],
+  ...over,
+});
+
+const cal = (id: string, name: string, over: Partial<Calendar> = {}): Calendar => ({ id, accountId: 'local', name, color: '#3366cc', components: ['VEVENT', 'VTODO'], readOnly: false, visible: true, order: 0, ...over });
+
+const CALENDARS = [cal('home', 'Home'), cal('work', 'Work projects'), cal('hidden', 'Archive', { visible: false })];
+
+function objects(events: [string, EventData][]): Record<string, Record<string, RawObject>> {
+  const out: Record<string, Record<string, RawObject>> = {};
+  events.forEach(([calendarId, data], i) => {
+    const url = `local://${calendarId}/${i}.ics`;
+    (out[calendarId] ??= {})[url] = { url, etag: '"1"', calendarId, data: createEventIcs(data) };
+  });
+  return out;
+}
+
+const search = (q: string, objs: ReturnType<typeof objects>, filters: SearchFilters = NO_FILTERS, limit?: number) =>
+  searchEvents({ calendars: CALENDARS, objects: objs, self: new Map(), now: NOW, query: parseQuery(q, CALENDARS), filters, limit });
+
+describe('folding and marking', () => {
+  it('finds a match whatever its accents, and marks it as written', () => {
+    expect(fold('Łódź Café')).toBe('lodz cafe');
+    expect(foldWithMap('Łó').map).toEqual([0, 1, 2]);
+    expect(splitMatch('Trip to Łódź', 'lodz')).toEqual({ before: 'Trip to ', match: 'Łódź', after: '' });
+    expect(splitMatch('Dentist', 'TIS')).toEqual({ before: 'Den', match: 'tis', after: 't' });
+    // A decomposed accent goes with its letter.
+    expect(splitMatch('Café Nero', 'cafe')).toEqual({ before: '', match: 'Café', after: ' Nero' });
+    expect(splitMatch('Dentist', 'xyz')).toBeNull();
+    expect(splitMatch('Dentist', '  ')).toBeNull();
+  });
+});
+
+describe('the query', () => {
+  it('reads in:, is:, before: and after:, and keeps the rest as words', () => {
+    const q = parseQuery('dentist in:work is:event after:2019-01-01 before:2020', CALENDARS);
+    expect(q).toEqual({ text: 'dentist', calendarIds: ['work'], kind: 'events', after: new Date(2019, 0, 1), before: new Date(2020, 0, 1) });
+    expect(parseQuery('in:"work projects" x', CALENDARS).calendarIds).toEqual(['work']);
+    expect(parseQuery('is:tasks', CALENDARS).kind).toBe('tasks');
+    // A word that names nothing is searched for.
+    expect(parseQuery('in:nowhere before:soon 10:30', CALENDARS)).toEqual({ text: 'in:nowhere before:soon 10:30' });
+    expect(parseDay('2024-02-30')).toEqual(new Date(2024, 2, 1));
+    expect(parseDay('x')).toBeUndefined();
+  });
+
+  it('turns the filters into a stretch of time', () => {
+    const q = parseQuery('', CALENDARS);
+    expect(filterRange({ kind: 'all', when: 'upcoming' }, q, NOW)).toEqual({ from: NOW });
+    expect(filterRange({ kind: 'all', when: 'past' }, q, NOW)).toEqual({ to: NOW });
+    expect(filterRange({ kind: 'all', when: 'year' }, q, NOW)).toEqual({ from: new Date(2025, 10, 9, 12), to: NOW });
+    expect(filterRange({ kind: 'all', when: 'custom', from: '2019-03-01', to: '2019-03-31' }, q, NOW)).toEqual({ from: new Date(2019, 2, 1), to: new Date(2019, 3, 1) });
+    // A typed word narrows a filter further.
+    expect(filterRange({ kind: 'all', when: 'past' }, parseQuery('before:2020-01-01'), NOW)).toEqual({ to: new Date(2020, 0, 1) });
+  });
+});
+
+describe('searching events', () => {
+  it('finds an event from years ago, and one years ahead (no window)', () => {
+    const objs = objects([
+      ['home', event()],
+      ['home', event({ title: 'Dentist again', start: new Date(2031, 0, 5, 9), end: new Date(2031, 0, 5, 10) })],
+      ['home', event({ title: 'Something else' })],
+    ]);
+    const { events, more } = search('dentist', objs);
+    expect(events.map((e) => e.title)).toEqual(['Dentist again', 'Dentist']);
+    expect(more).toBe(false);
+  });
+
+  it('matches every word in any order, and looks at the place and notes', () => {
+    const objs = objects([['home', event({ title: 'Checkup', location: 'Dr Smith, Main St', description: 'bring x-rays' })]]);
+    expect(search('main smith', objs).events).toHaveLength(1);
+    expect(search('x-rays', objs).events).toHaveLength(1);
+    expect(search('smith jones', objs).events).toHaveLength(0);
+  });
+
+  it('keeps to the filters: kind, calendar (also a hidden one), in:, and time', () => {
+    const objs = objects([
+      ['home', event()],
+      ['work', event({ start: new Date(2026, 11, 1, 9), end: new Date(2026, 11, 1, 10) })],
+      ['hidden', event({ start: new Date(2024, 0, 1, 9), end: new Date(2024, 0, 1, 10) })],
+    ]);
+    expect(search('dentist', objs).events.map((e) => e.calendarId)).toEqual(['work', 'home']);
+    expect(search('dentist', objs, { kind: 'tasks', when: 'any' }).events).toEqual([]);
+    expect(search('dentist', objs, { kind: 'all', when: 'any', calendarId: 'hidden' }).events.map((e) => e.calendarId)).toEqual(['hidden']);
+    expect(search('dentist in:home', objs).events.map((e) => e.calendarId)).toEqual(['home']);
+    expect(search('dentist', objs, { kind: 'all', when: 'upcoming' }).events.map((e) => e.calendarId)).toEqual(['work']);
+    expect(search('dentist', objs, { kind: 'all', when: 'custom', from: '2019-01-01', to: '2019-12-31' }).events.map((e) => e.calendarId)).toEqual(['home']);
+    expect(search('dentist before:2019-03-01', objs).events).toEqual([]);
+  });
+
+  it('says when there are more than it shows', () => {
+    const objs = objects(Array.from({ length: 5 }, (_, i) => ['home', event({ start: new Date(2019, 2, 14 + i, 9), end: new Date(2019, 2, 14 + i, 10) })] as [string, EventData]));
+    const { events, more } = search('dentist', objs, NO_FILTERS, 3);
+    expect(events).toHaveLength(3);
+    expect(more).toBe(true);
+  });
+
+  describe('a repeating event', () => {
+    const series = (over: Partial<EventData>) => parseObject({ url: 'local://home/s.ics', etag: '"1"', calendarId: 'home', data: createEventIcs(event({ title: 'Choir', ...over })) })!;
+
+    it('shows its next date', () => {
+      const o = series({ start: new Date(2020, 0, 6, 19), end: new Date(2020, 0, 6, 20), rrule: { freq: 'WEEKLY', interval: 1 } });
+      const occ = matchingOccurrence(o, 'choir', NOW)!;
+      expect(occ.start >= NOW).toBe(true);
+      expect(occ.start.getTime() - NOW.getTime()).toBeLessThan(7 * 86400000);
+    });
+
+    it('shows its last date once it ended, and the first of one that ended long ago', () => {
+      const ended = series({ start: new Date(2025, 0, 6, 19), end: new Date(2025, 0, 6, 20), rrule: { freq: 'WEEKLY', interval: 1, until: new Date(2025, 5, 30) } });
+      expect(matchingOccurrence(ended, 'choir', NOW)!.start).toEqual(new Date(2025, 5, 30, 19));
+      const old = series({ start: new Date(2015, 0, 5, 19), end: new Date(2015, 0, 5, 20), rrule: { freq: 'WEEKLY', interval: 1, count: 10 } });
+      expect(matchingOccurrence(old, 'choir', NOW)!.start).toEqual(new Date(2015, 2, 9, 19));
+    });
+
+    it('shows a date within the filters', () => {
+      const o = series({ start: new Date(2020, 0, 6, 19), end: new Date(2020, 0, 6, 20), rrule: { freq: 'WEEKLY', interval: 1 } });
+      const occ = matchingOccurrence(o, 'choir', NOW, undefined, new Date(2021, 0, 1), new Date(2021, 1, 1))!;
+      expect(occ.start).toEqual(new Date(2021, 0, 25, 19));
+      expect(matchingOccurrence(o, 'choir', NOW, undefined, new Date(2010, 0, 1), new Date(2011, 0, 1))).toBeUndefined();
+    });
+  });
+});
+
+describe('searching tasks', () => {
+  const task = (title: string, calendarId: string, due?: Date): Task => ({ ...emptyTask({ title, due, dueAllDay: true }), objectUrl: `local://${calendarId}/${title}.ics`, calendarId, etag: '"1"', isRecurring: false });
+  const tasks = [task('Pay rent', 'home', new Date(2026, 11, 1)), task('Pay taxes', 'work', new Date(2019, 3, 15)), task('Pay back Ola', 'home')];
+
+  it('finds tasks by their words, in the list chosen, due within the stretch of time', () => {
+    const q = parseQuery('pay', CALENDARS);
+    expect(searchTasks(tasks, CALENDARS, q, NO_FILTERS, NOW).map((x) => x.title)).toEqual(['Pay rent', 'Pay taxes', 'Pay back Ola']);
+    expect(searchTasks(tasks, CALENDARS, q, { kind: 'all', when: 'any', calendarId: 'work' }, NOW).map((x) => x.title)).toEqual(['Pay taxes']);
+    expect(searchTasks(tasks, CALENDARS, q, { kind: 'all', when: 'past' }, NOW).map((x) => x.title)).toEqual(['Pay taxes']);
+    expect(searchTasks(tasks, CALENDARS, q, { kind: 'events', when: 'any' }, NOW)).toEqual([]);
+    expect(searchTasks(tasks, CALENDARS, parseQuery('pay in:home'), NO_FILTERS, NOW)).toEqual([]);
+    expect(searchTasks(tasks, CALENDARS, parseQuery('pay in:home', CALENDARS), NO_FILTERS, NOW).map((x) => x.title)).toEqual(['Pay rent', 'Pay back Ola']);
+  });
+});

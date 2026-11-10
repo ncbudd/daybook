@@ -12,6 +12,7 @@ import { useFormat } from '@/hooks/useFormat';
 import { useIsMobile } from '@/hooks/useMediaQuery';
 import { deleteTask, moveTask, openEditTask, toggleTask } from '@/lib/actions';
 import { snoozeChoices } from './taskSchedule';
+import { ScheduleTask } from './ScheduleTask';
 import { DEFAULT_TASK_COLOR, calendarColor } from '@/lib/color';
 import type { Task } from '@/lib/ical/types';
 import { useBackdropDismiss } from '@/components/ui/backdrop';
@@ -193,6 +194,15 @@ function CardBody({ task, shownDue }: { task: Task; shownDue?: Date }) {
         </div>
       )}
       {!task.completed && !upcoming && <SnoozeRow task={task} />}
+      {!task.completed && !upcoming && !list?.readOnly && (
+        <ScheduleTask
+          className="mt-3"
+          onPick={(start, label) => {
+            closeTaskCard();
+            void moveTask(task, start, false, t('tasks.schedule.done', { when: label }));
+          }}
+        />
+      )}
       <div className="mt-4 flex justify-end">
         {upcoming ? (
           <span className="text-text-hint text-[0.8125rem]">A later date of a repeating task: it can be completed when it is due.</span>

@@ -1,11 +1,11 @@
 import { useMemo, useRef, useState } from 'react';
-import { X, Plus, Eye, EyeOff, ChevronDown, ListTodo, CheckCircle2 } from 'lucide-react';
+import { X, Plus, ChevronDown, ListTodo, CheckCircle2, ArrowUpDown } from 'lucide-react';
 import { useTasks, useCalendarMap } from '@/hooks/useCalendarData';
 import { useIsNarrow } from '@/hooks/useMediaQuery';
 import { useSettings } from '@/store/settings';
 import { calendarsFor, useData } from '@/store/data';
 import { useT } from '@/i18n';
-import { MAX_TASK_DEPTH, sortTasks, taskKey, taskTree } from '@/lib/ical/tasks';
+import { MAX_TASK_DEPTH, taskKey, taskTree } from '@/lib/ical/tasks';
 import { quickParse } from '@/lib/quickParse';
 import { normalizeItemColor } from '@/lib/color';
 import { defaultTaskListId, openNewTask, quickAddTask } from '@/lib/actions';
@@ -15,20 +15,11 @@ import { Menu } from '@/components/ui/Menu';
 import { useBackdropDismiss } from '@/components/ui/backdrop';
 import { usePanelFocus } from '@/components/ui/panelFocus';
 import { TaskItem } from './TaskItem';
-
-type GroupId = 'overdue' | 'today' | 'tomorrow' | 'upcoming' | 'noDate' | 'completed';
-
-function groupOf(task: Task, now: Date): GroupId {
-  if (task.completed) return 'completed';
-  if (!task.due) return 'noDate';
-  const today = new Date(now.getFullYear(), now.getMonth(), now.getDate());
-  const tomorrow = new Date(now.getFullYear(), now.getMonth(), now.getDate() + 1);
-  const after = new Date(now.getFullYear(), now.getMonth(), now.getDate() + 2);
-  if (task.dueAllDay ? task.due < today : task.due < now) return 'overdue';
-  if (task.due < tomorrow) return 'today';
-  if (task.due < after) return 'tomorrow';
-  return 'upcoming';
-}
+import { SegmentedControl } from '@/components/ui/Controls';
+import { useFormat } from '@/hooks/useFormat';
+import { isSameDay } from '@/lib/date';
+import { addDays } from 'date-fns';
+import { SMART_LISTS, TASK_SORTS, buildGroups, listCounts, smartListOf, smartListOr, sortBy, taskSortOr, type SmartList, type TaskGroup } from '@/daybook/taskLists';
 
 export function TasksPanel() {
   const open = useSettings((s) => s.tasksPanelOpen);
@@ -69,24 +60,27 @@ function PanelContent() {
   const calendarMap = useCalendarMap();
   const calendars = useData((s) => s.calendars);
   const taskLists = useMemo(() => calendarsFor('VTODO', calendars), [calendars]);
-  const showCompleted = useSettings((s) => s.showCompletedTasks);
   const update = useSettings((s) => s.update);
+  const fmt = useFormat();
+  const smartList = smartListOr(useSettings((s) => s.tasksSmartList));
+  const sort = taskSortOr(useSettings((s) => s.tasksSort));
   const [listFilter, setListFilter] = useState<string>('all');
   const [input, setInput] = useState('');
-  // Daybook: completed tasks start folded each time the panel opens (the panel mounts anew).
-  const [collapsed, setCollapsed] = useState<Record<string, boolean>>({ completed: true });
+  // Daybook: a group folded stays folded until the panel closes.
+  const [collapsed, setCollapsed] = useState<Record<string, boolean>>({});
 
   const filtered = useMemo(() => tasks.filter((x) => listFilter === 'all' || x.calendarId === listFilter), [tasks, listFilter]);
 
-  const { groups, childrenOf } = useMemo(() => {
+  // A subtask nests under its parent when it is in the same list; one that is not (due today under a parent with no date) is a task of its own there.
+  const { groups, childrenOf, counts } = useMemo(() => {
     const now = new Date();
+    const counts = listCounts(filtered, now);
+    const inList = filtered.filter((x) => smartListOf(x, now) === smartList);
+    if (smartList === 'done') return { groups: buildGroups(inList, smartList, now, sort), childrenOf: new Map<string, Task[]>(), counts };
     // Cycle-safe: a task naming itself or a cycle of tasks is shown as a root.
-    const { roots, childrenOf } = taskTree(sortTasks(filtered));
-    const order: GroupId[] = ['overdue', 'today', 'tomorrow', 'upcoming', 'noDate', 'completed'];
-    const map = new Map<GroupId, Task[]>(order.map((g) => [g, []]));
-    for (const task of roots) map.get(groupOf(task, now))!.push(task);
-    return { groups: order.map((g) => ({ id: g, tasks: map.get(g)! })).filter((g) => g.tasks.length && (g.id !== 'completed' || showCompleted)), childrenOf };
-  }, [filtered, showCompleted]);
+    const { roots, childrenOf } = taskTree(sortBy(inList, sort, now));
+    return { groups: buildGroups(roots, smartList, now, sort), childrenOf, counts };
+  }, [filtered, smartList, sort]);
 
   const targetList = listFilter !== 'all' ? listFilter : defaultTaskListId();
   const writableTarget = targetList && !calendarMap.get(targetList)?.readOnly;
@@ -96,7 +90,9 @@ function PanelContent() {
     if (!text || !targetList) return;
     const parsed = quickParse(text);
     setInput('');
-    const ok = await quickAddTask(parsed.title || text, targetList, parsed.due);
+    // Added in Today without a date it is for today, or it would vanish into Anytime.
+    const due = parsed.due ?? (smartList === 'today' ? new Date(new Date().getFullYear(), new Date().getMonth(), new Date().getDate()) : undefined);
+    const ok = await quickAddTask(parsed.title || text, targetList, due);
     if (!ok) setInput(text);
   };
 
@@ -105,7 +101,7 @@ function PanelContent() {
     const key = taskKey(task);
     const path = new Set(above).add(key);
     const kids =
-      depth + 1 < MAX_TASK_DEPTH ? (childrenOf.get(key) ?? []).filter((k) => (showCompleted || !k.completed) && !path.has(taskKey(k))) : [];
+      depth + 1 < MAX_TASK_DEPTH && smartList !== 'done' ? (childrenOf.get(key) ?? []).filter((k) => !k.completed && !path.has(taskKey(k))) : [];
     return (
       <div key={task.objectUrl}>
         <TaskItem task={task} calendar={calendarMap.get(task.calendarId)} showList={listFilter === 'all' && taskLists.length > 1} subtaskCount={kids.length} depth={depth} />
@@ -115,7 +111,14 @@ function PanelContent() {
   };
 
   const filterName = listFilter === 'all' ? t('tasks.allLists') : calendarMap.get(listFilter)?.name;
-  const openCount = filtered.filter((x) => !x.completed).length;
+  const openCount = counts.today + counts.upcoming + counts.anytime;
+  const groupTitle = (g: TaskGroup): string => {
+    if (g.kind !== 'doneDay') return t(`tasks.group.${g.kind}` as 'tasks.group.today');
+    const now = new Date();
+    if (isSameDay(g.day!, now)) return t('tasks.group.today');
+    if (isSameDay(g.day!, addDays(now, -1))) return t('tasks.group.yesterday');
+    return fmt.date(g.day!, { weekday: 'long', month: 'short', day: 'numeric', ...(g.day!.getFullYear() === now.getFullYear() ? {} : { year: 'numeric' }) });
+  };
 
   return (
     <>
@@ -123,9 +126,6 @@ function PanelContent() {
         <h2 className="text-base font-semibold">{t('tasks.title')}</h2>
         {openCount > 0 && <span className="bg-bg-strong text-text-weak ml-1 rounded-full px-2 text-xs font-semibold">{openCount}</span>}
         <div className="flex-1" />
-        <IconButton label={showCompleted ? t('tasks.hideCompleted') : t('tasks.showCompleted')} onClick={() => update({ showCompletedTasks: !showCompleted })} active={showCompleted}>
-          {showCompleted ? <Eye size={18} /> : <EyeOff size={18} />}
-        </IconButton>
         <IconButton label={t('tasks.newTitle')} onClick={() => openNewTask({}, writableTarget ? targetList : undefined)}>
           <Plus size={20} />
         </IconButton>
@@ -141,7 +141,25 @@ function PanelContent() {
         </div>
       ) : (
         <>
-          <div className="px-4 pb-2">
+          <div className="px-3 pb-2">
+            <SegmentedControl<SmartList>
+              full
+              label={t('tasks.lists')}
+              value={smartList}
+              onChange={(v) => update({ tasksSmartList: v })}
+              options={SMART_LISTS.map((id) => ({
+                value: id,
+                name: id === 'done' ? t('tasks.list.done') : t('tasks.list.named', { name: t(`tasks.list.${id}` as 'tasks.list.today'), n: counts[id] }),
+                label: (
+                  <span className="flex min-w-0 items-baseline gap-1">
+                    <span className="truncate">{t(`tasks.list.${id}` as 'tasks.list.today')}</span>
+                    {id !== 'done' && counts[id] > 0 && <span className="text-text-hint text-[0.6875rem] font-normal tabular-nums">{counts[id]}</span>}
+                  </span>
+                ),
+              }))}
+            />
+          </div>
+          <div className="flex items-center justify-between gap-2 px-4 pb-2">
             <Menu
               placement="bottom-start"
               trigger={
@@ -166,6 +184,16 @@ function PanelContent() {
                 })),
               ]}
             />
+            <Menu
+              placement="bottom-end"
+              trigger={
+                <button type="button" aria-label={`${t('tasks.sort')}: ${t(`tasks.sort.${sort}` as 'tasks.sort.date')}`} className="hover:bg-bg-weak text-text-weak -mr-2 flex shrink-0 items-center gap-1.5 rounded-lg px-2 py-1 text-[0.8125rem] font-medium pointer-coarse:min-h-11">
+                  <ArrowUpDown size={14} aria-hidden />
+                  <span>{t(`tasks.sort.${sort}` as 'tasks.sort.date')}</span>
+                </button>
+              }
+              items={TASK_SORTS.map((id) => ({ label: t(`tasks.sort.${id}` as 'tasks.sort.date'), checked: sort === id, onSelect: () => update({ tasksSort: id }) }))}
+            />
           </div>
           {writableTarget && (
             <form
@@ -185,19 +213,19 @@ function PanelContent() {
             {groups.length === 0 && (
               <div className="text-text-weak flex flex-col items-center gap-3 px-6 py-12 text-center">
                 <CheckCircle2 size={44} strokeWidth={1.25} className="text-success" />
-                <p>{t('tasks.empty')}</p>
+                <p>{t(`tasks.empty.${smartList}` as 'tasks.empty.today')}</p>
               </div>
             )}
             {groups.map((g) => (
               <section key={g.id} className="mb-1">
                 <button
                   type="button"
-                  className={`hover:bg-bg-weak flex w-full items-center gap-1.5 rounded-lg px-3 py-1.5 text-left text-[0.75rem] font-semibold tracking-wide uppercase ${g.id === 'overdue' ? 'text-danger' : 'text-text-weak'}`}
+                  className={`hover:bg-bg-weak flex w-full items-center gap-1.5 rounded-lg px-3 py-1.5 text-left text-[0.75rem] font-semibold tracking-wide uppercase ${g.kind === 'overdue' ? 'text-danger' : 'text-text-weak'}`}
                   onClick={() => setCollapsed((c) => ({ ...c, [g.id]: !c[g.id] }))}
                   aria-expanded={!collapsed[g.id]}
                 >
                   <ChevronDown size={14} className={`transition-transform ${collapsed[g.id] ? '-rotate-90' : ''}`} />
-                  {t(`tasks.group.${g.id}`)}
+                  {groupTitle(g)}
                   <span className="text-text-hint font-normal">{g.tasks.length}</span>
                 </button>
                 {!collapsed[g.id] && g.tasks.map((task) => renderTask(task, 0))}

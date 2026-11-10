@@ -13,11 +13,14 @@ import { useData } from '@/store/data';
 import { useUi } from '@/store/ui';
 import { SIGNED_OUT_EVENT } from './api';
 import { ensureManagedAccount } from './account';
+import { startBirthdaySync } from './birthdays';
 import { daybookMode, takeStartNotice } from './mode';
 
 /** Starts the first run once the stored data is loaded; resolves the welcome screen away. */
 export function useDaybookStart(): void {
   const hydrated = useData((s) => s.hydrated);
+  // The generated birthdays calendar follows the contacts (a no-op until it is switched on in Settings).
+  useEffect(() => startBirthdaySync(), []);
   useEffect(() => {
     if (!daybookMode().enabled || !hydrated) return;
     void ensureManagedAccount()

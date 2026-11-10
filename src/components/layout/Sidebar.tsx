@@ -19,6 +19,8 @@ import { SOURCE_URL } from '@/lib/links';
 import { Logo } from './Logo';
 import { MiniCalendar } from './MiniCalendar';
 import { openQuickAddEvent } from '@/daybook/QuickAddEvent';
+import { BookmarkCheck } from 'lucide-react';
+import { openTemplatePicker } from '@/daybook/eventActions';
 
 export function Sidebar() {
   const narrow = useIsNarrow();
@@ -160,6 +162,8 @@ function NewButton() {
               openNewTask();
             },
           },
+          // Daybook: an event from a saved template (src/daybook/templates.ts).
+          { label: t('template.newFrom'), icon: <BookmarkCheck size={16} />, onSelect: openTemplatePicker },
         ]}
       />
     </div>

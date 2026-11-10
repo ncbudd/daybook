@@ -8,9 +8,11 @@ import { changeSettings, resetSettings } from '@/lib/saveFeedback';
 import { Button } from '@/components/ui/Button';
 import { SegmentedControl, SettingGroup, SettingRow, ToggleRow } from '@/components/ui/Controls';
 import { SELECT, SELECT_INLINE } from './styles';
+import { TemplatesGroup } from './TemplatesGroup';
 import { MAPS_PROVIDERS, type MapsProvider } from '@/daybook/maps';
 import { isNative } from '@/lib/platform';
 import type { FabAction } from '@/store/settings';
+import { DaybookExtras } from '@/daybook/ExtrasSettings';
 
 /** Daybook: the choices for the round + button. */
 const FAB_CHOICES: { value: FabAction; label: string }[] = [
@@ -147,7 +149,17 @@ export function GeneralSection() {
             ))}
           </select>
         </SettingRow>
+        <SettingRow inline label={t('settings.dayEnd')} htmlFor="set-dayend">
+          <select id="set-dayend" className={SELECT_INLINE} value={s.dayEndHour} onChange={(e) => changeSettings({ dayEndHour: Number(e.target.value) })}>
+            {Array.from({ length: 16 }, (_, i) => i + 9).map((h) => (
+              <option key={h} value={h}>
+                {fmt.hourLabel(h % 24)}
+              </option>
+            ))}
+          </select>
+        </SettingRow>
       </SettingGroup>
+      <DaybookExtras />
 
       <SettingGroup title={t('settings.group.newEvents')}>
         <SettingRow inline label={t('settings.defaultDuration')} htmlFor="set-dur">
@@ -191,6 +203,8 @@ export function GeneralSection() {
           </select>
         </SettingRow>
       </SettingGroup>
+      {/* Daybook: event templates kept on this device (src/daybook/templates.ts). */}
+      <TemplatesGroup />
       <div className="pt-6">
         <Button variant="outline" onClick={resetSettings}>
           {t('settings.resetSettings')}

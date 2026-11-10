@@ -8,6 +8,6 @@ export const uiuxPl: Record<keyof typeof uiuxEn, string> = {
   'alarm.persistent.needAlarm': 'Add a notification first',
   'alarm.unitLabel': 'Unit',
   'event.participant': 'Participant',
-  'search.range': 'Searching 2 years back and 3 years ahead',
+  'search.range': 'Searching every year that is synced. A repeating event shows its next date.',
   'tasks.subtasksAfterSave': 'Subtasks can be added once the task is saved',
 };

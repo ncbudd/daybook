@@ -4,6 +4,9 @@ import { welcomeEn } from './welcome.en';
 import { brandEn } from './brand.en';
 import { phoneEn } from './phone.en';
 import { uiuxEn } from './uiux.en';
+import { eventToolsEn } from './eventtools.en';
+import { inputNavEn } from './inputnav.en';
+import { tasksdataEn } from './tasksdata.en';
 import { syncEn } from './sync.en';
 import { remindersEn } from './reminders.en';
 
@@ -303,9 +306,6 @@ export const en = {
   'tasks.title': 'Tasks',
   'tasks.add': 'Add a task',
   'tasks.addPlaceholder': 'Add a task, e.g. "Call Anna tomorrow"',
-  'tasks.showCompleted': 'Show completed',
-  'tasks.hideCompleted': 'Hide completed',
-  'tasks.empty': 'No tasks here. Enjoy your day!',
   'tasks.noLists': 'No task lists. Your server calendars may not support tasks.',
   'tasks.group.overdue': 'Overdue',
   'tasks.group.today': 'Today',
@@ -628,6 +628,9 @@ export const en = {
   ...syncEn,
   ...remindersEn,
   ...uiuxEn,
+  ...eventToolsEn,
+  ...inputNavEn,
+  ...tasksdataEn,
 };
 
 export type MessageKey = keyof typeof en;

@@ -8,6 +8,7 @@ const GROUPS: { title: MessageKey; items: { keys: string[]; label: MessageKey }[
     title: 'shortcuts.navigation',
     items: [
       { keys: ['T'], label: 'shortcuts.today' },
+      { keys: ['Shift', 'G'], label: 'shortcuts.goToDate' },
       { keys: ['←', '→', 'J', 'K'], label: 'shortcuts.prevNext' },
       { keys: ['D', 'W', 'M', 'Y', 'A'], label: 'shortcuts.views' },
       { keys: ['X'], label: 'shortcuts.customView' },
@@ -22,7 +23,12 @@ const GROUPS: { title: MessageKey; items: { keys: string[]; label: MessageKey }[
       { keys: ['Shift', 'N'], label: 'shortcuts.newTask' },
       { keys: ['E'], label: 'shortcuts.editEvent' },
       { keys: ['Del'], label: 'shortcuts.deleteEvent' },
+      // Daybook: on a focused event in the calendar (src/daybook/keyMove.ts).
+      { keys: ['Alt', '↑↓←→'], label: 'shortcuts.moveEvent' },
+      { keys: ['Shift', 'Alt', '↑↓'], label: 'shortcuts.resizeEvent' },
       { keys: ['/'], label: 'shortcuts.search' },
+      { keys: ['Ctrl', 'K'], label: 'shortcuts.palette' },
+      { keys: ['Ctrl', 'Z'], label: 'shortcuts.undo' },
       { keys: ['G'], label: 'shortcuts.tasks' },
       // Everything is kept up to date by itself; R asks for it at once.
       { keys: ['R'], label: 'shortcuts.refresh' },

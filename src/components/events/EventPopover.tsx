@@ -30,6 +30,7 @@ import { isNative } from '@/lib/platform';
 import { useSettings } from '@/store/settings';
 import { usePanelFocus } from '@/components/ui/panelFocus';
 import { TOUCH_AREA } from '@/components/ui/touch';
+import { eventToolItems, TravelLine } from './eventToolsMenu';
 
 export function EventPopover() {
   const popover = useUi((s) => s.popover);
@@ -284,6 +285,9 @@ function PopoverBody({ onClose }: { onClose: () => void }) {
           items={[
             { label: t('event.copyDetails'), icon: <ClipboardCopy size={16} />, onSelect: () => void copyDetails() },
             { label: t('event.download'), icon: <Download size={16} />, onSelect: download },
+            // Daybook: move, duplicate to a later day, keep as a template (src/daybook/eventActions.ts).
+            'separator',
+            ...eventToolItems(occ, t, { readOnly: !!readOnly }),
           ]}
         />
         <span className="bg-border-weak mx-1.5 h-6 w-px" aria-hidden />
@@ -404,6 +408,7 @@ function PopoverBody({ onClose }: { onClose: () => void }) {
             {data.persistent && <div className="text-text-weak text-xs">{t('alarm.persistent')}</div>}
           </IconRow>
         )}
+        {!occ.allDay && <TravelLine minutes={data.travel} start={occ.start} t={t} fmt={fmt} />}
         {/* Only worth a line when it is not what such an event usually is. */}
         {data.busy === data.allDay && (
           <IconRow icon={data.busy ? <CircleSlash size={18} /> : <Eye size={18} />} align="text">

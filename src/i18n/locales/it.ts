@@ -2,11 +2,17 @@
 // (src/lib/holidays.ts, by their English name), translated.
 import type { MessageKey } from '../en';
 import { uiuxEn } from '../uiux.en';
+import { eventToolsEn } from '../eventtools.en';
+import { tasksdataEn } from '../tasksdata.en';
+import { inputNavEn } from '../inputnav.en';
 import type { LocaleModule } from './types';
 
 const messages: Record<MessageKey, string> = {
   // Texts not translated yet (src/i18n/uiux.en.ts): English until they are.
   ...uiuxEn,
+  ...eventToolsEn,
+  ...tasksdataEn,
+  ...inputNavEn,
   'app.name': 'Daybook',
   'app.failure.title': 'Qualcosa è andato storto',
   'app.failure.render': 'L\'app ha incontrato un problema che non è riuscita a superare. Di solito ricaricarla aiuta.',
@@ -271,9 +277,6 @@ const messages: Record<MessageKey, string> = {
   'tasks.title': 'Attività',
   'tasks.add': 'Aggiungi un\'attività',
   'tasks.addPlaceholder': 'Aggiungi un\'attività, ad es. “Chiamare Anna domani”',
-  'tasks.showCompleted': 'Mostra completate',
-  'tasks.hideCompleted': 'Nascondi completate',
-  'tasks.empty': 'Nessuna attività qui. Buona giornata!',
   'tasks.noLists': 'Nessun elenco attività. I calendari del tuo server potrebbero non supportare le attività.',
   'tasks.group.overdue': 'Scadute',
   'tasks.group.today': 'Oggi',

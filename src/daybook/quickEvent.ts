@@ -72,7 +72,19 @@ function guessHour(c: Clock): number {
   return c.h >= 1 && c.h <= 7 ? c.h + 12 : c.h;
 }
 
-export function parseQuickEvent(input: string, now = new Date(), defaultMinutes = 60): QuickEvent {
+/**
+ * Only the date of a line ("dec 12", "next fri", "3/14/27", "tomorrow", "in 2
+ * weeks"), or null when it holds none or anything besides. The date jump (lib/dateJump.ts) uses
+ * the same reading as quick add.
+ */
+export function parseDateOnly(input: string, now = new Date()): Date | null {
+  const out: { date: Date | null; title: string } = { date: null, title: '' };
+  parseQuickEvent(input, now, 60, out);
+  // Words left over mean it is not just a date.
+  return out.title ? null : out.date;
+}
+
+export function parseQuickEvent(input: string, now = new Date(), defaultMinutes = 60, out?: { date: Date | null; title: string }): QuickEvent {
   let text = ` ${input.trim().replace(/\s+/g, ' ')} `;
   const today = day0(now);
   let date: Date | null = null;
@@ -220,6 +232,10 @@ export function parseQuickEvent(input: string, now = new Date(), defaultMinutes 
   if (!location) take(/\sat\s([^@]+?)\s*$/i, (m) => ((location = m[1].trim()), !!location && !/^\d/.test(location)));
 
   const title = text.trim().replace(/\s+(on|at|from)$/i, '').trim();
+  if (out) {
+    out.date = date as Date | null;
+    out.title = title;
+  }
   const understood = !!(date || startClock);
   const sc = startClock as Clock | null;
   const ec = endClock as Clock | null;

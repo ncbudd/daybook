@@ -1,6 +1,7 @@
 import { create } from 'zustand';
 import { DEFAULT_DARK_FROM, DEFAULT_LIGHT_FROM } from '@/theme/schedule';
 import type { MapsProvider } from '@/daybook/maps';
+import type { EventTemplate } from '@/daybook/templates';
 
 /** Daybook: the round + button: its menu, or one of its entries at once. */
 export type FabAction = 'menu' | 'event' | 'task' | 'quick';
@@ -108,6 +109,14 @@ export interface Settings {
    * Settings page, so "Reset settings" leaves it alone.
    */
   calendarAlarms?: Record<string, CalendarAlarms>;
+  /**
+   * Daybook: event templates (src/daybook/templates.ts), on this device only.
+   * Optional with no default: a store without it (every one saved before)
+   * has none, so no migration step is needed, and "Reset settings" leaves
+   * them alone like `calendarAlarms`. Always read through `templatesOf`,
+   * which drops whatever is not a template.
+   */
+  eventTemplates?: EventTemplate[];
   defaultCalendarId?: string;
   defaultTaskListId?: string;
   /** Extra addresses (comma separated) that identify the user in invitations. */
@@ -125,6 +134,18 @@ export interface Settings {
   /** Its time, in minutes past midnight. */
   morningSummaryMinutes: number;
   dayStartHour: number;
+  /** Daybook: the hour working time ends (0-24); "Schedule" on a task looks for free time between `dayStartHour` and this. */
+  dayEndHour: number;
+  /** Daybook: the list of the tasks panel shown (src/daybook/taskLists.ts). */
+  tasksSmartList: 'today' | 'upcoming' | 'anytime' | 'done';
+  /** Daybook: how the tasks panel orders a group. */
+  tasksSort: 'date' | 'priority' | 'title' | 'created';
+  /** Daybook: weather (high/low and a glyph) under each day; off until chosen, as it asks a weather service through the server. */
+  weatherEnabled: boolean;
+  /** 'auto' follows the language region (Fahrenheit for the US). */
+  weatherUnit: 'auto' | 'f' | 'c';
+  /** Where the weather is for: a town or ZIP code found through the server's place search; coordinates are rounded to 2 decimals. */
+  weatherPlace?: { name: string; lat: number; lon: number };
 }
 
 /** The first day of the week where this device is: from Intl's week info, else from the region. */
@@ -188,6 +209,11 @@ export const DEFAULT_SETTINGS: Settings = {
   morningSummary: true,
   morningSummaryMinutes: 7 * 60,
   dayStartHour: 7,
+  dayEndHour: 18,
+  tasksSmartList: 'today',
+  tasksSort: 'date',
+  weatherEnabled: false,
+  weatherUnit: 'auto',
 };
 
 /** Version of the stored settings; `migrateSettings` brings older ones up to it. */

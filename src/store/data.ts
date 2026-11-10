@@ -96,6 +96,10 @@ export interface Calendar {
   holidayCountry?: string;
   /** Language and year the holidays were generated for. */
   holidayVersion?: string;
+  /** Daybook: a read-only calendar generated from the birthdays of the contacts (src/daybook/birthdays.ts). */
+  birthdays?: boolean;
+  /** What the birthdays were generated from (language, year, contacts), to know when to generate them again. */
+  birthdaysVersion?: string;
 }
 
 export interface NewCalDavAccount {
@@ -185,6 +189,10 @@ interface DataState extends PersistedData {
   addHolidayCalendar: (input: { country: string; name: string; color: string }) => Calendar;
   /** Regenerates holiday calendars when the year or the language has changed. */
   refreshHolidayCalendars: () => void;
+  /** Daybook: adds the read-only birthdays calendar (filled by src/daybook/birthdays.ts). */
+  addBirthdayCalendar: (input: { name: string; color: string }) => Calendar;
+  /** Daybook: replaces the objects of the birthdays calendar, locally only; nothing is sent to a server. */
+  setBirthdayObjects: (calendarId: string, objects: Record<string, RawObject>, version: string) => void;
   /**
    * Daybook: settles a change the server took a different turn on. `mine`
    * sends this device's version over the server's, `theirs` drops it for the
@@ -288,7 +296,7 @@ const dataStorage = createJSONStorage<PersistedData>(() => {
 
 /** Read-only calendars the app fills itself: feeds and generated holidays. */
 export function isGeneratedCalendar(cal: Calendar): boolean {
-  return !!(cal.subscriptionUrl || cal.holidayCountry);
+  return !!(cal.subscriptionUrl || cal.holidayCountry || cal.birthdays);
 }
 
 /** The UID of a stored object, if it has one that can be read. */
@@ -1653,6 +1661,32 @@ export const useData = create<DataState>()(
           setObjects(cal.id, holidayObjects(cal));
           cacheObjects(cal.id);
           return cal;
+        },
+
+        addBirthdayCalendar: ({ name, color }) => {
+          const remoteId = `birthdays-${crypto.randomUUID()}`;
+          const cal: Calendar = {
+            id: calendarId(LOCAL_ACCOUNT_ID, remoteId),
+            accountId: LOCAL_ACCOUNT_ID,
+            remoteId,
+            name,
+            color,
+            components: ['VEVENT'],
+            readOnly: true,
+            visible: true,
+            order: Math.max(0, ...get().calendars.map((c) => c.order)) + 1,
+            birthdays: true,
+          };
+          if (!accountById(LOCAL_ACCOUNT_ID)) set((s) => ({ accounts: [localAccount(), ...s.accounts] }));
+          set((s) => ({ calendars: [...s.calendars, cal] }));
+          return cal;
+        },
+
+        setBirthdayObjects: (calId, objects, version) => {
+          if (!get().calendars.some((c) => c.id === calId && c.birthdays)) return;
+          setObjects(calId, objects);
+          cacheObjects(calId);
+          set((s) => ({ calendars: s.calendars.map((c) => (c.id === calId ? { ...c, birthdaysVersion: version } : c)) }));
         },
 
         refreshHolidayCalendars: () => {

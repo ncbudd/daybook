@@ -44,6 +44,11 @@
 //                                  search service sees the server, not the
 //                                  browser. Default https://photon.komoot.io/api/;
 //                                  "off" switches it off.
+//   DAYBOOK_WEATHER_URL            The forecast the day headings ask for through this
+//                                  server (Open-Meteo, no key). Only coordinates
+//                                  rounded to two decimals are sent. Default
+//                                  https://api.open-meteo.com/v1/forecast; "off"
+//                                  switches the weather off.
 //   DAYBOOK_TRUSTED_DAYS           Lifetime of a trusted session, renewed while
 //                                  used. Default 30.
 //   DAYBOOK_SESSION_MAX_DAYS       Longest any session lasts from its sign-in,
@@ -212,6 +217,26 @@ export function titleCaseAddress(text) {
 }
 
 /**
+ * Open-Meteo's daily forecast as short records (temperatures in °C):
+ * [{ date: '2026-11-09', code: 3, hi: 15.2, lo: 8.1 }]. Anything malformed is left out.
+ */
+export function weatherFrom(answer) {
+  const daily = answer?.daily;
+  const dates = Array.isArray(daily?.time) ? daily.time.slice(0, 40) : [];
+  const out = [];
+  dates.forEach((date, i) => {
+    // Number(null) is 0: only real numbers count.
+    const num = (v) => (typeof v === 'number' ? v : NaN);
+    const code = num(daily.weather_code?.[i]);
+    const hi = num(daily.temperature_2m_max?.[i]);
+    const lo = num(daily.temperature_2m_min?.[i]);
+    if (typeof date !== 'string' || !/^\d{4}-\d{2}-\d{2}$/.test(date) || !Number.isFinite(hi) || !Number.isFinite(lo)) return;
+    out.push({ date, code: Number.isInteger(code) && code >= 0 && code <= 99 ? code : -1, hi: Math.round(hi * 10) / 10, lo: Math.round(lo * 10) / 10 });
+  });
+  return out;
+}
+
+/**
  * The US Census geocoder's answer as places: exact street addresses with the
  * house number and ZIP code (OpenStreetMap often has the street only).
  * "4414 W AZEELE ST, TAMPA, FL, 33609" → "4414 W Azeele St, Tampa, FL 33609".
@@ -319,6 +344,11 @@ export function createDaybook(options = {}) {
   const placesUrl = (options.placesUrl ?? env.DAYBOOK_PLACES_URL ?? 'https://photon.komoot.io/api/').trim();
   const addressUrl = (options.addressUrl ?? env.DAYBOOK_ADDRESS_URL ?? 'https://geocoding.geo.census.gov/geocoder/locations/onelineaddress').trim();
   const fetchPlaces = options.fetchPlaces ?? ((url) => fetch(url, { headers: { 'user-agent': 'Daybook (self-hosted calendar)' }, signal: AbortSignal.timeout(6000) }).then((r) => (r.ok ? r.json() : Promise.reject(new Error(`Search answered ${r.status}`)))));
+  const weatherUrl = (options.weatherUrl ?? env.DAYBOOK_WEATHER_URL ?? 'https://api.open-meteo.com/v1/forecast').trim();
+  /** Forecasts by rounded position, kept 3 hours. */
+  const weatherCache = new Map();
+  /** Forecast requests per session per minute. */
+  const weatherBudget = new Map();
   /** Recent searches: the same few letters typed again cost nothing. */
   const placeCache = new Map();
   /** Searches per session per minute: a person types, a script hammers. */
@@ -750,6 +780,36 @@ export function createDaybook(options = {}) {
       placeCache.set(url, { at: now(), places });
       if (placeCache.size > 300) placeCache.delete(placeCache.keys().next().value);
       return sendJson(res, 200, { places });
+    }
+
+    if (path === 'weather' && method === 'GET') {
+      const session = await requireSession(req);
+      requireChangeHeader(req);
+      if (!weatherUrl || /^off$/i.test(weatherUrl)) throw new HttpError(404, 'off', 'Weather is switched off on this server.');
+      const params = new URL(req.url ?? '/', 'http://x').searchParams;
+      const lat = Number(params.get('lat'));
+      const lon = Number(params.get('lon'));
+      if (!params.get('lat') || !params.get('lon') || !Number.isFinite(lat) || !Number.isFinite(lon) || Math.abs(lat) > 90 || Math.abs(lon) > 180) throw new HttpError(400, 'bad-position', 'Give a latitude and longitude.');
+      const minute = Math.floor(now() / MINUTE);
+      const budget = weatherBudget.get(session.id);
+      const used = budget && budget.minute === minute ? budget.used : 0;
+      if (used >= 20) throw new HttpError(429, 'busy', 'Too many weather requests; wait a moment.', MINUTE);
+      weatherBudget.set(session.id, { minute, used: used + 1 });
+      if (weatherBudget.size > 1000) weatherBudget.delete(weatherBudget.keys().next().value);
+      // Two decimals is about a kilometre: a town, not a house. Only these numbers go upstream.
+      const key = `${lat.toFixed(2)},${lon.toFixed(2)}`;
+      const hit = weatherCache.get(key);
+      if (hit && hit.at > now() - 3 * HOUR) return sendJson(res, 200, { days: hit.days, cached: true });
+      const url = `${weatherUrl}?latitude=${lat.toFixed(2)}&longitude=${lon.toFixed(2)}&daily=weather_code,temperature_2m_max,temperature_2m_min&timezone=auto&past_days=7&forecast_days=14`;
+      let days;
+      try {
+        days = weatherFrom(await fetchPlaces(url));
+      } catch {
+        throw new HttpError(502, 'weather-unreachable', 'The weather service is out of reach right now.');
+      }
+      weatherCache.set(key, { at: now(), days });
+      if (weatherCache.size > 200) weatherCache.delete(weatherCache.keys().next().value);
+      return sendJson(res, 200, { days });
     }
 
     if (path === 'fastmail' && method === 'PUT') {

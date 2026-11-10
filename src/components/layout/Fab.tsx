@@ -6,6 +6,9 @@ import { nextSlot } from '@/lib/date';
 import { openNewEvent, openNewTask } from '@/lib/actions';
 import { openQuickAddEvent } from '@/daybook/QuickAddEvent';
 import { FAB_ACTIONS, useSettings } from '@/store/settings';
+import { BookmarkCheck } from 'lucide-react';
+import { openTemplatePicker } from '@/daybook/eventActions';
+import { templatesOf } from '@/daybook/templates';
 
 /**
  * The round "new" button over the calendar on phones, where the sidebar's
@@ -24,6 +27,8 @@ export function Fab() {
   const [open, setOpen] = useState(false);
   const stored = useSettings((s) => s.fabAction);
   const action = FAB_ACTIONS.includes(stored) ? stored : 'menu';
+  // Daybook: "New from template…" once there is a template (src/daybook/templates.ts).
+  const hasTemplates = useSettings((s) => templatesOf(s.eventTemplates).length > 0);
   useEffect(() => {
     if (!open) return;
     const onKey = (e: KeyboardEvent) => e.key === 'Escape' && setOpen(false);
@@ -37,6 +42,7 @@ export function Fab() {
     run();
   };
   const options = [
+    ...(hasTemplates ? [{ key: 'template', label: t('template.newFrom'), icon: <BookmarkCheck size={20} />, run: openTemplatePicker }] : []),
     { key: 'quick', label: 'Quick add event', icon: <Sparkles size={20} />, run: openQuickAddEvent },
     { key: 'task', label: t('sidebar.newTask'), icon: <ListTodo size={20} />, run: () => openNewTask() },
     { key: 'event', label: t('sidebar.newEvent'), icon: <CalendarPlus size={20} />, run: () => openNewEvent(nextSlot()) },

@@ -40,6 +40,7 @@ export interface DaybookOptions {
   /** Strangers' sign-ins waiting at once (default 20); addresses that signed in before are never refused for it. */
   maxInLine?: number;
   placesUrl?: string;
+  weatherUrl?: string;
   addressUrl?: string;
   fetchPlaces?: (url: string) => Promise<unknown>;
   tunnelOnly?: boolean;
@@ -71,6 +72,7 @@ export interface Place {
   lon: number | null;
 }
 export function placesFrom(answer: unknown): Place[];
+export function weatherFrom(answer: unknown): { date: string; code: number; hi: number; lo: number }[];
 export function censusFrom(answer: unknown): Place[];
 export function titleCaseAddress(text: string): string;
 export function looksLikeStreetAddress(q: string): boolean;

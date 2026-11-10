@@ -31,6 +31,8 @@ import { App as CapApp } from '@capacitor/app';
 import { NativeReminders, type NativeReminder } from './nativeReminders';
 import { SUMMARY_SET, agendaCalendars, computeAgenda, summaryReminders } from '@/daybook/agenda';
 import { standingToken } from './persistent';
+import { leaveKeySuffix, leaveNowAt } from './travel';
+import type { Occurrence } from './ical/types';
 import { dealtWith, type StandingRecord } from './standing';
 // Daybook: marks done the tasks whose notification's Done the phone could not finish itself.
 import { takePendingDone } from './pendingDone';
@@ -175,6 +177,9 @@ export function computeReminders(now: Date, horizonMs: number, only?: (calendar:
         for (const occ of occs) {
           // No reminders for cancelled events or invitations the user declined.
           if (occ.status === 'CANCELLED' || occ.selfStatus === 'DECLINED') continue;
+          // Daybook: "Leave now" at the start minus the travel time (src/lib/travel.ts).
+          const leave = leaveNowReminder(occ, cal.id, from, end);
+          if (leave) out.push(leave);
           for (const minutes of cappedAlarms(occ.alarms)) {
             // A trigger at a fixed instant is that instant; one relative to the start counts its days on the calendar.
             const at = occ.fixedAlarms?.includes(minutes) ? new Date(occ.start.getTime() - minutes * 60000) : triggerAt(occ.start, minutes);
@@ -228,6 +233,34 @@ export function computeReminders(now: Date, horizonMs: number, only?: (calendar:
     }
   }
   return out.sort((a, b) => a.at.getTime() - b.at.getTime());
+}
+
+/**
+ * Daybook: the "Leave now" reminder of an instance with a travel time
+ * (src/lib/travel.ts), when it fires between `from` and `end`. None for an
+ * all-day event, or when one of the instance's reminders already fires at
+ * that moment. Its key ends in "leave" and the minutes, so it is never taken
+ * for one of the others; it shares their notification (ReminderNotifier
+ * replaces the earlier one of an item). As ReminderSyncWorker.leaveNowReminder.
+ */
+export function leaveNowReminder(occ: Occurrence, calendarId: string, from: Date, end: Date): Reminder | null {
+  const at = leaveNowAt(occ.start, occ.allDay, occ.travel, cappedAlarms(occ.alarms));
+  if (!at || at < from || at > end) return null;
+  const key = `${occ.key}|${occ.start.getTime()}|${leaveKeySuffix(occ.travel!)}`;
+  return {
+    id: reminderId(key),
+    key,
+    calendarId,
+    at,
+    title: t('travel.leaveNow', { title: reminderTitle(shownTitle(occ, t), false) }),
+    start: occ.start,
+    end: occ.end,
+    allDay: false,
+    location: (!occ.hidden && occ.location.length <= MAX_REMINDER_TEXT && occ.location) || undefined,
+    floating: occ.floating,
+    uid: occ.uid,
+    ...(occ.persistent ? { persistent: true } : {}),
+  };
 }
 
 /** Days ahead that a notification names by their weekday; a week ahead would share today's name. */

@@ -3,6 +3,9 @@ import { welcomePl } from './welcome.pl';
 import { brandPl } from './brand.pl';
 import { phonePl } from './phone.pl';
 import { uiuxPl } from './uiux.pl';
+import { eventToolsPl } from './eventtools.pl';
+import { inputNavPl } from './inputnav.pl';
+import { tasksdataPl } from './tasksdata.pl';
 import { syncPl } from './sync.pl';
 import { remindersPl } from './reminders.pl';
 import type { MessageKey } from './en';
@@ -286,9 +289,6 @@ export const pl: Record<MessageKey, string> = {
   'tasks.title': 'Zadania',
   'tasks.add': 'Dodaj zadanie',
   'tasks.addPlaceholder': 'Dodaj zadanie, np. „Zadzwonić do Anny”',
-  'tasks.showCompleted': 'Pokaż ukończone',
-  'tasks.hideCompleted': 'Ukryj ukończone',
-  'tasks.empty': 'Brak zadań. Miłego dnia!',
   'tasks.noLists': 'Brak list zadań. Kalendarze na serwerze mogą nie obsługiwać zadań.',
   'tasks.group.overdue': 'Zaległe',
   'tasks.group.today': 'Dziś',
@@ -604,4 +604,7 @@ export const pl: Record<MessageKey, string> = {
   ...syncPl,
   ...remindersPl,
   ...uiuxPl,
+  ...eventToolsPl,
+  ...inputNavPl,
+  ...tasksdataPl,
 };

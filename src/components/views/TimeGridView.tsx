@@ -13,6 +13,7 @@ import { moveOccurrence, toggleTask } from '@/lib/actions';
 import { openTaskCard } from '@/daybook/TaskCard';
 import { carriesTask, startTaskDrag } from '@/daybook/taskSchedule';
 import { dropTaskAt } from '@/daybook/taskDrop';
+import { DayWeather } from '@/daybook/DayWeather';
 import { taskItemKey, tasksInRange } from '@/lib/ical/tasks';
 import type { Occurrence, Task } from '@/lib/ical/types';
 import { useSettings } from '@/store/settings';
@@ -23,6 +24,9 @@ import { BarChip, TaskChip, TimedChipContent } from './EventChip';
 import { chipColors } from './chipColors';
 import { DEFAULT_TASK_COLOR, eventColor } from '@/lib/color';
 import { shownTitle } from '@/lib/hidden';
+import { handleKeyMove } from '@/daybook/keyMove';
+import { KeyMovePreview } from './KeyMovePreview';
+import { TravelBlock } from './TravelBlock';
 
 type Item = { kind: 'event'; occ: Occurrence } | { kind: 'task'; task: Task };
 
@@ -138,6 +142,7 @@ function DayHead({ day, today, fmt }: { day: Date; today: boolean; fmt: ReturnTy
     <>
       <span className={`text-[0.6875rem] font-semibold tracking-wide uppercase ${today ? 'text-primary' : 'text-text-weak'}`}>{fmt.weekdayShort(day)}</span>
       <span className={`flex h-8 min-w-8 db-serif items-center justify-center rounded-full px-1 text-lg leading-none font-semibold ${today ? 'bg-primary text-primary-contrast' : ''}`}>{day.getDate()}</span>
+      <DayWeather day={day} />
     </>
   );
 }
@@ -633,6 +638,8 @@ export function TimeGridView({ days, peers = null }: { days: Date[]; peers?: { b
                     data-occ={occ.key}
                     className="absolute text-left"
                     style={style}
+                    // Daybook: Alt+←/→ moves it a day (src/daybook/keyMove.ts).
+                    onKeyDown={(e) => void handleKeyMove(e, occ, { resizable: false })}
                     onClick={(e) => {
                       const r = e.currentTarget.getBoundingClientRect();
                       openPopover({ occurrence: occ, anchor: { x: r.left, y: r.top, width: r.width, height: r.height }, viaKeyboard: e.detail === 0 });
@@ -803,6 +810,8 @@ export function TimeGridView({ days, peers = null }: { days: Date[]; peers?: { b
                           tabIndex={0}
                           aria-label={`${shownTitle(occ, t)}, ${fmt.date(occ.start, { weekday: 'long', month: 'long', day: 'numeric' })}, ${fmt.timeRange(occ.start, occ.end)}${occ.status === 'CANCELLED' ? `, ${t('event.cancelled')}` : ''}${occ.status === 'TENTATIVE' ? `, ${t('event.tentative')}` : ''}${occ.location && !occ.hidden ? `, ${occ.location}` : ''}`}
                           onKeyDown={(e) => {
+                            // Daybook: Alt+arrows move it, Shift+Alt+↑/↓ resize it (src/daybook/keyMove.ts).
+                            if (handleKeyMove(e, occ, { resizable })) return;
                             if (e.key === 'Enter' || e.key === ' ') {
                               // Space would also scroll the grid.
                               e.preventDefault();
@@ -814,6 +823,8 @@ export function TimeGridView({ days, peers = null }: { days: Date[]; peers?: { b
                           style={style}
                           data-stacked={cascade ? '' : undefined}
                         >
+                          {/* Daybook: the travel time before it, hatched (src/lib/travel.ts). */}
+                          {occ.travel && isSameDay(occ.start, day) && !cascade && <TravelBlock minutes={occ.travel} pxPerMin={pxPerMin} color={colorOf(occ)} />}
                           {cascade && box.col === box.cols - 1 && <StackCount n={box.cols - 1} />}
                           <TimedChipContent
                             title={shownTitle(occ, t)}
@@ -845,6 +856,12 @@ export function TimeGridView({ days, peers = null }: { days: Date[]; peers?: { b
                       );
                     })}
 
+                    {/* Daybook: where the keyboard is moving an event (src/daybook/keyMove.ts). */}
+                    <KeyMovePreview day={day} pxPerMin={pxPerMin}>
+                      {(p, heightPx) => (
+                        <TimedChipContent title={shownTitle(p.occ, t)} time={fmt.timeRange(p.start, p.end)} color={colorOf(p.occ)} eventStyle={settings.eventStyle} heightPx={heightPx} dragging phone={phone} />
+                      )}
+                    </KeyMovePreview>
                     {/* Drag previews */}
                     {taskDrop && taskDrop.min !== null && taskDrop.day === i && (
                       <div

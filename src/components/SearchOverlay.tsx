@@ -1,34 +1,20 @@
 import { useDeferredValue, useEffect, useId, useMemo, useRef, useState } from 'react';
 import { createPortal } from 'react-dom';
-import { Search, X, MapPin, CalendarClock } from 'lucide-react';
+import { Search, X, MapPin, CalendarClock, CalendarDays, Repeat } from 'lucide-react';
 import { useUi } from '@/store/ui';
-import { useData } from '@/store/data';
+import { onAccountRemoved, useData } from '@/store/data';
 import { useT } from '@/i18n';
 import { useFormat } from '@/hooks/useFormat';
 import { useCalendarMap, useSelfEmails, useTasks } from '@/hooks/useCalendarData';
-import { expandEvent } from '@/lib/ical/events';
-import { parseObject } from '@/lib/ical/parse';
 import { openEditTask } from '@/lib/actions';
-import type { Occurrence } from '@/lib/ical/types';
 import { eventColor, normalizeItemColor } from '@/lib/color';
 import { shownTitle } from '@/lib/hidden';
+// Daybook: the whole history, filters, the match marked (ENH-5).
+import { clearSearchCache, NO_FILTERS, parseQuery, searchEvents, searchTasks, type SearchFilters } from '@/lib/searchIndex';
+import { Highlight, SearchFilterBar } from './SearchFilterBar';
 
-const fold = (s: string) =>
-  s
-    .toLowerCase()
-    .normalize('NFD')
-    .replace(/\p{Diacritic}/gu, '')
-    .replace(/ł/g, 'l');
-
-/** The folded text of each stored object, kept while its data is unchanged: typing refolds nothing. */
-const foldedCache = new Map<string, { data: string; folded: string }>();
-function foldedData(key: string, data: string): string {
-  const hit = foldedCache.get(key);
-  if (hit && hit.data === data) return hit.folded;
-  const folded = fold(data);
-  foldedCache.set(key, { data, folded });
-  return folded;
-}
+// The folded texts hold every item's words: an account removed takes its own along.
+onAccountRemoved(() => clearSearchCache());
 
 export function SearchOverlay() {
   const open = useUi((s) => s.searchOpen);
@@ -70,39 +56,14 @@ function SearchPanel() {
     };
   }, []); // eslint-disable-line react-hooks/exhaustive-deps
 
+  // Daybook: every year loaded, within the filters (src/lib/searchIndex.ts).
+  const [filters, setFilters] = useState<SearchFilters>(NO_FILTERS);
+  const parsed = useMemo(() => parseQuery(deferredQuery, calendars), [deferredQuery, calendars]);
   const results = useMemo(() => {
-    const q = fold(deferredQuery.trim());
-    if (q.length < 2) return { events: [] as Occurrence[], tasks: [] as typeof tasks };
     const now = new Date();
-    const from = new Date(now.getFullYear() - 2, 0, 1);
-    const to = new Date(now.getFullYear() + 3, 0, 1);
-    const events: Occurrence[] = [];
-    for (const cal of calendars) {
-      if (!cal.visible || !cal.components.includes('VEVENT')) continue;
-      for (const raw of Object.values(objects[cal.id] ?? {})) {
-        if (!foldedData(`${cal.id}|${raw.url}`, raw.data).includes(q)) continue; // cheap prefilter
-        const obj = parseObject(raw);
-        if (obj?.kind !== 'event') continue;
-        let occs: Occurrence[] = [];
-        try {
-          occs = expandEvent(obj, from, to, self.get(cal.accountId)).filter((o) => fold(`${o.title} ${o.location} ${o.description}`).includes(q));
-        } catch {
-          continue;
-        }
-        if (!occs.length) continue;
-        const next = occs.find((o) => o.end >= now) ?? occs[occs.length - 1];
-        events.push(next);
-      }
-    }
-    events.sort((a, b) => {
-      const af = a.end >= now;
-      const bf = b.end >= now;
-      if (af !== bf) return af ? -1 : 1;
-      return af ? a.start.getTime() - b.start.getTime() : b.start.getTime() - a.start.getTime();
-    });
-    const matchedTasks = tasks.filter((x) => fold(`${x.title} ${x.description}`).includes(q)).slice(0, 30);
-    return { events: events.slice(0, 50), tasks: matchedTasks };
-  }, [deferredQuery, calendars, objects, tasks, self]);
+    const found = searchEvents({ calendars, objects, self, now, query: parsed, filters });
+    return { events: found.events, more: found.more, tasks: searchTasks(tasks, calendars, parsed, filters, now) };
+  }, [parsed, filters, calendars, objects, tasks, self]);
 
   const flat = [...results.events.map((e) => ({ kind: 'event' as const, e })), ...results.tasks.map((task) => ({ kind: 'task' as const, task }))];
 
@@ -137,7 +98,7 @@ function SearchPanel() {
         onKeyDown={(e) => {
           // Tab stays between the field and the close button; the results are reached with the arrows.
           if (e.key !== 'Tab') return;
-          const stops = [...(dialogRef.current?.querySelectorAll<HTMLElement>('input, button:not([role="option"])') ?? [])];
+          const stops = [...(dialogRef.current?.querySelectorAll<HTMLElement>('input, select, button:not([role="option"])') ?? [])];
           if (!stops.length) return;
           const at = stops.indexOf(document.activeElement as HTMLElement);
           const next = e.shiftKey ? (at <= 0 ? stops.length - 1 : at - 1) : at === stops.length - 1 ? 0 : at + 1;
@@ -176,6 +137,14 @@ function SearchPanel() {
             <X size={18} />
           </button>
         </div>
+        <SearchFilterBar
+          filters={filters}
+          calendars={calendars.filter((c) => c.components.includes('VEVENT') || c.components.includes('VTODO'))}
+          onChange={(f) => {
+            setFilters(f);
+            setActive(0);
+          }}
+        />
         <div id={listId} role="listbox" aria-label={t('nav.search')} className="min-h-0 flex-1 overflow-y-auto p-2">
           {query.trim().length < 2 ? (
             <p className="text-text-weak px-3 py-6 text-center text-[0.8125rem]">{t('search.hint')}</p>
@@ -204,16 +173,30 @@ function SearchPanel() {
                   >
                     <span className="mt-1.5 h-2.5 w-2.5 shrink-0 rounded-full" style={{ background: color }} />
                     <span className="min-w-0 flex-1">
-                      <span className="block truncate font-semibold">{shownTitle(e, t)}</span>
+                      {/* Daybook: the words found are marked; a hidden event's name is not shown, so nothing is. */}
+                      <span className="block truncate font-semibold">{e.hidden ? shownTitle(e, t) : <Highlight text={e.title || t('grid.noTitle')} query={parsed.text} />}</span>
                       <span className="text-text-weak flex flex-wrap gap-x-3 text-[0.8125rem]">
                         <span>
                           {fmt.date(e.start, { weekday: 'short', day: 'numeric', month: 'short', year: 'numeric' })}
                           {!e.allDay && `, ${fmt.time(e.start)}`}
                         </span>
+                        {/* Daybook: the calendar it is in. */}
+                        <span className="flex min-w-0 items-center gap-1">
+                          <CalendarDays size={12} aria-hidden />
+                          <span className="truncate">{calendarMap.get(e.calendarId)?.name}</span>
+                        </span>
+                        {e.isRecurring && (
+                          <span className="flex items-center gap-1">
+                            <Repeat size={12} aria-hidden />
+                            {t('search.repeats')}
+                          </span>
+                        )}
                         {!e.hidden && e.location && (
                           <span className="flex min-w-0 items-center gap-1">
                             <MapPin size={12} />
-                            <span className="truncate">{e.location}</span>
+                            <span className="truncate">
+                              <Highlight text={e.location} query={parsed.text} />
+                            </span>
                           </span>
                         )}
                       </span>
@@ -242,18 +225,26 @@ function SearchPanel() {
                   >
                     <span className="mt-1 h-3.5 w-3.5 shrink-0 rounded-full border-2" style={{ borderColor: normalizeItemColor(calendarMap.get(task.calendarId)?.color) }} />
                     <span className="min-w-0 flex-1">
-                      <span className={`block truncate font-semibold ${task.completed ? 'text-text-hint line-through' : ''}`}>{task.title}</span>
-                      {task.due && (
-                        <span className="text-text-weak flex items-center gap-1 text-[0.8125rem]">
-                          <CalendarClock size={12} />
-                          {fmt.date(task.due, { day: 'numeric', month: 'short', year: 'numeric' })}
-                        </span>
-                      )}
+                      <span className={`block truncate font-semibold ${task.completed ? 'text-text-hint line-through' : ''}`}>
+                        <Highlight text={task.title} query={parsed.text} />
+                      </span>
+                      <span className="text-text-weak flex flex-wrap items-center gap-x-3 text-[0.8125rem]">
+                        {task.due && (
+                          <span className="flex items-center gap-1">
+                            <CalendarClock size={12} />
+                            {fmt.date(task.due, { day: 'numeric', month: 'short', year: 'numeric' })}
+                          </span>
+                        )}
+                        {/* Daybook: the list it is in. */}
+                        <span className="truncate">{calendarMap.get(task.calendarId)?.name}</span>
+                      </span>
                     </span>
                   </button>
                 );
               })}
+              {results.more && <p className="text-text-weak px-3 pt-3 text-xs">{t('search.more', { n: results.events.length })}</p>}
               <p className="text-text-hint px-3 pt-3 pb-1 text-xs">{t('search.range')}</p>
+              <p className="text-text-hint keys:block hidden px-3 pb-1 text-xs">{t('search.tokens')}</p>
             </>
           )}
         </div>

@@ -9,6 +9,7 @@
 import { create } from 'zustand';
 import { daybookApi } from '@/daybook/api';
 import { daybookMode } from '@/daybook/mode';
+import { parseBday, type Birthday } from '@/daybook/bday';
 import { transportFor } from '@/lib/platform';
 import { loadValue, saveValue } from '@/lib/storage';
 import { useData, type Account } from '@/store/data';
@@ -18,9 +19,13 @@ export interface Contact {
   emails: string[];
   addresses: string[];
   org?: string;
+  /** Daybook: the BDAY of the card, for the generated birthdays calendar (src/daybook/birthdays.ts). */
+  birthday?: Birthday;
 }
 
 const CACHE_KEY = 'contacts';
+/** 2: contacts carry their birthday. */
+const CACHE_VERSION = 2;
 const REFRESH_MS = 6 * 60 * 60 * 1000;
 /**
  * Daybook: a field that suggests people or places refreshes them when they are
@@ -81,6 +86,7 @@ export function parseVCards(text: string): Contact[] {
     let n = '';
     let org = '';
     let kind = '';
+    let birthday: Birthday | undefined;
     const emails: string[] = [];
     const addresses: string[] = [];
     for (const line of body.split(/\r?\n/)) {
@@ -93,6 +99,7 @@ export function parseVCards(text: string): Contact[] {
       if (prop === 'FN') name = unescapeText(value);
       else if (prop === 'N') n = splitUnescaped(value, ';').map(unescapeText).slice(0, 2).reverse().filter(Boolean).join(' ');
       else if (prop === 'ORG') org = unescapeText(splitUnescaped(value, ';')[0] ?? '');
+      else if (prop === 'BDAY') birthday = parseBday(value, head.split(';').slice(1).join(';')) ?? birthday;
       else if (prop === 'KIND' || prop === 'X-ADDRESSBOOKSERVER-KIND') kind = value.trim().toLowerCase();
       else if (prop === 'EMAIL') {
         const email = unescapeText(value).replace(/^mailto:/i, '');
@@ -104,8 +111,8 @@ export function parseVCards(text: string): Contact[] {
     }
     if (kind === 'group') continue;
     const display = name || n || org || emails[0] || '';
-    if (!display || (!emails.length && !addresses.length)) continue;
-    out.push({ name: display, emails, addresses, ...(org && org !== display ? { org } : {}) });
+    if (!display || (!emails.length && !addresses.length && !birthday)) continue;
+    out.push({ name: display, emails, addresses, ...(org && org !== display ? { org } : {}), ...(birthday ? { birthday } : {}) });
   }
   return out;
 }
@@ -203,8 +210,9 @@ export function loadContacts(force = false, maxAge = REFRESH_MS): Promise<void> 
   loading ??= (async () => {
     try {
       if (!useContacts.getState().loaded) {
-        const cached = await loadValue<{ contacts: Contact[]; fetchedAt: number }>(CACHE_KEY);
-        useContacts.setState({ contacts: Array.isArray(cached?.contacts) ? cached.contacts : [], fetchedAt: cached?.fetchedAt ?? 0, loaded: true });
+        const cached = await loadValue<{ contacts: Contact[]; fetchedAt: number; v?: number }>(CACHE_KEY);
+        // A copy from before birthdays were kept is used, but fetched again at once.
+        useContacts.setState({ contacts: Array.isArray(cached?.contacts) ? cached.contacts : [], fetchedAt: cached?.v === CACHE_VERSION ? (cached.fetchedAt ?? 0) : 0, loaded: true });
       }
       const { fetchedAt, contacts: had } = useContacts.getState();
       // An empty copy (a first try that failed half-way) is tried again sooner.
@@ -222,7 +230,7 @@ export function loadContacts(force = false, maxAge = REFRESH_MS): Promise<void> 
       const contacts = await fetchContacts(account, origin);
       const at = Date.now();
       useContacts.setState({ contacts, fetchedAt: at, loaded: true });
-      await saveValue(CACHE_KEY, { contacts, fetchedAt: at });
+      await saveValue(CACHE_KEY, { contacts, fetchedAt: at, v: CACHE_VERSION });
     } catch (err) {
       console.warn('Contacts not refreshed', err instanceof Error ? err.message : err);
     }

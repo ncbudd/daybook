@@ -3,6 +3,7 @@ import { X, AlertCircle, CheckCircle2, Info } from 'lucide-react';
 import { useUi, type Toast } from '@/store/ui';
 import { useT } from '@/i18n';
 import { useMediaQuery } from '@/hooks/useMediaQuery';
+import { useKeyboardUi } from '@/hooks/useKeyboardUi';
 
 /** Below Tailwind's `sm`: where the toasts sit at the top of the screen. */
 const PHONE = '(width < 40rem)';
@@ -144,6 +145,7 @@ export function Toasts() {
   const phone = useMediaQuery(PHONE);
   const short = useMediaQuery(SHORT);
   const typing = useTyping();
+  const keys = useKeyboardUi();
   // On a phone or a short screen, while a field is typed in only an error shows
   // (others would sit on the field; screen readers still hear them), and on a
   // short screen only the newest.
@@ -194,6 +196,7 @@ export function Toasts() {
               }}
             >
               {toast.action.label}
+              {keys && toast.action.hint && <span className="text-text-weak ml-1.5 text-xs font-normal">{toast.action.hint}</span>}
             </button>
           )}
           <button

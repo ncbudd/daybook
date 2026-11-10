@@ -4,6 +4,7 @@ import { normalizeItemColor } from '../color';
 import { HIDDEN_PROPERTY, readHidden, writeHidden } from '../hidden';
 import { PERSISTENT_PROPERTY, readPersistent, writePersistent } from '../persistent';
 import { readSince, SINCE_PROPERTY, writeSince } from '../milestone';
+import { readTravel, writeTravel } from '../travel';
 import { cloneRoot, newUid, parseIcs, wrapCalendar, type ParsedObject } from './parse';
 import { applyRecurrence, budgetExpansion, budgetRecurrence, keepsRule, readRecurrence, recurToIcal } from './recurrence';
 import { dateToIcal, nowUtc, setTextProp, setTimeProp, zoneOf } from './time';
@@ -163,7 +164,14 @@ export function readEventData(comp: ICAL.Component, start?: ICAL.Time, end?: ICA
     since: readSince(comp),
     hidden: readHidden(comp),
     persistent: readPersistent(comp),
+    ...travelOf(comp),
   };
+}
+
+/** Daybook: `travel` when the VEVENT has a travel time (src/lib/travel.ts), else nothing (no key, so data without one compares as before). */
+function travelOf(comp: ICAL.Component): { travel?: number } {
+  const travel = readTravel(comp);
+  return travel === undefined ? {} : { travel };
 }
 
 function masterOf(root: ICAL.Component): ICAL.Component | undefined {
@@ -232,6 +240,8 @@ function toOccurrence(
     since: readSince(master ?? comp),
     hidden: readHidden(master ?? comp),
     persistent: readPersistent(master ?? comp),
+    // Daybook: the instance's own, like its place (an override carries its own copy).
+    ...travelOf(comp),
   };
 }
 
@@ -571,6 +581,8 @@ export function applyEventData(comp: ICAL.Component, data: EventData, opts: { rr
   writeSince(comp, data.since);
   writeHidden(comp, data.hidden);
   writePersistent(comp, data.persistent);
+  // Daybook: travel time, each VEVENT's own like the location (src/lib/travel.ts).
+  writeTravel(comp, data.travel);
   touch(comp);
 }
 

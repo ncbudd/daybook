@@ -109,7 +109,7 @@ describe('General', () => {
 
   it('groups its rows under headings', async () => {
     await render(h(GeneralSection));
-    expect([...document.querySelectorAll('section > h3')].map((e) => e.textContent)).toEqual(['Language and format', 'Calendar view', 'New events']);
+    expect([...document.querySelectorAll('section > h3')].map((e) => e.textContent)).toEqual(['Language and format', 'Calendar view', 'Birthdays and weather', 'New events', 'Event templates']);
   });
 
   it('writes the days the week can start on with a capital letter, in one row that shares the width', async () => {

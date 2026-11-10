@@ -1,6 +1,6 @@
 import { useEffect, useLayoutEffect, useMemo, useRef, useState, type ReactNode } from 'react';
 import { isSameDay, isSameMonth, isSameYear } from 'date-fns';
-import { ChevronLeft, ChevronRight, ChevronDown, Menu as MenuIcon, MoreVertical, PanelLeftOpen, Plus, Search, Settings, ListTodo, Keyboard, Server } from 'lucide-react';
+import { CalendarRange, ChevronLeft, ChevronRight, ChevronDown, Menu as MenuIcon, MoreVertical, PanelLeftOpen, Plus, Search, Settings, ListTodo, Keyboard, Server } from 'lucide-react';
 import { useUi } from '@/store/ui';
 import { useSettings, VIEWS, type ViewType } from '@/store/settings';
 import { UpdateDot, useUpdateMenuItems } from '@/daybook/UpdateUi';
@@ -19,6 +19,10 @@ import { Menu, Popover } from '@/components/ui/Menu';
 import { HeaderAccount } from '@/components/account/AccountChip';
 import { TOUCH_AREA, TOUCH_HIT, TOUCH_MIN, TOUCH_MIN_H } from '@/components/ui/touch';
 import { MiniCalendar } from './MiniCalendar';
+import { DateJump } from './DateJump';
+import { useNextEvent } from '@/hooks/useNextEvent';
+import { DATE_PICKER_ATTR } from '@/lib/commands';
+import { openCommandPalette } from '@/components/CommandPalette';
 
 const cap = (x: string) => x.charAt(0).toUpperCase() + x.slice(1);
 
@@ -130,6 +134,7 @@ export function Header() {
         <button
           type="button"
           title={t('nav.goToDate')}
+          {...{ [DATE_PICKER_ATTR]: '' }}
           aria-label={mobile ? `${title}, ${t('nav.goToDate')}` : undefined}
           className={`hover:bg-frame-hover -ml-1 flex min-w-0 items-center gap-1 rounded-lg py-1 pr-1.5 pl-2 font-semibold ${mobile ? 'text-lg' : 'text-base sm:text-lg'} ${TOUCH_MIN_H}`}
         >
@@ -143,6 +148,12 @@ export function Header() {
       {(close) => (
         // Wider on a touch screen, so that each day's column is a 44 px target.
         <div className="w-[17.5rem] p-3 pointer-coarse:w-[min(21rem,calc(100vw-1rem))]">
+          <DateJump
+            onGo={(d) => {
+              goTo(d);
+              close();
+            }}
+          />
           <MiniCalendar
             tone="content"
             selected={date}
@@ -199,6 +210,7 @@ export function Header() {
       <h1 className="flex min-w-0 flex-1" aria-live="polite">
         {datePicker}
       </h1>
+      <NextEventChip />
 
       <Menu
         trigger={
@@ -249,6 +261,7 @@ export function Header() {
           ...(keys
             ? [
                 'separator' as const,
+                { label: t('palette.title'), hint: 'Ctrl K', onSelect: openCommandPalette },
                 { label: t('nav.shortcuts'), icon: <Keyboard size={16} />, hint: '?', onSelect: () => useUi.getState().setShortcutsOpen(true) },
               ]
             : []),
@@ -270,6 +283,8 @@ export function Header() {
  */
 function PhoneHeader({ title, todayShown }: { title: ReactNode; todayShown: boolean }) {
   const t = useT();
+  const view = useUi((s) => s.view);
+  const setView = useUi((s) => s.setView);
   const keys = useKeyboardUi();
   const now = useNow();
   const tasks = useTasks();
@@ -323,6 +338,8 @@ function PhoneHeader({ title, todayShown }: { title: ReactNode; todayShown: bool
             badgeLabel: t('nav.dueCount', { n: due }),
             onSelect: () => useSettings.getState().update({ tasksPanelOpen: !tasksPanelOpen }),
           },
+          // Year left the bottom bar for the N-days view (ViewBar).
+          { label: t('view.year'), icon: <CalendarRange size={16} />, checked: view === 'year', onSelect: () => setView('year') },
           { label: t('nav.settings'), icon: <Settings size={16} />, hint: 'S', onSelect: () => openSettings('general', { list: true }) },
           ...(keys ? [{ label: t('nav.shortcuts'), icon: <Keyboard size={16} />, hint: '?', onSelect: () => useUi.getState().setShortcutsOpen(true) }] : []),
         ]}
@@ -332,5 +349,23 @@ function PhoneHeader({ title, todayShown }: { title: ReactNode; todayShown: bool
         <HeaderAccount />
       </div>
     </header>
+  );
+}
+
+/**
+ * The next event and the time left to it ("Dentist in 25 min"), beside the
+ * title on a wide screen. A hidden event shows as "Hidden event" (shownTitle).
+ */
+function NextEventChip() {
+  const next = useNextEvent();
+  if (!next) return null;
+  return (
+    <span
+      data-next-event
+      title={next.text}
+      className="border-frame-border text-frame-weak hidden max-w-[16rem] min-w-0 shrink items-center truncate rounded-full border px-3 py-1 text-[0.8125rem] font-medium lg:inline-flex"
+    >
+      <span className="truncate">{next.text}</span>
+    </span>
   );
 }

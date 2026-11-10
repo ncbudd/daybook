@@ -18,6 +18,7 @@ import { useBackdropDismiss } from '@/components/ui/backdrop';
 import { placedStyle, popIn } from '@/components/ui/floating';
 import { TOUCH_AREA } from '@/components/ui/touch';
 import { CalendarRow, DateTimeRow, DescriptionRow, LocationRow, MilestoneRow, ParticipantsRow, RepeatButton, TitleRow } from './EventFields';
+import { useTitleAutofill } from '@/daybook/titleSuggest';
 
 /**
  * Popover that creates an event in place, next to its placeholder in the
@@ -126,6 +127,20 @@ function QuickCreateForm({ qc }: { qc: QuickCreateState }) {
     window.addEventListener('pointerup', onUp);
   };
 
+  // Daybook: the title suggests past events and fills in what they had (src/daybook/titleSuggest.tsx).
+  const titleSuggest = useTitleAutofill({
+    enabled: !!draft,
+    data,
+    initial: draft?.data,
+    calendarId,
+    initialCalendarId: draft?.calendarId ?? '',
+    alarmsTouched: false,
+    apply: ({ patch, calendarId: id }) => {
+      if (id) setCalendarId(id);
+      setData((d) => (d ? { ...d, ...patch } : d));
+    },
+  });
+
   if (!draft || !data) return null;
 
   // The form has no notifications to edit: they are always the defaults of
@@ -165,7 +180,7 @@ function QuickCreateForm({ qc }: { qc: QuickCreateState }) {
         void save();
       }}
     >
-      <TitleRow data={data} set={set} autoFocus />
+      <TitleRow data={data} set={set} autoFocus suggest={titleSuggest} />
       <DateTimeRow data={data} set={set}>
         <RepeatButton preset={repeat} start={data.start} onChange={(p) => (p === 'custom' ? more(true) : setRepeat(p))} />
       </DateTimeRow>

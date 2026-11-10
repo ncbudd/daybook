@@ -33,7 +33,7 @@ afterEach(() => {
 });
 
 function show(objects: ReturnType<typeof todo>[]): string {
-  useSettings.setState({ language: 'en', tasksPanelOpen: true, showCompletedTasks: false });
+  useSettings.setState({ language: 'en', tasksPanelOpen: true, showCompletedTasks: false, tasksSmartList: 'anytime' });
   useData.setState({ calendars: [list], objects: { [list.id]: Object.fromEntries(objects.map((o) => [o.url, o])) } });
   root = createRoot(document.body.appendChild(document.createElement('div')));
   flushSync(() => root!.render(h(TasksPanel)));

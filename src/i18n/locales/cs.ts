@@ -2,11 +2,17 @@
 // (src/lib/holidays.ts, by their English name), translated.
 import type { MessageKey } from '../en';
 import { uiuxEn } from '../uiux.en';
+import { eventToolsEn } from '../eventtools.en';
+import { tasksdataEn } from '../tasksdata.en';
+import { inputNavEn } from '../inputnav.en';
 import type { LocaleModule } from './types';
 
 const messages: Record<MessageKey, string> = {
   // Texts not translated yet (src/i18n/uiux.en.ts): English until they are.
   ...uiuxEn,
+  ...eventToolsEn,
+  ...tasksdataEn,
+  ...inputNavEn,
   'app.name': 'Daybook',
   'app.failure.title': 'Něco se pokazilo',
   'app.failure.render': 'Aplikace narazila na problém, přes který se nedostala. Obvykle pomůže ji znovu načíst.',
@@ -271,9 +277,6 @@ const messages: Record<MessageKey, string> = {
   'tasks.title': 'Úkoly',
   'tasks.add': 'Přidat úkol',
   'tasks.addPlaceholder': 'Přidejte úkol, např. „Zítra zavolat Anně“',
-  'tasks.showCompleted': 'Zobrazit dokončené',
-  'tasks.hideCompleted': 'Skrýt dokončené',
-  'tasks.empty': 'Žádné úkoly. Užijte si den!',
   'tasks.noLists': 'Žádné seznamy úkolů. Kalendáře na vašem serveru možná úkoly nepodporují.',
   'tasks.group.overdue': 'Po termínu',
   'tasks.group.today': 'Dnes',

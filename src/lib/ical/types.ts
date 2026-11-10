@@ -88,6 +88,8 @@ export interface EventData {
   hidden?: boolean;
   /** Daybook: its notification stays until it is dealt with (X-PATRYKPRO-PERSISTENT, src/lib/persistent.ts); the series', as `hidden`. */
   persistent?: boolean;
+  /** Daybook: minutes it takes to get there (X-PATRYKPRO-TRAVEL, src/lib/travel.ts); each VEVENT's own, like the location. */
+  travel?: number;
 }
 
 export interface Occurrence {
@@ -126,6 +128,8 @@ export interface Occurrence {
   hidden?: boolean;
   /** Its notification stays until it is dealt with (EventData.persistent). */
   persistent?: boolean;
+  /** Minutes it takes to get there (EventData.travel). */
+  travel?: number;
 }
 
 export type TaskStatus = 'NEEDS-ACTION' | 'IN-PROCESS' | 'COMPLETED' | 'CANCELLED';

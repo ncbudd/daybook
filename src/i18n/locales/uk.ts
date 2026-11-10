@@ -2,11 +2,17 @@
 // (src/lib/holidays.ts, by their English name), translated.
 import type { MessageKey } from '../en';
 import { uiuxEn } from '../uiux.en';
+import { eventToolsEn } from '../eventtools.en';
+import { tasksdataEn } from '../tasksdata.en';
+import { inputNavEn } from '../inputnav.en';
 import type { LocaleModule } from './types';
 
 const messages: Record<MessageKey, string> = {
   // Texts not translated yet (src/i18n/uiux.en.ts): English until they are.
   ...uiuxEn,
+  ...eventToolsEn,
+  ...tasksdataEn,
+  ...inputNavEn,
   'app.name': 'Daybook',
   'app.failure.title': 'Щось пішло не так',
   'app.failure.render': 'Застосунок натрапив на проблему, яку не зміг подолати. Зазвичай допомагає перезавантаження.',
@@ -271,9 +277,6 @@ const messages: Record<MessageKey, string> = {
   'tasks.title': 'Завдання',
   'tasks.add': 'Додати завдання',
   'tasks.addPlaceholder': 'Додайте завдання, напр. «Зателефонувати Анні завтра»',
-  'tasks.showCompleted': 'Показати виконані',
-  'tasks.hideCompleted': 'Приховати виконані',
-  'tasks.empty': 'Тут немає завдань. Гарного дня!',
   'tasks.noLists': 'Немає списків завдань. Календарі на вашому сервері можуть не підтримувати завдання.',
   'tasks.group.overdue': 'Прострочені',
   'tasks.group.today': 'Сьогодні',

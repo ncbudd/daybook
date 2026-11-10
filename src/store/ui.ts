@@ -63,7 +63,7 @@ export interface Toast {
   id: number;
   message: string;
   kind: 'info' | 'error' | 'success';
-  action?: { label: string; run: () => void };
+  action?: { label: string; run: () => void; /** The key that does the same (shown beside the label with a keyboard). */ hint?: string };
   /** What the toast is about, for taking it away early once that is no longer true (`dismissToasts`). */
   tag?: string;
 }
