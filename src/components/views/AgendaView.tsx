@@ -25,6 +25,11 @@ function keepTimesWhole(text: string): string {
   return text.replace(/(\d) ([AaPp]\.?[Mm]\.?)/g, '$1\u00a0$2');
 }
 
+/** A day's tasks by due time (the list comes in store order, which put 12:26 before 12:11). Stable for equal times. */
+export function byDue<T extends { due?: Date }>(tasks: readonly T[]): T[] {
+  return [...tasks].sort((a, b) => (a.due?.getTime() ?? 0) - (b.due?.getTime() ?? 0));
+}
+
 export function AgendaView() {
   const t = useT();
   const fmt = useFormat();
@@ -57,7 +62,7 @@ export function AgendaView() {
       } while (d < occ.end && d < range.end && guard++ < 60);
     }
     if (settings.showTasksInCalendar) {
-      for (const task of tasksInRange(tasks, range.start, range.end, true)) push(task.due!, { kind: 'task', task });
+      for (const task of byDue(tasksInRange(tasks, range.start, range.end, true))) push(task.due!, { kind: 'task', task });
     }
     return [...map.entries()].sort((a, b) => a[0] - b[0]);
   }, [occurrences, tasks, range, settings.showTasksInCalendar]);
