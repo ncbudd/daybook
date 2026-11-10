@@ -147,7 +147,7 @@ function TaskForm({ state }: { state: TaskEditorState }) {
                 percent: data.completed && data.percent >= 100 ? 0 : data.percent,
               })
             }
-            className="flex h-6 w-6 shrink-0 items-center justify-center rounded-full border-2"
+            className="pointer-coarse:after:absolute pointer-coarse:after:-inset-3 relative flex h-6 w-6 shrink-0 items-center justify-center rounded-full border-2"
             style={{ borderColor: normalizeItemColor(list?.color), background: data.completed ? normalizeItemColor(list?.color) : 'transparent' }}
           >
             {data.completed && <Check size={14} strokeWidth={3.5} color={readableText(normalizeItemColor(list?.color) ?? DEFAULT_TASK_COLOR)} aria-hidden />}
@@ -299,7 +299,7 @@ function TaskForm({ state }: { state: TaskEditorState }) {
                 if (percent >= 100) set({ percent, completed: true, status: 'COMPLETED', completedAt: new Date() });
                 else set({ percent, status: percent > 0 ? 'IN-PROCESS' : 'NEEDS-ACTION' });
               }}
-              className="flex-1 accent-[var(--primary)]"
+              className="pointer-coarse:h-10 flex-1 accent-[var(--primary)]"
               aria-label={t('tasks.progress')}
             />
             <span className="text-text-weak w-10 text-right text-[0.8125rem] tabular-nums">{data.completed ? 100 : data.percent}%</span>

@@ -21,7 +21,8 @@ const ICONS: Record<WeatherKind, LucideIcon> = {
   thunder: CloudLightning,
 };
 
-export function DayWeather({ day, className = '' }: { day: Date; className?: string }) {
+/** `compact`: only the high, where the columns are too narrow for both (seven days on a phone). */
+export function DayWeather({ day, className = '', compact = false }: { day: Date; className?: string; compact?: boolean }) {
   const t = useT();
   const fmt = useFormat();
   const enabled = useSettings((s) => s.weatherEnabled);
@@ -46,7 +47,7 @@ export function DayWeather({ day, className = '' }: { day: Date; className?: str
       <Icon size={13} aria-hidden strokeWidth={1.75} />
       <span aria-hidden>
         {hi}
-        <span className="text-text-hint">/{lo}</span>
+        {!compact && <span className="text-text-hint">/{lo}</span>}
       </span>
     </span>
   );

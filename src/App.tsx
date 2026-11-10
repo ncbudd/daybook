@@ -219,7 +219,8 @@ function Root() {
     <>
       {/* Daybook: the "session ended" bar takes its own row under the app, so it covers nothing. */}
       <div className="flex h-full flex-col">
-        <div className="min-h-0 flex-1">
+        {/* contain: layout makes this the box that fixed things (the round + button) are placed against, so they stay above the bar. */}
+        <div className="min-h-0 flex-1" style={{ contain: 'layout' }}>
           {screen === 'failed' && failed && <ErrorScreen kind="start" code={failed} />}
           {screen === 'loading' && <StartingScreen since={startedAt} />}
           {screen === 'onboarding' && <Onboarding />}

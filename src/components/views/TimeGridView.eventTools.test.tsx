@@ -68,6 +68,13 @@ describe('travel time in the grid', () => {
     expect(parseFloat(block!.style.height)).toBeGreaterThan(20);
     expect(chip(host, 'standup').querySelector('[data-travel]')).toBeNull();
   });
+
+  it('sits one level below the other events, so an event right above it covers the hatch', () => {
+    const host = grid();
+    expect(chip(host, 'gym').className).toContain('z-0');
+    expect(chip(host, 'gym').className).not.toContain('z-[1]');
+    expect(chip(host, 'standup').className).toContain('z-[1]');
+  });
 });
 
 describe('moving a focused event with the keyboard', () => {

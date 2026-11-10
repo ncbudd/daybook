@@ -14,6 +14,7 @@ import { IconButton } from '@/components/ui/Button';
 import { Menu } from '@/components/ui/Menu';
 import { useBackdropDismiss } from '@/components/ui/backdrop';
 import { usePanelFocus } from '@/components/ui/panelFocus';
+import { TOUCH_AREA } from '@/components/ui/touch';
 import { TaskItem } from './TaskItem';
 import { SegmentedControl } from '@/components/ui/Controls';
 import { useFormat } from '@/hooks/useFormat';
@@ -30,7 +31,7 @@ export function TasksPanel() {
   if (!open) return null;
   if (narrow) return <TasksSheet backdrop={backdrop} onClose={() => update({ tasksPanelOpen: false })} />;
   return (
-    <aside className={`bg-bg text-text border-border-weak ml-2 flex w-[340px] shrink-0 flex-col overflow-hidden border xl:w-[360px] ${surface === 'card' ? 'mb-2 rounded-xl' : 'rounded-t-xl border-b-0'}`}>
+    <aside className={`${TOUCH_AREA} bg-bg text-text border-border-weak ml-2 flex w-[340px] shrink-0 flex-col overflow-hidden border xl:w-[360px] ${surface === 'card' ? 'mb-2 rounded-xl' : 'rounded-t-xl border-b-0'}`}>
       <PanelContent />
     </aside>
   );
@@ -45,7 +46,7 @@ function TasksSheet({ backdrop, onClose }: { backdrop: ReturnType<typeof useBack
       <div className="animate-fade fixed inset-0 z-40" style={{ background: 'var(--backdrop)' }} {...backdrop}>
         <aside
           ref={panel}
-          className="animate-slide-right bg-bg text-text pt-safe pb-safe absolute inset-y-0 right-0 flex w-[min(400px,100vw)] flex-col shadow-2xl"
+          className={`${TOUCH_AREA} animate-slide-right bg-bg text-text pt-safe pb-safe absolute inset-y-0 right-0 flex w-[min(400px,100vw)] flex-col shadow-2xl`}
           onClick={(e) => e.stopPropagation()}
         >
           <PanelContent />
@@ -144,6 +145,7 @@ function PanelContent() {
           <div className="px-3 pb-2">
             <SegmentedControl<SmartList>
               full
+              fit
               label={t('tasks.lists')}
               value={smartList}
               onChange={(v) => update({ tasksSmartList: v })}
@@ -163,7 +165,7 @@ function PanelContent() {
             <Menu
               placement="bottom-start"
               trigger={
-                <button type="button" className="hover:bg-bg-weak -ml-2 flex max-w-full items-center gap-1.5 rounded-lg px-2 py-1 text-[0.8125rem] font-medium">
+                <button type="button" className="hover:bg-bg-weak pointer-coarse:min-h-11 -ml-2 flex max-w-full items-center gap-1.5 rounded-lg px-2 py-1 text-[0.8125rem] font-medium">
                   {listFilter !== 'all' && <span className="h-2.5 w-2.5 rounded-full" style={{ background: normalizeItemColor(calendarMap.get(listFilter)?.color) }} />}
                   <span className="truncate">{filterName}</span>
                   <ChevronDown size={14} />
@@ -220,7 +222,7 @@ function PanelContent() {
               <section key={g.id} className="mb-1">
                 <button
                   type="button"
-                  className={`hover:bg-bg-weak flex w-full items-center gap-1.5 rounded-lg px-3 py-1.5 text-left text-[0.75rem] font-semibold tracking-wide uppercase ${g.kind === 'overdue' ? 'text-danger' : 'text-text-weak'}`}
+                  className={`hover:bg-bg-weak pointer-coarse:min-h-11 flex w-full items-center gap-1.5 rounded-lg px-3 py-1.5 text-left text-[0.75rem] font-semibold tracking-wide uppercase ${g.kind === 'overdue' ? 'text-danger' : 'text-text-weak'}`}
                   onClick={() => setCollapsed((c) => ({ ...c, [g.id]: !c[g.id] }))}
                   aria-expanded={!collapsed[g.id]}
                 >

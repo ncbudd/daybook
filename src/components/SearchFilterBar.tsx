@@ -83,7 +83,7 @@ export function Highlight({ text, query }: { text: string; query: string }) {
     return (
       <>
         {parts.before}
-        <mark className="bg-primary-weak text-text rounded-sm">{parts.match}</mark>
+        <mark className="bg-primary-weak text-text decoration-primary rounded-sm underline decoration-2 underline-offset-2">{parts.match}</mark>
         {parts.after}
       </>
     );

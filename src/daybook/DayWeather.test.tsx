@@ -31,9 +31,9 @@ afterEach(() => {
   useSettings.setState({ weatherEnabled: false, weatherPlace: undefined });
 });
 
-function show(day = DAY) {
+function show(day = DAY, compact = false) {
   root = createRoot(document.body.appendChild(document.createElement('div')));
-  flushSync(() => root!.render(h(DayWeather, { day })));
+  flushSync(() => root!.render(h(DayWeather, { day, compact })));
 }
 
 describe('DayWeather', () => {
@@ -45,6 +45,14 @@ describe('DayWeather', () => {
     expect(el.textContent).toBe('59°/46°');
     expect(el.querySelector('svg')).toBeTruthy();
     expect(el.querySelector('svg')!.getAttribute('aria-hidden')).toBe('true');
+  });
+
+  it('shows only the high in a compact heading (seven days on a phone), still naming both for a screen reader', () => {
+    vi.stubGlobal('fetch', vi.fn());
+    show(DAY, true);
+    const el = document.querySelector('[role=img]')!;
+    expect(el.textContent).toBe('59°');
+    expect(el.getAttribute('aria-label')).toBe('Rain, high 59°, low 46°');
   });
 
   it('uses Celsius when chosen', () => {

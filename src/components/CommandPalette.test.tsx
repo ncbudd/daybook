@@ -1,5 +1,5 @@
 // @vitest-environment jsdom
-import { createElement as h } from 'react';
+import { StrictMode, createElement as h } from 'react';
 import { act } from 'react';
 import { createRoot, type Root } from 'react-dom/client';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
@@ -112,6 +112,17 @@ describe('CommandPalette', () => {
     const input = await open();
     await key(input, 'Escape');
     expect(document.querySelector('[role="dialog"]')).toBeNull();
+    expect(document.activeElement).toBe(document.getElementById('opener'));
+  });
+
+  it('gives the focus back also when strict mode runs its effects twice', async () => {
+    (document.getElementById('opener') as HTMLElement).focus();
+    root = createRoot(document.getElementById('root')!);
+    await act(async () => root!.render(h(StrictMode, null, h(CommandPaletteHost))));
+    await act(async () => openCommandPalette());
+    const input = document.querySelector<HTMLInputElement>('[role="combobox"]')!;
+    expect(document.activeElement).toBe(input);
+    await key(input, 'Escape');
     expect(document.activeElement).toBe(document.getElementById('opener'));
   });
 

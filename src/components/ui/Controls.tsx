@@ -268,6 +268,7 @@ export function SegmentedControl<T extends string | number>({
   options,
   onChange,
   full = false,
+  fit = false,
   phoneColumns,
   labelledBy,
   label,
@@ -277,6 +278,8 @@ export function SegmentedControl<T extends string | number>({
   options: SegmentOption<T>[];
   onChange: (v: T) => void;
   full?: boolean;
+  /** With full: columns as wide as their text needs (the spare room is shared), not all alike. */
+  fit?: boolean;
   phoneColumns?: 2;
   /** Id of the text that names the whole choice (the row's label). */
   labelledBy?: string;
@@ -285,7 +288,7 @@ export function SegmentedControl<T extends string | number>({
   id?: string;
 }) {
   const layout = full
-    ? `grid w-full auto-cols-fr grid-flow-col sm:inline-grid sm:w-auto ${phoneColumns === 2 ? 'max-sm:grid-flow-row max-sm:grid-cols-2' : ''}`
+    ? `grid w-full ${fit ? 'auto-cols-auto' : 'auto-cols-fr'} grid-flow-col sm:inline-grid sm:w-auto ${phoneColumns === 2 ? 'max-sm:grid-flow-row max-sm:grid-cols-2' : ''}`
     : 'inline-flex max-w-full flex-wrap';
   return (
     <div id={id} role="group" aria-labelledby={labelledBy} aria-label={labelledBy ? undefined : label} className={`bg-bg-weak border-border-weak rounded-lg border p-0.5 ${layout}`}>

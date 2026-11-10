@@ -44,8 +44,10 @@ function CommandPalette({ onClose }: { onClose: () => void }) {
   const items = useMemo(() => paletteItems(commands, query, t, fmt), [commands, query, t, fmt]);
   const current = Math.min(active, Math.max(0, items.length - 1));
 
+  // Taken while rendering, once: a strict-mode double run of the effect would otherwise find the input itself focused.
+  const openerRef = useRef<HTMLElement | null>(document.activeElement as HTMLElement | null);
   useEffect(() => {
-    const opener = document.activeElement as HTMLElement | null;
+    const opener = openerRef.current;
     input.current?.focus();
     return () => {
       // The focus goes back to where it was, unless the command moved it to a dialog of its own.
