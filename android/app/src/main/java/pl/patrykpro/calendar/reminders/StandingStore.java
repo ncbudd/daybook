@@ -12,6 +12,7 @@ import java.util.Collections;
 import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
+import java.util.TimeZone;
 
 import pl.patrykpro.calendar.vault.SecretVault;
 import pl.patrykpro.calendar.vault.VaultException;
@@ -42,16 +43,33 @@ public final class StandingStore {
         public final Reminder reminder;
         public final long shownAt;
         public final String nonce;
+        /**
+         * Daybook: the device's time zone when the reminder was stored. A
+         * floating item time (no zone of its own) was worked out in it, and
+         * reads as the same wall-clock time in another ({@link #currentStart}).
+         * Empty for a record of an earlier version.
+         */
+        public final String zone;
 
         Record(Reminder reminder, long shownAt, String nonce) {
+            this(reminder, shownAt, nonce, "");
+        }
+
+        Record(Reminder reminder, long shownAt, String nonce, String zone) {
             this.reminder = reminder;
             this.shownAt = shownAt;
             this.nonce = nonce;
+            this.zone = zone == null ? "" : zone;
+        }
+
+        /** The item's time as the device reads it now: a floating one moved to today's time zone. */
+        public long currentStart() {
+            return ReminderStore.inZone(reminder.start, reminder.floating, zone, TimeZone.getDefault());
         }
 
         /** As standingToken() in src/lib/persistent.ts: an event by its UID, a task by UID and due time. */
         public String token() {
-            return StandingStore.token(reminder.uid, reminder.task, reminder.start);
+            return StandingStore.token(reminder.uid, reminder.task, currentStart());
         }
 
         JSONObject toJson() throws JSONException {
@@ -59,6 +77,7 @@ public final class StandingStore {
             o.put("reminder", reminder.toJson());
             o.put("shownAt", shownAt);
             o.put("nonce", nonce);
+            if (!zone.isEmpty()) o.put("zone", zone);
             return o;
         }
 
@@ -67,7 +86,7 @@ public final class StandingStore {
             Reminder reminder = r == null ? null : Reminder.fromJson(r);
             String nonce = o.optString("nonce", "");
             if (reminder == null || !reminder.standing() || nonce.isEmpty()) return null;
-            return new Record(reminder, o.optLong("shownAt"), nonce);
+            return new Record(reminder, o.optLong("shownAt"), nonce, o.optString("zone", ""));
         }
     }
 
@@ -158,7 +177,7 @@ public final class StandingStore {
             }
             Record before = records.remove(reminder.noticeId());
             String nonce = before != null ? before.nonce : newNonce();
-            records.put(reminder.noticeId(), new Record(reminder, before != null ? before.shownAt : now, nonce));
+            records.put(reminder.noticeId(), new Record(reminder, before != null ? before.shownAt : now, nonce, TimeZone.getDefault().getID()));
             while (records.size() > MAX_RECORDS) records.remove(records.keySet().iterator().next());
             save(records);
             return nonce;

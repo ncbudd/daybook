@@ -100,6 +100,28 @@ public class AppUpdatePlugin extends Plugin {
         .callTimeout(10, TimeUnit.MINUTES)
         .build();
     private final ExecutorService io = Executors.newSingleThreadExecutor();
+    /** Daybook: checks on their own thread, so a check does not wait behind a download of many minutes. */
+    private final ExecutorService checks = Executors.newSingleThreadExecutor();
+    /** A download left this long (the install prompt cancelled) is deleted when the app starts. */
+    static final long STALE_DOWNLOAD_MS = 24L * 3600 * 1000;
+
+    @Override
+    public void load() {
+        File dir = new File(getContext().getCacheDir(), "updates");
+        // Daybook: tens of MB in the cache; BootReceiver deletes it once the update is installed.
+        io.execute(() -> deleteStaleDownloads(dir, System.currentTimeMillis()));
+    }
+
+    /** Deletes the downloads in {@code dir} older than {@link #STALE_DOWNLOAD_MS}; returns how many went. */
+    static int deleteStaleDownloads(File dir, long now) {
+        File[] files = dir.listFiles();
+        if (files == null) return 0;
+        int deleted = 0;
+        for (File f : files) {
+            if (now - f.lastModified() > STALE_DOWNLOAD_MS && f.delete()) deleted++;
+        }
+        return deleted;
+    }
 
     /** Whether `url` is an APK in the update folder (no other host, no tricks with the path). */
     static boolean allowed(String url) {
@@ -119,7 +141,7 @@ public class AppUpdatePlugin extends Plugin {
 
     @PluginMethod
     public void check(PluginCall call) {
-        io.execute(() -> {
+        checks.execute(() -> {
             try {
                 Request req = new Request.Builder().url(MANIFEST).header("Cache-Control", "no-cache").build();
                 try (Response res = CLIENT.newCall(req).execute()) {
@@ -272,6 +294,8 @@ public class AppUpdatePlugin extends Plugin {
                     throw new SecurityException("The download does not match the update; nothing was installed");
                 }
                 checkArchive(apk);
+                // Android 10+ silently drops an activity started from the background: the user has left the app.
+                if (getBridge() != null && !getBridge().getApp().isActive()) throw new IllegalStateException("Open Daybook and tap Update again.");
                 Uri uri = FileProvider.getUriForFile(context, context.getPackageName() + ".updates", apk);
                 Intent intent = new Intent(Intent.ACTION_VIEW);
                 intent.setDataAndType(uri, "application/vnd.android.package-archive");

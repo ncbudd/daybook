@@ -26,7 +26,13 @@ public class ReminderReceiver extends BroadcastReceiver {
             final PendingResult dismissing = goAsync();
             new Thread(() -> {
                 try {
-                    StandingStore.get(app).remove(Reminder.noticeIdFor(key));
+                    StandingStore store = StandingStore.get(app);
+                    StandingStore.Record record = store.find(Reminder.noticeIdFor(key));
+                    if (record != null && store.remove(Reminder.noticeIdFor(key))) {
+                        // Daybook: dismissed for good: the event's later reminders do not bring it back.
+                        Reminder r = record.reminder;
+                        ReminderStore.get(app).markItemFired(key, r.uid, r.calendar, r.start, System.currentTimeMillis());
+                    }
                 } catch (VaultException | RuntimeException ignored) {
                 } finally {
                     dismissing.finish();
@@ -42,7 +48,7 @@ public class ReminderReceiver extends BroadcastReceiver {
         new Thread(() -> {
             try {
                 if (ReminderNotifier.ACTION_SNOOZE.equals(action)) snooze(app, key);
-                else if (ReminderNotifier.ACTION_DONE.equals(action)) done(app, key);
+                else if (ReminderNotifier.ACTION_DONE.equals(action)) done(app, key, intent);
                 else if (ReminderNotifier.ACTION_SWIPED.equals(action)) putBack(app, key);
                 else fire(app, key, at);
             } catch (RuntimeException e) {
@@ -87,23 +93,47 @@ public class ReminderReceiver extends BroadcastReceiver {
     }
 
     /**
-     * Daybook: Done on a task's persistent notification. The notification goes
-     * at once; the task is marked done in the background (TaskDoneWorker), and
-     * the app does not open. The receiver is not exported, so only our own
-     * notification can ask for this.
+     * Daybook: Done on a task's persistent notification. The task is marked
+     * done in the background (TaskDoneWorker), and the app does not open. The
+     * receiver is not exported, so only our own notification can ask for this.
+     *
+     * The tap must not be lost: what to mark done comes with the tap itself
+     * (DoneRequest), the job is queued first, and only then does the
+     * notification go. When nothing says which task it is, or neither the job
+     * nor the app's queue takes it, the notification stays for another tap.
      */
-    private static void done(Context app, String key) {
+    private static void done(Context app, String key, Intent intent) {
         int notice = Reminder.noticeIdFor(key);
-        StandingStore.Record record;
+        String cal = intent.getStringExtra(DoneRequest.EXTRA_CAL);
+        String uid = intent.getStringExtra(DoneRequest.EXTRA_UID);
+        StandingStore.Record record = null;
+        if (!DoneRequest.named(cal, uid)) {
+            // A notification of an earlier version: its record says which task.
+            try {
+                record = StandingStore.get(app).find(notice);
+            } catch (VaultException e) {
+                return;
+            }
+        }
+        DoneRequest request = DoneRequest.of(cal, uid, intent.getLongExtra(DoneRequest.EXTRA_DUE, Reminder.NO_START),
+            intent.getBooleanExtra(DoneRequest.EXTRA_FLOATING, false), intent.getStringExtra(DoneRequest.EXTRA_ZONE), record);
+        if (request == null) return;
+        if (!TaskDoneWorker.enqueue(app, request)) {
+            // No background job: the app does it when it next runs.
+            if (!PendingDone.add(app, request.calendar, request.uid, request.due, request.floating, request.zone)) return;
+            RemindersPlugin.tellApp("pendingDone");
+        }
         try {
-            record = StandingStore.get(app).find(notice);
-            if (record != null) StandingStore.get(app).remove(notice);
-        } catch (VaultException e) {
-            record = null;
+            StandingStore.get(app).remove(notice);
+        } catch (VaultException | RuntimeException ignored) {
+            // Put back after a restart at worst, until the refresh finds the task done.
+        }
+        try {
+            // A later reminder of the task does not put it back while the job waits for a network.
+            ReminderStore.get(app).markItemFired(key, request.uid, request.calendar, request.due, System.currentTimeMillis());
+        } catch (VaultException | RuntimeException ignored) {
         }
         androidx.core.app.NotificationManagerCompat.from(app).cancel(notice);
-        if (record == null || !record.reminder.task) return;
-        TaskDoneWorker.enqueue(app, record.reminder.calendar, record.reminder.uid, record.reminder.start);
     }
 
     /** Daybook: a persistent notification swiped away comes back, quietly, while its item is not dealt with. */

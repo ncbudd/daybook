@@ -105,6 +105,15 @@ public class ReminderSyncWorker extends Worker {
         }
         // Daybook: the copy in Android's calendar runs whether or not reminders do.
         boolean phoneCalendar = config.optBoolean("phoneCalendar", false);
+        if (!phoneCalendar) {
+            // Daybook: a copy run that was under way when the copy was turned off may have written
+            // after the removal; that is taken away here (a preference read once it is known empty).
+            try {
+                PhoneCalendarMirror.removeAllIfPresent(context);
+            } catch (RuntimeException e) {
+                Log.w(TAG, "Removing the phone calendar copy failed: " + e.getClass().getSimpleName());
+            }
+        }
         // Daybook: the home-screen widget is kept fresh even with reminders off.
         boolean widgets = AgendaWidgetProvider.hasWidgets(context);
         if (!store.isEnabled() && !phoneCalendar && !widgets) {
@@ -144,13 +153,21 @@ public class ReminderSyncWorker extends Worker {
                 // The summaries already set stay.
             }
         }
+        // Reminders first: they never wait on (or fail with) the phone calendar copy.
+        ReminderScheduler.rescheduleAll(context);
         if (phoneCalendar && !isStopped()) {
-            int copied = PhoneCalendarMirror.run(context, config.optJSONArray("calendars"), CalDavFetcher::new, this::isStopped, errors, hiddenTitle);
-            Log.i(TAG, "Phone calendar copy: " + copied + " instances");
-            if (copied > 0) refreshed++;
+            try {
+                int copied = PhoneCalendarMirror.run(context, config.optJSONArray("calendars"), CalDavFetcher::new, this::isStopped, errors, hiddenTitle);
+                Log.i(TAG, "Phone calendar copy: " + copied + " instances");
+                if (copied > 0) refreshed++;
+            } catch (RuntimeException e) {
+                // A permission taken back, or a ROM's calendar provider that fails: the rest of the run stands.
+                String message = e.getMessage();
+                errors.add("Phone calendar: " + (message != null && !message.isEmpty() ? message : "copy failed"));
+                Log.w(TAG, "Phone calendar copy failed: " + e.getClass().getSimpleName());
+            }
         }
 
-        ReminderScheduler.rescheduleAll(context);
         // Stopped (replaced by a newer run, or out of time): what was fetched is in place, the record is left to a whole run.
         if (isStopped()) return Result.retry();
         store.recordWorkerRun(errors.isEmpty() ? null : String.join("\n", errors));
@@ -209,13 +226,26 @@ public class ReminderSyncWorker extends Worker {
         final Set<String> eventsOutstanding = new HashSet<>();
         final Set<String> tasksOutstanding = new HashSet<>();
         boolean tasksListed;
+        /**
+         * Daybook: the range [eventsFrom, eventsTo) the events were fetched for,
+         * when they were; an event that would start inside it and is not
+         * among them was deleted.
+         */
+        boolean eventsListed;
+        long eventsFrom;
+        long eventsTo;
     }
 
     static boolean dealtWith(Map<String, StandingFindings> findings, StandingStore.Record r) {
         StandingFindings f = findings.get(r.reminder.calendar);
         if (f == null) return false;
         if (r.reminder.task) return f.tasksListed && !f.tasksOutstanding.contains(r.token());
-        return f.eventsSeen.contains(r.reminder.uid) && !f.eventsOutstanding.contains(r.reminder.uid);
+        if (!f.eventsSeen.contains(r.reminder.uid)) {
+            // Absent: deleted, if it starts where the server was asked (one under way or past says nothing).
+            long start = r.currentStart();
+            return f.eventsListed && r.reminder.hasStart() && start >= f.eventsFrom && start < f.eventsTo;
+        }
+        return !f.eventsOutstanding.contains(r.reminder.uid);
     }
 
     private static boolean flagged(IcsMini.Component comp, String name) {
@@ -281,6 +311,9 @@ public class ReminderSyncWorker extends Worker {
                         if (items != null) collectAgendaEvents(key, color, ics, dayStart, agendaEnd, untitled, hiddenTitle, self, items);
                         noteStandingEvents(found, ics, self);
                     }
+                    found.eventsListed = true;
+                    found.eventsFrom = now;
+                    found.eventsTo = to;
                 }
                 if (tasks) {
                     for (String ics : source.tasks(cal.optString("url"))) {

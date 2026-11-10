@@ -50,6 +50,14 @@ public final class PhoneCalendarMirror {
     static final int MAX_TEXT = 500;
     private static final int BATCH = 200;
     private static final String PREFS = "daybook_phone_calendar";
+    /** Whether the Daybook account may have calendars in Android's calendar (unknown counts as yes). */
+    private static final String KEY_PRESENT = "present";
+    /**
+     * One copy run (or removal) at a time: the periodic and the one-time
+     * refresh can run together, and two runs that both find no calendar would
+     * each create one.
+     */
+    private static final Object MIRROR_LOCK = new Object();
 
     private PhoneCalendarMirror() {}
 
@@ -175,14 +183,46 @@ public final class PhoneCalendarMirror {
             .build();
     }
 
-    /** The Android calendars of the Daybook account, by the app calendar key they mirror. */
+    /**
+     * The calendars to keep, by sync id (the first of each, in query order),
+     * from parallel lists of sync ids and row ids; the ids of the others,
+     * doubles a past race left behind, go to {@code extra}.
+     */
+    static Map<String, Long> dedupeCalendars(List<String> syncIds, List<Long> ids, List<Long> extra) {
+        Map<String, Long> out = new LinkedHashMap<>();
+        for (int i = 0; i < syncIds.size() && i < ids.size(); i++) {
+            String key = syncIds.get(i);
+            if (out.containsKey(key)) extra.add(ids.get(i));
+            else out.put(key, ids.get(i));
+        }
+        return out;
+    }
+
+    /**
+     * The Android calendars of the Daybook account, by the app calendar key
+     * they mirror. A second calendar of the same key (made by two runs at
+     * once, before the lock) is removed with its events.
+     */
     private static Map<String, Long> ownCalendars(ContentResolver cr) {
-        Map<String, Long> out = new HashMap<>();
+        List<String> syncIds = new ArrayList<>();
+        List<Long> ids = new ArrayList<>();
         try (Cursor c = cr.query(CalendarContract.Calendars.CONTENT_URI,
             new String[] {CalendarContract.Calendars._ID, CalendarContract.Calendars._SYNC_ID},
             CalendarContract.Calendars.ACCOUNT_NAME + "=? AND " + CalendarContract.Calendars.ACCOUNT_TYPE + "=?",
-            new String[] {ACCOUNT_NAME, ACCOUNT_TYPE}, null)) {
-            while (c != null && c.moveToNext()) out.put(c.getString(1), c.getLong(0));
+            new String[] {ACCOUNT_NAME, ACCOUNT_TYPE}, CalendarContract.Calendars._ID + " ASC")) {
+            while (c != null && c.moveToNext()) {
+                syncIds.add(String.valueOf(c.getString(1)));
+                ids.add(c.getLong(0));
+            }
+        }
+        List<Long> extra = new ArrayList<>();
+        Map<String, Long> out = dedupeCalendars(syncIds, ids, extra);
+        for (Long id : extra) {
+            try {
+                cr.delete(asSyncAdapter(CalendarContract.Calendars.CONTENT_URI), CalendarContract.Calendars._ID + "=?", new String[] {String.valueOf(id)});
+            } catch (RuntimeException e) {
+                // Tried again on the next run.
+            }
         }
         return out;
     }
@@ -285,12 +325,28 @@ public final class PhoneCalendarMirror {
 
     /** As above; hidden events are copied as {@code hiddenTitle}. */
     public static int run(Context context, JSONArray calendars, ReminderSyncWorker.CalendarSources sources, BooleanSupplier stopped, List<String> errors, String hiddenTitle) {
+        synchronized (MIRROR_LOCK) {
+            return runLocked(context, calendars, sources, stopped, errors, hiddenTitle);
+        }
+    }
+
+    private static int runLocked(Context context, JSONArray calendars, ReminderSyncWorker.CalendarSources sources, BooleanSupplier stopped, List<String> errors, String hiddenTitle) {
         if (!hasPermission(context)) {
             record(context, 0, "Calendar permission not granted");
             return 0;
         }
         ContentResolver cr = context.getContentResolver();
-        Map<String, Long> own = ownCalendars(cr);
+        Map<String, Long> own;
+        try {
+            own = ownCalendars(cr);
+        } catch (RuntimeException e) {
+            // The permission taken back in between, or a provider of the ROM that fails: the copy waits.
+            String message = "Phone calendar: " + (e.getMessage() != null && !e.getMessage().isEmpty() ? e.getMessage() : "not readable");
+            errors.add(message);
+            record(context, 0, message);
+            return 0;
+        }
+        setPresent(context, true);
         Set<String> wanted = new HashSet<>();
         long now = System.currentTimeMillis();
         int total = 0;
@@ -322,7 +378,11 @@ public final class PhoneCalendarMirror {
         if (!stopped.getAsBoolean()) {
             for (Map.Entry<String, Long> e : own.entrySet()) {
                 if (wanted.contains(e.getKey())) continue;
-                cr.delete(asSyncAdapter(CalendarContract.Calendars.CONTENT_URI), CalendarContract.Calendars._ID + "=?", new String[] {String.valueOf(e.getValue())});
+                try {
+                    cr.delete(asSyncAdapter(CalendarContract.Calendars.CONTENT_URI), CalendarContract.Calendars._ID + "=?", new String[] {String.valueOf(e.getValue())});
+                } catch (RuntimeException ex) {
+                    failures.add("A calendar that is no longer shown could not be removed");
+                }
             }
         }
         errors.addAll(failures);
@@ -330,14 +390,35 @@ public final class PhoneCalendarMirror {
         return total;
     }
 
-    /** Removes every calendar of the Daybook account, with its events. */
+    /** Removes every calendar of the Daybook account, with its events. Waits for a copy run that is under way. */
     public static void removeAll(Context context) {
         if (!hasPermission(context)) return;
-        ContentResolver cr = context.getContentResolver();
-        cr.delete(asSyncAdapter(CalendarContract.Calendars.CONTENT_URI),
-            CalendarContract.Calendars.ACCOUNT_NAME + "=? AND " + CalendarContract.Calendars.ACCOUNT_TYPE + "=?",
-            new String[] {ACCOUNT_NAME, ACCOUNT_TYPE});
-        record(context, 0, null);
+        synchronized (MIRROR_LOCK) {
+            ContentResolver cr = context.getContentResolver();
+            cr.delete(asSyncAdapter(CalendarContract.Calendars.CONTENT_URI),
+                CalendarContract.Calendars.ACCOUNT_NAME + "=? AND " + CalendarContract.Calendars.ACCOUNT_TYPE + "=?",
+                new String[] {ACCOUNT_NAME, ACCOUNT_TYPE});
+            setPresent(context, false);
+            record(context, 0, null);
+        }
+    }
+
+    /**
+     * Daybook: with the copy turned off, removes what a run that was already
+     * under way when it was turned off still wrote. Cheap: once the account is
+     * known to be empty, only a preference is read.
+     */
+    public static void removeAllIfPresent(Context context) {
+        if (!context.getSharedPreferences(PREFS, Context.MODE_PRIVATE).getBoolean(KEY_PRESENT, true)) return;
+        if (!hasPermission(context)) return;
+        synchronized (MIRROR_LOCK) {
+            if (ownCalendars(context.getContentResolver()).isEmpty()) setPresent(context, false);
+            else removeAll(context);
+        }
+    }
+
+    private static void setPresent(Context context, boolean present) {
+        context.getSharedPreferences(PREFS, Context.MODE_PRIVATE).edit().putBoolean(KEY_PRESENT, present).apply();
     }
 
     private static void record(Context context, int events, String error) {

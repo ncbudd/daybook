@@ -204,8 +204,10 @@ public class ReminderStore {
     }
 
     private static boolean same(Reminder a, Reminder b) {
+        // Daybook: the persistent flag and the item can change with nothing else (another device turns it on).
         return a.at == b.at && a.floating == b.floating && a.start == b.start && a.allDay == b.allDay
-            && a.key.equals(b.key) && a.title.equals(b.title) && a.body.equals(b.body);
+            && a.key.equals(b.key) && a.title.equals(b.title) && a.body.equals(b.body)
+            && a.persistent == b.persistent && a.task == b.task && a.uid.equals(b.uid) && a.calendar.equals(b.calendar);
     }
 
     private static boolean same(ReminderSet set, List<Reminder> items, String source) {
@@ -392,6 +394,16 @@ public class ReminderStore {
     }
 
     /**
+     * Daybook: a time worked out in the zone {@code fromZone} (an id), as it
+     * reads in {@code to}: the same wall-clock time when it is {@code floating}
+     * (no zone of its own), else unchanged, as also when the zone is not known.
+     */
+    public static long inZone(long millis, boolean floating, String fromZone, TimeZone to) {
+        if (!floating || millis == Reminder.NO_START || fromZone == null || fromZone.isEmpty() || fromZone.equals(to.getID())) return millis;
+        return sameWallClock(millis, TimeZone.getTimeZone(fromZone), to);
+    }
+
+    /**
      * Moves reminders that follow the wall clock (all-day events, times
      * without a zone) to the given zone, if the stored ones were computed in
      * another. A reminder for an all-day event at 9:00 has to stay at 9:00
@@ -551,6 +563,33 @@ public class ReminderStore {
                 if (now - it.next().getValue() >= FIRED_RETENTION_MS) it.remove();
             }
             writeFired();
+        }
+    }
+
+    /**
+     * Daybook: marks as shown every reminder still to come of the item a
+     * notification (under {@code key}) is about, so that a later offset of an
+     * item the user dismissed or marked done does not put it back on screen.
+     * Reminders of the item are those under the same notification id, and,
+     * with a {@code uid}, those of the same calendar, UID and item time (the
+     * app and the background refresh key them differently). Each is
+     * remembered until after its own time. Returns how many were marked.
+     */
+    public int markItemFired(String key, String uid, String calendar, long start, long now) throws VaultException {
+        synchronized (LOCK) {
+            int notice = Reminder.noticeIdFor(key);
+            boolean byItem = uid != null && !uid.isEmpty() && calendar != null && !calendar.isEmpty() && start != Reminder.NO_START;
+            Map<String, Long> all = loadFired();
+            int marked = 0;
+            for (Reminder r : allUpcoming(now - ReminderScheduler.MISSED_GRACE_MS)) {
+                boolean same = r.noticeId() == notice || (byItem && uid.equals(r.uid) && calendar.equals(r.calendar) && r.start == start);
+                if (!same) continue;
+                // Kept past its own time: a reminder weeks ahead must still be found shown then.
+                all.put(firedId(r.key), Math.max(now, r.at));
+                marked++;
+            }
+            if (marked > 0) writeFired();
+            return marked;
         }
     }
 

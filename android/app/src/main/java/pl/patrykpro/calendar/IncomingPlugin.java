@@ -60,6 +60,7 @@ public class IncomingPlugin extends Plugin {
         if (intent == null) return false;
         String action = intent.getAction();
         JSObject item = null;
+        Uri file = null;
         try {
             // Daybook: the widget's + (a new event or task) and a tapped day (AgendaWidgetProvider).
             String widgetAction = intent.getStringExtra(AgendaWidgetProvider.EXTRA_ACTION);
@@ -83,32 +84,61 @@ public class IncomingPlugin extends Plugin {
                     item.put("kind", "webcal");
                     item.put("url", uri.toString());
                 } else if (scheme.equals("content")) {
-                    item = readFile(uri);
+                    file = uri;
                 }
             } else if (Intent.ACTION_SEND.equals(action)) {
                 Uri uri = intent.getParcelableExtra(Intent.EXTRA_STREAM);
-                if (uri != null) item = readFile(uri);
+                if (uri != null) file = uri;
             }
         } catch (Exception e) {
             item = null;
+            file = null;
         }
-        if (item == null) return false;
-        pending = item;
+        if (file != null && !mayRead(file)) file = null;
+        if (item == null && file == null) return false;
         // Taken: a recreated activity (rotation, a theme change) does not add it again.
         intent.setAction(Intent.ACTION_MAIN);
         intent.setData(null);
         intent.removeExtra(Intent.EXTRA_STREAM);
+        if (file != null) {
+            // Daybook: read off the main thread (a slow or cloud-backed provider would freeze the
+            // start); the page is told when it is in. Kept for a listener added later.
+            final Uri uri = file;
+            new Thread(() -> {
+                JSObject read;
+                try {
+                    read = readFile(uri);
+                } catch (Exception e) {
+                    read = null;
+                }
+                if (read == null) return;
+                synchronized (this) {
+                    pending = read;
+                }
+                notifyListeners("incoming", new JSObject(), true);
+            }).start();
+            return false;
+        }
+        synchronized (this) {
+            pending = item;
+        }
         return true;
     }
 
-    private JSObject readFile(Uri uri) throws Exception {
-        // Only files another app hands over: never a file:// path (read with
-        // Daybook's own access, it could be Daybook's private data) and never
-        // one of Daybook's own providers.
+    /**
+     * Only files another app hands over: never a file:// path (read with
+     * Daybook's own access, it could be Daybook's private data) and never one
+     * of Daybook's own providers.
+     */
+    private boolean mayRead(Uri uri) {
         String scheme = uri.getScheme() == null ? "" : uri.getScheme().toLowerCase(Locale.ROOT);
         String authority = uri.getAuthority() == null ? "" : uri.getAuthority();
         String own = getContext().getPackageName();
-        if (!scheme.equals("content") || authority.equals(own) || authority.startsWith(own + ".")) return null;
+        return scheme.equals("content") && !authority.equals(own) && !authority.startsWith(own + ".");
+    }
+
+    private JSObject readFile(Uri uri) throws Exception {
+        if (!mayRead(uri)) return null;
         String name = null;
         try (Cursor c = getContext().getContentResolver().query(uri, new String[] {OpenableColumns.DISPLAY_NAME}, null, null, null)) {
             if (c != null && c.moveToFirst()) name = c.getString(0);

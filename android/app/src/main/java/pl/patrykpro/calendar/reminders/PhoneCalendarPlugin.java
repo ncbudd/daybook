@@ -53,12 +53,17 @@ public class PhoneCalendarPlugin extends Plugin {
     /** Removes every Daybook calendar from Android's calendar. */
     @PluginMethod
     public void removeAll(PluginCall call) {
-        try {
-            PhoneCalendarMirror.removeAll(getContext());
-            call.resolve();
-        } catch (Exception e) {
-            call.reject(e.getMessage() != null ? e.getMessage() : "Could not remove the calendars");
-        }
+        android.content.Context context = getContext();
+        // Its own thread: the removal waits for a copy run under way (PhoneCalendarMirror), which
+        // would otherwise hold up every other plugin call.
+        new Thread(() -> {
+            try {
+                PhoneCalendarMirror.removeAll(context);
+                call.resolve();
+            } catch (Exception e) {
+                call.reject(e.getMessage() != null ? e.getMessage() : "Could not remove the calendars");
+            }
+        }).start();
     }
 
     private static JSObject toJs(JSONObject json) {

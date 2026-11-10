@@ -50,6 +50,69 @@ public class TaskCompleterTest {
     }
 
     @Test
+    public void readsTheTasksPropertiesAfterAnAlarmToo() {
+        String alarm = "BEGIN:VALARM\r\nACTION:DISPLAY\r\nTRIGGER:-PT15M\r\nEND:VALARM\r\n";
+        String base = "BEGIN:VCALENDAR\r\nVERSION:2.0\r\nBEGIN:VTODO\r\nUID:t1\r\nSUMMARY:Pay rent\r\n" + alarm;
+        String end = "END:VTODO\r\nEND:VCALENDAR\r\n";
+        // A repeating task with its rule after the alarm is still left to the app, not ended.
+        assertEquals("app", TaskCompleter.check(base + "DUE:20261012T070000Z\r\nRRULE:FREQ=DAILY\r\n" + end, "t1", DUE));
+        assertEquals("already", TaskCompleter.check(base + "DUE:20261012T070000Z\r\nSTATUS:COMPLETED\r\n" + end, "t1", DUE));
+        assertEquals("already", TaskCompleter.check(base + "DUE:20261013T070000Z\r\n" + end, "t1", DUE));
+        assertNull(TaskCompleter.check(base + "DUE:20261012T070000Z\r\n" + end, "t1", DUE));
+        // The alarm's own lines are not the task's.
+        assertNull(TaskCompleter.check(TASK.replace("TRIGGER:-PT15M", "TRIGGER:-PT15M\r\nSTATUS:COMPLETED"), "t1", DUE));
+    }
+
+    @Test
+    public void foldsAtSeventyFiveOctetsNotCharacters() {
+        String summary = "SUMMARY:" + "\u0436".repeat(40) + "\uD83D\uDE00".repeat(20) + "x".repeat(10);
+        StringBuilder sb = new StringBuilder();
+        TaskCompleter.fold(sb, summary);
+        String[] lines = sb.toString().split("\r\n");
+        assertTrue(lines.length > 2);
+        for (String line : lines) {
+            assertTrue(line.getBytes(java.nio.charset.StandardCharsets.UTF_8).length <= 75);
+            // Never a broken character.
+            assertFalse(line.isEmpty() || Character.isHighSurrogate(line.charAt(line.length() - 1)));
+        }
+        assertEquals(summary, TaskCompleter.unfold(sb.toString()).get(0));
+        StringBuilder ascii = new StringBuilder();
+        TaskCompleter.fold(ascii, "x".repeat(75));
+        assertEquals("x".repeat(75) + "\r\n", ascii.toString());
+    }
+
+    @Test
+    public void readsAMultistatusAsAServerWritesIt() throws Exception {
+        String xml = "<?xml version=\"1.0\" encoding=\"utf-8\"?>\n"
+            + "<D:multistatus xmlns:D=\"DAV:\" xmlns:C=\"urn:ietf:params:xml:ns:caldav\">"
+            + "<D:response><D:href>/dav/calendars/user/anna/work/a%20b&amp;c.ics</D:href><D:propstat><D:prop>"
+            + "<D:getetag>\"e&amp;1\"</D:getetag><C:calendar-data><![CDATA[" + TASK + "]]></C:calendar-data>"
+            + "</D:prop><D:status>HTTP/1.1 200 OK</D:status></D:propstat></D:response>"
+            + "<D:response><D:href>/dav/calendars/user/anna/work/gone.ics</D:href><D:propstat><D:prop><D:getetag/></D:prop>"
+            + "<D:status>HTTP/1.1 404 Not Found</D:status></D:propstat></D:response>"
+            + "</D:multistatus>";
+        java.util.List<TaskCompleter.Found> found = TaskCompleter.parse(xml);
+        assertEquals(1, found.size());
+        assertEquals("/dav/calendars/user/anna/work/a%20b&c.ics", found.get(0).href);
+        assertEquals("\"e&1\"", found.get(0).etag);
+        assertEquals("t1", TaskCompleter.uidOf(found.get(0).ics));
+        // Escaped instead of CDATA, and default namespaces instead of prefixes.
+        String plain = "<multistatus xmlns=\"DAV:\"><response><href>/t.ics</href><propstat><prop><getetag>\"2\"</getetag>"
+            + "<calendar-data xmlns=\"urn:ietf:params:xml:ns:caldav\">" + TASK.replace("&", "&amp;").replace("<", "&lt;") + "</calendar-data>"
+            + "</prop></propstat></response></multistatus>";
+        assertEquals("/t.ics", TaskCompleter.parse(plain).get(0).href);
+        // XML reads its CR LF line ends as LF, which the task's own reading takes as well.
+        assertEquals(TASK.replace("\r\n", "\n"), TaskCompleter.parse(plain).get(0).ics);
+        assertNull(TaskCompleter.check(TaskCompleter.parse(plain).get(0).ics, "t1", DUE));
+    }
+
+    @Test
+    public void tellsPermanentRefusalsFromPassingTrouble() {
+        for (int code : new int[] {400, 401, 403, 404, 405, 409, 415}) assertTrue(String.valueOf(code), TaskCompleter.permanent(code));
+        for (int code : new int[] {408, 412, 429, 500, 502, 503, 507}) assertFalse(String.valueOf(code), TaskCompleter.permanent(code));
+    }
+
+    @Test
     public void escapesTheUidInTheQuery() {
         assertEquals("a&amp;b&lt;", TaskCompleter.escapeXml("a&b<"));
     }

@@ -57,13 +57,35 @@ public class RemindersPlugin extends Plugin {
         if (plugin != null) plugin.notifyListeners(event, new JSObject());
     }
 
-    /** Daybook: the tasks marked done on notifications that wait for the app (PendingDone): {@code items}, each {cal, uid, due?}. */
+    /**
+     * Daybook: the tasks marked done on notifications that wait for the app
+     * (PendingDone): {@code items}, each {id, cal, uid, due?}. They stay
+     * queued until the app acknowledges them ({@link #ackPendingDone}), so a
+     * Done is not lost if the app dies or cannot find the task yet.
+     */
     @PluginMethod
     public void takePendingDone(PluginCall call) {
         Context context = getContext();
         getBridge().execute(() -> {
             JSObject res = new JSObject();
-            res.put("items", PendingDone.take(context));
+            res.put("items", PendingDone.peek(context));
+            call.resolve(res);
+        });
+    }
+
+    /** Daybook: removes the queued Done entries the app has dealt with ({@code ids}, from takePendingDone). */
+    @PluginMethod
+    public void ackPendingDone(PluginCall call) {
+        JSArray ids = call.getArray("ids", new JSArray());
+        Context context = getContext();
+        getBridge().execute(() -> {
+            List<String> list = new ArrayList<>();
+            for (int i = 0; i < ids.length(); i++) {
+                String id = ids.optString(i, "");
+                if (!id.isEmpty()) list.add(id);
+            }
+            JSObject res = new JSObject();
+            res.put("removed", PendingDone.ack(context, list));
             call.resolve(res);
         });
     }

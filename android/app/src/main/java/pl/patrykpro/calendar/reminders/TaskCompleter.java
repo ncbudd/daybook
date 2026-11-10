@@ -1,7 +1,5 @@
 package pl.patrykpro.calendar.reminders;
 
-import android.util.Xml;
-
 import org.xmlpull.v1.XmlPullParser;
 
 import java.io.IOException;
@@ -21,7 +19,6 @@ import okhttp3.OkHttpClient;
 import okhttp3.Request;
 import okhttp3.RequestBody;
 import okhttp3.Response;
-import pl.patrykpro.calendar.util.BoundedBody;
 import pl.patrykpro.calendar.util.NoCredentials;
 
 /**
@@ -44,6 +41,22 @@ final class TaskCompleter {
         ALREADY,
         /** A repeating task (or one this cannot change): the app does it when it next runs. */
         NEEDS_APP
+    }
+
+    /**
+     * Daybook: the server refuses for good (signed out, no such calendar, not
+     * allowed): trying again later changes nothing, so the worker hands the
+     * Done to the app at once.
+     */
+    static final class PermanentException extends IOException {
+        PermanentException(String message) {
+            super(message);
+        }
+    }
+
+    /** Answers that trying again does not change. */
+    static boolean permanent(int code) {
+        return code == 400 || code == 401 || code == 403 || code == 404 || code == 405 || code == 409 || code == 415;
     }
 
     private final OkHttpClient client;
@@ -84,19 +97,42 @@ final class TaskCompleter {
             if (changed == null) return Outcome.NEEDS_APP;
             HttpUrl target = base.resolve(found.href);
             if (target == null || !CalDavFetcher.sameOrigin(base, target)) throw new IOException("Task on another server");
+            int code = put(target, changed, found.etag);
+            if (code >= 200 && code < 300) return Outcome.DONE;
+            // Changed in between (another device), or gone: read it again once.
+            if (code == 412 || (code == 404 && attempt == 0)) continue;
+            if (permanent(code)) throw new PermanentException("HTTP " + code);
+            throw new IOException("HTTP " + code);
+        }
+        throw new IOException("The task kept changing");
+    }
+
+    /**
+     * PUTs the changed task to {@code target}, following up to three
+     * redirects within the same server (the method and body are sent again);
+     * returns the final status.
+     */
+    private int put(HttpUrl target, String ics, String etag) throws IOException {
+        for (int hop = 0; hop < 4; hop++) {
             Request.Builder put = new Request.Builder()
                 .url(target)
                 .header("Authorization", auth)
-                .put(RequestBody.create(changed.getBytes(StandardCharsets.UTF_8), ICS));
-            if (found.etag != null && !found.etag.isEmpty()) put.header("If-Match", found.etag);
+                .put(RequestBody.create(ics.getBytes(StandardCharsets.UTF_8), ICS));
+            if (etag != null && !etag.isEmpty()) put.header("If-Match", etag);
             try (Response res = client.newCall(put.build()).execute()) {
-                if (res.isSuccessful()) return Outcome.DONE;
-                // Changed in between (another device): read it again once.
-                if (res.code() == 412) continue;
-                throw new IOException("HTTP " + res.code());
+                int code = res.code();
+                String location = res.header("Location");
+                if ((code == 301 || code == 302 || code == 307 || code == 308) && location != null) {
+                    HttpUrl next = target.resolve(location);
+                    // The request carries the password: never to another server.
+                    if (next == null || !CalDavFetcher.sameOrigin(target, next)) throw new IOException("Redirect to another server refused");
+                    target = next;
+                    continue;
+                }
+                return code;
             }
         }
-        throw new IOException("The task kept changing");
+        throw new IOException("Too many redirects");
     }
 
     private Found find(HttpUrl base, String uid) throws IOException {
@@ -105,18 +141,17 @@ final class TaskCompleter {
             + "<c:filter><c:comp-filter name=\"VCALENDAR\"><c:comp-filter name=\"VTODO\">"
             + "<c:prop-filter name=\"UID\"><c:text-match collation=\"i;octet\">" + escapeXml(uid) + "</c:text-match></c:prop-filter>"
             + "</c:comp-filter></c:comp-filter></c:filter></c:calendar-query>";
-        Request request = new Request.Builder()
-            .url(base)
-            .header("Authorization", auth)
-            .header("Depth", "1")
-            .method("REPORT", RequestBody.create(body.getBytes(StandardCharsets.UTF_8), XML))
-            .build();
-        try (Response res = client.newCall(request).execute()) {
-            if (res.code() != 207) throw new IOException("HTTP " + res.code());
-            List<Found> all = parse(BoundedBody.read(res.body(), MAX_BODY));
-            for (Found f : all) if (uid.equals(uidOf(f.ics))) return f;
-            return null;
+        String text;
+        try {
+            // Daybook: redirects followed as the background refresh does (CalDavFetcher).
+            text = CalDavFetcher.report(client, auth, base, body, MAX_BODY);
+        } catch (CalDavFetcher.HttpStatusException e) {
+            if (permanent(e.code)) throw new PermanentException(e.getMessage());
+            throw e;
         }
+        List<Found> all = parse(text);
+        for (Found f : all) if (uid.equals(uidOf(f.ics))) return f;
+        return null;
     }
 
     static String escapeXml(String text) {
@@ -128,7 +163,7 @@ final class TaskCompleter {
         if (CalDavFetcher.hasDoctype(xml)) throw new IOException("Invalid multistatus");
         List<Found> out = new ArrayList<>();
         try {
-            XmlPullParser p = Xml.newPullParser();
+            XmlPullParser p = XmlParsers.newParser();
             p.setFeature(XmlPullParser.FEATURE_PROCESS_NAMESPACES, true);
             p.setInput(new StringReader(xml));
             String href = null;
@@ -225,10 +260,20 @@ final class TaskCompleter {
         if (range == null) return "already";
         boolean repeats = false;
         Long shownDue = null;
+        int depth = 0;
         for (int i = range[0] + 1; i < range[1]; i++) {
             String line = lines.get(i);
             String n = name(line);
-            if (n.equals("BEGIN")) break;
+            // Daybook: the task's own properties, also those after an alarm (any order is allowed).
+            if (n.equals("BEGIN")) {
+                depth++;
+                continue;
+            }
+            if (n.equals("END")) {
+                depth--;
+                continue;
+            }
+            if (depth > 0) continue;
             if (n.equals("COMPLETED")) return "already";
             if (n.equals("STATUS")) {
                 String v = value(line).toUpperCase(Locale.ROOT);
@@ -312,17 +357,35 @@ final class TaskCompleter {
         return sb.toString();
     }
 
-    /** Appends a line folded at 75 characters (RFC 5545 3.1), never inside a surrogate pair. */
+    /**
+     * Appends a line folded at 75 octets of UTF-8 (RFC 5545 3.1; the
+     * continuation's leading space counts), never inside a character.
+     */
     static void fold(StringBuilder sb, String line) {
         int start = 0;
         int width = 75;
-        while (line.length() - start > width) {
-            int end = start + width;
-            if (Character.isHighSurrogate(line.charAt(end - 1))) end--;
-            sb.append(line, start, end).append("\r\n ");
-            start = end;
-            width = 74;
+        int bytes = 0;
+        int i = 0;
+        while (i < line.length()) {
+            int cp = line.codePointAt(i);
+            int len = utf8Length(cp);
+            if (bytes + len > width && i > start) {
+                sb.append(line, start, i).append("\r\n ");
+                start = i;
+                bytes = 0;
+                width = 74;
+                continue;
+            }
+            bytes += len;
+            i += Character.charCount(cp);
         }
         sb.append(line.substring(start)).append("\r\n");
+    }
+
+    private static int utf8Length(int codePoint) {
+        if (codePoint < 0x80) return 1;
+        if (codePoint < 0x800) return 2;
+        if (codePoint < 0x10000) return 3;
+        return 4;
     }
 }

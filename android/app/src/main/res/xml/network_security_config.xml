@@ -23,4 +23,14 @@
             <certificates src="system" />
         </trust-anchors>
     </domain-config>
+    <!-- Fastmail (caldav., carddav.) gets the account's app password on every
+         refresh: system CAs only, never plain HTTP, so a CA pushed by a
+         profile or talked onto the device cannot read it. Self-hosted servers
+         keep the base config above. -->
+    <domain-config cleartextTrafficPermitted="false">
+        <domain includeSubdomains="true">fastmail.com</domain>
+        <trust-anchors>
+            <certificates src="system" />
+        </trust-anchors>
+    </domain-config>
 </network-security-config>

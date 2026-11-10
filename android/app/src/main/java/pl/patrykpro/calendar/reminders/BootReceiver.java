@@ -5,6 +5,7 @@ import android.content.Context;
 import android.content.Intent;
 import android.os.Build;
 
+import java.io.File;
 import java.util.Arrays;
 import java.util.HashSet;
 import java.util.Set;
@@ -59,9 +60,28 @@ public class BootReceiver extends BroadcastReceiver {
                 ReminderSyncWorker.ensurePeriodic(app);
                 // A refresh that is waiting or running already will do; a newer one would only stop it.
                 ReminderSyncWorker.runOnceUnlessPending(app);
+            } catch (RuntimeException e) {
+                // What follows does not depend on it.
+            }
+            try {
+                // Daybook: the widget's day may have changed with the clock or the zone, and its midnight
+                // alarm is gone after a restart.
+                AgendaWidgetProvider.refresh(app);
+                WidgetTicker.arm(app);
+                // Daybook: the update the app downloaded is installed now (AppUpdatePlugin).
+                if (Intent.ACTION_MY_PACKAGE_REPLACED.equals(intent.getAction())) deleteRecursively(new File(app.getCacheDir(), "updates"));
+            } catch (RuntimeException ignored) {
             } finally {
                 pending.finish();
             }
         }).start();
+    }
+
+    /** Deletes a file or a folder with everything in it; true when nothing is left. */
+    static boolean deleteRecursively(File file) {
+        if (file == null || !file.exists()) return true;
+        File[] children = file.isDirectory() ? file.listFiles() : null;
+        if (children != null) for (File child : children) deleteRecursively(child);
+        return file.delete() || !file.exists();
     }
 }

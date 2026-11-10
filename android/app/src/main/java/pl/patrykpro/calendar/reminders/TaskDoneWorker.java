@@ -7,6 +7,7 @@ import androidx.annotation.NonNull;
 import androidx.work.BackoffPolicy;
 import androidx.work.Constraints;
 import androidx.work.Data;
+import androidx.work.ExistingWorkPolicy;
 import androidx.work.NetworkType;
 import androidx.work.OneTimeWorkRequest;
 import androidx.work.WorkManager;
@@ -17,6 +18,7 @@ import org.json.JSONArray;
 import org.json.JSONObject;
 
 import java.io.IOException;
+import java.util.TimeZone;
 import java.util.concurrent.TimeUnit;
 
 import pl.patrykpro.calendar.vault.VaultException;
@@ -36,14 +38,28 @@ public class TaskDoneWorker extends Worker {
         super(context, params);
     }
 
-    static void enqueue(Context context, String calendar, String uid, long due) {
-        Data input = new Data.Builder().putString("cal", calendar).putString("uid", uid).putLong("due", due).build();
-        OneTimeWorkRequest request = new OneTimeWorkRequest.Builder(TaskDoneWorker.class)
-            .setInputData(input)
-            .setConstraints(new Constraints.Builder().setRequiredNetworkType(NetworkType.CONNECTED).build())
-            .setBackoffCriteria(BackoffPolicy.EXPONENTIAL, 30, TimeUnit.SECONDS)
-            .build();
-        WorkManager.getInstance(context).enqueue(request);
+    /** Queues the job; false when WorkManager would not take it (the caller keeps the Done some other way). */
+    static boolean enqueue(Context context, DoneRequest done) {
+        try {
+            Data input = new Data.Builder()
+                .putString("cal", done.calendar)
+                .putString("uid", done.uid)
+                .putLong("due", done.due)
+                .putBoolean("floating", done.floating)
+                .putString("zone", done.zone)
+                .build();
+            OneTimeWorkRequest request = new OneTimeWorkRequest.Builder(TaskDoneWorker.class)
+                .setInputData(input)
+                .setConstraints(new Constraints.Builder().setRequiredNetworkType(NetworkType.CONNECTED).build())
+                .setBackoffCriteria(BackoffPolicy.EXPONENTIAL, 30, TimeUnit.SECONDS)
+                .build();
+            // A second tap (or a snoozed copy's Done) of the same task and due time while the first waits adds nothing.
+            WorkManager.getInstance(context).enqueueUniqueWork(done.workName(), ExistingWorkPolicy.KEEP, request);
+            return true;
+        } catch (RuntimeException e) {
+            Log.w(TAG, "Task done from a notification: could not queue the job");
+            return false;
+        }
     }
 
     @NonNull
@@ -53,6 +69,9 @@ public class TaskDoneWorker extends Worker {
         String calendar = getInputData().getString("cal");
         String uid = getInputData().getString("uid");
         long due = getInputData().getLong("due", Reminder.NO_START);
+        // Daybook: a due time without a zone was worked out in the zone of the tap; the server's reads in today's.
+        boolean floating = getInputData().getBoolean("floating", false);
+        String zone = getInputData().getString("zone");
         if (calendar == null || uid == null) return Result.success();
         JSONObject cal = null;
         try {
@@ -62,28 +81,35 @@ public class TaskDoneWorker extends Worker {
                 if (c != null && calendar.equals(c.optString("key"))) cal = c;
             }
         } catch (VaultException e) {
-            return getRunAttemptCount() < 5 ? Result.retry() : handOver(context, calendar, uid, due);
+            return getRunAttemptCount() < 5 ? Result.retry() : handOver(context, calendar, uid, due, floating, zone);
         }
         // Not a CalDAV calendar the phone can reach: the app's.
-        if (cal == null || cal.optString("url").isEmpty()) return handOver(context, calendar, uid, due);
+        if (cal == null || cal.optString("url").isEmpty()) return handOver(context, calendar, uid, due, floating, zone);
         try {
             TaskCompleter.Outcome outcome = new TaskCompleter(cal.optString("username"), cal.optString("password"), CalDavFetcher.CLIENT)
-                .complete(cal.optString("url"), uid, due, System.currentTimeMillis());
+                .complete(cal.optString("url"), uid, ReminderStore.inZone(due, floating, zone, TimeZone.getDefault()), System.currentTimeMillis());
             Log.i(TAG, "Task done from a notification: " + outcome);
-            if (outcome == TaskCompleter.Outcome.NEEDS_APP) return handOver(context, calendar, uid, due);
+            if (outcome == TaskCompleter.Outcome.NEEDS_APP) return handOver(context, calendar, uid, due, floating, zone);
             // The app (when open) and the reminders, agenda and widget catch up.
             RemindersPlugin.tellApp("tasksChanged");
             ReminderSyncWorker.runOnceUnlessPending(context);
             return Result.success();
-        } catch (IOException e) {
+        } catch (TaskCompleter.PermanentException e) {
+            // The server refuses for good (signed out, calendar gone): trying again changes nothing. The app,
+            // with its own sign-in and error messages, does it when it next runs.
+            Log.w(TAG, "Task done from a notification: refused, left to the app");
+            return handOver(context, calendar, uid, due, floating, zone);
+        } catch (IOException | RuntimeException e) {
+            // Thrown out of doWork, a failure would end the job and lose the Done.
             Log.w(TAG, "Task done from a notification: will try again");
             // A day of tries; after that the app does it when it next runs.
-            return getRunAttemptCount() < 12 ? Result.retry() : handOver(context, calendar, uid, due);
+            return getRunAttemptCount() < 12 ? Result.retry() : handOver(context, calendar, uid, due, floating, zone);
         }
     }
 
-    private static Result handOver(Context context, String calendar, String uid, long due) {
-        PendingDone.add(context, calendar, uid, due);
+    private static Result handOver(Context context, String calendar, String uid, long due, boolean floating, String zone) {
+        // Not stored (the vault failed): this job keeps the Done and tries again later.
+        if (!PendingDone.add(context, calendar, uid, due, floating, zone)) return Result.retry();
         RemindersPlugin.tellApp("pendingDone");
         return Result.success();
     }

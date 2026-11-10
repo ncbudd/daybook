@@ -1,7 +1,5 @@
 package pl.patrykpro.calendar.reminders;
 
-import android.util.Xml;
-
 import org.xmlpull.v1.XmlPullParser;
 
 import java.io.IOException;
@@ -104,11 +102,31 @@ final class CalDavFetcher implements ReminderSyncWorker.CalendarSource {
         return a.scheme().equals(b.scheme()) && a.host().equals(b.host()) && a.port() == b.port();
     }
 
+    /** Daybook: an answer other than the one expected; the message names the status only. */
+    static final class HttpStatusException extends IOException {
+        final int code;
+
+        HttpStatusException(int code) {
+            super("HTTP " + code);
+            this.code = code;
+        }
+    }
+
     // The messages below end up on the settings screen and must not contain the calendar's address.
     private List<String> report(String url, String body) throws IOException {
         // A user name and password in the address are not used; the Authorization header carries them.
         HttpUrl target = NoCredentials.parse(url);
         if (target == null) throw new IOException("Invalid calendar address");
+        return parseCalendarData(report(client, auth, target, body, MAX_BODY_BYTES));
+    }
+
+    /**
+     * Sends a REPORT with {@code body} to {@code target}, following up to
+     * four redirects within the same server, and returns the multistatus
+     * text (at most {@code maxBytes}). Any other answer than 207 throws
+     * {@link HttpStatusException}. Daybook: shared with TaskCompleter.
+     */
+    static String report(OkHttpClient client, String auth, HttpUrl target, String body, long maxBytes) throws IOException {
         for (int hop = 0; hop < 4; hop++) {
             Request request = new Request.Builder()
                 .url(target)
@@ -127,8 +145,8 @@ final class CalDavFetcher implements ReminderSyncWorker.CalendarSource {
                     target = next;
                     continue;
                 }
-                if (code != 207) throw new IOException("HTTP " + code);
-                return parseCalendarData(BoundedBody.read(res.body(), MAX_BODY_BYTES));
+                if (code != 207) throw new HttpStatusException(code);
+                return BoundedBody.read(res.body(), maxBytes);
             }
         }
         throw new IOException("Too many redirects");
@@ -141,7 +159,7 @@ final class CalDavFetcher implements ReminderSyncWorker.CalendarSource {
         if (hasDoctype(xml)) throw new IOException("Invalid multistatus");
         List<String> out = new ArrayList<>();
         try {
-            XmlPullParser p = Xml.newPullParser();
+            XmlPullParser p = XmlParsers.newParser();
             p.setFeature(XmlPullParser.FEATURE_PROCESS_NAMESPACES, true);
             p.setInput(new StringReader(xml));
             int event;

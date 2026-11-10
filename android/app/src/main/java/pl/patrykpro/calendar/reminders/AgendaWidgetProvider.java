@@ -14,6 +14,7 @@ import android.widget.RemoteViews;
 import java.text.SimpleDateFormat;
 import java.util.Date;
 import java.util.Locale;
+import java.util.TimeZone;
 
 import pl.patrykpro.calendar.MainActivity;
 import pl.patrykpro.calendar.R;
@@ -49,6 +50,30 @@ public class AgendaWidgetProvider extends AppWidgetProvider {
         for (int id : ids) WidgetOptions.remove(context, id);
     }
 
+    @Override
+    public void onDisabled(Context context) {
+        WidgetTicker.cancel(context);
+    }
+
+    /**
+     * Daybook: the midnight alarm (WidgetTicker) and a change of the date, the
+     * clock or the zone redraw every widget: its heading and its "Today" are
+     * only true for the day they were drawn on.
+     */
+    @Override
+    public void onReceive(Context context, Intent intent) {
+        String action = intent == null ? null : intent.getAction();
+        if (WidgetTicker.ACTION_TICK.equals(action) || Intent.ACTION_DATE_CHANGED.equals(action)
+            || Intent.ACTION_TIME_CHANGED.equals(action) || Intent.ACTION_TIMEZONE_CHANGED.equals(action)) {
+            // The cached zone may still be the old one in this process.
+            if (Intent.ACTION_TIMEZONE_CHANGED.equals(action)) TimeZone.setDefault(null);
+            refresh(context);
+            WidgetTicker.arm(context);
+            return;
+        }
+        super.onReceive(context, intent);
+    }
+
     /** Draws one widget again, after its settings changed. */
     public static void refreshOne(Context context, int id) {
         AppWidgetManager manager = AppWidgetManager.getInstance(context);
@@ -61,6 +86,7 @@ public class AgendaWidgetProvider extends AppWidgetProvider {
     public void onUpdate(Context context, AppWidgetManager manager, int[] ids) {
         for (int id : ids) manager.updateAppWidget(id, views(context, id));
         manager.notifyAppWidgetViewDataChanged(ids, R.id.widget_list);
+        WidgetTicker.arm(context);
     }
 
     /** Draws every widget again: the agenda changed, or the day did. */

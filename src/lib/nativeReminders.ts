@@ -65,6 +65,15 @@ export interface ReminderStatus {
   sdk: number;
 }
 
+/** Daybook: a Done tapped on a task's notification, waiting for the app (reminders/PendingDone.java). */
+export interface PendingDoneItem {
+  /** What `ackPendingDone` removes it by. */
+  id: string;
+  cal: string;
+  uid: string;
+  due?: number;
+}
+
 interface RemindersPlugin {
   setReminders(options: { sets: Record<string, NativeReminder[]>; enabled: boolean }): Promise<{ scheduled: number }>;
   setSyncConfig(options: {
@@ -89,8 +98,13 @@ interface RemindersPlugin {
   listStanding(): Promise<{ standing: StandingRecord[] }>;
   /** Daybook: takes down those whose items are dealt with. */
   clearStanding(options: { notices: number[] }): Promise<void>;
-  /** Daybook: tasks marked done on notifications that the phone left to the app (repeating, kept on the device). */
-  takePendingDone(): Promise<{ items: { cal: string; uid: string; due?: number }[] }>;
+  /**
+   * Daybook: tasks marked done on notifications that the phone left to the app (repeating, kept on
+   * the device). They stay queued until acknowledged with `ackPendingDone` (src/lib/pendingDone.ts).
+   */
+  takePendingDone(): Promise<{ items: PendingDoneItem[] }>;
+  /** Daybook: removes the queued entries the app has dealt with. */
+  ackPendingDone(options: { ids: string[] }): Promise<{ removed: number }>;
   addListener(event: 'tasksChanged' | 'pendingDone', listener: () => void): Promise<{ remove: () => Promise<void> }>;
 }
 

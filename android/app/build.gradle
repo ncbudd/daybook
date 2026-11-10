@@ -79,6 +79,8 @@ dependencies {
     testImplementation "junit:junit:$junitVersion"
     // org.json is part of Android; plain JVM unit tests only get stubs of it, so they bring the real one.
     testImplementation "org.json:json:20250517"
+    // The XML pull parser Android ships (kXML), for the multistatus parsing tests (reminders/XmlParsers.java).
+    testImplementation "net.sf.kxml:kxml2:2.3.0"
     androidTestImplementation "androidx.test.ext:junit:$androidxJunitVersion"
     androidTestImplementation "androidx.test.espresso:espresso-core:$androidxEspressoCoreVersion"
     implementation project(':capacitor-cordova-android-plugins')

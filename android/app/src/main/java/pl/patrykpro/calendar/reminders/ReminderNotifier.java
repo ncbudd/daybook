@@ -17,6 +17,7 @@ import androidx.core.app.NotificationCompat;
 import androidx.core.app.NotificationManagerCompat;
 
 import java.util.List;
+import java.util.TimeZone;
 
 import pl.patrykpro.calendar.MainActivity;
 import pl.patrykpro.calendar.R;
@@ -80,6 +81,15 @@ public final class ReminderNotifier {
             .setAction(action)
             .setData(Uri.parse("calendar://" + path + "/" + r.id()))
             .putExtra("key", r.key);
+        if (ACTION_DONE.equals(action)) {
+            // Daybook: what Done needs travels with it, so a tap never depends on reading the
+            // vault (DoneRequest). The receiver is not exported and the intent is immutable.
+            intent.putExtra(DoneRequest.EXTRA_CAL, r.calendar)
+                .putExtra(DoneRequest.EXTRA_UID, r.uid)
+                .putExtra(DoneRequest.EXTRA_DUE, r.start)
+                .putExtra(DoneRequest.EXTRA_FLOATING, r.floating)
+                .putExtra(DoneRequest.EXTRA_ZONE, TimeZone.getDefault().getID());
+        }
         return PendingIntent.getBroadcast(context, r.id(), intent, PendingIntent.FLAG_IMMUTABLE | PendingIntent.FLAG_UPDATE_CURRENT);
     }
 
@@ -147,7 +157,6 @@ public final class ReminderNotifier {
             .setStyle(new NotificationCompat.BigTextStyle().bigText(body))
             .setCategory(NotificationCompat.CATEGORY_EVENT)
             .setPriority(NotificationCompat.PRIORITY_HIGH)
-            .setDefaults(NotificationCompat.DEFAULT_ALL)
             .setVisibility(NotificationCompat.VISIBILITY_PRIVATE)
             .setPublicVersion(redacted)
             .setWhen(r.at)
@@ -158,13 +167,20 @@ public final class ReminderNotifier {
             // Daybook: stays: not cancelled by a tap, put back when swiped away (Android 14 lets
             // the user swipe even an ongoing one), and a task's offers Done.
             b.setOngoing(true).setDeleteIntent(action(context, ACTION_SWIPED, "swiped", r));
-            if (quiet) b.setSilent(true);
             if (r.task) b.addAction(0, context.getString(R.string.reminder_done), action(context, ACTION_DONE, "done", r));
             b.addAction(0, context.getString(R.string.reminder_snooze), action(context, ACTION_SNOOZE, "snooze", r));
             if (!r.task) b.addAction(0, context.getString(R.string.reminder_dismiss), action(context, ACTION_DISMISS, "dismiss", r));
         } else {
             b.addAction(0, context.getString(R.string.reminder_snooze), action(context, ACTION_SNOOZE, "snooze", r))
                 .addAction(0, context.getString(R.string.reminder_dismiss), action(context, ACTION_DISMISS, "dismiss", r));
+        }
+        if (quiet) {
+            // Daybook: put back after a swipe, a restart or an update: no sound, vibration or
+            // heads-up. setSilent overrides the channel (from Android 8 on by a silent group
+            // alert); only-alert-once also keeps a repost of one still showing quiet.
+            b.setSilent(true).setOnlyAlertOnce(true);
+        } else {
+            b.setDefaults(NotificationCompat.DEFAULT_ALL);
         }
         if (late) b.setSubText(context.getString(R.string.reminder_missed));
         Bundle extras = new Bundle();
