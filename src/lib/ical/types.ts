@@ -80,15 +80,15 @@ export interface EventData {
   attendees: Attendee[];
   categories: string[];
   /**
-   * The date a birthday or anniversary counts from (X-PATRYKPRO-SINCE), as a
+   * The date a birthday or anniversary counts from (X-DAYBOOK-SINCE), as a
    * local midnight. It belongs to the series: an instance shows its master's.
    */
   since?: Date;
-  /** The calendar shows "Hidden event" until it is opened (X-PATRYKPRO-HIDDEN, src/lib/hidden.ts); the series', as `since`. */
+  /** The calendar shows "Hidden event" until it is opened (X-DAYBOOK-HIDDEN, src/lib/hidden.ts); the series', as `since`. */
   hidden?: boolean;
-  /** Daybook: its notification stays until it is dealt with (X-PATRYKPRO-PERSISTENT, src/lib/persistent.ts); the series', as `hidden`. */
+  /** Daybook: its notification stays until it is dealt with (X-DAYBOOK-PERSISTENT, src/lib/persistent.ts); the series', as `hidden`. */
   persistent?: boolean;
-  /** Daybook: minutes it takes to get there (X-PATRYKPRO-TRAVEL, src/lib/travel.ts); each VEVENT's own, like the location. */
+  /** Daybook: minutes it takes to get there (X-DAYBOOK-TRAVEL, src/lib/travel.ts); each VEVENT's own, like the location. */
   travel?: number;
 }
 
@@ -153,7 +153,7 @@ export interface TaskData {
   /** Set instead of `rrule` for a recurrence the editor cannot show; `rrule`, when set, replaces it. */
   ruleAsWritten?: RuleAsWritten;
   alarms: number[];
-  /** Daybook: its notification stays until it is done (X-PATRYKPRO-PERSISTENT, src/lib/persistent.ts). */
+  /** Daybook: its notification stays until it is done (X-DAYBOOK-PERSISTENT, src/lib/persistent.ts). */
   persistent?: boolean;
   created?: Date;
   modified?: Date;

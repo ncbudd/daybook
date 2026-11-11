@@ -59,18 +59,18 @@ export async function seedDemo() {
 
   const ops: WriteOp[] = [
     ev(work.id, 'Daily standup', atM(0, 9, 30), atM(0, 9, 45), { rrule: { freq: 'WEEKLY', interval: 1, byDay: ['MO', 'TU', 'WE', 'TH', 'FR'] }, location: 'https://meet.jit.si/team-standup' }),
-    ev(work.id, 'Sprint planning', at(0, 10, 0), at(0, 11, 30), { description: 'Plan the next two weeks.\nBoard: https://example.com/board', attendees: [{ email: 'anna@example.com', name: 'Anna Nowak', status: 'ACCEPTED' }, { email: 'tom@example.com', status: 'TENTATIVE' }], organizer: { email: 'me@example.com', name: 'Me' } }),
+    ev(work.id, 'Sprint planning', at(0, 10, 0), at(0, 11, 30), { description: 'Plan the next two weeks.\nBoard: https://example.com/board', attendees: [{ email: 'anna@example.com', name: 'Anna Brown', status: 'ACCEPTED' }, { email: 'tom@example.com', status: 'TENTATIVE' }], organizer: { email: 'me@example.com', name: 'Me' } }),
     ev(work.id, 'Design review', at(1, 13, 0), at(1, 14, 0), { location: 'Room 4.02' }),
     ev(work.id, '1:1 with Kasia', at(1, 13, 30), at(1, 14, 0)),
     // Invitations from others: set "My email addresses" to me@example.com to answer them.
     ev(work.id, 'Offsite kickoff', at(2, 10, 0), at(2, 11, 30), {
       location: 'Room 2.11',
-      organizer: { email: 'anna@example.com', name: 'Anna Nowak' },
+      organizer: { email: 'anna@example.com', name: 'Anna Brown' },
       attendees: [{ email: 'me@example.com', name: 'Me' }, { email: 'tom@example.com', name: 'Tom Lee', status: 'ACCEPTED' }],
     }),
     ev(work.id, 'Vendor demo', at(4, 14, 0), at(4, 15, 0), {
       organizer: { email: 'tom@example.com', name: 'Tom Lee' },
-      attendees: [{ email: 'me@example.com', name: 'Me', status: 'DECLINED' }, { email: 'anna@example.com', name: 'Anna Nowak', status: 'TENTATIVE' }],
+      attendees: [{ email: 'me@example.com', name: 'Me', status: 'DECLINED' }, { email: 'anna@example.com', name: 'Anna Brown', status: 'TENTATIVE' }],
     }),
     ev(work.id, 'Customer call', at(2, 15, 0), at(2, 16, 0), { status: 'TENTATIVE' }),
     ev(work.id, 'Deep work', at(3, 8, 0), at(3, 11, 0), { busy: true, color: swatchColor('indigo') }),
@@ -81,7 +81,7 @@ export async function seedDemo() {
     ev(family.id, 'Dinner at parents', at(5, 17, 0), at(5, 20, 0)),
     ev(family.id, 'Weekend in the mountains', addDays(week, 5), addDays(week, 7), { allDay: true, alarms: [], busy: false }),
     ev(family.id, "Mom's birthday", addDays(week, 9), addDays(week, 10), { allDay: true, rrule: { freq: 'YEARLY', interval: 1 }, alarms: [900] }),
-    ev(personal, 'Concert', at(11, 20, 0), at(11, 23, 0), { location: 'Stodoła' }),
+    ev(personal, 'Concert', at(11, 20, 0), at(11, 23, 0), { location: 'The Earl' }),
     ev(work.id, 'Quarterly review', at(15, 10, 0), at(15, 12, 0)),
     ev(personal, 'Yoga', atM(2, 19, 0), atM(2, 20, 0), { rrule: { freq: 'WEEKLY', interval: 1, byDay: ['WE'] } }),
     ev(work.id, 'Team retro', atM(4, 15, 0), atM(4, 16, 0), { rrule: { freq: 'WEEKLY', interval: 2, byDay: ['FR'] } }),

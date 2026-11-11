@@ -1,7 +1,8 @@
-# Compose Manager labels: the Docker tab's WebUI link and icon for Daybook.
+# EXAMPLE for Unraid's Compose Manager: labels for the Docker tab's WebUI link
+# and icon for Daybook. Replace <server-ip> with your server's address.
 services:
   daybook:
     labels:
       net.unraid.docker.managed: "composeman"
-      net.unraid.docker.webui: "http://192.168.1.22:8797/"
+      net.unraid.docker.webui: "http://<server-ip>:8797/"
       net.unraid.docker.icon: "https://raw.githubusercontent.com/lucide-icons/lucide/main/icons/calendar-days.svg"

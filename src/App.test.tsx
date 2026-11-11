@@ -34,7 +34,7 @@ beforeEach(() => {
   host = document.getElementById('root')!;
   logged = vi.spyOn(console, 'error').mockImplementation(() => {});
   vi.spyOn(console, 'warn').mockImplementation(() => {});
-  useSettings.setState({ language: 'en' });
+  useSettings.setState({});
 });
 
 afterEach(() => {

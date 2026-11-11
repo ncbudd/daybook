@@ -277,9 +277,9 @@ function AboutSection() {
         </div>
       </div>
       <p>{t('settings.about.text')}</p>
-      {/* Daybook: credit to the project it is a fork of, and updates on Android. */}
+      {/* Credit to the project Daybook is based on (AGPL-3.0), and updates on Android. */}
       <p className="text-text-weak text-[0.8125rem]">
-        Daybook is a fork of{' '}
+        Daybook is based on{' '}
         <a href={UPSTREAM_SOURCE_URL} target="_blank" rel="noopener noreferrer" className="text-primary hover:underline">
           Calendar CE
         </a>{' '}

@@ -96,7 +96,7 @@ async function main() {
           process.exitCode = 1;
           return;
         }
-        const username = ((await io.ask('User name [nick]: ')) ?? '').trim() || 'nick';
+        const username = ((await io.ask('User name [me]: ')) ?? '').trim() || 'me';
         const passwordHash = await hashPassword(await askPassword(io));
         const { secret, step } = await enrollAuthenticator(io, username);
         const codes = newRecoveryCodes();

@@ -4,12 +4,11 @@
 import { readdirSync, readFileSync } from 'node:fs';
 import { describe, expect, it } from 'vitest';
 import { en } from './en';
-import { pl } from './pl';
 
 const ROOT = new URL('../../', import.meta.url);
 const read = (path: string) => readFileSync(new URL(path, ROOT), 'utf8');
 
-/** The Android value resources (strings.xml and any other file of them), joined by folder (values, values-pl, …). */
+/** The Android value resources (strings.xml and any other file of them), joined by folder (values). */
 function androidStrings(): Record<string, string> {
   const res = 'android/app/src/main/res/';
   const out: Record<string, string> = {};
@@ -33,15 +32,15 @@ function stringsOf(xml: string): Map<string, string> {
 
 /** What a sentence says the end-to-end encryption covers: the place named nearest to each mention of it. */
 const PLACES: [place: string, pattern: RegExp][] = [
-  ['cloud', /cloud|chmur/giu],
-  ['device', /this device|tym urządzeniu/giu],
+  ['cloud', /cloud/giu],
+  ['device', /this device/giu],
   ['caldav', /CalDAV/gu],
 ];
 const CLAIM = /end[-‑ ]to[-‑ ]end|E2EE/giu;
 
 function encryptedPlaces(text: string): string[] {
   // The promoted name says what the product is; it is not a claim about one place.
-  const plain = text.replace(/E2EE Calendar|Kalendarz E2EE/gu, '');
+  const plain = text;
   const claimed: string[] = [];
   for (const sentence of plain.split(/(?<=[.!?:])\s+/u)) {
     for (const claim of sentence.matchAll(CLAIM)) {
@@ -60,17 +59,15 @@ function encryptedPlaces(text: string): string[] {
 }
 
 describe('naming', () => {
-  it('names the app Daybook, in every language', () => {
+  it('names the app Daybook', () => {
     expect(en['app.name']).toBe('Daybook');
-    expect(pl['app.name']).toBe('Daybook');
     const android = androidStrings();
     expect(stringsOf(android.values).get('app_name')).toBe('Daybook');
-    expect(stringsOf(android['values-pl']).get('app_name')).toBe('Daybook');
   });
 
   it('never says that this device or a CalDAV server is end-to-end encrypted', () => {
     const wrong: string[] = [];
-    for (const [lang, dict] of Object.entries({ en, pl })) {
+    for (const [lang, dict] of Object.entries({ en })) {
       for (const [key, text] of Object.entries(dict)) {
         if (encryptedPlaces(text).some((place) => place !== 'cloud')) wrong.push(`${lang} ${key}: ${text}`);
       }
@@ -82,16 +79,11 @@ describe('naming', () => {
     expect(encryptedPlaces('Keep them on this device, on a CalDAV server or in the cloud, end-to-end encrypted.')).toEqual(['cloud']);
     expect(encryptedPlaces('Keep them in the cloud, or on this device, end-to-end encrypted.')).toEqual(['device']);
     expect(encryptedPlaces('Sync with the cloud. Keep them on a CalDAV server, end‑to‑end encrypted.')).toEqual(['caldav']);
-    expect(encryptedPlaces('E2EE Calendar for the web and Android.')).toEqual([]);
-    expect(encryptedPlaces('Na tym urządzeniu albo na serwerze CalDAV z szyfrowaniem end‑to‑end.')).toEqual(['caldav']);
   });
 
-  it('has every Android string in both languages, with the same placeholders', () => {
-    const android = androidStrings();
-    const english = stringsOf(android.values);
-    const polish = stringsOf(android['values-pl']);
-    expect([...polish.keys()].sort()).toEqual([...english.keys()].sort());
-    const args = (s: string) => (s.match(/%\d+\$[sd]/g) ?? []).sort().join();
-    for (const [name, text] of english) expect(args(polish.get(name)!), name).toBe(args(text));
+  it('has English Android strings that agree with each other', () => {
+    const english = stringsOf(androidStrings().values);
+    expect(english.size).toBeGreaterThan(0);
+    for (const [name, text] of english) expect(text.trim(), name).not.toBe('');
   });
 });

@@ -1,4 +1,4 @@
-// Bridge to the native reminder engine (android/app/src/main/java/pl/patrykpro/calendar/reminders).
+// Bridge to the native reminder engine (android/app/src/main/java/org/ncbudd/daybook/reminders).
 import { registerPlugin } from '@capacitor/core';
 import type { AgendaItem } from '@/daybook/agenda';
 import type { StandingRecord } from './standing';

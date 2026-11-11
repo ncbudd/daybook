@@ -23,7 +23,7 @@ DTEND;VALUE=DATE:20260613
 RRULE:FREQ=WEEKLY;COUNT=3
 SUMMARY:Surprise party for Ola
 LOCATION:Ola's flat
-X-PATRYKPRO-HIDDEN:TRUE
+X-DAYBOOK-HIDDEN:TRUE
 END:VEVENT
 END:VCALENDAR`;
 
@@ -43,12 +43,12 @@ const data = (over: Partial<EventData> = {}): EventData => ({
   ...over,
 });
 
-describe('X-PATRYKPRO-HIDDEN', () => {
+describe('X-DAYBOOK-HIDDEN', () => {
   it('is TRUE in any case, and anything else is not', () => {
-    expect(readHidden(vevent('X-PATRYKPRO-HIDDEN:TRUE'))).toBe(true);
-    expect(readHidden(vevent('X-PATRYKPRO-HIDDEN:true'))).toBe(true);
-    expect(readHidden(vevent('X-PATRYKPRO-HIDDEN:FALSE'))).toBe(false);
-    expect(readHidden(vevent('X-PATRYKPRO-HIDDEN:'))).toBe(false);
+    expect(readHidden(vevent('X-DAYBOOK-HIDDEN:TRUE'))).toBe(true);
+    expect(readHidden(vevent('X-DAYBOOK-HIDDEN:true'))).toBe(true);
+    expect(readHidden(vevent('X-DAYBOOK-HIDDEN:FALSE'))).toBe(false);
+    expect(readHidden(vevent('X-DAYBOOK-HIDDEN:'))).toBe(false);
     expect(readHidden(vevent('SUMMARY:x'))).toBe(false);
     // The standard classification is the server's business, not this screen's.
     expect(readHidden(vevent('CLASS:PRIVATE'))).toBe(false);
@@ -57,9 +57,9 @@ describe('X-PATRYKPRO-HIDDEN', () => {
   it('is written and removed', () => {
     const comp = vevent('SUMMARY:x');
     writeHidden(comp, true);
-    expect(comp.toString()).toContain('X-PATRYKPRO-HIDDEN:TRUE');
+    expect(comp.toString()).toContain('X-DAYBOOK-HIDDEN:TRUE');
     writeHidden(comp, false);
-    expect(comp.toString()).not.toContain('X-PATRYKPRO-HIDDEN');
+    expect(comp.toString()).not.toContain('X-DAYBOOK-HIDDEN');
   });
 });
 
@@ -88,28 +88,28 @@ describe('hidden events', () => {
 
   it('are created, kept by a move and a duplicate, and shown again', () => {
     const obj = parse(createEventIcs(data({ hidden: true })));
-    expect(out({ data: obj.root.toString() })).toContain('X-PATRYKPRO-HIDDEN:TRUE');
+    expect(out({ data: obj.root.toString() })).toContain('X-DAYBOOK-HIDDEN:TRUE');
     const occ = expandEvent(obj, ...IN_2026)[0];
     expect(occ.hidden).toBe(true);
     const [moved] = updateEvent(obj, occ, { ...eventDataFor(obj, occ), start: new Date(2026, 5, 13, 10), end: new Date(2026, 5, 13, 11) }, 'all');
-    expect(out(moved)).toContain('X-PATRYKPRO-HIDDEN:TRUE');
-    expect(duplicateEventIcs(obj, false).data).toContain('X-PATRYKPRO-HIDDEN:TRUE');
+    expect(out(moved)).toContain('X-DAYBOOK-HIDDEN:TRUE');
+    expect(duplicateEventIcs(obj, false).data).toContain('X-DAYBOOK-HIDDEN:TRUE');
     const [shown] = updateEvent(obj, occ, { ...eventDataFor(obj, occ), hidden: false }, 'all');
-    expect(out(shown)).not.toContain('X-PATRYKPRO-HIDDEN');
+    expect(out(shown)).not.toContain('X-DAYBOOK-HIDDEN');
   });
 
   it('leave events without the property as they were', () => {
-    const obj = parse(SERIES.replace('X-PATRYKPRO-HIDDEN:TRUE\n', ''));
+    const obj = parse(SERIES.replace('X-DAYBOOK-HIDDEN:TRUE\n', ''));
     const occ = expandEvent(obj, ...IN_2026)[0];
     expect([occ.hidden, shownTitle(occ, t)]).toEqual([false, 'Surprise party for Ola']);
-    expect(out(updateEvent(obj, occ, { ...eventDataFor(obj, occ), description: 'x' }, 'all')[0])).not.toContain('X-PATRYKPRO-HIDDEN');
+    expect(out(updateEvent(obj, occ, { ...eventDataFor(obj, occ), description: 'x' }, 'all')[0])).not.toContain('X-DAYBOOK-HIDDEN');
   });
 
   it('belong to the series: one instance edited carries no copy, and hiding or showing it there does it for all', () => {
     const obj = parse(SERIES);
     const occ = expandEvent(obj, ...IN_2026)[1];
     const [kept] = updateEvent(obj, occ, { ...eventDataFor(obj, occ), location: 'Park' }, 'single');
-    expect(out(kept).match(/X-PATRYKPRO-HIDDEN/g)).toHaveLength(1);
+    expect(out(kept).match(/X-DAYBOOK-HIDDEN/g)).toHaveLength(1);
     const keptObj = parse(out(kept));
     expect(expandEvent(keptObj, ...IN_2026).every((o) => o.hidden)).toBe(true);
 
@@ -123,7 +123,7 @@ describe('hidden events', () => {
     const obj = parse(SERIES);
     const occ = expandEvent(obj, ...IN_2026)[1];
     const ops = updateEvent(obj, occ, { ...eventDataFor(obj, occ), title: 'Surprise party!' }, 'future');
-    expect(out(ops.find((o) => o.type === 'create'))).toContain('X-PATRYKPRO-HIDDEN:TRUE');
-    expect(out(ops.find((o) => o.type === 'update'))).toContain('X-PATRYKPRO-HIDDEN:TRUE');
+    expect(out(ops.find((o) => o.type === 'create'))).toContain('X-DAYBOOK-HIDDEN:TRUE');
+    expect(out(ops.find((o) => o.type === 'update'))).toContain('X-DAYBOOK-HIDDEN:TRUE');
   });
 });

@@ -895,7 +895,7 @@ export function createDaybook(options = {}) {
         const hostname = url.hostname.replace(/^\[|\]$/g, '').toLowerCase();
         if (url.origin === davOrigin || url.origin === carddavOrigin) {
           const creds = await fastmailCredentials();
-          if (!creds) return refuse(503, 'daybook-fastmail', 'No Fastmail app password is set on the server. Add one in Settings or the Unraid template.');
+          if (!creds) return refuse(503, 'daybook-fastmail', 'No Fastmail app password is set on the server. Add one in Settings or in the server’s environment (DAYBOOK_FASTMAIL_APP_PASSWORD).');
           req.headers.authorization = `Basic ${Buffer.from(`${creds.username}:${creds.password}`).toString('base64')}`;
         } else if (hostname === davHost || hostname === carddavHost) {
           return refuse(403, 'daybook-origin', `Only ${davOrigin} and ${carddavOrigin} are used for Fastmail.`);

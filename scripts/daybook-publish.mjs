@@ -2,7 +2,13 @@
 // (bucket airwave-updates, folder daybook/ at https://updates.ncbudd.org/daybook/),
 // where the app's updater (AppUpdatePlugin) finds it.
 //
-//   node scripts/daybook-publish.mjs [--notes "What changed"] [--dry-run] [--no-build]
+//   node scripts/daybook-publish.mjs [--notes "What changed"] [--dry-run] [--no-build] [--no-github | --github-only]
+//
+// After the R2 upload it also tags HEAD vX.Y.Z, pushes the tag (which starts the
+// Docker image workflow, .github/workflows/release.yml) and creates the GitHub
+// Release with the APK, SHA256SUMS.txt and notes. --no-github skips those three;
+// --github-only runs only those three (after a failure past the R2 upload).
+// Every step can be re-run after a failure. Needs `gh` logged in. See docs/RELEASING.md.
 //
 // Needs: the signing key (android/keystore.properties, git-ignored), JDK 21,
 // the Android SDK, and wrangler logged in (`npx wrangler@4 whoami`).
@@ -18,6 +24,7 @@ const BASE_URL = `https://updates.ncbudd.org/${FOLDER}/`;
 const args = process.argv.slice(2);
 const dry = args.includes('--dry-run');
 const noBuild = args.includes('--no-build');
+const noGithub = args.includes('--no-github');
 const notesAt = args.indexOf('--notes');
 const notes = notesAt >= 0 ? (args[notesAt + 1] ?? '') : '';
 
@@ -27,10 +34,103 @@ function run(command, cwd = process.cwd(), env = process.env) {
   if (result.status !== 0) throw new Error(`Failed: ${command}`);
 }
 
+/** Runs a program with an argument list; returns its status and output. */
+function capture(program, programArgs, { allowFail = false } = {}) {
+  const result = spawnSync(program, programArgs, { encoding: 'utf8', shell: process.platform === 'win32' && program === 'gh' });
+  if (result.status !== 0 && !allowFail) throw new Error(`Failed: ${program} ${programArgs.join(' ')}\n${result.stderr ?? ''}`);
+  return { status: result.status, out: (result.stdout ?? '').trim() };
+}
+function runArgs(program, programArgs) {
+  console.log(`> ${program} ${programArgs.map((a) => (/\s/.test(a) ? JSON.stringify(a) : a)).join(' ')}`);
+  const result = spawnSync(program, programArgs, { stdio: 'inherit', shell: process.platform === 'win32' && program === 'gh' });
+  if (result.status !== 0) throw new Error(`Failed: ${program} ${programArgs[0]}`);
+}
+
+// Daybook's own release tags; the tags before them belong to the original app.
+const OWN_TAG = /^v1\.0\.(\d+)$/;
+
+/** The newest Daybook tag older than this one, or null. */
+function previousTag(tag) {
+  const number = (t) => Number(t.match(OWN_TAG)[1]);
+  const older = capture('git', ['tag', '--list', 'v1.0.*']).out.split('\n').map((t) => t.trim()).filter((t) => OWN_TAG.test(t) && number(t) < number(tag));
+  return older.sort((a, b) => number(b) - number(a))[0] ?? null;
+}
+
+/** Commit subjects since the previous Daybook tag, without merges and version-only commits. */
+function changeList(tag) {
+  const prev = previousTag(tag);
+  const range = prev ? [`${prev}..HEAD`] : ['-1'];
+  const subjects = capture('git', ['log', '--no-merges', '--format=%s', ...range]).out.split('\n');
+  return subjects
+    .map((s) => s.trim())
+    .filter((s) => s && !/^Daybook \d+\.\d+\.\d+$/.test(s))
+    .map((s) => s.replace(/^Daybook(?: \d+\.\d+\.\d+)?: /, ''))
+    .filter(Boolean)
+    .map((s) => `- ${s.charAt(0).toUpperCase()}${s.slice(1)}`);
+}
+
+function releaseNotes(tag, ver, text, sha) {
+  const changes = changeList(tag);
+  const body = [
+    text.trim(),
+    changes.length ? `## Changes\n\n${changes.join('\n')}` : '',
+    [
+      '## Install',
+      '',
+      `- **Android:** download \`Daybook-${ver}.apk\` below and open it (allow installing from your browser or file manager when asked). An installed copy updates itself in the app.`,
+      `- **Docker:** \`docker pull ghcr.io/ncbudd/daybook:${tag}\`. Setup: https://github.com/ncbudd/daybook/blob/${tag}/docs/install.md`,
+    ].join('\n'),
+    `## Checksum\n\nSHA-256 of \`Daybook-${ver}.apk\`:\n\n\`${sha}\``,
+  ]
+    .filter(Boolean)
+    .join('\n\n');
+  if (/\b(claude|anthropic)\b/i.test(body) || /\bAI\b/.test(body)) throw new Error('The release notes mention Claude or AI; reword the --notes text or the commit subjects.');
+  return `${body}\n`;
+}
+
+/** Tags HEAD, pushes the tag, writes SHA256SUMS.txt and creates (or updates) the GitHub Release. */
+function publishGithub(tag, ver, apkPath, apkName, sha) {
+  if (capture('git', ['status', '--porcelain']).out) console.warn('Warning: the working tree has uncommitted changes; the tag points at the last commit.');
+  const head = capture('git', ['rev-parse', 'HEAD']).out;
+  const existing = capture('git', ['rev-parse', '-q', '--verify', `refs/tags/${tag}^{commit}`], { allowFail: true });
+  if (existing.status === 0) {
+    if (existing.out !== head) throw new Error(`Tag ${tag} already exists on another commit (${existing.out.slice(0, 9)}, HEAD is ${head.slice(0, 9)}); bump the version or move the tag by hand.`);
+    console.log(`Tag ${tag} is already at HEAD.`);
+  } else {
+    runArgs('git', ['tag', '-a', tag, '-m', `Daybook ${ver}`]);
+  }
+  // Starts the image workflow. Pushing a tag that is already there changes nothing.
+  runArgs('git', ['push', 'origin', `refs/tags/${tag}`]);
+
+  const sums = join('out', 'SHA256SUMS.txt');
+  writeFileSync(sums, `${sha}  ${apkName}\n`);
+  const notesFile = join('out', 'release-notes.md');
+  writeFileSync(notesFile, releaseNotes(tag, ver, notes, sha));
+
+  const exists = capture('gh', ['release', 'view', tag], { allowFail: true }).status === 0;
+  if (exists) {
+    console.log(`Release ${tag} exists: updating its notes and assets.`);
+    runArgs('gh', ['release', 'edit', tag, '--title', `Daybook ${ver}`, '--notes-file', notesFile, '--latest']);
+    runArgs('gh', ['release', 'upload', tag, apkPath, sums, '--clobber']);
+  } else {
+    runArgs('gh', ['release', 'create', tag, apkPath, sums, '--title', `Daybook ${ver}`, '--notes-file', notesFile, '--latest']);
+  }
+  console.log(`GitHub Release ${tag} done; the image workflow builds ghcr.io/ncbudd/daybook:${tag}.`);
+}
+
 const { version } = JSON.parse(readFileSync('package.json', 'utf8'));
 const [major, minor, patch] = version.match(/^(\d+)\.(\d+)\.(\d+)/).slice(1).map(Number);
 const versionCode = major * 1_000_000 + minor * 1_000 + patch;
 if (!existsSync('android/keystore.properties') && !process.env.ANDROID_KEYSTORE_FILE) throw new Error('No signing key: android/keystore.properties is missing');
+
+// Re-run of the GitHub half only (the R2 upload already worked): uses out/Daybook-X.Y.Z.apk as it is.
+if (args.includes('--github-only')) {
+  const apkName = `Daybook-${version}.apk`;
+  const file = join('out', apkName);
+  if (!existsSync(file)) throw new Error(`${file} is missing; run the publish without --github-only`);
+  publishGithub(`v${version}`, version, file, apkName, createHash('sha256').update(readFileSync(file)).digest('hex'));
+  process.exit(0);
+}
 
 // What is live now: the same version again would not reach any phone.
 const live = await fetch(`${BASE_URL}latest.json`, { cache: 'no-store' })
@@ -81,4 +181,6 @@ if (dry) {
   // Last, so a phone never sees a version whose APK is not there yet; never cached.
   run(`${wrangler} r2 object put ${BUCKET}/${FOLDER}/latest.json --file out/latest.json --content-type application/json --cache-control no-cache --remote`);
   console.log(`Published Daybook ${version}: ${manifest.url}`);
+  if (noGithub) console.log('--no-github: no tag, no GitHub Release.');
+  else publishGithub(`v${version}`, version, apk, name, sha256);
 }

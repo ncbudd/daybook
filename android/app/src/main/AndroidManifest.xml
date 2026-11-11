@@ -48,6 +48,14 @@
             </intent-filter>
         </activity>
 
+        <!-- The launcher icon or a pinned shortcut that an installed build placed names the component
+             "<package>.MainActivity" of the old Java package. This alias keeps it working after an
+             in-place update. Not a launcher entry itself, so there is one icon. -->
+        <activity-alias
+            android:name="pl.patrykpro.calendar.MainActivity"
+            android:targetActivity=".MainActivity"
+            android:exported="true" />
+
         <receiver
             android:name=".reminders.ReminderReceiver"
             android:exported="false" />

@@ -73,7 +73,7 @@ export function SearchFilterBar({ filters, onChange, calendars }: { filters: Sea
   );
 }
 
-/** `text` with the first match of `query` marked (folded: "lodz" marks "Łódź"). */
+/** `text` with the first match of `query` marked (folded: "cafe" marks "Café"). */
 export function Highlight({ text, query }: { text: string; query: string }) {
   const words = query.split(/\s+/).filter(Boolean);
   // The longest word that matches is the one marked.

@@ -40,7 +40,7 @@ const gym = (over: Partial<EventData> = {}): EventData => ({
 });
 
 beforeEach(() => {
-  useSettings.setState({ language: 'en', eventTemplates: undefined, defaultCalendarId: undefined });
+  useSettings.setState({ eventTemplates: undefined, defaultCalendarId: undefined });
   useData.setState({ calendars: [cal('home'), cal('work'), cal('feed', { readOnly: true })], accounts: [{ id: 'dav', kind: 'caldav', name: 'Me', email: 'me@example.com', useProxy: false } as never] });
 });
 

@@ -26,7 +26,7 @@ beforeAll(() => {
 });
 
 beforeEach(() => {
-  useSettings.setState({ language: 'en' });
+  useSettings.setState({});
 });
 
 afterEach(() => {

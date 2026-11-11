@@ -490,7 +490,8 @@ describe('deployment kit', () => {
 
   it('documents every variable in the example environment and in the README', () => {
     const example = read('deploy/calendar.env.example');
-    const readme = read('README.md').split('\n');
+    // The variables are documented in docs/configuration.md (the README links to it).
+    const readme = [...read('README.md').split('\n'), ...read('docs/configuration.md').split('\n')];
     /** Named whole, or on a row that names a sibling and adds this one's ending: "`CALENDAR_PROXY_RATE` / `_BURST`". */
     const documented = (name: string) =>
       readme.some(

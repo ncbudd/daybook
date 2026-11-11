@@ -33,7 +33,7 @@ beforeEach(() => {
   Object.defineProperty(window, 'matchMedia', { configurable: true, value: (query: string) => ({ matches: false, media: query, addEventListener() {}, removeEventListener() {} }) });
   useSettings.setState({
     ...DEFAULT_SETTINGS,
-    language: 'en',
+
     defaultCalendarId: PERSONAL,
     defaultAlarms: [15],
     defaultAllDayAlarms: [],

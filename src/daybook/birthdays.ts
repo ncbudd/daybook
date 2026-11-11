@@ -15,9 +15,8 @@
 import { contactsAccount, loadContacts, useContacts, type Contact } from '@/daybook/contacts';
 import { createEventIcs } from '@/lib/ical/events';
 import type { RawObject } from '@/lib/ical/parse';
-import { resolveLang, t as translate } from '@/i18n';
+import { t as translate } from '@/i18n';
 import { useData } from '@/store/data';
-import { useSettings } from '@/store/settings';
 
 export const BIRTHDAY_COLOR = '#d86a82';
 const YEARS_BACK = 1;
@@ -127,7 +126,7 @@ export function syncBirthdays(now = new Date()): void {
   const { contacts, loaded } = useContacts.getState();
   // Until the copy of the contacts has been read the calendar is left as it was: an empty list is not "no birthdays".
   if (!loaded) return;
-  const lang = resolveLang(useSettings.getState());
+  const lang = 'en';
   const year = now.getFullYear();
   const version = birthdaysVersion(contacts, lang, year);
   const missing = !(cal.id in data.objects);
@@ -160,7 +159,7 @@ export function startBirthdaySync(): () => void {
     clearTimeout(timer);
     timer = setTimeout(() => syncBirthdays(), 0);
   };
-  const stops = [useContacts.subscribe(soon), useData.subscribe((s, prev) => s.hydrated !== prev.hydrated || s.calendars !== prev.calendars ? soon() : undefined), useSettings.subscribe((s, prev) => s.language !== prev.language || s.deviceLanguage !== prev.deviceLanguage ? soon() : undefined)];
+  const stops = [useContacts.subscribe(soon), useData.subscribe((s, prev) => s.hydrated !== prev.hydrated || s.calendars !== prev.calendars ? soon() : undefined)];
   soon();
   return () => {
     clearTimeout(timer);

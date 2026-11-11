@@ -1,41 +1,40 @@
 import ICAL from 'ical.js';
-import { beforeAll, describe, expect, it } from 'vitest';
+import { describe, expect, it } from 'vitest';
 import { makeFormatter } from '@/hooks/useFormat';
-import { loadLanguage, translate, type Lang, type TFunction } from '@/i18n';
+import { translate, type TFunction } from '@/i18n';
 import { describeAlarm, describeAsWritten, describeRule, ordinal } from './describe';
 import { readRecurrence } from './ical/recurrence';
 
 /** How the editors and the event popover describe the recurrence of a VEVENT with `lines`. */
-function described(lang: Lang, ...lines: string[]): string | undefined {
+function described(...lines: string[]): string | undefined {
   const comp = new ICAL.Component(
     ICAL.parse(['BEGIN:VEVENT', 'UID:d', 'DTSTART:20260105T093000', ...lines, 'END:VEVENT'].join('\r\n')) as unknown as unknown[],
   );
   const { ruleAsWritten } = readRecurrence(comp);
   if (!ruleAsWritten) throw new Error('The editors show this rule');
-  const t: TFunction = (key, vars) => translate(lang, key, vars);
-  return describeAsWritten(ruleAsWritten, new Date(2026, 0, 5, 9, 30), t, makeFormatter(lang, '24h'));
+  const t: TFunction = (key, vars) => translate('en', key, vars);
+  return describeAsWritten(ruleAsWritten, new Date(2026, 0, 5, 9, 30), t, makeFormatter('en', '24h'));
 }
 
 describe('describeAsWritten', () => {
   it.each([
-    ['RRULE:FREQ=MONTHLY;BYDAY=MO,TU,WE,TH,FR;BYSETPOS=-1', 'Monthly (on the last weekday)', 'Co miesiąc (ostatni dzień roboczy)'],
-    ['RRULE:FREQ=MONTHLY;BYDAY=SA,SU;BYSETPOS=1;COUNT=3', 'Monthly (on the first weekend day), 3 times', 'Co miesiąc (pierwszy dzień weekendu), 3 razy'],
-    ['RRULE:FREQ=MONTHLY;BYDAY=1MO,3WE', 'Monthly (on the first Monday, third Wednesday)', 'Co miesiąc (pierwszy poniedziałek, trzecia środa)'],
-    ['RRULE:FREQ=MONTHLY;BYDAY=SU;BYSETPOS=-1', 'Monthly (on the last Sunday)', 'Co miesiąc (ostatnia niedziela)'],
-    ['RRULE:FREQ=YEARLY;BYMONTH=3;BYDAY=-1SU', 'Yearly (in March; on the last Sunday)', 'Co roku (w miesiącach: marzec; ostatnia niedziela)'],
-    ['RRULE:FREQ=MONTHLY;BYMONTHDAY=-1', 'Monthly (on the last day of the month)', 'Co miesiąc (ostatniego dnia miesiąca)'],
-    ['RRULE:FREQ=MONTHLY;BYMONTHDAY=1,15', 'Monthly (on day 1, 15)', 'Co miesiąc (dnia 1, 15)'],
-    ['RRULE:FREQ=HOURLY;INTERVAL=6;COUNT=8', 'Every 6 hour(s), 8 times', 'Co 6 godz., 8 razy'],
-    ['RRULE:FREQ=MINUTELY', 'Every minute', 'Co minutę'],
-    ['RRULE:FREQ=DAILY;BYHOUR=9,17', 'Daily (at 09:30, 17:30)', 'Codziennie (o 9:30, 17:30)'],
+    ['RRULE:FREQ=MONTHLY;BYDAY=MO,TU,WE,TH,FR;BYSETPOS=-1', 'Monthly (on the last weekday)'],
+    ['RRULE:FREQ=MONTHLY;BYDAY=SA,SU;BYSETPOS=1;COUNT=3', 'Monthly (on the first weekend day), 3 times'],
+    ['RRULE:FREQ=MONTHLY;BYDAY=1MO,3WE', 'Monthly (on the first Monday, third Wednesday)'],
+    ['RRULE:FREQ=MONTHLY;BYDAY=SU;BYSETPOS=-1', 'Monthly (on the last Sunday)'],
+    ['RRULE:FREQ=YEARLY;BYMONTH=3;BYDAY=-1SU', 'Yearly (in March; on the last Sunday)'],
+    ['RRULE:FREQ=MONTHLY;BYMONTHDAY=-1', 'Monthly (on the last day of the month)'],
+    ['RRULE:FREQ=MONTHLY;BYMONTHDAY=1,15', 'Monthly (on day 1, 15)'],
+    ['RRULE:FREQ=HOURLY;INTERVAL=6;COUNT=8', 'Every 6 hour(s), 8 times'],
+    ['RRULE:FREQ=MINUTELY', 'Every minute'],
+    ['RRULE:FREQ=DAILY;BYHOUR=9,17', 'Daily (at 09:30, 17:30)'],
     // Every day of them from a Monday is the "Every weekday" preset (readRecurrence).
-    ['RRULE:FREQ=DAILY;INTERVAL=2;BYDAY=MO,TU,WE,TH,FR', 'Every 2 day(s) (on weekdays)', 'Co 2 dni (w dni robocze)'],
-    ['RRULE:FREQ=WEEKLY;INTERVAL=2;BYDAY=MO,SU;WKST=SU', 'Every 2 week(s) (on Mon, Sun)', 'Co 2 tyg. (w dni: pon., niedz.)'],
-    ['RDATE:20260302T093000,20260316T093000', 'On selected dates', 'W wybrane dni'],
-    ['RRULE:FREQ=WEEKLY;BYDAY=MO;COUNT=4\r\nRDATE:20260302T093000', 'Weekly on Mon, 4 times, plus other dates', 'Co tydzień: pon., 4 razy, a także w inne dni'],
-  ])('%s', (rule, en, pl) => {
-    expect(described('en', ...rule.split('\r\n'))).toBe(en);
-    expect(described('pl', ...rule.split('\r\n'))).toBe(pl);
+    ['RRULE:FREQ=DAILY;INTERVAL=2;BYDAY=MO,TU,WE,TH,FR', 'Every 2 day(s) (on weekdays)'],
+    ['RRULE:FREQ=WEEKLY;INTERVAL=2;BYDAY=MO,SU;WKST=SU', 'Every 2 week(s) (on Mon, Sun)'],
+    ['RDATE:20260302T093000,20260316T093000', 'On selected dates'],
+    ['RRULE:FREQ=WEEKLY;BYDAY=MO;COUNT=4\r\nRDATE:20260302T093000', 'Weekly on Mon, 4 times, plus other dates'],
+  ])('%s', (rule, en) => {
+    expect(described(...rule.split('\r\n'))).toBe(en);
   });
 
   it.each([
@@ -53,7 +52,7 @@ describe('describeAsWritten', () => {
     ['a yearly rule on a day of every month', 'RRULE:FREQ=YEARLY;BYMONTHDAY=5'],
     ['more days than a month has', `RRULE:FREQ=MONTHLY;BYMONTHDAY=${[...Array.from({ length: 31 }, (_, i) => i + 1), -2].join(',')}`],
   ])('leaves a rule with %s to "Custom repeat rule"', (_, ...lines) => {
-    expect(described('en', ...lines)).toBeUndefined();
+    expect(described(...lines)).toBeUndefined();
   });
 });
 
@@ -86,33 +85,10 @@ describe('describeAlarm', () => {
 });
 
 describe('the ordinal before a weekday', () => {
-  beforeAll(() => Promise.all((['pt', 'it', 'uk', 'es'] as const).map(loadLanguage)));
-  const ordinalOf = (lang: Lang, n: number, day?: string) => ordinal(n, day, lang, (key, vars) => translate(lang, key, vars));
+  const ordinalOf = (n: number) => ordinal(n, (key, vars) => translate('en', key, vars));
 
-  it.each([
-    ['pl', 'WE', 'pierwsza'],
-    ['pl', 'MO', 'pierwszy'],
-    ['pt', 'MO', 'primeira'],
-    ['pt', 'SA', 'primeiro'],
-    ['it', 'SA', 'primo'],
-    ['it', 'SU', 'prima'],
-    ['uk', 'FR', 'перша'],
-    ['uk', 'TH', 'перший'],
-    ['es', 'WE', 'primer'],
-    ['en', 'WE', 'first'],
-  ] as const)('agrees with the weekday in %s (%s: %s)', (lang, day, word) => {
-    expect(ordinalOf(lang, 1, day)).toBe(word);
-  });
-
-  it('is masculine without a weekday, and none for a position not named', () => {
-    expect(ordinalOf('pt', -1)).toBe('último');
-    expect(ordinalOf('pl', 5, 'WE')).toBeUndefined();
-  });
-
-  it('agrees in the description of a monthly rule', () => {
-    const t: TFunction = (key, vars) => translate('pt', key, vars);
-    expect(describeRule({ freq: 'MONTHLY', interval: 1, byDay: ['1MO'] }, t, makeFormatter('pt', '24h'))).toContain('primeira segunda-feira');
-    const pl: TFunction = (key, vars) => translate('pl', key, vars);
-    expect(describeRule({ freq: 'MONTHLY', interval: 1, byDay: ['-1SU'] }, pl, makeFormatter('pl', '24h'))).toContain('ostatnia niedziela');
+  it('names the first to fourth and the last, and none for a position not named', () => {
+    expect([1, 2, 3, 4, -1].map(ordinalOf)).toEqual(['first', 'second', 'third', 'fourth', 'last']);
+    expect(ordinalOf(5)).toBeUndefined();
   });
 });

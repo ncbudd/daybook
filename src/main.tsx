@@ -48,10 +48,7 @@ void instance.ready.then(async () => {
   setDaybookMode(await runDaybookGate(container));
   let loaded: typeof import('./App');
   try {
-    let i18n: typeof import('./i18n');
-    [loaded, i18n] = await Promise.all([import('./App'), import('./i18n')]);
-    // The first screen in the chosen language, not in English for a moment.
-    await i18n.prepareLanguage();
+    loaded = await import('./App');
   } catch (err) {
     // A chunk that did not arrive (no network, a release replaced it): never a blank page.
     console.error('Calendar could not load', err instanceof Error ? err.name : 'unknown');

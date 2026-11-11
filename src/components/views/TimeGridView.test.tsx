@@ -41,7 +41,7 @@ beforeEach(() => {
     configurable: true,
     value: (query: string) => ({ matches: /max-width/.test(query), media: query, addEventListener() {}, removeEventListener() {} }),
   });
-  useSettings.setState({ language: 'en', density: 'comfortable', defaultEventDuration: 30, showTasksInCalendar: false, dimPastEvents: false });
+  useSettings.setState({ density: 'comfortable', defaultEventDuration: 30, showTasksInCalendar: false, dimPastEvents: false });
   useUi.setState({ popover: null, quickCreate: null });
   data.calendars = new Map([
     ['work', calendar('work')],

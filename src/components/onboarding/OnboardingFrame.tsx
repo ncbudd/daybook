@@ -1,41 +1,13 @@
 import { useId, type ReactNode } from 'react';
-import { ArrowLeft, Languages } from 'lucide-react';
-import { LANGS, LANGUAGE_NAMES, languageChoice, useLang, useT, type Lang } from '@/i18n';
-import { useSettings } from '@/store/settings';
+import { ArrowLeft } from 'lucide-react';
+import { useT } from '@/i18n';
 import { LogoMark } from '@/components/layout/Logo';
 import { LegalLinks } from '@/components/ui/LegalLinks';
 import { TOUCH_AREA, TOUCH_MIN_H } from '@/components/ui/touch';
-import { useTypeset } from './typeset';
-
-export function LanguageSwitch() {
-  const t = useT();
-  const choice = useSettings((s) => s.deviceLanguage || s.language);
-  const lang = useLang();
-  // 'auto' shows as the language it found, which is what the person sees.
-  const value = choice === 'auto' ? lang : choice;
-  return (
-    <label className="border-frame-border focus-within:ring-primary relative flex items-center rounded-lg border focus-within:ring-2">
-      <Languages size={16} className="text-frame-weak pointer-events-none absolute left-2.5 shrink-0" aria-hidden />
-      <span className="sr-only">{t('welcome.language')}</span>
-      <select
-        value={value}
-        lang={value}
-        onChange={(e) => void languageChoice(e.target.value as Lang).then((patch) => useSettings.getState().update(patch))}
-        className="text-frame-text min-h-[max(2rem,var(--touch,0px))] cursor-pointer appearance-none rounded-lg bg-transparent py-1 pr-3 pl-8 text-[0.8125rem] font-medium outline-none"
-      >
-        {LANGS.map((l) => (
-          <option key={l} value={l} lang={l} className="bg-bg text-text">
-            {LANGUAGE_NAMES[l]}
-          </option>
-        ))}
-      </select>
-    </label>
-  );
-}
 
 /**
  * The page the first start happens on: the app's frame colour edge to edge,
- * a top bar with a way back (on the steps after the first) and the language,
+ * a top bar with a way back (on the steps after the first),
  * and room for the content. It scrolls on its own, as the body does not.
  * The operator's legal links, when the build names them, close the page.
  */
@@ -56,7 +28,7 @@ export function OnboardingFrame({
   backDisabled?: boolean;
   /** The app's name in the corner, where there is no way back; left out when the page shows it larger. */
   brand?: boolean;
-  /** Buttons in the top bar, before the language. */
+  /** Buttons in the top bar. */
   actions?: ReactNode;
   /** Left out where the page has a footer of its own with the same links. */
   legal?: boolean;
@@ -94,7 +66,6 @@ export function OnboardingFrame({
           )}
           <div className="flex min-w-0 shrink-0 items-center gap-2">
             {actions}
-            <LanguageSwitch />
           </div>
         </header>
         {/* Whatever is shorter than the screen sits in the middle of it. */}
@@ -124,7 +95,6 @@ interface StepCardProps {
 /** One step after the welcome screen: a single card in the middle of the page. */
 export function StepCard({ icon, title, intro, children, actions, links, wide = false }: StepCardProps) {
   const titleId = useId();
-  const ts = useTypeset();
   return (
     <section
       aria-labelledby={titleId}
@@ -136,7 +106,7 @@ export function StepCard({ icon, title, intro, children, actions, links, wide = 
       <h1 id={titleId} className="mt-4 text-xl leading-snug font-semibold tracking-tight">
         {title}
       </h1>
-      {intro && <p className="text-text-weak mt-1.5 text-pretty">{typeof intro === 'string' ? ts(intro) : intro}</p>}
+      {intro && <p className="text-text-weak mt-1.5 text-pretty">{intro}</p>}
       {children && <div className="mt-6">{children}</div>}
       {actions && <div className="mt-6 flex flex-col-reverse gap-2 [&>button]:w-full">{actions}</div>}
       {links && <div className="mt-5 flex flex-wrap items-center justify-center gap-x-5 gap-y-2">{links}</div>}

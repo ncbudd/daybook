@@ -36,7 +36,7 @@ const dav: Account = { id: 'dav1', kind: 'caldav', name: 'Work', username: 'ada'
 
 beforeEach(() => {
   phone = false;
-  useSettings.setState({ language: 'en' });
+  useSettings.setState({});
   useApp.setState({ storageMode: 'caldav' });
   useData.setState({ accounts: [local, dav], syncing: {} });
   useSyncStatus.setState({ online: true });
@@ -104,14 +104,6 @@ describe('The sidebar status line', () => {
     await render(h(SidebarAccount));
     expect(document.body.textContent).toBe('On this device');
     expect(document.querySelector('button')!.getAttribute('aria-label')).toBe('On this device. Account & storage');
-  });
-
-  it('speaks Polish', async () => {
-    useSettings.setState({ language: 'pl' });
-    useData.setState({ accounts: [local] });
-    useApp.setState({ storageMode: 'local' });
-    await render(h(SidebarAccount));
-    expect(document.body.textContent).toBe('Na tym urządzeniu');
   });
 });
 

@@ -33,7 +33,7 @@ beforeAll(() => {
 
 beforeEach(() => {
   phone = false;
-  useSettings.setState({ ...DEFAULT_SETTINGS, language: 'en' });
+  useSettings.setState({ ...DEFAULT_SETTINGS });
   useKeyboardUiState.setState({ finePointer: false, hardware: false, typed: false });
   useUi.setState({ toasts: [], settings: null, settingsList: false });
   document.body.innerHTML = '<div id="root"></div>';
@@ -98,25 +98,23 @@ describe('General', () => {
     expect(document.getElementById('set-sync')).toBeNull();
   });
 
-  it('leaves no manual sync wording in either language', async () => {
-    const { pl } = await import('@/i18n/pl');
+  it('leaves no manual sync wording', async () => {
     const retired = ['nav.sync', 'nav.syncing', 'toast.synced', 'settings.syncInterval', 'settings.syncManual', 'settings.syncAccount', 'account.lastSync', 'shortcuts.sync', 'storage.chip.sync', 'storage.state.synced', 'storage.state.never', 'storage.state.syncing'];
-    for (const dict of [en, pl] as Record<string, string>[]) {
+    for (const dict of [en] as Record<string, string>[]) {
       for (const key of retired) expect(dict[key], key).toBeUndefined();
-      expect(Object.values(dict)).not.toEqual(expect.arrayContaining(['Sync now', 'Synchronizuj teraz', 'Sync every', 'Synchronizuj co']));
+      expect(Object.values(dict)).not.toEqual(expect.arrayContaining(['Sync now', 'Sync every']));
     }
   });
 
   it('groups its rows under headings', async () => {
     await render(h(GeneralSection));
-    expect([...document.querySelectorAll('section > h3')].map((e) => e.textContent)).toEqual(['Language and format', 'Calendar view', 'Birthdays and weather', 'New events', 'Event templates']);
+    expect([...document.querySelectorAll('section > h3')].map((e) => e.textContent)).toEqual(['Format', 'Calendar view', 'Birthdays and weather', 'New events', 'Event templates']);
   });
 
   it('writes the days the week can start on with a capital letter, in one row that shares the width', async () => {
-    useSettings.setState({ language: 'pl' });
     await render(h(GeneralSection));
-    const group = [...document.querySelectorAll('[role="group"]')].find((g) => g.textContent?.includes('Poniedziałek'))!;
-    expect([...group.querySelectorAll('button')].map((b) => b.textContent)).toEqual(['Poniedziałek', 'Niedziela', 'Sobota']);
+    const group = [...document.querySelectorAll('[role="group"]')].find((g) => g.textContent?.includes('Monday'))!;
+    expect([...group.querySelectorAll('button')].map((b) => b.textContent)).toEqual(['Monday', 'Sunday', 'Saturday']);
     expect(group.className).toContain('auto-cols-fr');
   });
 
@@ -124,7 +122,7 @@ describe('General', () => {
     await render(h(GeneralSection));
     const row = (id: string) => document.getElementById(id)!.closest('.border-b')!;
     // Long values ("System default", "24-hour (13:00)", "1 day before at 09:00") sit under their label.
-    for (const id of ['set-lang', 'set-time', 'set-alarm', 'set-alarm-ad']) {
+    for (const id of ['set-time', 'set-alarm', 'set-alarm-ad']) {
       expect(row(id).className, id).toContain('flex-col');
       expect(document.getElementById(id)!.className, id).toContain('max-sm:w-full');
     }

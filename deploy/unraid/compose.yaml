@@ -1,9 +1,10 @@
-# Daybook on Unraid (Tower), as a Compose Manager project "daybook".
+# EXAMPLE for Unraid's Compose Manager plugin: a project "daybook". Replace
+# <server-ip> and calendar.example.com with your own, and adjust the paths.
 #
 # The image is built on the server from the source copied to
 # /mnt/user/appdata/daybook/src; login data lives in /mnt/user/appdata/daybook/data
-# (Appdata Backup covers it). Reached at https://calendar.ncbudd.org through the
-# Cloudflare tunnel, from the LAN too: http://192.168.1.22:8797 sends a browser
+# (Appdata Backup covers it). Reached at https://calendar.example.com through a
+# Cloudflare tunnel, from the LAN too: http://<server-ip>:8797 sends a browser
 # there (DAYBOOK_TUNNEL_ONLY), so every device gets the same HTTPS, cookie and lockout.
 #
 # First run, in the container's console (Docker tab -> daybook -> Console):
@@ -22,7 +23,7 @@ services:
     environment:
       TZ: America/New_York
       # The public address; the proxy answers for its host name, IP addresses and local names.
-      VITE_APP_URL: https://calendar.ncbudd.org
+      VITE_APP_URL: https://calendar.example.com
       # Fastmail only. Calendar subscriptions are made in Fastmail (it fetches them and they reach
       # every device); DAYBOOK_FEED_HOSTS would add feed hosts here (no credentials, "*" = any
       # public host read only, with CALENDAR_PROXY_OPEN instead of this list).
@@ -44,7 +45,7 @@ services:
       # the tunnel's ingress at http://daybook:8787. Keep the 8797 port for the LAN redirect. All three
       # changes go together, or the tunnel can't reach Daybook (or isn't trusted).
       CALENDAR_TRUSTED_PROXIES: 172.16.0.0/12
-      # Only the tunnel is answered: http:// on the LAN goes to https://calendar.ncbudd.org.
+      # Only the tunnel is answered: http:// on the LAN goes to https://calendar.example.com.
       DAYBOOK_TUNNEL_ONLY: "true"
       # So the cookie is always the HTTPS-only __Host- one.
       DAYBOOK_COOKIE_SECURE: "true"

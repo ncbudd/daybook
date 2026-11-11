@@ -11,7 +11,7 @@ let root: Root | null = null;
 const realAdd = useData.getState().addCalDavAccount;
 
 beforeEach(() => {
-  useSettings.setState({ language: 'en' });
+  useSettings.setState({});
 });
 
 afterEach(() => {

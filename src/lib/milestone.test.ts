@@ -1,7 +1,7 @@
 import ICAL from 'ical.js';
-import { beforeAll, describe, expect, it } from 'vitest';
+import { describe, expect, it } from 'vitest';
 import { makeFormatter } from '@/hooks/useFormat';
-import { loadLanguage, translate, type Lang, type TFunction } from '@/i18n';
+import { translate, type TFunction } from '@/i18n';
 import { createEventIcs, eventDataFor, expandEvent, updateEvent } from './ical/events';
 import { parseObject, type RawObject } from './ical/parse';
 import type { EventData } from './ical/types';
@@ -32,7 +32,7 @@ DTSTART;VALUE=DATE:20240512
 DTEND;VALUE=DATE:20240513
 RRULE:FREQ=YEARLY
 SUMMARY:Anna's birthday
-X-PATRYKPRO-SINCE;VALUE=DATE:19900512
+X-DAYBOOK-SINCE;VALUE=DATE:19900512
 X-OTHER-CLIENT:kept
 END:VEVENT
 END:VCALENDAR`;
@@ -59,36 +59,13 @@ describe('milestoneKind', () => {
     ['BIRTHDAY Tom', 'birthday'],
     ['bday party', 'birthday'],
     ['Kate b-day', 'birthday'],
-    ['Urodziny mamy', 'birthday'],
-    ['18. urodzin Kasi', 'birthday'],
-    ['urodzinki Zosi', 'birthday'],
-    ['Omas Geburtstag', 'birthday'],
-    ['Kindergeburtstag', 'birthday'],
-    ['Cumpleaños de Ana', 'birthday'],
-    ['Anniversaire de Paul', 'birthday'],
-    ['Compleanno di Luca', 'birthday'],
-    ['Aniversário da Maria', 'birthday'],
-    ['День народження Олі', 'birthday'],
-    ['Narozeniny Petra', 'birthday'],
-    ['Verjaardag oma', 'birthday'],
     ['Wedding anniversary', 'anniversary'],
-    ['Rocznica ślubu', 'anniversary'],
-    ['100. rocznica urodzin Chopina', 'anniversary'],
-    ['Hochzeitstag', 'anniversary'],
-    ['Aniversario de boda', 'anniversary'],
-    ['Anniversaire de mariage', 'anniversary'],
-    ['Anniversaire décès papa', 'anniversary'],
-    ['Aniversário de falecimento do avô', 'anniversary'],
-    ['Anniversario di nozze', 'anniversary'],
-    ['Aniversário de casamento', 'anniversary'],
-    ['Річниця весілля', 'anniversary'],
-    ['Výročí svatby', 'anniversary'],
-    ['Trouwdag', 'anniversary'],
+    ['100th anniversary of his birth', 'anniversary'],
   ])('%s is a %s', (title, kind) => {
     expect(milestoneKind(title)).toBe(kind);
   });
 
-  it.each(['Dentist', 'Birth of a project', 'Rebirthday', 'Narodowe Święto', 'Bdays2', 'imieniny', ''])('%s is neither', (title) => {
+  it.each(['Dentist', 'Birth of a project', 'Rebirthday', 'Bdays2', 'urodziny', 'Geburtstag', ''])('%s is neither', (title) => {
     expect(milestoneKind(title)).toBeUndefined();
   });
 });
@@ -112,8 +89,7 @@ describe('years', () => {
 });
 
 describe('describeMilestone', () => {
-  beforeAll(() => Promise.all((['fr', 'uk', 'de'] as const).map(loadLanguage)));
-  const say = (lang: Lang, kind: 'birthday' | 'anniversary', years: number) => {
+  const say = (lang: 'en', kind: 'birthday' | 'anniversary', years: number) => {
     const t: TFunction = (key, vars) => translate(lang, key, vars);
     return describeMilestone({ kind, years }, t, makeFormatter(lang, '24h'));
   };
@@ -123,12 +99,6 @@ describe('describeMilestone', () => {
     expect([1, 2, 3, 4, 11, 12, 13, 21, 22, 23, 101].map((n) => say('en', 'anniversary', n))).toEqual(
       ['1st', '2nd', '3rd', '4th', '11th', '12th', '13th', '21st', '22nd', '23rd', '101st'].map((o) => `${o} anniversary`),
     );
-    expect(say('pl', 'birthday', 36)).toBe('36. urodziny');
-    expect(say('pl', 'anniversary', 10)).toBe('10. rocznica');
-    expect(say('fr', 'anniversary', 1)).toBe('1er anniversaire');
-    expect(say('fr', 'anniversary', 2)).toBe('2e anniversaire');
-    expect(say('de', 'anniversary', 25)).toBe('25. Jahrestag');
-    expect(say('uk', 'anniversary', 3)).toBe('Річниця: 3');
   });
 
   it('names the date counted from', () => {
@@ -159,23 +129,23 @@ describe('the date input', () => {
   });
 });
 
-describe('X-PATRYKPRO-SINCE', () => {
+describe('X-DAYBOOK-SINCE', () => {
   it('reads a date, a date written without VALUE=DATE, and ignores nonsense', () => {
-    expect(readSince(vevent('X-PATRYKPRO-SINCE;VALUE=DATE:19900512'))).toEqual(new Date(1990, 4, 12));
-    expect(readSince(vevent('X-PATRYKPRO-SINCE:19900512'))).toEqual(new Date(1990, 4, 12));
-    expect(readSince(vevent('X-PATRYKPRO-SINCE:1990-05-12'))).toEqual(new Date(1990, 4, 12));
-    expect(readSince(vevent('X-PATRYKPRO-SINCE:soon'))).toBeUndefined();
-    expect(readSince(vevent('X-PATRYKPRO-SINCE:20230230'))).toBeUndefined();
-    expect(readSince(vevent('X-PATRYKPRO-SINCE:09990512'))).toBeUndefined();
+    expect(readSince(vevent('X-DAYBOOK-SINCE;VALUE=DATE:19900512'))).toEqual(new Date(1990, 4, 12));
+    expect(readSince(vevent('X-DAYBOOK-SINCE:19900512'))).toEqual(new Date(1990, 4, 12));
+    expect(readSince(vevent('X-DAYBOOK-SINCE:1990-05-12'))).toEqual(new Date(1990, 4, 12));
+    expect(readSince(vevent('X-DAYBOOK-SINCE:soon'))).toBeUndefined();
+    expect(readSince(vevent('X-DAYBOOK-SINCE:20230230'))).toBeUndefined();
+    expect(readSince(vevent('X-DAYBOOK-SINCE:09990512'))).toBeUndefined();
     expect(readSince(vevent('SUMMARY:x'))).toBeUndefined();
   });
 
   it('writes a date value and removes it', () => {
     const comp = vevent('SUMMARY:x');
     writeSince(comp, new Date(1990, 4, 12));
-    expect(comp.toString()).toContain('X-PATRYKPRO-SINCE;VALUE=DATE:19900512');
+    expect(comp.toString()).toContain('X-DAYBOOK-SINCE;VALUE=DATE:19900512');
     writeSince(comp, undefined);
-    expect(comp.toString()).not.toContain('X-PATRYKPRO-SINCE');
+    expect(comp.toString()).not.toContain('X-DAYBOOK-SINCE');
   });
 });
 
@@ -191,27 +161,27 @@ describe('events with a date counted from', () => {
   });
 
   it('keeps an event without one exactly as before', () => {
-    const obj = parse(BIRTHDAY.replace('X-PATRYKPRO-SINCE;VALUE=DATE:19900512\n', ''));
+    const obj = parse(BIRTHDAY.replace('X-DAYBOOK-SINCE;VALUE=DATE:19900512\n', ''));
     const occ = expandEvent(obj, new Date(2026, 0, 1), new Date(2027, 0, 1))[0];
     expect(occ.since).toBeUndefined();
     expect(titleWithYears(occ)).toBe("Anna's birthday");
     const [op] = updateEvent(obj, occ, { ...eventDataFor(obj, occ), location: 'Home' }, 'all');
-    expect((op as { data: string }).data).not.toContain('X-PATRYKPRO-SINCE');
+    expect((op as { data: string }).data).not.toContain('X-DAYBOOK-SINCE');
   });
 
   it('is created, kept by a move, changed and removed', () => {
     const ics = createEventIcs(data({ since: new Date(1965, 4, 12), rrule: { freq: 'YEARLY', interval: 1 } }));
-    expect(ics).toContain('X-PATRYKPRO-SINCE;VALUE=DATE:19650512');
+    expect(ics).toContain('X-DAYBOOK-SINCE;VALUE=DATE:19650512');
     const obj = parse(ics);
     const occ = expandEvent(obj, new Date(2026, 0, 1), new Date(2027, 0, 1))[0];
     expect(titleWithYears(occ)).toBe('Mum’s birthday (61)');
 
     // A drag and drop builds its data from the event, as moveOccurrence does.
     const moved = updateEvent(obj, occ, { ...eventDataFor(obj, occ), start: new Date(2026, 4, 13), end: new Date(2026, 4, 14) }, 'all');
-    expect((moved[0] as { data: string }).data).toContain('X-PATRYKPRO-SINCE;VALUE=DATE:19650512');
+    expect((moved[0] as { data: string }).data).toContain('X-DAYBOOK-SINCE;VALUE=DATE:19650512');
 
     const cleared = updateEvent(obj, occ, { ...eventDataFor(obj, occ), since: undefined }, 'all');
-    expect((cleared[0] as { data: string }).data).not.toContain('X-PATRYKPRO-SINCE');
+    expect((cleared[0] as { data: string }).data).not.toContain('X-DAYBOOK-SINCE');
   });
 
   it('keeps the other properties a save does not model', () => {
@@ -219,7 +189,7 @@ describe('events with a date counted from', () => {
     const occ = expandEvent(obj, new Date(2026, 0, 1), new Date(2027, 0, 1))[0];
     const [op] = updateEvent(obj, occ, { ...eventDataFor(obj, occ), since: new Date(1991, 4, 12) }, 'all');
     expect((op as { data: string }).data).toContain('X-OTHER-CLIENT:kept');
-    expect((op as { data: string }).data).toContain('X-PATRYKPRO-SINCE;VALUE=DATE:19910512');
+    expect((op as { data: string }).data).toContain('X-DAYBOOK-SINCE;VALUE=DATE:19910512');
   });
 
   it('belongs to the series: one instance changed carries the master’s, and a change made there goes to the master', () => {
@@ -227,7 +197,7 @@ describe('events with a date counted from', () => {
     const occ = expandEvent(obj, new Date(2026, 0, 1), new Date(2027, 0, 1))[0];
     const [kept] = updateEvent(obj, occ, { ...eventDataFor(obj, occ), location: 'Park' }, 'single');
     const keptObj = parse((kept as { data: string }).data);
-    expect((kept as { data: string }).data.match(/X-PATRYKPRO-SINCE/g)).toHaveLength(1);
+    expect((kept as { data: string }).data.match(/X-DAYBOOK-SINCE/g)).toHaveLength(1);
     const moved = expandEvent(keptObj, new Date(2026, 0, 1), new Date(2027, 0, 1))[0];
     expect(moved.isException).toBe(true);
     expect(titleWithYears(moved)).toBe("Anna's birthday (36)");
@@ -260,6 +230,6 @@ END:VCALENDAR`);
     const occ = expandEvent(obj, new Date(2026, 0, 1), new Date(2027, 0, 1))[0];
     const ops = updateEvent(obj, occ, { ...eventDataFor(obj, occ), title: 'Anna’s birthday!' }, 'future');
     const created = ops.find((o) => o.type === 'create') as { data: string };
-    expect(created.data).toContain('X-PATRYKPRO-SINCE;VALUE=DATE:19900512');
+    expect(created.data).toContain('X-DAYBOOK-SINCE;VALUE=DATE:19900512');
   });
 });

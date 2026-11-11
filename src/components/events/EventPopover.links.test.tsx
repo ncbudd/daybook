@@ -37,7 +37,7 @@ beforeAll(() => {
 });
 
 beforeEach(() => {
-  useSettings.setState({ language: 'en' });
+  useSettings.setState({});
   Object.assign(event, { location: '', url: undefined, description: '' });
 });
 

@@ -18,7 +18,7 @@ const cal = (id: string, name: string, color: string): Calendar => ({ id, accoun
 
 beforeEach(() => {
   save.mockClear();
-  useSettings.setState({ language: 'en', defaultCalendarId: 'a|personal', defaultEventDuration: 60, defaultAlarms: [10], calendarAlarms: {} });
+  useSettings.setState({ defaultCalendarId: 'a|personal', defaultEventDuration: 60, defaultAlarms: [10], calendarAlarms: {} });
   useData.setState({ calendars: [cal('a|personal', 'Personal', '#336699'), cal('a|work', 'Work', '#aa3333')] });
   document.body.innerHTML = '<div id="root"></div>';
 });

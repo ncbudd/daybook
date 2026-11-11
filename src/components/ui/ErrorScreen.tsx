@@ -1,7 +1,6 @@
 import { Component, useEffect, useRef, type ErrorInfo, type ReactNode } from 'react';
 import { AlertCircle, RotateCw } from 'lucide-react';
-import { resolveLang, translate, type Lang, type MessageKey } from '@/i18n';
-import { useSettings } from '@/store/settings';
+import { translate, type MessageKey } from '@/i18n';
 import { Button } from './Button';
 import { TOUCH_AREA } from './touch';
 
@@ -55,18 +54,8 @@ export function logFailure(code: string, error: unknown, componentStack?: string
   else console.error(`Calendar stopped (${code})`, details);
 }
 
-/** The interface language, read without a hook: the store itself may be what failed. */
-function language(): Lang {
-  try {
-    return resolveLang(useSettings.getState());
-  } catch {
-    return 'en';
-  }
-}
-
 function texts(kind: FailureKind) {
-  const lang = language();
-  const tr = (key: MessageKey) => translate(lang, key);
+  const tr = (key: MessageKey) => translate('en', key);
   return {
     title: tr('app.failure.title'),
     body: tr(kind === 'start' ? 'app.failure.start' : 'app.failure.render'),

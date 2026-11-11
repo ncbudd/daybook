@@ -23,7 +23,7 @@ beforeAll(() => {
 
 beforeEach(() => {
   system.scale = 1;
-  useSettings.setState({ language: 'en', textSize: 'system', density: 'comfortable', shape: 'rounded' });
+  useSettings.setState({ textSize: 'system', density: 'comfortable', shape: 'rounded' });
   document.body.innerHTML = '<div id="root"></div>';
 });
 

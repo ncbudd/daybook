@@ -4,8 +4,7 @@
 // Only nationwide holidays are listed; regional ones (German states, Spanish
 // communities, Canadian provinces, ...) are left out.
 
-export type HolidayLang = 'en' | 'pl';
-type Name = Record<HolidayLang, string>;
+type Name = string;
 
 interface RuleBase {
   name: Name;
@@ -41,30 +40,28 @@ export interface Holiday {
   name: Name;
 }
 
-const n = (en: string, pl: string): Name => ({ en, pl });
-
-const NEW_YEAR = n("New Year's Day", 'Nowy Rok');
-const EPIPHANY = n('Epiphany', 'Święto Trzech Króli');
-const MAUNDY_THURSDAY = n('Maundy Thursday', 'Wielki Czwartek');
-const GOOD_FRIDAY = n('Good Friday', 'Wielki Piątek');
-const EASTER_SUNDAY = n('Easter Sunday', 'Wielkanoc');
-const EASTER_MONDAY = n('Easter Monday', 'Poniedziałek Wielkanocny');
-const LABOUR_DAY = n('Labour Day', 'Święto Pracy');
-const ASCENSION = n('Ascension Day', 'Wniebowstąpienie Pańskie');
-const WHIT_SUNDAY = n('Whit Sunday', 'Zielone Świątki');
-const WHIT_MONDAY = n('Whit Monday', 'Poniedziałek Zielonoświątkowy');
-const CORPUS_CHRISTI = n('Corpus Christi', 'Boże Ciało');
-const ASSUMPTION = n('Assumption of Mary', 'Wniebowzięcie Najświętszej Maryi Panny');
-const ALL_SAINTS = n("All Saints' Day", 'Wszystkich Świętych');
-const IMMACULATE = n('Immaculate Conception', 'Niepokalane Poczęcie Najświętszej Maryi Panny');
-const CHRISTMAS_EVE = n('Christmas Eve', 'Wigilia Bożego Narodzenia');
-const CHRISTMAS = n('Christmas Day', 'Boże Narodzenie');
-const SECOND_CHRISTMAS = n('Second Day of Christmas', 'Drugi dzień Bożego Narodzenia');
-const ST_STEPHEN = n("St. Stephen's Day", 'Drugi dzień Bożego Narodzenia');
-const BOXING_DAY = n('Boxing Day', 'Drugi dzień Bożego Narodzenia');
-const VICTORY_DAY = n('Victory Day', 'Dzień Zwycięstwa');
-const ARMISTICE = n('Armistice Day', 'Dzień Zawieszenia Broni');
-const MIDSUMMER = n('Midsummer Day', 'Midsommar');
+const NEW_YEAR = "New Year's Day";
+const EPIPHANY = 'Epiphany';
+const MAUNDY_THURSDAY = 'Maundy Thursday';
+const GOOD_FRIDAY = 'Good Friday';
+const EASTER_SUNDAY = 'Easter Sunday';
+const EASTER_MONDAY = 'Easter Monday';
+const LABOUR_DAY = 'Labour Day';
+const ASCENSION = 'Ascension Day';
+const WHIT_SUNDAY = 'Whit Sunday';
+const WHIT_MONDAY = 'Whit Monday';
+const CORPUS_CHRISTI = 'Corpus Christi';
+const ASSUMPTION = 'Assumption of Mary';
+const ALL_SAINTS = "All Saints' Day";
+const IMMACULATE = 'Immaculate Conception';
+const CHRISTMAS_EVE = 'Christmas Eve';
+const CHRISTMAS = 'Christmas Day';
+const SECOND_CHRISTMAS = 'Second Day of Christmas';
+const ST_STEPHEN = "St. Stephen's Day";
+const BOXING_DAY = 'Boxing Day';
+const VICTORY_DAY = 'Victory Day';
+const ARMISTICE = 'Armistice Day';
+const MIDSUMMER = 'Midsummer Day';
 
 const EASTER: Rule[] = [
   { name: EASTER_SUNDAY, easter: 0 },
@@ -81,18 +78,18 @@ const saturdayFrom = (month: number, day: number) => (year: number) => {
 export const HOLIDAY_COUNTRIES: HolidayCountry[] = [
   {
     code: 'PL',
-    name: n('Poland', 'Polska'),
+    name: 'Poland',
     rules: [
       { name: NEW_YEAR, date: [1, 1] },
       { name: EPIPHANY, date: [1, 6] },
       ...EASTER,
       { name: LABOUR_DAY, date: [5, 1] },
-      { name: n('Constitution Day', 'Święto Konstytucji 3 Maja'), date: [5, 3] },
+      { name: 'Constitution Day', date: [5, 3] },
       { name: WHIT_SUNDAY, easter: 49 },
       { name: CORPUS_CHRISTI, easter: 60 },
       { name: ASSUMPTION, date: [8, 15] },
       { name: ALL_SAINTS, date: [11, 1] },
-      { name: n('Independence Day', 'Narodowe Święto Niepodległości'), date: [11, 11] },
+      { name: 'Independence Day', date: [11, 11] },
       { name: CHRISTMAS_EVE, date: [12, 24], from: 2025 },
       { name: CHRISTMAS, date: [12, 25] },
       { name: SECOND_CHRISTMAS, date: [12, 26] },
@@ -100,38 +97,38 @@ export const HOLIDAY_COUNTRIES: HolidayCountry[] = [
   },
   {
     code: 'US',
-    name: n('United States', 'Stany Zjednoczone'),
+    name: 'United States',
     rules: [
       { name: NEW_YEAR, date: [1, 1], observed: 'nearest' },
-      { name: n('Martin Luther King Jr. Day', 'Dzień Martina Luthera Kinga'), nth: [3, 1, 1] },
-      { name: n("Presidents' Day", 'Dzień Prezydentów'), nth: [3, 1, 2] },
-      { name: n('Memorial Day', 'Dzień Pamięci'), nth: [-1, 1, 5] },
-      { name: n('Juneteenth', 'Juneteenth'), date: [6, 19], from: 2021, observed: 'nearest' },
-      { name: n('Independence Day', 'Dzień Niepodległości'), date: [7, 4], observed: 'nearest' },
-      { name: n('Labor Day', 'Święto Pracy'), nth: [1, 1, 9] },
-      { name: n('Columbus Day', 'Dzień Kolumba'), nth: [2, 1, 10] },
-      { name: n('Veterans Day', 'Dzień Weteranów'), date: [11, 11], observed: 'nearest' },
-      { name: n('Thanksgiving Day', 'Święto Dziękczynienia'), nth: [4, 4, 11] },
+      { name: 'Martin Luther King Jr. Day', nth: [3, 1, 1] },
+      { name: "Presidents' Day", nth: [3, 1, 2] },
+      { name: 'Memorial Day', nth: [-1, 1, 5] },
+      { name: 'Juneteenth', date: [6, 19], from: 2021, observed: 'nearest' },
+      { name: 'Independence Day', date: [7, 4], observed: 'nearest' },
+      { name: 'Labor Day', nth: [1, 1, 9] },
+      { name: 'Columbus Day', nth: [2, 1, 10] },
+      { name: 'Veterans Day', date: [11, 11], observed: 'nearest' },
+      { name: 'Thanksgiving Day', nth: [4, 4, 11] },
       { name: CHRISTMAS, date: [12, 25], observed: 'nearest' },
     ],
   },
   {
     code: 'GB',
-    name: n('United Kingdom (England & Wales)', 'Wielka Brytania (Anglia i Walia)'),
+    name: 'United Kingdom (England & Wales)',
     rules: [
       { name: NEW_YEAR, date: [1, 1], observed: 'next' },
       { name: GOOD_FRIDAY, easter: -2 },
       { name: EASTER_MONDAY, easter: 1 },
-      { name: n('Early May bank holiday', 'Majowe święto bankowe'), nth: [1, 1, 5] },
-      { name: n('Spring bank holiday', 'Wiosenne święto bankowe'), nth: [-1, 1, 5] },
-      { name: n('Summer bank holiday', 'Letnie święto bankowe'), nth: [-1, 1, 8] },
+      { name: 'Early May bank holiday', nth: [1, 1, 5] },
+      { name: 'Spring bank holiday', nth: [-1, 1, 5] },
+      { name: 'Summer bank holiday', nth: [-1, 1, 8] },
       { name: CHRISTMAS, date: [12, 25], observed: 'next' },
       { name: BOXING_DAY, date: [12, 26], observed: 'next' },
     ],
   },
   {
     code: 'DE',
-    name: n('Germany', 'Niemcy'),
+    name: 'Germany',
     rules: [
       { name: NEW_YEAR, date: [1, 1] },
       { name: GOOD_FRIDAY, easter: -2 },
@@ -139,22 +136,22 @@ export const HOLIDAY_COUNTRIES: HolidayCountry[] = [
       { name: LABOUR_DAY, date: [5, 1] },
       { name: ASCENSION, easter: 39 },
       { name: WHIT_MONDAY, easter: 50 },
-      { name: n('German Unity Day', 'Dzień Jedności Niemiec'), date: [10, 3] },
+      { name: 'German Unity Day', date: [10, 3] },
       { name: CHRISTMAS, date: [12, 25] },
       { name: SECOND_CHRISTMAS, date: [12, 26] },
     ],
   },
   {
     code: 'FR',
-    name: n('France', 'Francja'),
+    name: 'France',
     rules: [
       { name: NEW_YEAR, date: [1, 1] },
       { name: EASTER_MONDAY, easter: 1 },
       { name: LABOUR_DAY, date: [5, 1] },
-      { name: n('Victory in Europe Day', 'Dzień Zwycięstwa'), date: [5, 8] },
+      { name: 'Victory in Europe Day', date: [5, 8] },
       { name: ASCENSION, easter: 39 },
       { name: WHIT_MONDAY, easter: 50 },
-      { name: n('Bastille Day', 'Święto Narodowe Francji'), date: [7, 14] },
+      { name: 'Bastille Day', date: [7, 14] },
       { name: ASSUMPTION, date: [8, 15] },
       { name: ALL_SAINTS, date: [11, 1] },
       { name: ARMISTICE, date: [11, 11] },
@@ -163,32 +160,32 @@ export const HOLIDAY_COUNTRIES: HolidayCountry[] = [
   },
   {
     code: 'ES',
-    name: n('Spain', 'Hiszpania'),
+    name: 'Spain',
     rules: [
       { name: NEW_YEAR, date: [1, 1] },
       { name: EPIPHANY, date: [1, 6] },
       { name: GOOD_FRIDAY, easter: -2 },
       { name: LABOUR_DAY, date: [5, 1] },
       { name: ASSUMPTION, date: [8, 15] },
-      { name: n('National Day of Spain', 'Święto Narodowe Hiszpanii'), date: [10, 12] },
+      { name: 'National Day of Spain', date: [10, 12] },
       { name: ALL_SAINTS, date: [11, 1] },
-      { name: n('Constitution Day', 'Dzień Konstytucji'), date: [12, 6] },
+      { name: 'Constitution Day', date: [12, 6] },
       { name: IMMACULATE, date: [12, 8] },
       { name: CHRISTMAS, date: [12, 25] },
     ],
   },
   {
     code: 'IT',
-    name: n('Italy', 'Włochy'),
+    name: 'Italy',
     rules: [
       { name: NEW_YEAR, date: [1, 1] },
       { name: EPIPHANY, date: [1, 6] },
       ...EASTER,
-      { name: n('Liberation Day', 'Dzień Wyzwolenia'), date: [4, 25] },
+      { name: 'Liberation Day', date: [4, 25] },
       { name: LABOUR_DAY, date: [5, 1] },
-      { name: n('Republic Day', 'Święto Republiki'), date: [6, 2] },
+      { name: 'Republic Day', date: [6, 2] },
       { name: ASSUMPTION, date: [8, 15] },
-      { name: n('Feast of St. Francis of Assisi', 'Święto św. Franciszka z Asyżu'), date: [10, 4], from: 2026 },
+      { name: 'Feast of St. Francis of Assisi', date: [10, 4], from: 2026 },
       { name: ALL_SAINTS, date: [11, 1] },
       { name: IMMACULATE, date: [12, 8] },
       { name: CHRISTMAS, date: [12, 25] },
@@ -197,14 +194,14 @@ export const HOLIDAY_COUNTRIES: HolidayCountry[] = [
   },
   {
     code: 'NL',
-    name: n('Netherlands', 'Holandia'),
+    name: 'Netherlands',
     rules: [
       { name: NEW_YEAR, date: [1, 1] },
       { name: GOOD_FRIDAY, easter: -2 },
       ...EASTER,
       // Celebrated a day early when the 27th is a Sunday.
-      { name: n("King's Day", 'Dzień Króla'), on: (y) => new Date(y, 3, new Date(y, 3, 27).getDay() === 0 ? 26 : 27) },
-      { name: n('Liberation Day', 'Dzień Wyzwolenia'), date: [5, 5] },
+      { name: "King's Day", on: (y) => new Date(y, 3, new Date(y, 3, 27).getDay() === 0 ? 26 : 27) },
+      { name: 'Liberation Day', date: [5, 5] },
       { name: ASCENSION, easter: 39 },
       { name: WHIT_SUNDAY, easter: 49 },
       { name: WHIT_MONDAY, easter: 50 },
@@ -214,14 +211,14 @@ export const HOLIDAY_COUNTRIES: HolidayCountry[] = [
   },
   {
     code: 'BE',
-    name: n('Belgium', 'Belgia'),
+    name: 'Belgium',
     rules: [
       { name: NEW_YEAR, date: [1, 1] },
       { name: EASTER_MONDAY, easter: 1 },
       { name: LABOUR_DAY, date: [5, 1] },
       { name: ASCENSION, easter: 39 },
       { name: WHIT_MONDAY, easter: 50 },
-      { name: n('Belgian National Day', 'Święto Narodowe Belgii'), date: [7, 21] },
+      { name: 'Belgian National Day', date: [7, 21] },
       { name: ASSUMPTION, date: [8, 15] },
       { name: ALL_SAINTS, date: [11, 1] },
       { name: ARMISTICE, date: [11, 11] },
@@ -230,7 +227,7 @@ export const HOLIDAY_COUNTRIES: HolidayCountry[] = [
   },
   {
     code: 'AT',
-    name: n('Austria', 'Austria'),
+    name: 'Austria',
     rules: [
       { name: NEW_YEAR, date: [1, 1] },
       { name: EPIPHANY, date: [1, 6] },
@@ -240,7 +237,7 @@ export const HOLIDAY_COUNTRIES: HolidayCountry[] = [
       { name: WHIT_MONDAY, easter: 50 },
       { name: CORPUS_CHRISTI, easter: 60 },
       { name: ASSUMPTION, date: [8, 15] },
-      { name: n('Austrian National Day', 'Święto Narodowe Austrii'), date: [10, 26] },
+      { name: 'Austrian National Day', date: [10, 26] },
       { name: ALL_SAINTS, date: [11, 1] },
       { name: IMMACULATE, date: [12, 8] },
       { name: CHRISTMAS, date: [12, 25] },
@@ -249,18 +246,18 @@ export const HOLIDAY_COUNTRIES: HolidayCountry[] = [
   },
   {
     code: 'CZ',
-    name: n('Czechia', 'Czechy'),
+    name: 'Czechia',
     rules: [
       { name: NEW_YEAR, date: [1, 1] },
       { name: GOOD_FRIDAY, easter: -2 },
       { name: EASTER_MONDAY, easter: 1 },
       { name: LABOUR_DAY, date: [5, 1] },
       { name: VICTORY_DAY, date: [5, 8] },
-      { name: n('Saints Cyril and Methodius Day', 'Dzień Świętych Cyryla i Metodego'), date: [7, 5] },
-      { name: n('Jan Hus Day', 'Dzień Jana Husa'), date: [7, 6] },
-      { name: n('Czech Statehood Day', 'Dzień Czeskiej Państwowości'), date: [9, 28] },
-      { name: n('Independent Czechoslovak State Day', 'Dzień Powstania Niepodległej Czechosłowacji'), date: [10, 28] },
-      { name: n('Struggle for Freedom and Democracy Day', 'Dzień Walki o Wolność i Demokrację'), date: [11, 17] },
+      { name: 'Saints Cyril and Methodius Day', date: [7, 5] },
+      { name: 'Jan Hus Day', date: [7, 6] },
+      { name: 'Czech Statehood Day', date: [9, 28] },
+      { name: 'Independent Czechoslovak State Day', date: [10, 28] },
+      { name: 'Struggle for Freedom and Democracy Day', date: [11, 17] },
       { name: CHRISTMAS_EVE, date: [12, 24] },
       { name: CHRISTMAS, date: [12, 25] },
       { name: ST_STEPHEN, date: [12, 26] },
@@ -268,47 +265,47 @@ export const HOLIDAY_COUNTRIES: HolidayCountry[] = [
   },
   {
     code: 'IE',
-    name: n('Ireland', 'Irlandia'),
+    name: 'Ireland',
     rules: [
       { name: NEW_YEAR, date: [1, 1] },
       {
         // The first Monday of February, or the 1st itself when it is a Friday.
-        name: n("St. Brigid's Day", 'Dzień Świętej Brygidy'),
+        name: "St. Brigid's Day",
         from: 2023,
         on: (y) => (new Date(y, 1, 1).getDay() === 5 ? new Date(y, 1, 1) : nthWeekday(y, 2, 1, 1)),
       },
-      { name: n("St. Patrick's Day", 'Dzień Świętego Patryka'), date: [3, 17] },
+      { name: "St. Patrick's Day", date: [3, 17] },
       { name: EASTER_MONDAY, easter: 1 },
-      { name: n('May bank holiday', 'Majowe święto bankowe'), nth: [1, 1, 5] },
-      { name: n('June bank holiday', 'Czerwcowe święto bankowe'), nth: [1, 1, 6] },
-      { name: n('August bank holiday', 'Sierpniowe święto bankowe'), nth: [1, 1, 8] },
-      { name: n('October bank holiday', 'Październikowe święto bankowe'), nth: [-1, 1, 10] },
+      { name: 'May bank holiday', nth: [1, 1, 5] },
+      { name: 'June bank holiday', nth: [1, 1, 6] },
+      { name: 'August bank holiday', nth: [1, 1, 8] },
+      { name: 'October bank holiday', nth: [-1, 1, 10] },
       { name: CHRISTMAS, date: [12, 25] },
       { name: ST_STEPHEN, date: [12, 26] },
     ],
   },
   {
     code: 'PT',
-    name: n('Portugal', 'Portugalia'),
+    name: 'Portugal',
     rules: [
       { name: NEW_YEAR, date: [1, 1] },
       { name: GOOD_FRIDAY, easter: -2 },
       { name: EASTER_SUNDAY, easter: 0 },
-      { name: n('Freedom Day', 'Dzień Wolności'), date: [4, 25] },
+      { name: 'Freedom Day', date: [4, 25] },
       { name: LABOUR_DAY, date: [5, 1] },
       { name: CORPUS_CHRISTI, easter: 60 },
-      { name: n('Portugal Day', 'Dzień Portugalii'), date: [6, 10] },
+      { name: 'Portugal Day', date: [6, 10] },
       { name: ASSUMPTION, date: [8, 15] },
-      { name: n('Republic Day', 'Święto Republiki'), date: [10, 5] },
+      { name: 'Republic Day', date: [10, 5] },
       { name: ALL_SAINTS, date: [11, 1] },
-      { name: n('Restoration of Independence', 'Dzień Restauracji Niepodległości'), date: [12, 1] },
+      { name: 'Restoration of Independence', date: [12, 1] },
       { name: IMMACULATE, date: [12, 8] },
       { name: CHRISTMAS, date: [12, 25] },
     ],
   },
   {
     code: 'SE',
-    name: n('Sweden', 'Szwecja'),
+    name: 'Sweden',
     rules: [
       { name: NEW_YEAR, date: [1, 1] },
       { name: EPIPHANY, date: [1, 6] },
@@ -317,7 +314,7 @@ export const HOLIDAY_COUNTRIES: HolidayCountry[] = [
       { name: LABOUR_DAY, date: [5, 1] },
       { name: ASCENSION, easter: 39 },
       { name: WHIT_SUNDAY, easter: 49 },
-      { name: n('National Day of Sweden', 'Święto Narodowe Szwecji'), date: [6, 6] },
+      { name: 'National Day of Sweden', date: [6, 6] },
       { name: MIDSUMMER, on: saturdayFrom(6, 20) },
       { name: ALL_SAINTS, on: saturdayFrom(10, 31) },
       { name: CHRISTMAS, date: [12, 25] },
@@ -326,14 +323,14 @@ export const HOLIDAY_COUNTRIES: HolidayCountry[] = [
   },
   {
     code: 'NO',
-    name: n('Norway', 'Norwegia'),
+    name: 'Norway',
     rules: [
       { name: NEW_YEAR, date: [1, 1] },
       { name: MAUNDY_THURSDAY, easter: -3 },
       { name: GOOD_FRIDAY, easter: -2 },
       ...EASTER,
       { name: LABOUR_DAY, date: [5, 1] },
-      { name: n('Constitution Day', 'Dzień Konstytucji'), date: [5, 17] },
+      { name: 'Constitution Day', date: [5, 17] },
       { name: ASCENSION, easter: 39 },
       { name: WHIT_SUNDAY, easter: 49 },
       { name: WHIT_MONDAY, easter: 50 },
@@ -343,7 +340,7 @@ export const HOLIDAY_COUNTRIES: HolidayCountry[] = [
   },
   {
     code: 'DK',
-    name: n('Denmark', 'Dania'),
+    name: 'Denmark',
     rules: [
       { name: NEW_YEAR, date: [1, 1] },
       { name: MAUNDY_THURSDAY, easter: -3 },
@@ -358,7 +355,7 @@ export const HOLIDAY_COUNTRIES: HolidayCountry[] = [
   },
   {
     code: 'FI',
-    name: n('Finland', 'Finlandia'),
+    name: 'Finland',
     rules: [
       { name: NEW_YEAR, date: [1, 1] },
       { name: EPIPHANY, date: [1, 6] },
@@ -369,44 +366,44 @@ export const HOLIDAY_COUNTRIES: HolidayCountry[] = [
       { name: WHIT_SUNDAY, easter: 49 },
       { name: MIDSUMMER, on: saturdayFrom(6, 20) },
       { name: ALL_SAINTS, on: saturdayFrom(10, 31) },
-      { name: n('Independence Day', 'Dzień Niepodległości'), date: [12, 6] },
+      { name: 'Independence Day', date: [12, 6] },
       { name: CHRISTMAS, date: [12, 25] },
       { name: ST_STEPHEN, date: [12, 26] },
     ],
   },
   {
     code: 'CA',
-    name: n('Canada', 'Kanada'),
+    name: 'Canada',
     rules: [
       { name: NEW_YEAR, date: [1, 1] },
       { name: GOOD_FRIDAY, easter: -2 },
       {
         // The Monday before 25 May.
-        name: n('Victoria Day', 'Dzień Wiktorii'),
+        name: 'Victoria Day',
         on: (y) => {
           const d = new Date(y, 4, 24);
           d.setDate(24 - ((d.getDay() + 6) % 7));
           return d;
         },
       },
-      { name: n('Canada Day', 'Dzień Kanady'), date: [7, 1] },
+      { name: 'Canada Day', date: [7, 1] },
       { name: LABOUR_DAY, nth: [1, 1, 9] },
-      { name: n('National Day for Truth and Reconciliation', 'Narodowy Dzień Prawdy i Pojednania'), date: [9, 30], from: 2021 },
-      { name: n('Thanksgiving', 'Święto Dziękczynienia'), nth: [2, 1, 10] },
-      { name: n('Remembrance Day', 'Dzień Pamięci'), date: [11, 11] },
+      { name: 'National Day for Truth and Reconciliation', date: [9, 30], from: 2021 },
+      { name: 'Thanksgiving', nth: [2, 1, 10] },
+      { name: 'Remembrance Day', date: [11, 11] },
       { name: CHRISTMAS, date: [12, 25] },
       { name: BOXING_DAY, date: [12, 26] },
     ],
   },
   {
     code: 'AU',
-    name: n('Australia', 'Australia'),
+    name: 'Australia',
     rules: [
       { name: NEW_YEAR, date: [1, 1], observed: 'next' },
-      { name: n('Australia Day', 'Dzień Australii'), date: [1, 26], observed: 'next' },
+      { name: 'Australia Day', date: [1, 26], observed: 'next' },
       { name: GOOD_FRIDAY, easter: -2 },
       { name: EASTER_MONDAY, easter: 1 },
-      { name: n('Anzac Day', 'Dzień ANZAC'), date: [4, 25] },
+      { name: 'Anzac Day', date: [4, 25] },
       { name: CHRISTMAS, date: [12, 25], observed: 'next' },
       { name: BOXING_DAY, date: [12, 26], observed: 'next' },
     ],
@@ -481,8 +478,8 @@ export function holidaysIn(code: string, year: number): Holiday[] {
       while (date.getDay() === 0 || date.getDay() === 6 || taken.has(dayKey(date)));
     }
     taken.add(dayKey(date));
-    const suffix = rule.observed === 'nearest' ? n('observed', 'dzień wolny') : n('substitute day', 'dzień wolny');
-    out.push({ date, name: n(`${rule.name.en} (${suffix.en})`, `${rule.name.pl} (${suffix.pl})`) });
+    const suffix = rule.observed === 'nearest' ? 'observed' : 'substitute day';
+    out.push({ date, name: `${rule.name} (${suffix})` });
   });
   return out.sort((a, b) => a.date.getTime() - b.date.getTime());
 }

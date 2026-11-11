@@ -36,7 +36,7 @@ beforeEach(async () => {
   palette.openCommandPalette.mockClear();
   clearUndo();
   useUi.setState({ toasts: [], settings: null, searchOpen: false, shortcutsOpen: false, popover: null });
-  useSettings.setState({ language: 'en' });
+  useSettings.setState({});
   root = createRoot(document.getElementById('root')!);
   root.render(h(Probe));
   await vi.waitFor(() => expect(listening).toBe(true));

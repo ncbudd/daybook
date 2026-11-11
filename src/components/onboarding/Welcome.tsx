@@ -5,7 +5,6 @@ import { isNative } from '@/lib/platform';
 import type { StorageMode } from '@/store/app';
 import { Button } from '@/components/ui/Button';
 import { LogoMark } from '@/components/layout/Logo';
-import { useTypeset } from './typeset';
 import { WeekPreview } from './WeekPreview';
 
 export interface StorageOption {
@@ -49,7 +48,6 @@ export function caveatsOf(option: StorageOption, native = isNative): MessageKey[
  */
 export function Welcome({ busy, onChoose }: { busy: StorageMode | null; onChoose: (mode: StorageMode) => void }) {
   const t = useT();
-  const ts = useTypeset();
   return (
     <div className="flex flex-col sm:my-auto">
       {/*
@@ -63,7 +61,7 @@ export function Welcome({ busy, onChoose }: { busy: StorageMode | null; onChoose
             <LogoMark size={44} />
             <h1 className="mt-3 text-[1.625rem] leading-tight font-semibold tracking-tight text-balance sm:text-[2.25rem] lg:mt-0">{t('welcome.title')}</h1>
           </div>
-          <p className="text-frame-weak mt-2 max-w-xl text-[1rem] leading-relaxed text-balance sm:text-[1.0625rem]">{ts(t('welcome.promise'))}</p>
+          <p className="text-frame-weak mt-2 max-w-xl text-[1rem] leading-relaxed text-balance sm:text-[1.0625rem]">{t('welcome.promise')}</p>
         </div>
         <WeekPreview className="hidden w-[16rem] shrink-0 lg:flex" />
       </div>
@@ -80,7 +78,7 @@ export function Welcome({ busy, onChoose }: { busy: StorageMode | null; onChoose
       {/* The icon sits in the text, so it stays next to the first word however the line breaks. */}
       <p className="text-frame-weak mx-auto mt-6 max-w-xl text-center text-[0.875rem] text-balance lg:mt-5">
         <ArrowLeftRight size={16} className="mr-2 inline-block align-[-3px]" aria-hidden />
-        {ts(t('welcome.moveLater'))}
+        {t('welcome.moveLater')}
       </p>
 
     </div>
@@ -90,8 +88,7 @@ export function Welcome({ busy, onChoose }: { busy: StorageMode | null; onChoose
 /** What to keep in mind about an option: folded, one tap away, with how many points there are. */
 function Caveats({ option }: { option: StorageOption }) {
   const t = useT();
-  const ts = useTypeset();
-  const caveats = caveatsOf(option).map((key) => ts(t(key)));
+  const caveats = caveatsOf(option).map((key) => t(key));
   return (
     <details className="group">
       <summary className="text-text-weak hover:text-text -mx-1 flex min-h-11 w-fit cursor-pointer list-none items-center gap-1.5 rounded-lg px-1 text-[0.875rem] font-medium [&::-webkit-details-marker]:hidden">
@@ -116,7 +113,6 @@ function Caveats({ option }: { option: StorageOption }) {
 /** A place to keep the calendar: what speaks for it, what to know, and its button. */
 function OptionCard({ option: o, busy, onChoose }: { option: StorageOption; busy: StorageMode | null; onChoose: (mode: StorageMode) => void }) {
   const t = useT();
-  const ts = useTypeset();
   const titleId = useId();
   return (
     <section aria-labelledby={titleId} data-option={o.key} className="bg-bg text-text border-border-weak flex w-full min-w-0 flex-col rounded-2xl border p-5 text-pretty">
@@ -128,13 +124,13 @@ function OptionCard({ option: o, busy, onChoose }: { option: StorageOption; busy
           <h3 id={titleId} className="text-[1.0625rem] leading-snug font-semibold break-words">
             {t(`welcome.${o.key}.title`)}
           </h3>
-          <p className="text-text-weak text-[0.8125rem] leading-snug">{ts(t(`welcome.${o.key}.summary`))}</p>
+          <p className="text-text-weak text-[0.8125rem] leading-snug">{t(`welcome.${o.key}.summary`)}</p>
         </div>
       </div>
       <ul aria-label={t('ui.option.good')} className="mt-4 flex flex-col gap-2 text-[0.9375rem]">
         {o.good.map((key) => (
           <Point key={key} icon={<Check size={16} strokeWidth={2.5} className="text-success" />}>
-            {ts(t(key))}
+            {t(key)}
           </Point>
         ))}
       </ul>

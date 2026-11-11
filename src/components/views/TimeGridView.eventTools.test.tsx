@@ -35,7 +35,7 @@ beforeAll(() => {
 
 beforeEach(() => {
   Object.defineProperty(window, 'matchMedia', { configurable: true, value: (query: string) => ({ matches: false, media: query, addEventListener() {}, removeEventListener() {} }) });
-  useSettings.setState({ language: 'en', timeFormat: '12h', density: 'comfortable', showTasksInCalendar: false, dimPastEvents: false });
+  useSettings.setState({ timeFormat: '12h', density: 'comfortable', showTasksInCalendar: false, dimPastEvents: false });
   useUi.setState({ popover: null, quickCreate: null, toasts: [] });
   data.calendars = new Map([['work', calendar('work')]]);
   useData.setState({ calendars: [calendar('work')] });

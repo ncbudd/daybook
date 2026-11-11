@@ -23,7 +23,7 @@ afterEach(() => {
 
 describe('the end of the working day in Settings', () => {
   it('sits next to the start of the day, shows 6 PM by default, and changes the setting', () => {
-    useSettings.setState({ ...DEFAULT_SETTINGS, language: 'en', timeFormat: '12h' });
+    useSettings.setState({ ...DEFAULT_SETTINGS, timeFormat: '12h' });
     root = createRoot(document.body.appendChild(document.createElement('div')));
     flushSync(() => root!.render(h(GeneralSection)));
     const end = document.querySelector<HTMLSelectElement>('#set-dayend')!;

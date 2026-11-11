@@ -32,7 +32,7 @@ beforeEach(() => {
     configurable: true,
     value: (query: string) => ({ matches: false, media: query, addEventListener() {}, removeEventListener() {} }),
   });
-  useSettings.setState({ language: 'en' });
+  useSettings.setState({});
   root = createRoot(document.body.appendChild(document.createElement('div')));
 });
 

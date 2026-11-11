@@ -44,7 +44,7 @@ beforeEach(() => {
       return { matches: max ? width <= Number(max[1]) : false, media: query, addEventListener() {}, removeEventListener() {} };
     },
   });
-  useSettings.setState({ language: 'en', weekStartsOn: 1, showTasksInCalendar: true, showCompletedTasks: false });
+  useSettings.setState({ weekStartsOn: 1, showTasksInCalendar: true, showCompletedTasks: false });
 });
 
 afterEach(() => {

@@ -23,7 +23,7 @@ beforeEach(() => {
     if (this.hasAttribute('data-toast')) return rect(16, 82);
     return rect(0, 0);
   });
-  useSettings.setState({ language: 'en' });
+  useSettings.setState({});
   document.body.innerHTML = '<div id="app"></div>';
 });
 

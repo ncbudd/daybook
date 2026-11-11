@@ -35,7 +35,7 @@ const key = (k: string, mods: { alt?: boolean; shift?: boolean; ctrl?: boolean; 
 
 beforeEach(() => {
   vi.useFakeTimers();
-  useSettings.setState({ language: 'en', timeFormat: '12h' });
+  useSettings.setState({ timeFormat: '12h' });
   useData.setState({ calendars: [cal('home'), cal('feed', true)] });
   useUi.setState({ toasts: [] });
   actions.moveOccurrence.mockClear();

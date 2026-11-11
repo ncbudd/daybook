@@ -17,7 +17,7 @@ beforeAll(() => {
 });
 
 beforeEach(async () => {
-  useSettings.setState({ language: 'en' });
+  useSettings.setState({});
   // The header as the shell draws it: its settings button is where the focus may return.
   document.body.innerHTML = '<div id="shell"><header><button id="today">Today</button><button id="settings" data-settings-return>Settings</button></header><button id="opener">Open</button></div>';
   opener = document.getElementById('opener') as HTMLButtonElement;

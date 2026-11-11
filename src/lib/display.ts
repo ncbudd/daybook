@@ -1,7 +1,7 @@
 // What the device says about its display and input: the font size chosen in
 // the system's settings, and whether a hardware keyboard is attached. On
 // Android both come from the app itself (the `Display` plugin,
-// android/app/src/main/java/pl/patrykpro/calendar/DisplayPlugin.java), whose
+// android/app/src/main/java/org/ncbudd/daybook/DisplayPlugin.java), whose
 // WebView keeps its own text zoom at 100%: the app scales its text by the
 // system's factor itself, within bounds its layout takes. A browser cannot
 // tell, and the answers there are the neutral ones: a scale of 1 (the

@@ -41,7 +41,7 @@ function load(data: EventData, extra = '') {
 }
 
 beforeEach(() => {
-  useSettings.setState({ language: 'en', eventTemplates: undefined });
+  useSettings.setState({ eventTemplates: undefined });
   useUi.setState({ toasts: [], popover: null, eventEditor: null });
   useEventTools.setState({ moveTarget: null, templatePicker: false });
   applyOps = vi.fn((_ops: unknown[]) => Promise.resolve(['local://home/copy.ics']));

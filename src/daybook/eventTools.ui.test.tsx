@@ -62,7 +62,7 @@ function load(events: [string, EventData][], calendars = [cal('home', 'Home'), c
 
 beforeEach(() => {
   Object.defineProperty(window, 'matchMedia', { configurable: true, value: (query: string) => ({ matches: false, media: query, addEventListener() {}, removeEventListener() {} }) });
-  useSettings.setState({ language: 'en', timeFormat: '12h', eventTemplates: undefined });
+  useSettings.setState({ timeFormat: '12h', eventTemplates: undefined });
   useUi.setState({ toasts: [], eventEditor: null, searchOpen: false, searchQuery: '' });
   useEventTools.setState({ moveTarget: null, templatePicker: false });
 });

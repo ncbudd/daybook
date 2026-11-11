@@ -31,7 +31,7 @@ beforeEach(() => {
     configurable: true,
     value: (query: string) => ({ matches: /max-width/.test(query), media: query, addEventListener() {}, removeEventListener() {} }),
   });
-  useSettings.setState({ language: 'en' });
+  useSettings.setState({});
   useUi.setState({ popover: { occurrence, anchor: { x: 0, y: 0, width: 10, height: 10 } } });
   root = createRoot(document.body.appendChild(document.createElement('div')));
   flushSync(() => root!.render(h(EventPopover)));

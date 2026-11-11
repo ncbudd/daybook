@@ -1064,39 +1064,35 @@ describe('a stored state with entries of the wrong shape', () => {
 });
 
 describe('the store\'s own messages', () => {
-  it('are in the user\'s language', async () => {
+  it('are in English', async () => {
     const { fake, state, calendar, sync } = await boot();
-    const { useSettings } = await import('@/store/settings');
-    useSettings.getState().update({ language: 'pl' });
-    fake.addCalendar('shared', { displayName: 'Wspólny', readOnly: true });
+    fake.addCalendar('shared', { displayName: 'Shared', readOnly: true });
     fake.addCalendar('work');
     await sync();
-    await expect(state().applyOps([{ type: 'create', calendarId: `${USER}|gone`, uid: 'x', data: ics('x') }])).rejects.toThrow('Nie znaleziono kalendarza. Mógł zostać usunięty.');
-    const missing = 'Nie znaleziono elementu. Mógł zostać usunięty na serwerze.';
+    await expect(state().applyOps([{ type: 'create', calendarId: `${USER}|gone`, uid: 'x', data: ics('x') }])).rejects.toThrow('The calendar could not be found. It may have been removed.');
+    const missing = 'The item could not be found. It may have been deleted on the server.';
     await expect(state().applyOps([{ type: 'update', url: 'https://nowhere.example/x.ics', etag: '"1"', data: ics('x') }])).rejects.toThrow(missing);
     await expect(state().moveObject('https://nowhere.example/x.ics', calendar('work').id, ics('x'), 'x')).rejects.toThrow(missing);
-    await expect(state().importObjects(calendar('shared').id, [{ uid: 'x', data: ics('x') }])).rejects.toThrow('„Wspólny” jest tylko do odczytu.');
-    await expect(state().createCalendar('nobody', { name: 'X', color: '#112233', components: ['VEVENT'] })).rejects.toThrow('Tego konta nie ma już na tym urządzeniu.');
+    await expect(state().importObjects(calendar('shared').id, [{ uid: 'x', data: ics('x') }])).rejects.toThrow('"Shared" is read-only.');
+    await expect(state().createCalendar('nobody', { name: 'X', color: '#112233', components: ['VEVENT'] })).rejects.toThrow('This account is no longer on this device.');
     // A server that takes the calendar but leaves it out of the listing.
     fake.before = (call) => {
       if (call === 'listCalendars') fake.calendars.delete('cal-1');
     };
-    await expect(state().createCalendar(USER, { name: 'X', color: '#112233', components: ['VEVENT'] })).rejects.toThrow('Kalendarz został utworzony, ale serwer nie podaje go na liście.');
+    await expect(state().createCalendar(USER, { name: 'X', color: '#112233', components: ['VEVENT'] })).rejects.toThrow('The calendar was created, but the server does not list it.');
   });
 
-  it('say what is wrong with a feed in the user\'s language', async () => {
+  it('say what is wrong with a feed', async () => {
     const { state } = await boot({ account: false });
-    const { useSettings } = await import('@/store/settings');
-    useSettings.getState().update({ language: 'pl' });
     const answer = (status: number, body: string, headers: Record<string, string> = {}) =>
       vi.stubGlobal('fetch', vi.fn(async () => new Response(body, { status, headers: { 'x-dav-proxy-relay': '1', ...headers } })));
     const subscribe = () => state().addSubscription({ url: 'https://feeds.example/a.ics', name: 'Feed', color: '#112233' });
     answer(404, 'Not found');
-    await expect(subscribe()).rejects.toMatchObject({ status: 404, message: 'Nie udało się pobrać subskrybowanego kalendarza (HTTP 404).' });
+    await expect(subscribe()).rejects.toMatchObject({ status: 404, message: 'Could not load the subscribed calendar (HTTP 404).' });
     answer(200, '<html>A page</html>');
-    await expect(subscribe()).rejects.toThrow('Pod tym adresem nie ma pliku iCalendar (.ics).');
+    await expect(subscribe()).rejects.toThrow('The address did not return an iCalendar (.ics) file.');
     answer(302, '', { 'x-dav-location': 'https://feeds.example/b.ics' });
-    await expect(subscribe()).rejects.toThrow('Serwer przekierowywał zbyt wiele razy.');
+    await expect(subscribe()).rejects.toThrow('The server redirected too many times.');
     expect(state().calendars.filter((c) => c.subscriptionUrl)).toEqual([]);
   });
 });

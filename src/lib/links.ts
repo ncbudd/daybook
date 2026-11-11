@@ -34,13 +34,10 @@ export function servedLinks(doc: Pick<Document, 'querySelector'> | undefined = g
 
 export const APP_LINKS: AppLinks = { ...__APP_LINKS__, ...servedLinks() };
 
-/** Home of the app and of its maker, named in the copyright line. */
-export const HOME_URL = 'https://patryk.pro';
-
-/** The source code of this edition: Daybook, a fork of Calendar CE (AGPL-3.0). */
+/** The source code of Daybook (AGPL-3.0). */
 export const SOURCE_URL = 'https://github.com/ncbudd/daybook';
 
-/** The project Daybook is a fork of, credited in About. */
+/** The project Daybook is based on, credited in About. */
 export const UPSTREAM_SOURCE_URL = 'https://github.com/sysoppl/Calendar-CE';
 
 /**

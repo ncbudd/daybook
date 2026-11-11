@@ -16,7 +16,7 @@ const NOW = new Date(2026, 10, 4, 10, 15);
 const cal = (id: string, name: string, visible = true): Calendar => ({ id, accountId: 'a', name, color: '#336699', components: ['VEVENT'], readOnly: false, visible, order: 0 });
 
 beforeEach(() => {
-  useSettings.setState({ language: 'en', customDays: 3, tasksPanelOpen: false });
+  useSettings.setState({ customDays: 3, tasksPanelOpen: false });
   useData.setState({ calendars: [cal('a|home', 'Home'), cal('a|work', 'Work', false)] });
   useUi.setState({ view: 'week', date: NOW, searchOpen: false, searchQuery: '' });
 });

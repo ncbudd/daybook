@@ -46,7 +46,7 @@ beforeEach(() => {
     configurable: true,
     value: (query: string) => ({ matches: false, media: query, onchange: null, addEventListener() {}, removeEventListener() {}, addListener() {}, removeListener() {}, dispatchEvent: () => false }),
   });
-  useSettings.setState({ language: 'en', weekStartsOn: 0 });
+  useSettings.setState({ weekStartsOn: 0 });
   useUi.setState({ view: 'agenda', date: new Date(2026, 10, 4) });
   data.occurrences = [occ('Dentist', 5), occ('Gym', 6)];
   document.body.innerHTML = '<div id="root"></div>';

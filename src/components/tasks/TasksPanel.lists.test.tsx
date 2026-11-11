@@ -62,7 +62,7 @@ afterEach(() => {
 });
 
 function show(tasks: T[], smartList: 'today' | 'upcoming' | 'anytime' | 'done' = 'today') {
-  useSettings.setState({ language: 'en', tasksPanelOpen: true, tasksSmartList: smartList, tasksSort: 'date' });
+  useSettings.setState({ tasksPanelOpen: true, tasksSmartList: smartList, tasksSort: 'date' });
   const objects = tasks.map((t, i) => todo(i, t));
   useData.setState({ calendars: [list], objects: { [list.id]: Object.fromEntries(objects.map((o) => [o.url, o])) } });
   root = createRoot(document.body.appendChild(document.createElement('div')));
@@ -151,7 +151,7 @@ describe('the tasks panel lists', () => {
     const parent = todo(0, { title: 'Project' });
     const child = todo(1, { title: 'Call the bank', due: 0 });
     child.data = child.data.replace('SUMMARY:Call the bank', 'SUMMARY:Call the bank\r\nRELATED-TO:u0');
-    useSettings.setState({ language: 'en', tasksPanelOpen: true, tasksSmartList: 'today', tasksSort: 'date' });
+    useSettings.setState({ tasksPanelOpen: true, tasksSmartList: 'today', tasksSort: 'date' });
     useData.setState({ calendars: [list], objects: { [list.id]: { [parent.url]: parent, [child.url]: child } } });
     root = createRoot(document.body.appendChild(document.createElement('div')));
     flushSync(() => root!.render(h(TasksPanel)));

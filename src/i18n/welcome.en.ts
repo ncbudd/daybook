@@ -11,7 +11,6 @@ export const welcomeEn = {
   'welcome.title': 'Welcome to Daybook',
   'welcome.promise': 'Your events and tasks in one place, with full control over where they are kept.',
   'welcome.question': 'Where should your calendar be kept?',
-  'welcome.language': 'Language',
   'welcome.back': 'Back',
   'welcome.moveLater': 'You can move your data to another option at any time in Settings.',
   'welcome.local.title': 'On this device',

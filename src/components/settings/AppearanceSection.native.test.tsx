@@ -24,7 +24,7 @@ beforeAll(() => {
 });
 
 beforeEach(async () => {
-  useSettings.setState({ language: 'en', textSize: 'system' });
+  useSettings.setState({ textSize: 'system' });
   document.body.innerHTML = '<div id="root"></div>';
   root = createRoot(document.getElementById('root')!);
   root.render(h(AppearanceSection));

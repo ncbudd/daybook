@@ -10,7 +10,7 @@
 // white with ink labels. The greys are neutral, the light ones a touch warm.
 
 import { contrastRatio, isHexColor, mixHex, readableText } from '@/lib/color';
-import { currentThemeId } from './legacy';
+import { currentThemeId, retiredThemeIsDark } from './legacy';
 
 export interface ThemeTokens {
   frameBg: string;
@@ -44,7 +44,7 @@ export interface ThemeTokens {
   backdrop: string;
 }
 
-export type ThemeId = 'hearth' | 'evergreen' | 'lamplight' | 'daylight' | 'linen' | 'graphite' | 'night' | 'high-contrast';
+export type ThemeId = 'hearth' | 'evergreen' | 'lamplight';
 
 export interface ThemeDef {
   /** Stored in the settings. The name shown is the message `theme.<id>`. */
@@ -57,45 +57,17 @@ export interface ThemeDef {
 export const DEFAULT_LIGHT_THEME: ThemeId = 'hearth';
 export const DEFAULT_DARK_THEME: ThemeId = 'lamplight';
 
-/** Daybook: the themes Settings offers. Upstream's stay defined but are not offered. */
+/** The themes Settings offers. */
 export const PICKABLE_THEME_IDS: readonly ThemeId[] = ['hearth', 'evergreen', 'lamplight'];
 
-/** Daybook: the offered theme of the same lightness as `id` (an upstream theme a setting may still hold). */
+/** The offered theme of the same lightness as `id` (a retired theme a stored setting may still name). */
 export function pickableThemeId(id: string): ThemeId {
-  const theme = themeById(id);
-  if (PICKABLE_THEME_IDS.includes(theme.id)) return theme.id;
-  return theme.dark ? DEFAULT_DARK_THEME : DEFAULT_LIGHT_THEME;
+  const known = PICKABLE_THEME_IDS.find((t) => t === id);
+  if (known) return known;
+  return retiredThemeIsDark(id) ? DEFAULT_DARK_THEME : DEFAULT_LIGHT_THEME;
 }
 
-// What the light themes share: the ink, and the status colours.
-const LIGHT_ACCENTS = {
-  primary: '#1e2227',
-  primaryHover: '#3a4048',
-  primaryContrast: '#ffffff',
-  primaryWeak: 'rgba(30, 34, 39, 0.1)',
-  danger: '#c62828',
-  dangerContrast: '#ffffff',
-  success: '#1e7d4f',
-  warning: '#b86e00',
-  nowLine: '#d93033',
-} as const;
-
-// What the dark themes share: a warm white with ink labels, lighter status colours.
-const DARK_ACCENTS = {
-  primary: '#ece7de',
-  primaryHover: '#f8f5ef',
-  primaryContrast: '#16191c',
-  primaryWeak: 'rgba(236, 231, 222, 0.14)',
-  danger: '#ff8a80',
-  dangerContrast: '#3b0905',
-  success: '#5cd69a',
-  warning: '#ffb84d',
-  nowLine: '#ff6b6b',
-} as const;
-
-// Daybook's own themes: warm paper and ink. They come first, are the only ones
-// offered (PICKABLE_THEMES), and are the defaults; upstream's five below stay
-// defined so that settings and tests that name them keep resolving.
+// Daybook's themes: warm paper and ink. The first is the default.
 export const THEMES: ThemeDef[] = [
   {
     // Warm paper, dark-brown ink, an ember accent: a well-used planner.
@@ -200,143 +172,6 @@ export const THEMES: ThemeDef[] = [
       backdrop: 'rgba(0, 0, 0, 0.6)',
     },
   },
-  {
-    // Plain white with a warm grey frame.
-    id: 'daylight',
-    dark: false,
-    tokens: {
-      frameBg: '#f5f5f3',
-      frameText: '#141619',
-      frameTextWeak: '#535558',
-      frameHover: 'rgba(20, 22, 25, 0.06)',
-      frameActive: '#e4e4e0',
-      frameBorder: '#e6e6e4',
-      bg: '#ffffff',
-      bgWeak: '#f5f5f3',
-      bgStrong: '#e9e9e7',
-      bgElevated: '#ffffff',
-      text: '#141619',
-      textWeak: '#535558',
-      textHint: '#696967',
-      border: '#cdcdcb',
-      borderWeak: '#e6e6e4',
-      fieldBorder: '#929290',
-      ...LIGHT_ACCENTS,
-      shadow: '0 8px 24px rgba(20, 22, 25, 0.14), 0 2px 6px rgba(20, 22, 25, 0.06)',
-      backdrop: 'rgba(20, 22, 25, 0.45)',
-    },
-  },
-  {
-    // Warm paper tones.
-    id: 'linen',
-    dark: false,
-    tokens: {
-      frameBg: '#f4f1ec',
-      frameText: '#1c1a17',
-      frameTextWeak: '#57524a',
-      frameHover: 'rgba(28, 26, 23, 0.06)',
-      frameActive: '#e8e3d9',
-      frameBorder: '#e4ded4',
-      bg: '#fffefb',
-      bgWeak: '#f4f1ec',
-      bgStrong: '#e9e4db',
-      bgElevated: '#ffffff',
-      text: '#1c1a17',
-      textWeak: '#57524a',
-      textHint: '#6b655c',
-      border: '#cfc7ba',
-      borderWeak: '#e4ded4',
-      fieldBorder: '#93908a',
-      ...LIGHT_ACCENTS,
-      shadow: '0 8px 24px rgba(28, 26, 23, 0.14), 0 2px 6px rgba(28, 26, 23, 0.06)',
-      backdrop: 'rgba(28, 26, 23, 0.45)',
-    },
-  },
-  {
-    // Neutral charcoal, leaning towards the ink.
-    id: 'graphite',
-    dark: true,
-    tokens: {
-      frameBg: '#121417',
-      frameText: '#ededeb',
-      frameTextWeak: '#adadab',
-      frameHover: 'rgba(237, 237, 235, 0.06)',
-      frameActive: '#2f3134',
-      frameBorder: '#27292c',
-      bg: '#1a1c1f',
-      bgWeak: '#15171a',
-      bgStrong: '#282a2d',
-      bgElevated: '#222427',
-      text: '#ededeb',
-      textWeak: '#adadab',
-      textHint: '#979795',
-      border: '#434548',
-      borderWeak: '#2e3033',
-      fieldBorder: '#737578',
-      ...DARK_ACCENTS,
-      shadow: '0 8px 24px rgba(0, 0, 0, 0.5), 0 2px 6px rgba(0, 0, 0, 0.3)',
-      backdrop: 'rgba(0, 0, 0, 0.6)',
-    },
-  },
-  {
-    // True black, for OLED screens.
-    id: 'night',
-    dark: true,
-    tokens: {
-      frameBg: '#000000',
-      frameText: '#ededeb',
-      frameTextWeak: '#adadab',
-      frameHover: 'rgba(237, 237, 235, 0.07)',
-      frameActive: '#2a2c2f',
-      frameBorder: '#1e2023',
-      bg: '#0a0c0f',
-      bgWeak: '#000000',
-      bgStrong: '#1e2023',
-      bgElevated: '#15171a',
-      text: '#ededeb',
-      textWeak: '#adadab',
-      textHint: '#979795',
-      border: '#37393c',
-      borderWeak: '#1e2023',
-      fieldBorder: '#737578',
-      ...DARK_ACCENTS,
-      shadow: '0 8px 24px rgba(0, 0, 0, 0.6), 0 0 0 1px #1e2023',
-      backdrop: 'rgba(0, 0, 0, 0.7)',
-    },
-  },
-  {
-    id: 'high-contrast',
-    dark: true,
-    tokens: {
-      frameBg: '#000000',
-      frameText: '#ffffff',
-      frameTextWeak: '#d6d6d6',
-      frameHover: 'rgba(255, 255, 255, 0.14)',
-      frameActive: 'rgba(255, 255, 255, 0.24)',
-      frameBorder: '#ffffff',
-      bg: '#0c0c0c',
-      bgWeak: '#000000',
-      bgStrong: '#2b2b2b',
-      bgElevated: '#141414',
-      text: '#ffffff',
-      textWeak: '#e0e0e0',
-      textHint: '#bdbdbd',
-      border: '#9e9e9e',
-      borderWeak: '#5e5e5e',
-      fieldBorder: '#9e9e9e',
-      primary: '#ffd866',
-      primaryHover: '#ffe699',
-      primaryContrast: '#000000',
-      primaryWeak: 'rgba(255, 216, 102, 0.28)',
-      danger: '#fd8080',
-      dangerContrast: '#000000',
-      success: '#6ee09e',
-      warning: '#f7c964',
-      nowLine: '#fd8080',
-      shadow: '0 0 0 1px #ffffff',
-      backdrop: 'rgba(0, 0, 0, 0.75)',
-    },
-  },
 ];
 
 /** The theme with this id. Ids of earlier versions resolve to the nearest theme of today; anything unknown gives the default. */
@@ -345,7 +180,7 @@ export function themeById(id: string): ThemeDef {
   return THEMES.find((t) => t.id === current) ?? THEMES[0];
 }
 
-/** Daybook: the themes Settings offers, in order. */
+/** The themes Settings offers, in order. */
 export const PICKABLE_THEMES: ThemeDef[] = THEMES.filter((t) => PICKABLE_THEME_IDS.includes(t.id));
 
 const kebab = (s: string) => s.replace(/[A-Z]/g, (c) => `-${c.toLowerCase()}`);

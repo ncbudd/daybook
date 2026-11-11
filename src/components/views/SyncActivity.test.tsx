@@ -15,7 +15,7 @@ const DAV = { id: 'u1', kind: 'caldav' as const, name: 'Home server', serverUrl:
 
 beforeEach(() => {
   vi.useFakeTimers();
-  useSettings.setState({ language: 'en' });
+  useSettings.setState({});
   useData.setState({ accounts: [{ id: 'local', kind: 'local', name: 'On this device', useProxy: false }, DAV], calendars: [], syncing: {} });
   root = createRoot(document.body.appendChild(document.createElement('div')));
   act(() => root!.render(h(SyncActivity)));

@@ -2,9 +2,6 @@ import { useEffect, useRef, useState, type ReactNode, type RefObject } from 'rea
 import { wantsDark } from '@/theme/schedule';
 import { AlertCircle, AppWindow, RotateCw } from 'lucide-react';
 import { en, type MessageKey } from '@/i18n/en';
-import { pl } from '@/i18n/pl';
-import { pickLang, type Lang } from '@/i18n/languages';
-import { loadLocale } from '@/i18n/locales/load';
 import { DEFAULT_LIGHT_THEME, applyTheme, pickableThemeId, themeById } from '@/theme/themes';
 import { Button } from './Button';
 import { TOUCH_AREA } from './touch';
@@ -19,27 +16,6 @@ function storedSettings(): Record<string, unknown> {
   } catch {
     return {};
   }
-}
-
-/** The interface language as `resolveLang` in `@/i18n` finds it, which would load the store. */
-function language(settings: Record<string, unknown>): Lang {
-  return pickLang(settings.language, settings.deviceLanguage);
-}
-
-/** The texts of `lang`: English until the dictionary of an extra language has loaded. */
-function useTexts(lang: Lang): Partial<Record<MessageKey, string>> {
-  const [extra, setExtra] = useState<Partial<Record<MessageKey, string>>>();
-  useEffect(() => {
-    if (lang === 'en' || lang === 'pl') return;
-    let alive = true;
-    void loadLocale(lang).then((module) => {
-      if (alive && module) setExtra(module.messages);
-    });
-    return () => {
-      alive = false;
-    };
-  }, [lang]);
-  return lang === 'pl' ? pl : lang === 'en' ? en : (extra ?? en);
 }
 
 /**
@@ -60,19 +36,17 @@ function useStoredTheme(settings: Record<string, unknown>) {
   }, [settings]);
 }
 
-/** The texts of the page in the language of the settings, its theme, the document's language and title. */
+/** The texts of the page, its theme, the document's language and title. */
 function useStartPage() {
   const [settings] = useState(storedSettings);
-  const lang = language(settings);
-  const texts = useTexts(lang);
-  const t = (key: MessageKey) => texts[key] ?? en[key];
+  const t = (key: MessageKey) => en[key];
   const heading = useRef<HTMLHeadingElement>(null);
   useStoredTheme(settings);
   useEffect(() => {
-    document.documentElement.lang = lang;
-    document.title = texts['app.name'] ?? en['app.name'];
+    document.documentElement.lang = 'en';
+    document.title = en['app.name'];
     heading.current?.focus();
-  }, [lang, texts]);
+  }, []);
   return { t, heading };
 }
 

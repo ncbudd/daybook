@@ -7,7 +7,6 @@ import { applyTheme, themeById } from '@/theme/themes';
 import { applyFont, fontById } from '@/theme/fonts';
 import { useThemeId } from '@/hooks/useThemeId';
 import { refreshSystemFontScale, useTextScale } from '@/hooks/useTextScale';
-import { useDictionaryCount, useLang } from '@/i18n';
 import { isNative } from '@/lib/platform';
 import { tellBackground } from '@/lib/display';
 
@@ -16,7 +15,6 @@ export function useAppearance() {
   const { accentColor, density, shape, fontFamily, serifHeadings } = useSettings();
   const id = useThemeId();
   const scale = useTextScale();
-  const lang = useLang();
   useEffect(() => {
     const def = themeById(id);
     applyTheme(def, accentColor);
@@ -47,8 +45,8 @@ export function useAppearance() {
     root.dataset.density = density;
     root.dataset.shape = shape;
     root.style.setProperty('--font-scale', String(scale));
-    root.lang = lang;
-  }, [density, shape, scale, lang]);
+    root.lang = 'en';
+  }, [density, shape, scale]);
   // The system's font size: read at start, and again when the app comes back
   // to the front, since it may have been changed in the system's settings.
   useEffect(() => {
@@ -57,11 +55,6 @@ export function useAppearance() {
     const resume = CapApp.addListener('resume', () => void refreshSystemFontScale());
     return () => void resume.then((h) => h.remove());
   }, []);
-  // Holiday names follow the interface language, once its dictionary is there.
-  const dictionaries = useDictionaryCount();
-  useEffect(() => useData.getState().refreshHolidayCalendars(), [lang, dictionaries]);
-  useEffect(() => {
-    // An installed app takes its name from the manifest, which has one per language.
-    document.querySelector('link[rel="manifest"]')?.setAttribute('href', lang === 'pl' ? '/manifest.pl.webmanifest' : '/manifest.webmanifest');
-  }, [lang]);
+  // Holiday calendars are generated again when the year has changed.
+  useEffect(() => useData.getState().refreshHolidayCalendars(), []);
 }

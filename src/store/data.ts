@@ -1,7 +1,7 @@
 // Accounts, calendars and calendar objects, plus the sync engine.
 import { create } from 'zustand';
 import { createJSONStorage, persist } from 'zustand/middleware';
-import { localName, localeModule, resolveLang, t } from '@/i18n';
+import { t } from '@/i18n';
 import {
   backendFor,
   BackendError,
@@ -94,7 +94,7 @@ export interface Calendar {
   lastFetched?: number;
   /** Country whose public holidays this read-only calendar is generated from. */
   holidayCountry?: string;
-  /** Language and year the holidays were generated for. */
+  /** The year the holidays were generated for. */
   holidayVersion?: string;
   /** Daybook: a read-only calendar generated from the birthdays of the contacts (src/daybook/birthdays.ts). */
   birthdays?: boolean;
@@ -430,28 +430,21 @@ function defaultCalendar(slot: 'personal' | 'tasks', taken: Calendar[]): Calenda
 const HOLIDAY_YEARS_BACK = 1;
 const HOLIDAY_YEARS_AHEAD = 5;
 
-/**
- * The language the holiday names are written in, and the year. An extra
- * language whose dictionary has not arrived yet writes them in English and
- * says so, so that they are written again once it is there.
- */
+/** What the holiday events were generated for: the year. */
 function holidayVersion(): string {
-  const lang = resolveLang(useSettings.getState());
-  const written = lang === 'en' || lang === 'pl' || localeModule(lang) ? lang : 'en';
-  return `${written}:${new Date().getFullYear()}`;
+  return String(new Date().getFullYear());
 }
 
 /** All-day events for a holiday calendar, a few years around the current one. */
 function holidayObjects(cal: Calendar): ObjectMap {
-  const lang = resolveLang(useSettings.getState());
   const year = new Date().getFullYear();
   const map: ObjectMap = {};
   for (let y = year - HOLIDAY_YEARS_BACK; y <= year + HOLIDAY_YEARS_AHEAD; y++) {
     holidaysIn(cal.holidayCountry!, y).forEach((h, i) => {
       const url = `holiday://${cal.id}/${y}-${i}`;
       const data = createEventIcs({
-        uid: `holiday-${cal.holidayCountry}-${y}-${i}@calendar.patryk.pro`,
-        title: localName(h.name, lang),
+        uid: `holiday-${cal.holidayCountry}-${y}-${i}@daybook.ncbudd.org`,
+        title: h.name,
         description: '',
         location: '',
         start: h.date,
@@ -1721,7 +1714,7 @@ export const useData = create<DataState>()(
           const version = holidayVersion();
           for (const cal of get().calendars) {
             if (!cal.holidayCountry) continue;
-            // Generated again when the year or language changed, and when
+            // Generated again when the year changed, and when
             // the copy on disk turned out to be missing.
             const missing = get().hydrated && !(cal.id in get().objects);
             if (cal.holidayVersion === version && !missing) continue;

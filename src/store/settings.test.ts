@@ -1,7 +1,7 @@
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import { FONTS } from '@/theme/fonts';
 import { LEGACY_FONT_IDS, LEGACY_THEME_IDS, currentThemeId } from '@/theme/legacy';
-import { THEMES } from '@/theme/themes';
+import { THEMES, pickableThemeId } from '@/theme/themes';
 // Upstream's steps keep their tests as written; Daybook's step (v5) has its own below.
 import { DEFAULT_SETTINGS, SETTINGS_VERSION, isTextSize, migrateSettings as migrateAll, migrateUpstreamSettings as migrateSettings } from './settings';
 
@@ -11,7 +11,7 @@ const fontIds = FONTS.map((f) => f.id);
 describe('settings defaults', () => {
   it('start with themes and a font that exist', () => {
     expect(DEFAULT_SETTINGS).toMatchObject({ theme: 'hearth', lightTheme: 'hearth', darkTheme: 'lamplight', fontFamily: 'inter' });
-    expect(SETTINGS_VERSION).toBe(5);
+    expect(SETTINGS_VERSION).toBe(6);
   });
 
   it('follow the system with Hearth and Lamplight (Daybook), with the text size of the system', () => {
@@ -43,7 +43,7 @@ describe('migrateSettings', () => {
     for (const [old, now] of LEGACY_THEME_IDS) {
       const migrated = migrateSettings({ theme: old, lightTheme: old, darkTheme: old }, 2);
       expect(migrated).toEqual({ theme: now, lightTheme: now, darkTheme: now });
-      expect(themeIds).toContain(migrated.theme);
+      expect(themeIds).toContain(pickableThemeId(migrated.theme!));
     }
   });
 
@@ -168,7 +168,7 @@ describe('stored settings', () => {
     expect(state).toMatchObject({ themeMode: 'system', theme: 'hearth', lightTheme: 'hearth', darkTheme: 'lamplight', fontFamily: 'outfit', showWeekNumbers: true });
     // Fields the stored state did not have come from the defaults.
     expect(state.defaultView).toBe(DEFAULT_SETTINGS.defaultView);
-    expect(saved()).toMatchObject({ version: 5, state: { theme: 'hearth', lightTheme: 'hearth', darkTheme: 'lamplight', fontFamily: 'outfit' } });
+    expect(saved()).toMatchObject({ version: 6, state: { theme: 'hearth', lightTheme: 'hearth', darkTheme: 'lamplight', fontFamily: 'outfit' } });
   });
 
   it('of version 3 that nobody changed start light, and keep the text size as it was', async () => {
@@ -177,7 +177,7 @@ describe('stored settings', () => {
     expect(state).toMatchObject({ themeMode: 'system', lightTheme: 'hearth', darkTheme: 'lamplight', textSize: 1.1, density: 'compact' });
     expect('fontScale' in state).toBe(false);
     const after = saved()!;
-    expect(after.version).toBe(5);
+    expect(after.version).toBe(6);
     expect(after.state).toMatchObject({ themeMode: 'system', lightTheme: 'hearth', textSize: 1.1 });
     expect('fontScale' in after.state).toBe(false);
   });

@@ -7,12 +7,11 @@ vi.mock('@capacitor/core', () => ({
 }));
 
 afterEach(() => {
-  useSettings.getState().update({ language: 'en' });
+  useSettings.getState().update({});
 });
 
 describe('nativeTransport', () => {
   it('says in the user\'s language that the server could not be reached', async () => {
-    useSettings.getState().update({ language: 'pl' });
-    await expect(nativeTransport({ method: 'PROPFIND', url: 'https://dav.example.com/cal/' })).rejects.toThrow('Nie udało się połączyć z dav.example.com (timeout).');
+    await expect(nativeTransport({ method: 'PROPFIND', url: 'https://dav.example.com/cal/' })).rejects.toThrow(/Could not reach dav\.example\.com/);
   });
 });

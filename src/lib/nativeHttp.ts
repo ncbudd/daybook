@@ -1,4 +1,4 @@
-// Bridge to the native DavHttp plugin (android/app/src/main/java/pl/patrykpro/calendar/DavHttpPlugin.java).
+// Bridge to the native DavHttp plugin (android/app/src/main/java/org/ncbudd/daybook/DavHttpPlugin.java).
 import { registerPlugin } from '@capacitor/core';
 import { t } from '@/i18n';
 import { DavNetworkError, type Transport } from './dav/transport';

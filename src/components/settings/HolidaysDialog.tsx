@@ -1,7 +1,7 @@
 import { useMemo, useState } from 'react';
 import { useUi } from '@/store/ui';
 import { useData } from '@/store/data';
-import { countryName, localName, useLang, useT } from '@/i18n';
+import { useT } from '@/i18n';
 import { useFormat } from '@/hooks/useFormat';
 import { HOLIDAY_COUNTRIES, holidaysIn } from '@/lib/holidays';
 import { DEFAULT_HOLIDAY_COLOR } from '@/lib/color';
@@ -24,11 +24,10 @@ function guessCountry(): string {
 
 function HolidaysForm() {
   const t = useT();
-  const lang = useLang();
   const fmt = useFormat();
   const close = () => useUi.getState().openHolidaysDialog(false);
   const added = useData((s) => s.calendars);
-  const countries = useMemo(() => [...HOLIDAY_COUNTRIES].sort((a, b) => countryName(a, lang).localeCompare(countryName(b, lang), lang)), [lang]);
+  const countries = useMemo(() => [...HOLIDAY_COUNTRIES].sort((a, b) => a.name.localeCompare(b.name)), []);
   const [country, setCountry] = useState(guessCountry);
   const [color, setColor] = useState(DEFAULT_HOLIDAY_COLOR);
   const exists = added.some((c) => c.holidayCountry === country);
@@ -43,7 +42,7 @@ function HolidaysForm() {
 
   const submit = () => {
     if (exists) return;
-    const name = countryName(HOLIDAY_COUNTRIES.find((c) => c.code === country)!, lang);
+    const name = HOLIDAY_COUNTRIES.find((c) => c.code === country)!.name;
     useData.getState().addHolidayCalendar({ country, name: t('holidays.calendarName', { country: name }), color });
     useUi.getState().toast(t('holidays.added'), 'success');
     close();
@@ -76,15 +75,15 @@ function HolidaysForm() {
           <select id="holiday-country" className="field" value={country} onChange={(e) => setCountry(e.target.value)}>
             {countries.map((c) => (
               <option key={c.code} value={c.code}>
-                {countryName(c, lang)}
+                {c.name}
               </option>
             ))}
           </select>
         </Field>
         <ul className="bg-bg-weak mb-4 flex flex-col gap-1.5 rounded-xl px-4 py-3 text-[0.8125rem]">
           {upcoming.map((h) => (
-            <li key={h.date.getTime() + h.name.en} className="flex justify-between gap-4">
-              <span className="min-w-0 truncate">{localName(h.name, lang)}</span>
+            <li key={h.date.getTime() + h.name} className="flex justify-between gap-4">
+              <span className="min-w-0 truncate">{h.name}</span>
               <span className="text-text-weak shrink-0 tabular-nums">{fmt.date(h.date, { weekday: 'short', day: 'numeric', month: 'short' })}</span>
             </li>
           ))}

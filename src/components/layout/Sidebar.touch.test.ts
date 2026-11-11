@@ -74,7 +74,7 @@ beforeEach(() => {
     configurable: true,
     value: (query: string) => ({ matches: /max-width/.test(query), media: query, onchange: null, addEventListener() {}, removeEventListener() {}, addListener() {}, removeListener() {}, dispatchEvent: () => false }),
   });
-  useSettings.setState({ language: 'en' });
+  useSettings.setState({});
   useData.setState({ accounts: [local], calendars: [cal('personal', 'Personal', ['VEVENT']), cal('tasks', 'Errands', ['VTODO'])] });
   useUi.setState({ sidebarOpen: true });
   document.body.innerHTML = '';

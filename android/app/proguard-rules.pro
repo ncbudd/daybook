@@ -6,7 +6,7 @@
 # the web layer calls by name, and the components the system (alarms,
 # notifications, boot, WorkManager's database of scheduled work) starts by
 # class name, which an update must still find.
--keep class pl.patrykpro.calendar.**Plugin { *; }
+-keep class org.ncbudd.daybook.**Plugin { *; }
 # Daybook: Capacitor reads @CapacitorPlugin(permissions = ...) and @PermissionCallback
 # at run time. Without the annotations kept, a plugin's permission request
 # (PhoneCalendar.requestPermission) never answers: "missing @CapacitorPlugin annotation".

@@ -1,0 +1,21 @@
+# Categories for notes that GitHub generates ("Generate release notes").
+# Daybook's own releases get their notes from scripts/daybook-publish.mjs.
+changelog:
+  exclude:
+    labels:
+      - ignore-for-release
+    authors:
+      - dependabot
+  categories:
+    - title: New
+      labels:
+        - enhancement
+    - title: Fixed
+      labels:
+        - bug
+    - title: Dependencies
+      labels:
+        - dependencies
+    - title: Other changes
+      labels:
+        - "*"

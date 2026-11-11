@@ -2,58 +2,33 @@
 // date it counts from (a birth date, a wedding day), and the calendar then
 // shows how old someone turns or which anniversary it is.
 //
-// The date lives in X-PATRYKPRO-SINCE;VALUE=DATE on the series' master. No
+// The date lives in X-DAYBOOK-SINCE;VALUE=DATE on the series' master. No
 // iCalendar standard has a property for it, and the year of DTSTART cannot
 // stand in for it: events made before this property existed start on the
 // year they were made. Earlier versions of the app keep the property as
 // written when they save (applyEventData keeps what it does not model), other
-// clients ignore it.
+// clients ignore it. Items saved by earlier versions carry X-PATRYKPRO-SINCE:
+// it is read as well, and dropped when the item is saved again.
 import ICAL from 'ical.js';
 import type { TFunction } from '@/i18n';
 import type { Formatter } from '@/hooks/useFormat';
 import { setTimeProp } from './ical/time';
+import { firstProperty, LEGACY_SINCE } from './ical/xprops';
 
-export const SINCE_PROPERTY = 'x-patrykpro-since';
+export const SINCE_PROPERTY = 'x-daybook-since';
 
 export type MilestoneKind = 'birthday' | 'anniversary';
 
 // A word starts the title or follows anything but a letter or digit; lookbehind
-// is left out for older WebViews. Stems end in \p{L}* (urodziny, urodzin,
-// urodzinki); short words must stand alone.
+// is left out for older WebViews. Stems end in \p{L}*; short words must stand alone.
 const START = '(?:^|[^\\p{L}\\p{N}])';
 const END = '(?![\\p{L}\\p{N}])';
 const words = (parts: string[]) => new RegExp(`${START}(?:${parts.join('|')})${END}`, 'iu');
 
-/**
- * Anniversaries first: "rocznica urodzin" (of someone's birth) is one, and the
- * French and Portuguese words for a birthday name an anniversary when a
- * wedding follows. Unaccented "aniversario" is the Spanish anniversary.
- */
-const ANNIVERSARY = words([
-  'anniversary', 'anniversaries',
-  'rocznic\\p{L}*',
-  '\\p{L}*jahrestag\\p{L}*', 'hochzeitstag\\p{L}*', 'jubil[äa]um\\p{L}*',
-  'aniversario\\p{L}*',
-  'anniversaire\\s+(?:de\\s+)?(?:mariage|rencontre|couple|décès|deces|mort)', 'noces',
-  'anniversari[oi]',
-  'aniversário\\s+de\\s+(?:casamento|namoro|morte|falecimento)', 'bodas',
-  'річниц\\p{L}*',
-  'výročí', 'vyroci',
-  'jubileum\\p{L}*', 'trouwdag\\p{L}*',
-]);
+/** Anniversaries first: "anniversary of birth" names an anniversary, not a birthday. */
+const ANNIVERSARY = words(['anniversary', 'anniversaries']);
 
-const BIRTHDAY = words([
-  'birthday\\p{L}*', 'birth\\s+day', 'b-?days?', "b'days?",
-  'urodzin\\p{L}*',
-  '\\p{L}*geburtstag\\p{L}*',
-  'cumpleaños', 'cumpleanos', 'cumple',
-  'anniversaire',
-  'compleann[oi]',
-  'aniversário', 'niver',
-  '(?:день|дня|днем|дню)\\s+народження', 'днюх\\p{L}*',
-  'narozenin\\p{L}*',
-  'verjaardag\\p{L}*', 'jarig',
-]);
+const BIRTHDAY = words(['birthday\\p{L}*', 'birth\\s+day', 'b-?days?', "b'days?"]);
 
 /** Which kind of yearly day the title names, by its words alone. */
 export function milestoneKind(title: string): MilestoneKind | undefined {
@@ -91,7 +66,7 @@ export function titleWithYears(item: { title: string; since?: Date; start: Date 
 
 /** The date a VEVENT counts from, as a local midnight; none when it has none or one that cannot be read. */
 export function readSince(comp: ICAL.Component): Date | undefined {
-  const prop = comp.getFirstProperty(SINCE_PROPERTY);
+  const prop = firstProperty(comp, SINCE_PROPERTY, LEGACY_SINCE);
   if (!prop) return undefined;
   let value: unknown;
   try {
@@ -111,6 +86,7 @@ export function readSince(comp: ICAL.Component): Date | undefined {
 
 /** Writes (or with none, removes) the date a VEVENT counts from. */
 export function writeSince(comp: ICAL.Component, since: Date | undefined) {
+  comp.removeAllProperties(LEGACY_SINCE);
   if (!since) {
     comp.removeAllProperties(SINCE_PROPERTY);
     return;

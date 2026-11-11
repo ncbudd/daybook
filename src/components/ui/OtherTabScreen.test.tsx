@@ -24,30 +24,31 @@ function show(onUseHere = () => {}) {
 }
 
 describe('OtherTabScreen', () => {
-  it('says that the app runs elsewhere, in the language of the settings, and moves it here once', () => {
+  it('says that the app runs elsewhere, and moves it here once', () => {
+    // A language the settings kept from an older version changes nothing.
     localStorage.setItem('calendar.settings', JSON.stringify({ state: { language: 'pl' }, version: 1 }));
     const onUseHere = vi.fn();
     show(onUseHere);
-    expect(host.querySelector('h1')?.textContent).toBe('Kalendarz jest otwarty w innej karcie');
-    expect(document.documentElement.lang).toBe('pl');
+    expect(host.querySelector('h1')?.textContent).toBe('Daybook is open in another tab');
+    expect(document.documentElement.lang).toBe('en');
 
     const button = host.querySelector('button')!;
-    expect(button.textContent).toBe('Użyj tutaj');
+    expect(button.textContent).toBe('Use here');
     flushSync(() => button.click());
     flushSync(() => button.click());
     expect(onUseHere).toHaveBeenCalledTimes(1);
-    expect(button.textContent).toContain('Przełączanie na tę kartę…');
+    expect(button.textContent).toContain('Switching to this tab…');
   });
 
   it('has a page of its own for an app that could not be loaded', () => {
-    localStorage.setItem('calendar.settings', JSON.stringify({ state: { language: 'en' }, version: 1 }));
+    localStorage.setItem('calendar.settings', JSON.stringify({ state: {}, version: 1 }));
     root = createRoot(host);
     flushSync(() => root.render(h(LoadFailedScreen)));
     expect(host.querySelector('h1')?.textContent).toBe('Something went wrong');
     expect(host.querySelector('button')?.textContent).toBe('Reload');
   });
 
-  it('falls back to the language of the browser when the settings cannot be read', () => {
+  it('still shows when the settings cannot be read', () => {
     localStorage.setItem('calendar.settings', '{not json');
     show();
     expect(host.querySelector('h1')?.textContent).toBe('Daybook is open in another tab');
@@ -62,7 +63,7 @@ describe('OtherTabScreen', () => {
     afterEach(() => vi.unstubAllGlobals());
 
     const themeFor = (state: Record<string, unknown>) => {
-      localStorage.setItem('calendar.settings', JSON.stringify({ state: { language: 'en', ...state }, version: 4 }));
+      localStorage.setItem('calendar.settings', JSON.stringify({ state: { ...state }, version: 4 }));
       show();
       const theme = document.documentElement.dataset.theme;
       root.unmount();

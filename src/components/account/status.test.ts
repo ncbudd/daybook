@@ -59,14 +59,6 @@ describe('The status line (one state, the most important first)', () => {
     expect(text(i)).toBe("Couldn't reach the server");
     expect(text({ ...i, accounts: [local, dav({ name: 'A', error: 'HTTP 500' })] })).toBe("Couldn't sync A");
   });
-
-  it('says each state in Polish too', () => {
-    const pl = (key: Parameters<typeof translate>[1], vars?: Record<string, string | number>) => translate('pl', key, vars);
-    for (const i of [input({ accounts: [local] }), input(), input({ online: false }), input({ accounts: [local, dav({ password: undefined })] })]) {
-      const entry = statusEntries(i)[0];
-      expect(statusText(entry, i.accounts, pl)).not.toBe(statusText(entry, i.accounts, en));
-    }
-  });
 });
 
 describe('The state on an account card', () => {

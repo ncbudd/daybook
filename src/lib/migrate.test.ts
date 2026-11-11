@@ -117,11 +117,9 @@ describe('planMigration', () => {
 
   it('needs two different accounts that exist, and says so in the language of the app', async () => {
     const app = await boot();
-    app.useSettings.getState().update({ language: 'en' });
+    app.useSettings.getState().update({});
     expect(() => app.planMigration(LOCAL, LOCAL)).toThrow('The data is already there.');
     expect(() => app.planMigration(LOCAL, 'nobody')).toThrow('One of the two places is no longer connected.');
-    app.useSettings.getState().update({ language: 'pl' });
-    expect(() => app.planMigration(LOCAL, 'nobody')).toThrow('Jedno z tych dwóch miejsc nie jest już połączone.');
   });
 
   it('marks a calendar whose items could not be read from the device', async () => {

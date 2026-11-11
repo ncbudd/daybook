@@ -8,7 +8,7 @@ import { MiniCalendar } from './MiniCalendar';
 let root: Root | null = null;
 
 beforeEach(() => {
-  useSettings.setState({ language: 'en', weekStartsOn: 1, showWeekNumbers: false });
+  useSettings.setState({ weekStartsOn: 1, showWeekNumbers: false });
   document.body.innerHTML = '';
 });
 

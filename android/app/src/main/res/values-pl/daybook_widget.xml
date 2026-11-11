@@ -1,9 +1,0 @@
-<?xml version="1.0" encoding="utf-8"?>
-<resources>
-    <string name="widget_name">Daybook – plan</string>
-    <string name="widget_description">Dziś i nadchodzący tydzień</string>
-    <string name="widget_empty">Nic w planach. Ciesz się wolnymi dniami.</string>
-    <string name="widget_add">Nowe wydarzenie</string>
-    <string name="widget_add_task">New task</string>
-    <string name="widget_settings_title">Agenda widget</string>
-</resources>

@@ -47,7 +47,7 @@ beforeEach(() => {
   for (const fn of Object.values(actions)) fn.mockClear();
   autoSync.refreshNow.mockReset().mockImplementation(() => Promise.resolve());
   useUi.setState({ toasts: [] });
-  useSettings.setState({ language: 'en', customDays: 4, tasksPanelOpen: false });
+  useSettings.setState({ customDays: 4, tasksPanelOpen: false });
   useUi.setState({ view: 'week', date: new Date(2026, 9, 14), settings: null, searchOpen: false, shortcutsOpen: false, popover: null });
 });
 

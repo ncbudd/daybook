@@ -1,7 +1,7 @@
 // Ids that themes and fonts had in earlier versions. Settings saved by an
-// earlier version still hold them, so they have to keep resolving.
-
-import type { ThemeId } from './themes';
+// earlier version still hold them, so they have to keep resolving: a retired
+// theme is only a name here, and the settings migration maps it to the offered
+// theme of the same lightness (`pickableThemeId`).
 
 /** Settings version 3 (app 1.0) renamed the themes: the ids before that, with their 1.0 id. */
 const RENAMED_THEME_IDS: ReadonlyMap<string, string> = new Map([
@@ -18,7 +18,7 @@ const RENAMED_THEME_IDS: ReadonlyMap<string, string> = new Map([
  * theme that went resolves to the nearest one of the same lightness, so a
  * light choice stays light and a dark one dark.
  */
-const RETIRED_THEME_IDS: ReadonlyMap<string, ThemeId> = new Map<string, ThemeId>([
+const RETIRED_THEME_IDS: ReadonlyMap<string, string> = new Map<string, string>([
   ['ink', 'daylight'],
   ['harbor', 'daylight'],
   ['dusk', 'daylight'],
@@ -40,9 +40,17 @@ export function currentThemeId(id: string): string {
   return RETIRED_THEME_IDS.get(renamed) ?? renamed;
 }
 
-/** Every theme id of an earlier version, with the theme it resolves to today. */
-export const LEGACY_THEME_IDS: ReadonlyMap<string, ThemeId> = new Map(
-  [...RENAMED_THEME_IDS.keys(), ...RETIRED_THEME_IDS.keys()].map((id) => [id, currentThemeId(id) as ThemeId]),
+/** The retired themes that were dark; every other retired theme was light. */
+const RETIRED_DARK = new Set(['graphite', 'night', 'high-contrast']);
+
+/** Whether a retired theme (by any id it ever had) was dark. */
+export function retiredThemeIsDark(id: string): boolean {
+  return RETIRED_DARK.has(currentThemeId(id));
+}
+
+/** Every theme id of an earlier version, with the retired theme it resolves to (see `pickableThemeId` for what that becomes). */
+export const LEGACY_THEME_IDS: ReadonlyMap<string, string> = new Map(
+  [...RENAMED_THEME_IDS.keys(), ...RETIRED_THEME_IDS.keys()].map((id) => [id, currentThemeId(id)]),
 );
 
 /** Fonts that are no longer bundled map to the closest family that is. */

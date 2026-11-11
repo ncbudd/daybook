@@ -82,9 +82,9 @@ describe('the sign-in gate', () => {
   });
 
   it('lets a signed-in browser straight through and remembers the sign-in, never the token', async () => {
-    routes['/api/daybook/session'] = () => json(200, { setup: true, authenticated: true, username: 'nick', trusted: true, expires: Date.now() + 1e9, sessionId: 's1' });
+    routes['/api/daybook/session'] = () => json(200, { setup: true, authenticated: true, username: 'anna', trusted: true, expires: Date.now() + 1e9, sessionId: 's1' });
     await expect(runDaybookGate(container())).resolves.toEqual({ enabled: true, offline: false });
-    expect(JSON.parse(localStorage.getItem('daybook.session')!)).toMatchObject({ username: 'nick', trusted: true, sessionId: 's1' });
+    expect(JSON.parse(localStorage.getItem('daybook.session')!)).toMatchObject({ username: 'anna', trusted: true, sessionId: 's1' });
     expect(requests[0].init?.credentials).toBe('same-origin');
   });
 
@@ -92,13 +92,13 @@ describe('the sign-in gate', () => {
     routes['/api/daybook/session'] = () => json(200, { setup: true, authenticated: false });
     routes['/api/daybook/login'] = (init) => {
       expect((init?.headers as Record<string, string>)['x-daybook-request']).toBe('1');
-      expect(JSON.parse(String(init?.body))).toEqual({ username: 'nick', password: 'pw', code: '123456', trusted: true });
+      expect(JSON.parse(String(init?.body))).toEqual({ username: 'anna', password: 'pw', code: '123456', trusted: true });
       return json(200, { ok: true, trusted: true, expires: Date.now() + 1e9, sessionId: 's2' });
     };
     const gate = runDaybookGate(container());
     await vi.waitFor(() => expect(text()).toContain('Sign in to your calendar'));
     await act(async () => {
-      type('User name', 'nick');
+      type('User name', 'anna');
       type('Password', 'pw');
       type('Code from your authenticator app', '123456');
     });
@@ -122,7 +122,7 @@ describe('the sign-in gate', () => {
     void runDaybookGate(container());
     await vi.waitFor(() => expect(text()).toContain('Sign in to your calendar'));
     await act(async () => {
-      type('User name', 'nick');
+      type('User name', 'anna');
       type('Password', 'pw');
       type('Code from your authenticator app', '123456');
     });
@@ -138,7 +138,7 @@ describe('the sign-in gate', () => {
     await act(async () => (document.querySelector('input[type="checkbox"]') as HTMLInputElement).click());
     expect(text()).toContain('Nothing is saved in this browser');
     await act(async () => {
-      type('User name', 'nick');
+      type('User name', 'anna');
       type('Password', 'pw');
       type('Code from your authenticator app', '123456');
     });
@@ -149,7 +149,7 @@ describe('the sign-in gate', () => {
   });
 
   it('starts offline on a trusted device when the server is out of reach', async () => {
-    localStorage.setItem('daybook.session', JSON.stringify({ username: 'nick', trusted: true, expires: Date.now() + 1e9, sessionId: 's1' }));
+    localStorage.setItem('daybook.session', JSON.stringify({ username: 'anna', trusted: true, expires: Date.now() + 1e9, sessionId: 's1' }));
     routes['/api/daybook/session'] = () => Promise.reject(new TypeError('Failed to fetch'));
     await expect(runDaybookGate(container())).resolves.toEqual({ enabled: true, offline: true });
   });
@@ -183,7 +183,7 @@ describe('the sign-in gate', () => {
   });
 
   it('wipes what it kept when the session was ended elsewhere', async () => {
-    localStorage.setItem('daybook.session', JSON.stringify({ username: 'nick', trusted: true, expires: Date.now() + 1e9, sessionId: 's1' }));
+    localStorage.setItem('daybook.session', JSON.stringify({ username: 'anna', trusted: true, expires: Date.now() + 1e9, sessionId: 's1' }));
     localStorage.setItem('calendar.data', '{"accounts":[]}');
     routes['/api/daybook/session'] = () => json(200, { setup: true, authenticated: false });
     void runDaybookGate(container());
@@ -201,7 +201,7 @@ describe('the server-managed Fastmail account', () => {
     registerBackend('caldav', () => server);
     useApp.setState({ onboarded: false, storageMode: null });
     useData.setState({ accounts: [{ id: 'local', kind: 'local', name: 'On this device', useProxy: false }], calendars: [] });
-    useSettings.setState({ language: 'en', defaultCalendarId: undefined, defaultTaskListId: undefined });
+    useSettings.setState({ defaultCalendarId: undefined, defaultTaskListId: undefined });
   });
 
   it('is added on the first run, with no password in the browser', async () => {
@@ -257,7 +257,7 @@ describe('the randomUUID fallback for plain-http pages', () => {
 describe('unsent changes at sign-in', () => {
   it('are kept, not wiped, when the session ended', async () => {
     queue.entries = [{ id: 'e1' }, { id: 'e2' }];
-    localStorage.setItem('daybook.session', JSON.stringify({ username: 'nick', trusted: true, expires: Date.now() + 1e9, sessionId: 's1' }));
+    localStorage.setItem('daybook.session', JSON.stringify({ username: 'anna', trusted: true, expires: Date.now() + 1e9, sessionId: 's1' }));
     localStorage.setItem('calendar.data', '{"accounts":[]}');
     routes['/api/daybook/session'] = () => json(200, { setup: true, authenticated: false });
     void runDaybookGate(container());
@@ -268,7 +268,7 @@ describe('unsent changes at sign-in', () => {
 
   it('keep the device from starting offline once the server has refused its session (audit SEC-6)', async () => {
     queue.entries = [{ id: 'e1' }];
-    localStorage.setItem('daybook.session', JSON.stringify({ username: 'nick', trusted: true, expires: Date.now() + 1e9, sessionId: 's1', verifiedAt: Date.now() }));
+    localStorage.setItem('daybook.session', JSON.stringify({ username: 'anna', trusted: true, expires: Date.now() + 1e9, sessionId: 's1', verifiedAt: Date.now() }));
     routes['/api/daybook/session'] = () => json(200, { setup: true, authenticated: false });
     void runDaybookGate(container());
     await vi.waitFor(() => expect(text()).toContain('1 change you made is kept on this device'));
@@ -283,7 +283,7 @@ describe('unsent changes at sign-in', () => {
 
   it('are not wiped when the list of them cannot be read', async () => {
     queue.entries = null as unknown as unknown[];
-    localStorage.setItem('daybook.session', JSON.stringify({ username: 'nick', trusted: true, expires: Date.now() + 1e9, sessionId: 's1' }));
+    localStorage.setItem('daybook.session', JSON.stringify({ username: 'anna', trusted: true, expires: Date.now() + 1e9, sessionId: 's1' }));
     localStorage.setItem('calendar.data', '{"accounts":[]}');
     routes['/api/daybook/session'] = () => json(200, { setup: true, authenticated: false });
     void runDaybookGate(container());
@@ -294,10 +294,10 @@ describe('unsent changes at sign-in', () => {
 });
 
 describe('starting offline (audit SEC-6)', () => {
-  const marker = (extra: object) => localStorage.setItem('daybook.session', JSON.stringify({ username: 'nick', trusted: true, expires: Date.now() + 20 * 86400000, sessionId: 's1', ...extra }));
+  const marker = (extra: object) => localStorage.setItem('daybook.session', JSON.stringify({ username: 'anna', trusted: true, expires: Date.now() + 20 * 86400000, sessionId: 's1', ...extra }));
 
   it('remembers when the server last confirmed the session', async () => {
-    routes['/api/daybook/session'] = () => json(200, { setup: true, authenticated: true, username: 'nick', trusted: true, expires: Date.now() + 1e9, sessionId: 's1' });
+    routes['/api/daybook/session'] = () => json(200, { setup: true, authenticated: true, username: 'anna', trusted: true, expires: Date.now() + 1e9, sessionId: 's1' });
     await runDaybookGate(container());
     expect(JSON.parse(localStorage.getItem('daybook.session')!).verifiedAt).toBeGreaterThan(Date.now() - 60_000);
   });

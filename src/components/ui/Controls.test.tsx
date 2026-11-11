@@ -8,7 +8,7 @@ import { SegmentedControl, SettingGroup, SettingRow, ToggleRow } from './Control
 let root: Root | null = null;
 
 beforeEach(() => {
-  useSettings.setState({ language: 'en' });
+  useSettings.setState({});
   document.body.innerHTML = '<div id="root"></div>';
 });
 

@@ -8,7 +8,7 @@ import { AlarmFields } from './AlarmFields';
 
 let root: Root | null = null;
 
-beforeEach(() => useSettings.setState({ language: 'en' }));
+beforeEach(() => useSettings.setState({}));
 
 afterEach(() => {
   root?.unmount();

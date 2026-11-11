@@ -20,7 +20,7 @@ beforeAll(() => {
 
 beforeEach(() => {
   Object.defineProperty(window, 'matchMedia', { configurable: true, value: (query: string) => ({ matches: false, media: query, addEventListener() {}, removeEventListener() {} }) });
-  useSettings.setState({ language: 'en' });
+  useSettings.setState({});
   useKeyboardUiState.setState({ finePointer: false, hardware: false, typed: false });
 });
 

@@ -4,17 +4,17 @@ import { quickParse } from './quickParse';
 const now = new Date(2026, 9, 12, 10); // Monday 12 Oct 2026
 
 describe('quickParse', () => {
-  it('parses relative days in English and Polish', () => {
+  it('parses relative days in English', () => {
     expect(quickParse('Call Anna tomorrow', now)).toEqual({ title: 'Call Anna', due: new Date(2026, 9, 13), priority: undefined });
-    expect(quickParse('Raport jutro', now).due).toEqual(new Date(2026, 9, 13));
-    expect(quickParse('Zakupy dziś', now).due).toEqual(new Date(2026, 9, 12));
+    expect(quickParse('Report tomorrow', now).due).toEqual(new Date(2026, 9, 13));
+    expect(quickParse('Shopping today', now).due).toEqual(new Date(2026, 9, 12));
     expect(quickParse('Dentist in 3 days', now).due).toEqual(new Date(2026, 9, 15));
-    expect(quickParse('Opłaty za 10 dni', now).due).toEqual(new Date(2026, 9, 22));
+    expect(quickParse('Bills in 10 days', now).due).toEqual(new Date(2026, 9, 22));
   });
 
   it('parses weekdays as the next occurrence', () => {
     expect(quickParse('Pay rent fri', now).due).toEqual(new Date(2026, 9, 16));
-    expect(quickParse('Spotkanie w piątek', now).due).toEqual(new Date(2026, 9, 16));
+    expect(quickParse('Meeting on friday', now).due).toEqual(new Date(2026, 9, 16));
     expect(quickParse('Gym monday', now).due).toEqual(new Date(2026, 9, 19));
     expect(quickParse('Plan next week', now).due).toEqual(new Date(2026, 9, 19));
   });
@@ -37,7 +37,7 @@ describe('quickParse', () => {
   });
 });
 
-describe('dates that do not exist, and Polish abbreviations (audit BUG-11)', () => {
+describe('dates that do not exist (audit BUG-11)', () => {
   it('keeps an impossible date in the title instead of rolling it over', () => {
     expect(quickParse('Pay rent 30.02', now)).toEqual({ title: 'Pay rent 30.02', priority: undefined });
     expect(quickParse('Pay rent 31.04.2027', now)).toEqual({ title: 'Pay rent 31.04.2027', priority: undefined });
@@ -46,12 +46,9 @@ describe('dates that do not exist, and Polish abbreviations (audit BUG-11)', () 
     expect(quickParse('Leap day 29.02', now).due).toEqual(new Date(2028, 1, 29));
   });
 
-  it('reads Polish abbreviations of weekdays only in Polish', () => {
-    expect(quickParse('Buy pt', now, 'en')).toEqual({ title: 'Buy pt', priority: undefined });
-    expect(quickParse('Sob story', now, 'en').due).toBeUndefined();
-    expect(quickParse('Zakupy pt', now, 'pl').due).toEqual(new Date(2026, 9, 16));
-    // Whole Polish names still work in English.
-    expect(quickParse('Spotkanie w piątek', now, 'en').due).toEqual(new Date(2026, 9, 16));
+  it('leaves words that look like abbreviations in other languages in the title', () => {
+    expect(quickParse('Buy pt', now)).toEqual({ title: 'Buy pt', priority: undefined });
+    expect(quickParse('Sob story', now).due).toBeUndefined();
   });
 });
 
@@ -60,6 +57,6 @@ describe('Daybook: dates with a slash follow the device', () => {
     const { writesMonthFirst } = await import('./quickParse');
     expect(writesMonthFirst('en-US')).toBe(true);
     expect(writesMonthFirst('en-GB')).toBe(false);
-    expect(writesMonthFirst('pl-PL')).toBe(false);
+    expect(writesMonthFirst('de-DE')).toBe(false);
   });
 });

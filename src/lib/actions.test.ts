@@ -9,7 +9,7 @@ import { useUi } from '@/store/ui';
 import { saveEvent, saveTask, syncNow, toggleTask } from './actions';
 
 afterEach(() => {
-  useSettings.getState().update({ language: 'en' });
+  useSettings.getState().update({});
   useUi.setState({ toasts: [] });
 });
 
@@ -25,8 +25,7 @@ function goneEvent() {
 describe('saving an item that is gone', () => {
   it('says so in the user\'s language', async () => {
     useData.setState({ objects: {} });
-    useSettings.getState().update({ language: 'pl' });
-    const missing = 'Nie znaleziono elementu. Mógł zostać usunięty na serwerze.';
+    const missing = 'The item could not be found. It may have been deleted on the server.';
 
     const { occ, data } = goneEvent();
     expect(await saveEvent({ mode: 'edit', data, calendarId: occ.calendarId, occurrence: occ }, data, occ.calendarId)).toBe(false);

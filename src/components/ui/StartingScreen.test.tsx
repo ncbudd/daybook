@@ -11,7 +11,7 @@ let host: HTMLElement;
 beforeEach(() => {
   (globalThis as { IS_REACT_ACT_ENVIRONMENT?: boolean }).IS_REACT_ACT_ENVIRONMENT = true;
   vi.useFakeTimers({ toFake: ['setTimeout', 'clearTimeout', 'Date'] });
-  useSettings.setState({ language: 'en' });
+  useSettings.setState({});
   host = document.body.appendChild(document.createElement('div'));
 });
 
@@ -59,12 +59,5 @@ describe('StartingScreen', () => {
     expect(line()).toBe('');
     act(() => vi.advanceTimersByTime(1000));
     expect(line()).toContain('Daybook is taking longer than usual to start');
-  });
-
-  it('speaks Polish', () => {
-    useSettings.setState({ language: 'pl' });
-    show({ since: Date.now() - SLOW_START_MS });
-    expect(line()).toContain('Uruchamianie Kalendarza trwa dłużej niż zwykle');
-    expect(line()).toContain('Wczytaj ponownie');
   });
 });

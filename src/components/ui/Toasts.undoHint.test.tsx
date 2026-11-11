@@ -21,7 +21,7 @@ beforeEach(() => {
     configurable: true,
     value: (query: string) => ({ matches: false, media: query, onchange: null, addEventListener() {}, removeEventListener() {}, addListener() {}, removeListener() {}, dispatchEvent: () => false }),
   });
-  useSettings.setState({ language: 'en' });
+  useSettings.setState({});
   useUi.setState({ toasts: [] });
   clearUndo();
   document.body.innerHTML = '<div id="app"></div>';

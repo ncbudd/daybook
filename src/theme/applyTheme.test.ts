@@ -15,13 +15,13 @@ afterEach(() => {
 describe('applyTheme', () => {
   it('sets every token of the theme, its scheme, and the colour of the browser bar', () => {
     document.head.innerHTML = '<meta name="theme-color" content="#000000" />';
-    applyTheme(themeById('graphite'));
-    expect(token('frame-bg')).toBe('#121417');
-    expect(token('field-border')).toBe('#737578');
-    expect(token('primary')).toBe('#ece7de');
-    expect(root.dataset.theme).toBe('graphite');
+    applyTheme(themeById('lamplight'));
+    expect(token('frame-bg')).toBe('#171310');
+    expect(token('field-border')).toBe('#7e7063');
+    expect(token('primary')).toBe('#e5ab4f');
+    expect(root.dataset.theme).toBe('lamplight');
     expect(root.style.colorScheme).toBe('dark');
-    expect(document.querySelector('meta[name="theme-color"]')!.getAttribute('content')).toBe('#121417');
+    expect(document.querySelector('meta[name="theme-color"]')!.getAttribute('content')).toBe('#171310');
   });
 
   it('puts in the accent colour as it reads in the theme, for every swatch and theme', () => {
@@ -40,13 +40,13 @@ describe('applyTheme', () => {
   });
 
   it("goes back to the theme's own colours without an accent", () => {
-    applyTheme(themeById('daylight'), '#d12e2c');
-    expect(token('primary')).not.toBe('#1e2227');
-    applyTheme(themeById('daylight'), '');
-    expect(token('primary')).toBe('#1e2227');
-    expect(token('primary-weak')).toBe('rgba(30, 34, 39, 0.1)');
+    applyTheme(themeById('hearth'), '#1d6cd6');
+    expect(token('primary')).not.toBe('#9c4219');
+    applyTheme(themeById('hearth'), '');
+    expect(token('primary')).toBe('#9c4219');
+    expect(token('primary-weak')).toBe('rgba(156, 66, 25, 0.1)');
     // Not a colour: ignored.
-    applyTheme(themeById('daylight'), 'url(x)');
-    expect(token('primary')).toBe('#1e2227');
+    applyTheme(themeById('hearth'), 'url(x)');
+    expect(token('primary')).toBe('#9c4219');
   });
 });

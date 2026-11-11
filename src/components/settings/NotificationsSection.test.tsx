@@ -26,7 +26,7 @@ let root: Root | null = null;
 
 beforeEach(() => {
   platform.native = false;
-  useSettings.setState({ language: 'en', notificationsEnabled: true });
+  useSettings.setState({ notificationsEnabled: true });
   useUi.setState({ toasts: [] });
   document.body.innerHTML = '<div id="root"></div>';
 });

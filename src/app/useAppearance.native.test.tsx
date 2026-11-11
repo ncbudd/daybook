@@ -58,7 +58,7 @@ beforeEach(() => {
   native.backgrounds = [];
   native.dark = false;
   native.resume = [];
-  useSettings.setState({ language: 'en', textSize: 'system', themeMode: 'fixed', theme: 'daylight', accentColor: '' });
+  useSettings.setState({ textSize: 'system', themeMode: 'fixed', theme: 'hearth', accentColor: '' });
   document.body.innerHTML = '<div id="root"></div>';
 });
 
@@ -86,57 +86,53 @@ describe('useAppearance in the app', () => {
   it('gives a light theme dark bar icons on its frame colour, and a dark theme light ones', async () => {
     await mount();
     await vi.waitFor(() => expect(native.styles).toEqual(['LIGHT']));
-    expect(native.colors).toEqual(['#f5f5f3']);
+    expect(native.colors).toEqual(['#efe6d6']);
 
-    useSettings.setState({ theme: 'graphite' });
+    useSettings.setState({ theme: 'lamplight' });
     await vi.waitFor(() => expect(native.styles).toEqual(['LIGHT', 'DARK']));
-    expect(native.colors.at(-1)).toBe('#121417');
+    expect(native.colors.at(-1)).toBe('#171310');
 
-    useSettings.setState({ theme: 'linen' });
+    useSettings.setState({ theme: 'evergreen' });
     await vi.waitFor(() => expect(native.styles.at(-1)).toBe('LIGHT'));
-    useSettings.setState({ theme: 'night' });
-    await vi.waitFor(() => expect(native.styles.at(-1)).toBe('DARK'));
-    expect(native.colors.at(-1)).toBe('#000000');
+    expect(native.colors.at(-1)).toBe('#e3e9df');
   });
 
   it('paints the frame colour of the theme behind the page, and again whenever the theme changes', async () => {
     await mount();
-    await vi.waitFor(() => expect(native.backgrounds).toEqual(['#f5f5f3']));
+    await vi.waitFor(() => expect(native.backgrounds).toEqual(['#efe6d6']));
 
-    useSettings.setState({ theme: 'graphite' });
-    await vi.waitFor(() => expect(native.backgrounds).toEqual(['#f5f5f3', '#121417']));
-    useSettings.setState({ theme: 'linen' });
-    await vi.waitFor(() => expect(native.backgrounds.at(-1)).toBe('#f4f1ec'));
-    useSettings.setState({ theme: 'night' });
-    await vi.waitFor(() => expect(native.backgrounds.at(-1)).toBe('#000000'));
+    useSettings.setState({ theme: 'lamplight' });
+    await vi.waitFor(() => expect(native.backgrounds).toEqual(['#efe6d6', '#171310']));
+    useSettings.setState({ theme: 'evergreen' });
+    await vi.waitFor(() => expect(native.backgrounds.at(-1)).toBe('#e3e9df'));
     // The same colour as the system bars, every time.
     expect(native.backgrounds).toEqual(native.colors);
   });
 
   it("paints the app's theme, not the system's: dark on a light system, light on a dark one", async () => {
-    useSettings.setState({ themeMode: 'fixed', theme: 'graphite' });
+    useSettings.setState({ themeMode: 'fixed', theme: 'lamplight' });
     await mount();
-    await vi.waitFor(() => expect(native.backgrounds).toEqual(['#121417']));
+    await vi.waitFor(() => expect(native.backgrounds).toEqual(['#171310']));
     root?.unmount();
 
     native.dark = true;
     native.backgrounds = [];
-    useSettings.setState({ themeMode: 'fixed', theme: 'daylight' });
+    useSettings.setState({ themeMode: 'fixed', theme: 'hearth' });
     await mount();
-    await vi.waitFor(() => expect(native.backgrounds).toEqual(['#f5f5f3']));
+    await vi.waitFor(() => expect(native.backgrounds).toEqual(['#efe6d6']));
     root?.unmount();
 
     // Following the system: the dark theme chosen for it on a dark system, the light one on a light system.
     native.backgrounds = [];
-    useSettings.setState({ themeMode: 'system', lightTheme: 'linen', darkTheme: 'night' });
+    useSettings.setState({ themeMode: 'system', lightTheme: 'evergreen', darkTheme: 'lamplight' });
     await mount();
-    await vi.waitFor(() => expect(native.backgrounds).toEqual(['#000000']));
+    await vi.waitFor(() => expect(native.backgrounds).toEqual(['#171310']));
     root?.unmount();
 
     native.dark = false;
     native.backgrounds = [];
     await mount();
-    await vi.waitFor(() => expect(native.backgrounds).toEqual(['#f4f1ec']));
+    await vi.waitFor(() => expect(native.backgrounds).toEqual(['#e3e9df']));
   });
 
   it("reads the system's font size again when the app comes back to the front", async () => {

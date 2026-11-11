@@ -5,7 +5,6 @@ import { flushSync } from 'react-dom';
 import { createRoot, type Root } from 'react-dom/client';
 import { afterEach, beforeAll, beforeEach, describe, expect, it } from 'vitest';
 import { en } from '@/i18n/en';
-import { pl } from '@/i18n/pl';
 import { LOCAL_ACCOUNT_ID, useData, type Account, type Calendar } from '@/store/data';
 import { DEFAULT_SETTINGS, useSettings } from '@/store/settings';
 import { useUi } from '@/store/ui';
@@ -33,7 +32,7 @@ beforeAll(() => {
 
 beforeEach(() => {
   Object.defineProperty(window, 'matchMedia', { configurable: true, value: (query: string) => ({ matches: false, media: query, addEventListener() {}, removeEventListener() {} }) });
-  useSettings.setState({ ...DEFAULT_SETTINGS, language: 'en', defaultAlarms: [15], defaultAllDayAlarms: [], calendarAlarms: undefined });
+  useSettings.setState({ ...DEFAULT_SETTINGS, defaultAlarms: [15], defaultAllDayAlarms: [], calendarAlarms: undefined });
   useData.setState({
     accounts,
     calendars: [
@@ -181,28 +180,15 @@ describe('default notifications in the calendar dialog', () => {
     expect(block()).toBeNull();
   });
 
-  it('read in Polish, impersonally', () => {
-    useSettings.setState({ language: 'pl', defaultAllDayAlarms: [-540] });
-    open(PERSONAL);
-    expect(block()!.querySelector('legend')!.textContent).toBe('Domyślne powiadomienia');
-    expect(labelOf(radio('timed', 'general'))).toBe('Jak w ustawieniach ogólnych (15 min przed)');
-    expect(labelOf(radio('allDay', 'general'))).toMatch(/^Jak w ustawieniach ogólnych \(w dniu wydarzenia o 0?9:00\)$/);
-    expect(labelOf(radio('timed', 'custom'))).toBe('Własne');
-    expect(block()!.textContent).toContain(pl['calendarAlarms.hint']);
-  });
 });
 
 describe('the strings of default notifications', () => {
-  it('exist in English and Polish alike, translated, with the same placeholders', () => {
+  it('exist in English, with their placeholders balanced', () => {
     const keys = Object.keys(en).filter((k) => k.startsWith('calendarAlarms.')) as (keyof typeof en)[];
     expect(keys.length).toBeGreaterThanOrEqual(8);
-    const vars = (s: string) => (s.match(/\{\w+\}/g) ?? []).sort().join();
     for (const key of keys) {
-      expect(pl[key], key).toBeTruthy();
-      expect(pl[key], key).not.toBe(en[key]);
-      expect(vars(pl[key]), key).toBe(vars(en[key]));
+      expect(en[key], key).toBeTruthy();
+      expect((en[key].match(/\{/g) ?? []).length, key).toBe((en[key].match(/\}/g) ?? []).length);
     }
-    // Polish without addressing the reader.
-    for (const key of keys) expect(pl[key], key).not.toMatch(/\b(Twoj|Twoje|Twój|Ty|możesz|wybierz|ustaw)\b/i);
   });
 });

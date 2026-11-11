@@ -30,7 +30,7 @@ beforeEach(() => {
   fixed.length = 0;
   localStorage.clear();
   localStorage.setItem('calendar.notificationsAsked', '1');
-  useSettings.setState({ language: 'en' });
+  useSettings.setState({});
   useNotificationAccess.setState({ problem: null, snoozedAt: null, asking: false });
   document.body.innerHTML = '<div id="root"></div>';
   root = createRoot(document.getElementById('root')!);

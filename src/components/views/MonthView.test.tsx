@@ -46,7 +46,7 @@ beforeEach(() => {
       return { matches: max ? width <= Number(max[1]) : false, media: query, addEventListener() {}, removeEventListener() {} };
     },
   });
-  useSettings.setState({ language: 'en', weekStartsOn: 1, showWeekNumbers: false, textSize: 'system', showTasksInCalendar: false, dimPastEvents: false, eventStyle: 'filled' });
+  useSettings.setState({ weekStartsOn: 1, showWeekNumbers: false, textSize: 'system', showTasksInCalendar: false, dimPastEvents: false, eventStyle: 'filled' });
   useUi.setState({ view: 'month', date: new Date(2026, 9, 16), popover: null, quickCreate: null });
   data.occurrences = Array.from({ length: 6 }, (_, i) => ({
     key: `e${i}`,

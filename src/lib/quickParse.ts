@@ -1,24 +1,16 @@
-// Tiny natural-language parser for quick-add task titles (EN + PL).
+// Tiny natural-language parser for quick-add task titles (English).
 // Recognises a trailing (or leading) date phrase and an optional "!" priority:
-//   "Call Anna tomorrow", "Pay rent fri", "Raport jutro", "Dentist 24.10",
+//   "Call Anna tomorrow", "Pay rent fri", "Report tomorrow", "Dentist 24.10",
 //   "Submit report !!" (priority high), "Buy milk next week".
-import { resolveLang } from '@/i18n';
-import { useSettings } from '@/store/settings';
-
 const WEEKDAYS: Record<string, number> = {
-  sunday: 0, sun: 0, niedziela: 0, niedzielę: 0,
-  monday: 1, mon: 1, poniedziałek: 1, poniedzialek: 1,
-  tuesday: 2, tue: 2, tues: 2, wtorek: 2,
-  wednesday: 3, wed: 3, środa: 3, sroda: 3, środę: 3, srode: 3,
-  thursday: 4, thu: 4, thur: 4, thurs: 4, czwartek: 4,
-  friday: 5, fri: 5, piątek: 5, piatek: 5,
-  saturday: 6, sat: 6, sobota: 6, sobotę: 6, sobote: 6,
+  sunday: 0, sun: 0,
+  monday: 1, mon: 1,
+  tuesday: 2, tue: 2, tues: 2,
+  wednesday: 3, wed: 3,
+  thursday: 4, thu: 4, thur: 4, thurs: 4,
+  friday: 5, fri: 5,
+  saturday: 6, sat: 6,
 };
-/**
- * Polish abbreviations of weekdays, read only in Polish: in an English title
- * they are words or initials of their own ("Buy pt", "Sob story").
- */
-const POLISH_SHORT: Record<string, number> = { niedz: 0, nd: 0, pon: 1, wt: 2, śr: 3, sr: 3, czw: 4, pt: 5, sob: 6 };
 
 export interface QuickParseResult {
   title: string;
@@ -52,21 +44,21 @@ function realDate(year: number, month: number, day: number): Date | undefined {
   return d.getMonth() === month && d.getDate() === day ? d : undefined;
 }
 
-function matchDate(phrase: string, now: Date, polish: boolean): Date | undefined {
+function matchDate(phrase: string, now: Date): Date | undefined {
   const p = phrase.toLowerCase().trim();
   const today = startOfDay(now);
-  if (['today', 'tonight', 'dziś', 'dzis', 'dzisiaj'].includes(p)) return today;
-  if (['tomorrow', 'tmr', 'jutro'].includes(p)) return addDays(today, 1);
-  if (['day after tomorrow', 'pojutrze'].includes(p)) return addDays(today, 2);
-  if (['next week', 'w przyszłym tygodniu', 'za tydzień', 'za tydzien'].includes(p)) {
+  if (['today', 'tonight'].includes(p)) return today;
+  if (['tomorrow', 'tmr'].includes(p)) return addDays(today, 1);
+  if (['day after tomorrow'].includes(p)) return addDays(today, 2);
+  if (['next week'].includes(p)) {
     const toMonday = (8 - today.getDay()) % 7 || 7;
     return addDays(today, toMonday);
   }
-  const inDays = /^(?:in|za)\s+(\d{1,3})\s+(?:days?|dni|dzień|dzien)$/.exec(p);
+  const inDays = /^in\s+(\d{1,3})\s+days?$/.exec(p);
   if (inDays) return addDays(today, Number(inDays[1]));
 
-  const wd = /^(?:next\s+|on\s+|w\s+|we\s+)?(\p{L}+)$/u.exec(p);
-  const weekday = wd ? (WEEKDAYS[wd[1]] ?? (polish ? POLISH_SHORT[wd[1]] : undefined)) : undefined;
+  const wd = /^(?:next\s+|on\s+)?(\p{L}+)$/u.exec(p);
+  const weekday = wd ? WEEKDAYS[wd[1]] : undefined;
   if (wd && weekday !== undefined) {
     const target = weekday;
     let diff = (target - today.getDay() + 7) % 7;
@@ -100,9 +92,7 @@ function matchDate(phrase: string, now: Date, polish: boolean): Date | undefined
   return undefined;
 }
 
-/** `lang`: the language Polish abbreviations of weekdays are read in ('pl'); by default the app's. */
-export function quickParse(input: string, now = new Date(), lang: string = resolveLang(useSettings.getState())): QuickParseResult {
-  const polish = lang === 'pl';
+export function quickParse(input: string, now = new Date()): QuickParseResult {
   let title = input.trim();
   let priority: number | undefined;
 
@@ -115,11 +105,11 @@ export function quickParse(input: string, now = new Date(), lang: string = resol
   const words = title.split(/\s+/);
   // Try the longest trailing phrase first (up to 4 words), then leading.
   for (let n = Math.min(4, words.length - 1); n >= 1; n--) {
-    const due = matchDate(words.slice(-n).join(' '), now, polish);
+    const due = matchDate(words.slice(-n).join(' '), now);
     if (due) return { title: words.slice(0, -n).join(' '), due, priority };
   }
   for (let n = Math.min(4, words.length - 1); n >= 1; n--) {
-    const due = matchDate(words.slice(0, n).join(' '), now, polish);
+    const due = matchDate(words.slice(0, n).join(' '), now);
     if (due) return { title: words.slice(n).join(' '), due, priority };
   }
   return { title, priority };

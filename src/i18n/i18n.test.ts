@@ -3,7 +3,6 @@ import { join } from 'node:path';
 import { describe, expect, it } from 'vitest';
 import { CALENDAR_COLORS, THEMES } from '@/theme/themes';
 import { en } from './en';
-import { pl } from './pl';
 
 function sourceFiles(dir: string): string[] {
   return readdirSync(dir).flatMap((name) => {
@@ -14,7 +13,7 @@ function sourceFiles(dir: string): string[] {
 }
 
 /** The files the dictionaries are made of: they define keys, they do not use them. */
-const DICTIONARY = /[\\/]i18n[\\/]((\w+\.)?(en|pl)|locales[\\/]\w+)\.ts$/;
+const DICTIONARY = /[\/]i18n[\/](w+.)?en.ts$/;
 
 /**
  * Key families the source builds from a value (`color.${c.id}`) whose values come from a fixed list.
@@ -25,27 +24,7 @@ const FAMILIES: Record<string, readonly string[]> = {
   'theme.': THEMES.map((theme) => theme.id),
 };
 
-/** The keys of one language's own dictionary files, by file stem ('en', 'account.en', …). */
-function dictionaryKeys(lang: 'en' | 'pl'): Map<string, string[]> {
-  const out = new Map<string, string[]>();
-  for (const name of readdirSync(__dirname)) {
-    const m = name.match(new RegExp(`^((\\w+\\.)?)${lang}\\.ts$`));
-    if (!m) continue;
-    const keys = [...readFileSync(join(__dirname, name), 'utf8').matchAll(/^\s*'([^']+)'\s*:/gm)].map((k) => k[1]);
-    out.set(m[1] || '(main)', keys.sort());
-  }
-  return out;
-}
-
 describe('i18n', () => {
-  it('has the same keys in English and Polish, file by file', () => {
-    expect(Object.keys(pl).sort()).toEqual(Object.keys(en).sort());
-    const enFiles = dictionaryKeys('en');
-    const plFiles = dictionaryKeys('pl');
-    expect([...plFiles.keys()].sort()).toEqual([...enFiles.keys()].sort());
-    for (const [file, keys] of enFiles) expect(plFiles.get(file), file).toEqual(keys);
-  });
-
   it('uses every key it defines', () => {
     const code = sourceFiles(join(__dirname, '..'))
       .filter((f) => !f.endsWith('.test.tsx') && !DICTIONARY.test(f))
@@ -66,19 +45,11 @@ describe('i18n', () => {
     expect(Object.keys(en).filter((key) => !used(key))).toEqual([]);
   });
 
-  it('has the same placeholders in every translation', () => {
-    for (const key of Object.keys(en) as (keyof typeof en)[]) {
-      const vars = (s: string) => (s.match(/\{\w+\}/g) ?? []).sort().join();
-      expect(vars(pl[key]), key).toBe(vars(en[key]));
+  it('has no empty text and balanced placeholders', () => {
+    for (const [key, text] of Object.entries(en)) {
+      expect(text.trim(), key).not.toBe('');
+      expect((text.match(/\{/g) ?? []).length, key).toBe((text.match(/\}/g) ?? []).length);
     }
-  });
-
-  it('words the Polish hints impersonally, addressing nobody', () => {
-    // Verbs in the second person singular ("wybierzesz", "możesz") and its pronouns.
-    const direct = /\p{L}+(esz|isz|ysz)(?!\p{L})|(?<!\p{L})(twój|twoja|twoje|twoich|twoim|ciebie|tobie|cię)(?!\p{L})/iu;
-    const hints = Object.entries(pl).filter(([key]) => /hint/i.test(key));
-    expect(hints.length).toBeGreaterThan(10);
-    expect(hints.filter(([, text]) => direct.test(text)).map(([key]) => key)).toEqual([]);
   });
 
   it('defines every key used in the source', () => {

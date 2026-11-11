@@ -99,7 +99,7 @@ async function writeAuth(extra: Record<string, unknown> = {}) {
   await writeFile(
     join(dir, 'auth.json'),
     JSON.stringify({
-      username: 'nick',
+      username: 'anna',
       passwordHash: await hashPassword(PASSWORD, FAST),
       totpSecret: SECRET,
       lastTotpStep: -1,
@@ -146,7 +146,7 @@ async function api(path: string, init: { method?: string; body?: unknown; cookie
 }
 
 async function signIn(trusted = true, ip?: string) {
-  const res = await api('login', { method: 'POST', body: { username: 'nick', password: PASSWORD, code: code(), trusted }, ip });
+  const res = await api('login', { method: 'POST', body: { username: 'anna', password: PASSWORD, code: code(), trusted }, ip });
   expect(res.status).toBe(200);
   clock += 31_000; // the next sign-in needs a fresh code
   return (res.headers.get('set-cookie') ?? '').split(';')[0];
@@ -192,7 +192,7 @@ describe('sign-in', () => {
   });
 
   it('signs in with password and code, and sets an HttpOnly, SameSite=Strict cookie', async () => {
-    const res = await api('login', { method: 'POST', body: { username: 'Ncbudd', password: PASSWORD, code: code(), trusted: true } });
+    const res = await api('login', { method: 'POST', body: { username: 'Anna', password: PASSWORD, code: code(), trusted: true } });
     expect(res.status).toBe(200);
     expect(res.json).toMatchObject({ ok: true, trusted: true });
     const cookie = res.headers.get('set-cookie') ?? '';
@@ -201,7 +201,7 @@ describe('sign-in', () => {
     expect(cookie).toContain('SameSite=Strict');
     expect(cookie).toContain(`Max-Age=${30 * 24 * 3600}`);
     const session = await api('session', { cookie: cookie.split(';')[0] });
-    expect(session.json).toMatchObject({ setup: true, authenticated: true, username: 'nick', trusted: true });
+    expect(session.json).toMatchObject({ setup: true, authenticated: true, username: 'anna', trusted: true });
     // The token itself is never stored, only its hash.
     const stored = await readFile(join(dir, 'sessions.json'), 'utf8');
     expect(stored).not.toContain(cookie.split(';')[0].split('=')[1]);
@@ -210,9 +210,9 @@ describe('sign-in', () => {
   it('gives the same answer for a wrong user, password or code', async () => {
     for (const body of [
       { username: 'someone', password: PASSWORD, code: code() },
-      { username: 'nick', password: 'wrong password', code: code() },
-      { username: 'nick', password: PASSWORD, code: '000000' },
-      { username: 'nick', password: PASSWORD },
+      { username: 'anna', password: 'wrong password', code: code() },
+      { username: 'anna', password: PASSWORD, code: '000000' },
+      { username: 'anna', password: PASSWORD },
     ]) {
       const res = await api('login', { method: 'POST', body });
       expect(res.status).toBe(401);
@@ -222,13 +222,13 @@ describe('sign-in', () => {
   });
 
   it('refuses a code that was already used', async () => {
-    const body = { username: 'nick', password: PASSWORD, code: code() };
+    const body = { username: 'anna', password: PASSWORD, code: code() };
     expect((await api('login', { method: 'POST', body })).status).toBe(200);
     expect((await api('login', { method: 'POST', body })).status).toBe(401);
   });
 
   it('takes each recovery code once', async () => {
-    const body = { username: 'nick', password: PASSWORD, code: recoveryCodes[0].toLowerCase() };
+    const body = { username: 'anna', password: PASSWORD, code: recoveryCodes[0].toLowerCase() };
     const first = await api('login', { method: 'POST', body });
     expect(first.status).toBe(200);
     expect(first.json.recoveryCodesLeft).toBe(1);
@@ -236,28 +236,28 @@ describe('sign-in', () => {
   });
 
   it('locks an address out after five failures, and only that address', async () => {
-    const wrong = { username: 'nick', password: 'nope', code: code() };
+    const wrong = { username: 'anna', password: 'nope', code: code() };
     for (let i = 0; i < 5; i++) expect((await api('login', { method: 'POST', body: wrong })).status).toBe(401);
-    const locked = await api('login', { method: 'POST', body: { username: 'nick', password: PASSWORD, code: code() } });
+    const locked = await api('login', { method: 'POST', body: { username: 'anna', password: PASSWORD, code: code() } });
     expect(locked.status).toBe(429);
     expect(Number(locked.headers.get('retry-after'))).toBe(15 * 60);
-    expect((await api('login', { method: 'POST', body: { username: 'nick', password: PASSWORD, code: code() }, ip: '198.51.100.9' })).status).toBe(200);
+    expect((await api('login', { method: 'POST', body: { username: 'anna', password: PASSWORD, code: code() }, ip: '198.51.100.9' })).status).toBe(200);
     clock += 15 * 60 * 1000 + 1000;
-    expect((await api('login', { method: 'POST', body: { username: 'nick', password: PASSWORD, code: code() } })).status).toBe(200);
+    expect((await api('login', { method: 'POST', body: { username: 'anna', password: PASSWORD, code: code() } })).status).toBe(200);
   });
 
   it('lets one address wait with one sign-in at a time, so a burst cannot get past the lockout', async () => {
-    const wrong = { username: 'nick', password: 'nope', code: code() };
+    const wrong = { username: 'anna', password: 'nope', code: code() };
     const burst = await Promise.all(Array.from({ length: 15 }, () => api('login', { method: 'POST', body: wrong })));
     const statuses = burst.map((r) => r.status);
     expect(statuses.filter((s) => s === 401).length).toBeLessThanOrEqual(5);
     expect(statuses.every((s) => s === 401 || s === 503 || s === 429)).toBe(true);
     // Another address is not held up.
-    expect((await api('login', { method: 'POST', body: { username: 'nick', password: PASSWORD, code: code() }, ip: '198.51.100.9' })).status).toBe(200);
+    expect((await api('login', { method: 'POST', body: { username: 'anna', password: PASSWORD, code: code() }, ip: '198.51.100.9' })).status).toBe(200);
   });
 
   it('needs the request header, JSON and the same site for changes', async () => {
-    const body = { username: 'nick', password: PASSWORD, code: code() };
+    const body = { username: 'anna', password: PASSWORD, code: code() };
     expect((await api('login', { method: 'POST', body, headers: { 'x-daybook-request': '0' } })).status).toBe(403);
     expect((await api('login', { method: 'POST', body, headers: { 'sec-fetch-site': 'cross-site' } })).status).toBe(403);
     expect((await api('login', { method: 'POST', body, headers: { origin: 'https://evil.example' } })).status).toBe(403);
@@ -280,7 +280,7 @@ describe('sign-in', () => {
   });
 
   it('gives a "not my device" sign-in a cookie that ends with the browser', async () => {
-    const res = await api('login', { method: 'POST', body: { username: 'nick', password: PASSWORD, code: code(), trusted: false } });
+    const res = await api('login', { method: 'POST', body: { username: 'anna', password: PASSWORD, code: code(), trusted: false } });
     expect(res.headers.get('set-cookie')).not.toContain('Max-Age');
   });
 
@@ -306,8 +306,8 @@ describe('sign-in', () => {
   });
 
   it('refuses an older code once a newer one was used (no replay inside the window)', async () => {
-    expect((await api('login', { method: 'POST', body: { username: 'nick', password: PASSWORD, code: code() } })).status).toBe(200);
-    expect((await api('login', { method: 'POST', body: { username: 'nick', password: PASSWORD, code: code(-1) }, ip: '198.51.100.9' })).status).toBe(401);
+    expect((await api('login', { method: 'POST', body: { username: 'anna', password: PASSWORD, code: code() } })).status).toBe(200);
+    expect((await api('login', { method: 'POST', body: { username: 'anna', password: PASSWORD, code: code(-1) }, ip: '198.51.100.9' })).status).toBe(401);
   });
 });
 
@@ -320,8 +320,8 @@ describe('account-wide lock on codes (wrong codes with the right password)', () 
     await start();
   });
 
-  const wrongCode = (ip: string) => api('login', { method: 'POST', body: { username: 'nick', password: PASSWORD, code: '000000' }, ip });
-  const rightCode = (ip: string) => api('login', { method: 'POST', body: { username: 'nick', password: PASSWORD, code: code() }, ip });
+  const wrongCode = (ip: string) => api('login', { method: 'POST', body: { username: 'anna', password: PASSWORD, code: '000000' }, ip });
+  const rightCode = (ip: string) => api('login', { method: 'POST', body: { username: 'anna', password: PASSWORD, code: code() }, ip });
 
   it('locks one-time codes for the account after five wrong ones, whatever the address', async () => {
     for (let i = 0; i < 5; i++) expect((await wrongCode(`198.51.100.${i + 1}`)).status).toBe(401);
@@ -339,7 +339,7 @@ describe('account-wide lock on codes (wrong codes with the right password)', () 
 
   it('never trips on wrong passwords, so a stranger cannot lock the owner out', async () => {
     for (let i = 0; i < 12; i++) {
-      const res = await api('login', { method: 'POST', body: { username: 'nick', password: 'guess', code: code() }, ip: `198.51.100.${i + 1}` });
+      const res = await api('login', { method: 'POST', body: { username: 'anna', password: 'guess', code: code() }, ip: `198.51.100.${i + 1}` });
       expect(res.status).toBe(401);
     }
     expect((await readAuthFile()).codeLock).toBeUndefined();
@@ -348,7 +348,7 @@ describe('account-wide lock on codes (wrong codes with the right password)', () 
 
   it('still takes a recovery code while codes are locked, and that ends the lock', async () => {
     for (let i = 0; i < 5; i++) await wrongCode(`198.51.100.${i + 1}`);
-    const res = await api('login', { method: 'POST', body: { username: 'nick', password: PASSWORD, code: recoveryCodes[0] }, ip: '192.0.2.10' });
+    const res = await api('login', { method: 'POST', body: { username: 'anna', password: PASSWORD, code: recoveryCodes[0] }, ip: '192.0.2.10' });
     expect(res.status).toBe(200);
     expect((await readAuthFile()).codeLock).toBeUndefined();
     clock += 31_000;
@@ -388,7 +388,7 @@ describe('account-wide lock on codes (wrong codes with the right password)', () 
 });
 
 describe('the sign-in line', () => {
-  const wrong = (ip: string) => api('login', { method: 'POST', body: { username: 'nick', password: 'nope', code: '000000' }, ip });
+  const wrong = (ip: string) => api('login', { method: 'POST', body: { username: 'anna', password: 'nope', code: '000000' }, ip });
 
   it('keeps a lane for addresses that signed in before, while strangers fill the line', async () => {
     await writeAuth();
@@ -400,7 +400,7 @@ describe('the sign-in line', () => {
     // The line for strangers is full...
     expect((await wrong('192.0.2.200')).status).toBe(503);
     // ...but the owner's address goes in its own lane, ahead of them.
-    const owner = await api('login', { method: 'POST', body: { username: 'nick', password: PASSWORD, code: code() }, ip: '203.0.113.5' });
+    const owner = await api('login', { method: 'POST', body: { username: 'anna', password: PASSWORD, code: code() }, ip: '203.0.113.5' });
     expect(owner.status).toBe(200);
     expect(done).toBeLessThan(3);
     const results = await Promise.all(strangers);
@@ -450,7 +450,7 @@ describe('the longest a session lasts (DAYBOOK_SESSION_MAX_DAYS)', () => {
   it('can be set shorter', async () => {
     await writeAuth();
     await start({}, { DAYBOOK_SESSION_MAX_DAYS: '1' });
-    const res = await api('login', { method: 'POST', body: { username: 'nick', password: PASSWORD, code: code(), trusted: true } });
+    const res = await api('login', { method: 'POST', body: { username: 'anna', password: PASSWORD, code: code(), trusted: true } });
     expect(res.headers.get('set-cookie')).toContain(`Max-Age=${24 * 3600}`);
     const own = (res.headers.get('set-cookie') ?? '').split(';')[0];
     for (let hour = 0; hour < 23; hour++) {
@@ -600,10 +600,10 @@ describe('cookies in "auto" mode', () => {
   it('are Secure behind an HTTPS reverse proxy and plain on the LAN', async () => {
     await writeAuth();
     await start({ secureCookies: undefined }, { DAYBOOK_COOKIE_SECURE: 'auto' });
-    const viaTunnel = await api('login', { method: 'POST', body: { username: 'nick', password: PASSWORD, code: code() }, headers: { 'x-forwarded-proto': 'https' } });
+    const viaTunnel = await api('login', { method: 'POST', body: { username: 'anna', password: PASSWORD, code: code() }, headers: { 'x-forwarded-proto': 'https' } });
     expect(viaTunnel.headers.get('set-cookie')).toMatch(/^__Host-daybook=.*Secure/);
     clock += 31_000;
-    const onLan = await api('login', { method: 'POST', body: { username: 'nick', password: PASSWORD, code: code() } });
+    const onLan = await api('login', { method: 'POST', body: { username: 'anna', password: PASSWORD, code: code() } });
     const cookie = onLan.headers.get('set-cookie') ?? '';
     expect(cookie).toMatch(/^daybook=/);
     expect(cookie).not.toContain('Secure');
@@ -617,7 +617,7 @@ describe('cookies in "auto" mode with a list of trusted proxies', () => {
   it('believe X-Forwarded-Proto only from a listed proxy', async () => {
     await writeAuth();
     await start({ secureCookies: undefined, trustedProxies: '10.0.0.0/8' }, { DAYBOOK_COOKIE_SECURE: 'auto' });
-    const direct = await api('login', { method: 'POST', body: { username: 'nick', password: PASSWORD, code: code() }, headers: { 'x-forwarded-proto': 'https' } });
+    const direct = await api('login', { method: 'POST', body: { username: 'anna', password: PASSWORD, code: code() }, headers: { 'x-forwarded-proto': 'https' } });
     expect(direct.status).toBe(200);
     expect(direct.headers.get('set-cookie')).toMatch(/^daybook=/);
     expect(direct.headers.get('set-cookie')).not.toContain('Secure');
@@ -626,7 +626,7 @@ describe('cookies in "auto" mode with a list of trusted proxies', () => {
   it('do so from the listed proxy', async () => {
     await writeAuth();
     await start({ secureCookies: undefined, trustedProxies: '127.0.0.1' }, { DAYBOOK_COOKIE_SECURE: 'auto' });
-    const viaProxy = await api('login', { method: 'POST', body: { username: 'nick', password: PASSWORD, code: code() }, headers: { 'x-forwarded-proto': 'https' } });
+    const viaProxy = await api('login', { method: 'POST', body: { username: 'anna', password: PASSWORD, code: code() }, headers: { 'x-forwarded-proto': 'https' } });
     expect(viaProxy.headers.get('set-cookie')).toMatch(/^__Host-daybook=.*Secure/);
   });
 });
@@ -635,7 +635,7 @@ describe('cookies over HTTPS', () => {
   it('use the __Host- prefix and Secure', async () => {
     await writeAuth();
     await start({ secureCookies: true });
-    const res = await api('login', { method: 'POST', body: { username: 'nick', password: PASSWORD, code: code() } });
+    const res = await api('login', { method: 'POST', body: { username: 'anna', password: PASSWORD, code: code() } });
     const cookie = res.headers.get('set-cookie') ?? '';
     expect(cookie).toMatch(/^__Host-daybook=/);
     expect(cookie).toContain('Secure');

@@ -81,7 +81,7 @@ describe('the icons', () => {
     expect(pngSize('assets/play-icon-512.png')).toEqual([512, 512]);
     expect(pngSize('assets/play-icon-512-ink.png')).toEqual([512, 512]);
     // What the page and the manifests point at is there.
-    const icons = [...read('index.html').matchAll(/href="(\/icons\/[^"]+)"/g), ...['public/manifest.webmanifest', 'public/manifest.pl.webmanifest'].flatMap((file) => [...read(file).matchAll(/"src": "(\/icons\/[^"]+)"/g)])];
+    const icons = [...read('index.html').matchAll(/href="(\/icons\/[^"]+)"/g), ...['public/manifest.webmanifest'].flatMap((file) => [...read(file).matchAll(/"src": "(\/icons\/[^"]+)"/g)])];
     expect(icons.length).toBeGreaterThan(0);
     for (const [, path] of icons) expect(existsSync(`public${path}`), path).toBe(true);
   });
@@ -108,7 +108,7 @@ describe('the first frame', () => {
     expect(splash).toContain('<item name="windowSplashScreenAnimatedIcon">@drawable/ic_launcher_foreground</item>');
     expect(splash).toContain('<item name="postSplashScreenTheme">@style/AppTheme.NoActionBar</item>');
     expect(splash).not.toContain('@drawable/splash');
-    const activity = read('android/app/src/main/java/pl/patrykpro/calendar/MainActivity.java');
+    const activity = read('android/app/src/main/java/org/ncbudd/daybook/MainActivity.java');
     // Installed first, then the plugins, then the bridge; the WebView's own zoom held at 100% after it.
     const order = ['SplashScreen.installSplashScreen(this)', 'registerPlugin(DisplayPlugin.class)', 'super.onCreate(savedInstanceState)', 'setTextZoom(100)'].map((call) => activity.indexOf(call));
     expect(order.every((at) => at >= 0)).toBe(true);
@@ -132,17 +132,13 @@ describe('the web view', () => {
 
 describe('reminder notifications', () => {
   it('carry the brand ink', () => {
-    const notifier = read('android/app/src/main/java/pl/patrykpro/calendar/reminders/ReminderNotifier.java');
+    const notifier = read('android/app/src/main/java/org/ncbudd/daybook/reminders/ReminderNotifier.java');
     expect(/ACCENT = 0xFF([0-9A-F]{6});/.exec(notifier)?.[1]).toBe(iconMaster.ICON_BRAND.slice(1).toUpperCase());
   });
 
-  it('name their time with the same words in both languages', () => {
+  it('name their time with the words the Android side expects', () => {
     const en = strings(`${RES}/values/strings_when.xml`);
-    const pl = strings(`${RES}/values-pl/strings_when.xml`);
-    expect(Object.keys(pl).sort()).toEqual(Object.keys(en).sort());
     expect(Object.keys(en).sort()).toEqual(['when_day_at_time', 'when_today', 'when_tomorrow', 'when_yesterday']);
-    for (const name of Object.keys(en)) expect((pl[name].match(/%\d\$s/g) ?? []).sort(), name).toEqual((en[name].match(/%\d\$s/g) ?? []).sort());
-    expect(pl.when_day_at_time).toBe('%1$s o godzinie %2$s');
     expect(en.when_day_at_time).toBe('%1$s at %2$s');
   });
 });

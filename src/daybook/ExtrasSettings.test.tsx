@@ -19,7 +19,7 @@ beforeAll(() => {
 });
 beforeEach(() => {
   setDaybookMode({ enabled: true, offline: false });
-  useSettings.setState({ language: 'en', weatherEnabled: false, weatherPlace: undefined, weatherUnit: 'auto' });
+  useSettings.setState({ weatherEnabled: false, weatherPlace: undefined, weatherUnit: 'auto' });
   useData.setState({ calendars: [], objects: {}, hydrated: true, accounts: [{ id: 'fm', kind: 'caldav', name: 'Fastmail', serverUrl: 'https://caldav.fastmail.com', managed: true }] as never });
   useContacts.setState({ contacts: [], fetchedAt: Date.now(), loaded: true });
 });

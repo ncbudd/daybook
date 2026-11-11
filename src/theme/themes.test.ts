@@ -2,7 +2,6 @@ import { existsSync, readFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { describe, expect, it } from 'vitest';
 import { en } from '@/i18n/en';
-import { pl } from '@/i18n/pl';
 import { DEFAULT_CALENDAR_COLOR, DEFAULT_HOLIDAY_COLOR, DEFAULT_TASK_COLOR, contrastRatio as contrast, isHexColor, mixHex, readableText } from '@/lib/color';
 import { FONTS, fontById } from './fonts';
 import { LEGACY_FONT_IDS, LEGACY_THEME_IDS, currentFontId, currentThemeId, renamedThemeId } from './legacy';
@@ -18,8 +17,8 @@ const over = (bg: string, c: string, alpha: number) => mixHex(bg, c, alpha);
 describe('themes', () => {
   const ids = THEMES.map((t) => t.id);
 
-  it("are Daybook's three, offered and default, then upstream's five, kept for old settings", () => {
-    expect(ids).toEqual(['hearth', 'evergreen', 'lamplight', 'daylight', 'linen', 'graphite', 'night', 'high-contrast']);
+  it('are the three themes, all offered, the first being the default', () => {
+    expect(ids).toEqual(['hearth', 'evergreen', 'lamplight']);
     expect(PICKABLE_THEMES.map((t) => t.id)).toEqual(['hearth', 'evergreen', 'lamplight']);
     expect(PICKABLE_THEMES.filter((t) => !t.dark).map((t) => t.id)).toEqual(['hearth', 'evergreen']);
     expect(themeById(DEFAULT_LIGHT_THEME)).toMatchObject({ id: 'hearth', dark: false });
@@ -32,15 +31,14 @@ describe('themes', () => {
     expect(existsSync(join(root, 'src/theme/presets.ts'))).toBe(false);
   });
 
-  it('are named in both languages', () => {
+  it('are named', () => {
     const keys = ids.map((id) => `theme.${id}`);
-    for (const dictionary of [en, pl]) {
+    for (const dictionary of [en]) {
       const found = messages(dictionary, keys);
       expect(found.every(Boolean)).toBe(true);
       expect(new Set(found).size).toBe(ids.length);
     }
-    expect(messages(en, keys)).toEqual(['Hearth', 'Pine', 'Lamplight', 'Daylight', 'Linen', 'Graphite', 'Night', 'High contrast']);
-    expect(messages(pl, keys)).toEqual(['Ognisko', 'Sosna', 'Światło lampy', 'Dzień', 'Len', 'Grafit', 'Noc', 'Wysoki kontrast']);
+    expect(messages(en, keys)).toEqual(['Hearth', 'Pine', 'Lamplight']);
   });
 
   /** Every theme id of every earlier version, with whether that theme was dark, and where it goes now. */
@@ -63,20 +61,14 @@ describe('themes', () => {
     ['contrast', true, 'high-contrast'],
   ];
 
-  it('resolve the ids of every earlier version to the nearest theme of the same lightness', () => {
+  it('resolve the ids of every earlier version to the offered theme of the same lightness', () => {
     for (const [old, dark, now] of OLD_THEMES) {
-      expect(themeById(old), old).toMatchObject({ id: now, dark });
       expect(currentThemeId(old)).toBe(now);
       expect(LEGACY_THEME_IDS.get(old)).toBe(now);
+      expect(pickableThemeId(old), old).toBe(dark ? 'lamplight' : 'hearth');
     }
     expect(LEGACY_THEME_IDS.size).toBe(OLD_THEMES.length);
-    for (const [old, now] of LEGACY_THEME_IDS) {
-      expect(ids).not.toContain(old);
-      expect(ids).toContain(now);
-      expect(themeById(old).id).toBe(now);
-    }
-    expect([...LEGACY_THEME_IDS.values()].filter((now) => now === 'linen')).toHaveLength(1);
-    expect([...LEGACY_THEME_IDS.values()].filter((now) => now === 'graphite')).toHaveLength(5);
+    for (const [old] of LEGACY_THEME_IDS) expect(ids).not.toContain(old);
     // The ids of today stay as they are.
     for (const id of ids) expect(currentThemeId(id)).toBe(id);
   });
@@ -128,9 +120,9 @@ describe('themes', () => {
     }
   });
 
-  it('use the ink of the brand, and no violet', () => {
-    expect(themeById('daylight').tokens).toMatchObject({ primary: '#1e2227', primaryHover: '#3a4048', primaryContrast: '#ffffff' });
-    expect(themeById('graphite').tokens).toMatchObject({ primary: '#ece7de', primaryContrast: '#16191c' });
+  it('use the ember, the green and the lamp light, and no violet', () => {
+    expect(themeById('hearth').tokens).toMatchObject({ primary: '#9c4219', primaryHover: '#823513', primaryContrast: '#ffffff' });
+    expect(themeById('lamplight').tokens).toMatchObject({ primary: '#e5ab4f', primaryContrast: '#1c1612' });
     for (const { id, tokens } of THEMES) {
       for (const value of Object.values(tokens)) {
         for (const hex of value.match(/#[0-9a-f]{6}/g) ?? []) {
@@ -160,7 +152,7 @@ describe('themes', () => {
   it('match the colours of the page and the installed app, light from the first frame', () => {
     const { primary, primaryHover, frameBg } = themeById(DEFAULT_LIGHT_THEME).tokens;
     expect(read('index.html')).toContain(`<meta name="theme-color" content="${frameBg}" />`);
-    for (const file of ['public/manifest.webmanifest', 'public/manifest.pl.webmanifest']) {
+    for (const file of ['public/manifest.webmanifest']) {
       const manifest = JSON.parse(read(file)) as { theme_color: string; background_color: string };
       expect(manifest.theme_color, file).toBe(frameBg);
       expect(manifest.background_color, file).toBe(frameBg);
@@ -194,14 +186,14 @@ describe('the accent colour', () => {
   });
 
   it('stays as picked where it reads already, and moves the least it must', () => {
-    expect(accentTokens('#0a7268', themeById('daylight')).primary).toBe('#0a7268');
-    expect(accentTokens('#4fd1bf', themeById('graphite')).primary).toBe('#4fd1bf');
+    expect(accentTokens('#0a7268', themeById('hearth')).primary).toBe('#0a7268');
+    expect(accentTokens('#4fd1bf', themeById('lamplight')).primary).toBe('#4fd1bf');
     // Too light for a light page: darker. Too dark for a dark page: lighter.
-    const gold = accentTokens('#af8700', themeById('daylight')).primary;
+    const gold = accentTokens('#af8700', themeById('hearth')).primary;
     expect(contrast(gold, '#ffffff')).toBeGreaterThan(contrast('#af8700', '#ffffff'));
-    expect(contrast(mixHex('#af8700', '#000000', 0), '#f5f5f3')).toBeLessThan(4.5);
-    const blue = accentTokens('#1d6cd6', themeById('graphite')).primary;
-    expect(contrast(blue, '#1a1c1f')).toBeGreaterThan(contrast('#1d6cd6', '#1a1c1f'));
+    expect(contrast(mixHex('#af8700', '#000000', 0), '#efe6d6')).toBeLessThan(4.5);
+    const blue = accentTokens('#1d6cd6', themeById('lamplight')).primary;
+    expect(contrast(blue, '#201b17')).toBeGreaterThan(contrast('#1d6cd6', '#201b17'));
   });
 });
 
@@ -229,15 +221,14 @@ describe('the calendar palette', () => {
     }
   });
 
-  it('is named in both languages', () => {
+  it('is named', () => {
     const keys = CALENDAR_COLORS.map((c) => `color.${c.id}`);
-    for (const dictionary of [en, pl]) {
+    for (const dictionary of [en]) {
       const found = messages(dictionary, [...keys, 'color.custom']);
       expect(found.every(Boolean)).toBe(true);
       expect(new Set(found).size).toBe(keys.length + 1);
     }
     expect(messages(en, keys).slice(0, 3)).toEqual(['Red', 'Orange', 'Gold']);
-    expect(messages(pl, keys).slice(0, 3)).toEqual(['Czerwony', 'Pomarańczowy', 'Złoty']);
   });
 
   it('contains the colours the app picks itself, red for calendars, blue for tasks, green for holidays', () => {

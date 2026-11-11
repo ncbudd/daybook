@@ -26,7 +26,7 @@ export function useDaybookStart(): void {
     void ensureManagedAccount()
       .then((result) => {
         if (result === 'no-fastmail') {
-          useUi.getState().toast('No Fastmail login is set on the server yet. Add it in Settings → Account & storage, or in the Unraid template.', 'error');
+          useUi.getState().toast('No Fastmail login is set on the server yet. Add it in Settings → Account & storage, or in the server’s environment.', 'error');
         }
       })
       .catch((err: unknown) => {

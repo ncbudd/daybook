@@ -13,6 +13,6 @@
     android:previewImage="@mipmap/ic_launcher"
     android:resizeMode="horizontal|vertical"
     android:updatePeriodMillis="1800000"
-    android:configure="pl.patrykpro.calendar.reminders.WidgetConfigActivity"
+    android:configure="org.ncbudd.daybook.reminders.WidgetConfigActivity"
     android:widgetFeatures="reconfigurable"
     android:widgetCategory="home_screen" />

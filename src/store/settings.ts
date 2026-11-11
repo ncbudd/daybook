@@ -8,7 +8,6 @@ export type FabAction = 'menu' | 'event' | 'task' | 'quick';
 export const FAB_ACTIONS: readonly FabAction[] = ['menu', 'event', 'task', 'quick'];
 import { createJSONStorage, persist } from 'zustand/middleware';
 import { deviceStorage } from '@/daybook/device';
-import type { ExtraLang } from '@/i18n/languages';
 import { tabIsCurrent } from '@/lib/tabs';
 import { currentFontId, currentThemeId, renamedThemeId } from '@/theme/legacy';
 import { DEFAULT_DARK_THEME, DEFAULT_LIGHT_THEME, pickableThemeId } from '@/theme/themes';
@@ -32,9 +31,6 @@ export type EventStyle = 'filled' | 'tonal' | 'soft' | 'outline';
 export type Shape = 'sharp' | 'rounded' | 'round';
 /** How the calendar sits in the frame: attached to the bottom edge or a floating card. */
 export type Surface = 'panel' | 'card';
-export type Language = 'auto' | 'en' | 'pl';
-/** One of the languages beyond English and Polish chosen on this device, or none (''); see src/i18n/languages.ts. */
-export type DeviceLanguage = '' | ExtraLang;
 /**
  * Size of the interface's text: 'system' follows the system's font size (on
  * Android; 1 in a browser, whose own default size already counts), a number
@@ -84,10 +80,6 @@ export interface Settings {
   surface: Surface;
   fontFamily: string;
   textSize: TextSize;
-  /** Read by every version of the app, so it keeps to these three values. */
-  language: Language;
-  /** A language beyond `language`'s (de, es, …) chosen on this device; it wins over `language`. */
-  deviceLanguage: DeviceLanguage;
   /** 0 = Sunday, 1 = Monday, 6 = Saturday. */
   weekStartsOn: 0 | 1 | 6;
   timeFormat: '12h' | '24h' | 'auto';
@@ -182,8 +174,6 @@ export const DEFAULT_SETTINGS: Settings = {
   surface: 'panel',
   fontFamily: 'inter',
   textSize: 'system',
-  language: 'auto',
-  deviceLanguage: '',
   // Daybook: the device's own first day of the week (Sunday in the US), Monday where it can't tell.
   weekStartsOn: localWeekStart(),
   timeFormat: 'auto',
@@ -217,7 +207,7 @@ export const DEFAULT_SETTINGS: Settings = {
 };
 
 /** Version of the stored settings; `migrateSettings` brings older ones up to it. */
-export const SETTINGS_VERSION = 5;
+export const SETTINGS_VERSION = 6;
 
 export function isTextSize(value: unknown): value is TextSize {
   return value === 'system' || (typeof value === 'number' && Number.isFinite(value) && value >= MIN_TEXT_SIZE && value <= MAX_TEXT_SIZE);
@@ -232,7 +222,7 @@ export function migrateSettings(state: unknown, version: number): Partial<Settin
   return migrateDaybookSettings(migrateUpstreamSettings(state, version), version);
 }
 
-/** Upstream's steps, versions 1 to 4, as Calendar CE 1.11.1 has them. */
+/** The first steps, versions 1 to 4, from before Daybook's own (they only touch fields they know). */
 export function migrateUpstreamSettings(state: unknown, version: number): Partial<Settings> {
   const s = { ...((state ?? {}) as Partial<Settings> & { fontScale?: unknown }) };
   // v2: reminders are on by default (they used to be opt-in).
@@ -269,6 +259,12 @@ export function migrateDaybookSettings(state: Partial<Settings>, version: number
       s.lightTheme = DEFAULT_LIGHT_THEME;
       s.darkTheme = DEFAULT_DARK_THEME;
     }
+  }
+  // v6: the interface is English only; a stored language choice is dropped.
+  if (version < 6) {
+    const old = s as Record<string, unknown>;
+    delete old.language;
+    delete old.deviceLanguage;
   }
   return s;
 }

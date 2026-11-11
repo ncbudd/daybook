@@ -31,7 +31,7 @@ beforeAll(() => {
 });
 
 beforeEach(() => {
-  useSettings.setState({ language: 'en' });
+  useSettings.setState({});
   writes = [];
 });
 
@@ -117,12 +117,6 @@ describe('event editor with a repeat rule it cannot show', () => {
     // Neither the custom rule editor nor a simpler preset stands in for it.
     expect(document.querySelector('input[type="number"]')).toBeNull();
     expect([...select.options].filter((o) => o.value === 'asWritten')).toHaveLength(1);
-  });
-
-  it('shows the label in Polish', () => {
-    useSettings.setState({ language: 'pl' });
-    openSeries();
-    expect(selectedText(document.querySelector<HTMLSelectElement>('select[aria-label="Powtarzanie"]')!)).toBe('Powtarzanie niestandardowe: Co miesiąc (ostatni dzień roboczy)');
   });
 
   it('says "Custom repeat rule" where the rule cannot be put into words', () => {

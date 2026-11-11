@@ -1,6 +1,6 @@
 import { useId, useMemo } from 'react';
 import { MAX_CUSTOM_DAYS, MIN_CUSTOM_DAYS, useSettings, VIEWS, type ViewType } from '@/store/settings';
-import { LANGS, LANGUAGE_NAMES, languageChoice, useT, type Lang } from '@/i18n';
+import { useT } from '@/i18n';
 import { useFormat } from '@/hooks/useFormat';
 import { describeAlarm } from '@/lib/describe';
 import { localTimezone } from '@/lib/ical/timezone';
@@ -44,22 +44,6 @@ export function GeneralSection() {
   return (
     <>
       <SettingGroup title={t('settings.group.format')}>
-        {/* Long values ("System default", "24-hour (13:00)"): a whole-width select under the label on a phone. */}
-        <SettingRow label={t('settings.language')} htmlFor="set-lang">
-          <select
-            id="set-lang"
-            className={SELECT}
-            value={s.deviceLanguage || s.language}
-            onChange={(e) => void languageChoice(e.target.value as 'auto' | Lang).then(changeSettings)}
-          >
-            <option value="auto">{t('settings.language.auto')}</option>
-            {LANGS.map((l) => (
-              <option key={l} value={l} lang={l}>
-                {LANGUAGE_NAMES[l]}
-              </option>
-            ))}
-          </select>
-        </SettingRow>
         <SettingRow label={t('settings.weekStart')} labelId={weekStartId}>
           <SegmentedControl
             full

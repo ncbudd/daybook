@@ -18,7 +18,7 @@ let root: Root | null = null;
 const cal = (id: string, name: string, visible = true): Calendar => ({ id, accountId: 'a', name, color: '#336699', components: ['VEVENT'], readOnly: false, visible, order: 0 });
 
 beforeEach(() => {
-  useSettings.setState({ language: 'en', customDays: 4 });
+  useSettings.setState({ customDays: 4 });
   useData.setState({ calendars: [cal('a|home', 'Home')] });
   useUi.setState({ view: 'week', date: new Date(2026, 10, 4) });
   document.body.innerHTML = '<button id="opener">Opener</button><div id="root"></div>';

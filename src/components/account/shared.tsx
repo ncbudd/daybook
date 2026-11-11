@@ -33,8 +33,7 @@ export function accountDetail(account: Account): string {
 
 /**
  * A place as part of a sentence: "from this device", "to Nextcloud". Whole
- * phrases, because Polish declines the names and picks the preposition by
- * place ("na to urządzenie").
+ * phrases, so that each place can word its own preposition.
  */
 export interface PlacePhrases {
   from: string;

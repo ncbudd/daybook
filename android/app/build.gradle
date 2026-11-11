@@ -17,11 +17,10 @@ def signing = { String variable, String property -> System.getenv(variable) ?: k
 def releaseKeystore = signing('ANDROID_KEYSTORE_FILE', 'storeFile')
 
 android {
-    namespace = "pl.patrykpro.calendar"
+    namespace = "org.ncbudd.daybook"
     compileSdk = rootProject.ext.compileSdkVersion
     defaultConfig {
-        // The Java packages stay pl.patrykpro.calendar; the installed app's id is its own, so a
-        // build of this edition never replaces, or passes for, another build of the app.
+        // The Java package, the namespace and the id are all org.ncbudd.daybook.
         applicationId "org.ncbudd.daybook"
         minSdkVersion rootProject.ext.minSdkVersion
         targetSdkVersion rootProject.ext.targetSdkVersion

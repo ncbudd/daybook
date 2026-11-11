@@ -13,7 +13,7 @@ const onGo = vi.fn();
 
 beforeEach(() => {
   onGo.mockReset();
-  useSettings.setState({ language: 'en' });
+  useSettings.setState({});
   document.body.innerHTML = '<div id="root"></div>';
 });
 afterEach(() => {

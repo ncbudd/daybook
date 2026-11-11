@@ -1,0 +1,53 @@
+name: Bug report
+description: Something does not work as it should.
+labels: [bug]
+body:
+  - type: markdown
+    attributes:
+      value: |
+        Thanks for the report. For a security problem, do not open an issue: see the security policy.
+  - type: textarea
+    id: what-happened
+    attributes:
+      label: What happened?
+      description: What did you do, what did you expect, and what happened instead? Screenshots help.
+    validations:
+      required: true
+  - type: textarea
+    id: steps
+    attributes:
+      label: Steps to reproduce
+      placeholder: |
+        1. Open ...
+        2. Tap ...
+        3. See ...
+  - type: dropdown
+    id: where
+    attributes:
+      label: Where does it happen?
+      options:
+        - Android app
+        - Web app
+        - Both
+        - Server or Docker install
+    validations:
+      required: true
+  - type: input
+    id: version
+    attributes:
+      label: Daybook version
+      description: The version of the app or of the Docker image (for example v1.0.21).
+      placeholder: "1.0.21"
+    validations:
+      required: true
+  - type: input
+    id: device
+    attributes:
+      label: Device, Android version or browser
+      placeholder: Pixel 9, Android 16 / Firefox 140
+  - type: textarea
+    id: logs
+    attributes:
+      label: Logs
+      description: For a server problem, the output of `docker compose logs daybook`. Remove passwords, addresses and anything private first.
+      render: shell

@@ -1,8 +1,9 @@
 // Daybook: travel time (ENH-9), the manual kind: how long it takes to get to
 // an event, chosen per event in the editor. No routing service is asked.
 //
-// X-PATRYKPRO-TRAVEL:<minutes> on the VEVENT, named like the app's other
-// properties (X-PATRYKPRO-PERSISTENT, X-PATRYKPRO-HIDDEN). Unlike those it is
+// X-DAYBOOK-TRAVEL:<minutes> on the VEVENT, named like the app's other
+// properties (X-DAYBOOK-PERSISTENT, X-DAYBOOK-HIDDEN; items saved by earlier
+// versions carry X-PATRYKPRO-TRAVEL, read as well and dropped on save). Unlike those it is
 // an ordinary property of each VEVENT, like LOCATION: an override (a moved
 // instance) carries its own, "all events" brings a change to the overrides
 // that still had the series' value, and "this and following" copies it onto
@@ -14,8 +15,9 @@
 // (src/lib/reminders.ts) and in Android's background refresh
 // (ReminderSyncWorker.leaveNowReminder), by the same rules (`leaveNowAt`).
 import type ICAL from 'ical.js';
+import { firstValue, LEGACY_TRAVEL } from './ical/xprops';
 
-export const TRAVEL_PROPERTY = 'x-patrykpro-travel';
+export const TRAVEL_PROPERTY = 'x-daybook-travel';
 
 /** The choices of the editor's select; anything else in between is "Custom". */
 export const TRAVEL_PRESETS = [15, 30, 45, 60] as const;
@@ -40,7 +42,7 @@ export function cleanTravel(minutes: number | undefined): number | undefined {
 
 /** The travel time of a VEVENT, in minutes, or undefined. */
 export function readTravel(comp: ICAL.Component): number | undefined {
-  return parseTravel(comp.getFirstPropertyValue(TRAVEL_PROPERTY));
+  return parseTravel(firstValue(comp, TRAVEL_PROPERTY, LEGACY_TRAVEL));
 }
 
 /** Writes (or, when none, removes) the property. A value the app cannot read stays as written while `minutes` is unset and it was not changed. */
@@ -48,9 +50,13 @@ export function writeTravel(comp: ICAL.Component, minutes: number | undefined) {
   const clean = cleanTravel(minutes);
   if (clean === undefined) {
     // Only an unreadable value of another client is left as it is: removing a readable one is the user's choice of "None".
-    if (readTravel(comp) !== undefined) comp.removeAllProperties(TRAVEL_PROPERTY);
+    if (readTravel(comp) !== undefined) {
+      comp.removeAllProperties(TRAVEL_PROPERTY);
+      comp.removeAllProperties(LEGACY_TRAVEL);
+    }
     return;
   }
+  comp.removeAllProperties(LEGACY_TRAVEL);
   comp.updatePropertyWithValue(TRAVEL_PROPERTY, String(clean));
 }
 

@@ -1,0 +1,29 @@
+name: Feature request
+description: An idea for something Daybook could do.
+labels: [enhancement]
+body:
+  - type: textarea
+    id: problem
+    attributes:
+      label: What do you want to do?
+      description: Describe the problem or the task, not only the solution.
+    validations:
+      required: true
+  - type: textarea
+    id: idea
+    attributes:
+      label: What would help?
+      description: How could Daybook do it? Sketches are welcome.
+  - type: textarea
+    id: alternatives
+    attributes:
+      label: What do you do today instead?
+  - type: dropdown
+    id: where
+    attributes:
+      label: Where would it live?
+      options:
+        - Android app
+        - Web app
+        - Both
+        - Server or Docker install

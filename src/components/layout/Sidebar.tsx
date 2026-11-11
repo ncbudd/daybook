@@ -335,7 +335,7 @@ export async function confirmDeleteCalendar(calendar: Calendar) {
 function Credit() {
   return (
     <div className="text-frame-weak flex items-center justify-between pr-4 pb-2 pl-5 text-[0.6875rem]">
-      {/* Daybook: its own name; About keeps the credit to Calendar CE and its author. */}
+      {/* About keeps the credit to the project Daybook is based on. */}
       <a href={SOURCE_URL} target="_blank" rel="noreferrer" className="hover:text-frame-text underline-offset-2 hover:underline">
         Daybook
       </a>

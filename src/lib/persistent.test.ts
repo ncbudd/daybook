@@ -35,17 +35,17 @@ const eventData = (over: Partial<EventData> = {}): EventData => ({
 
 const calendar = (id: string, accountId = 'acc'): Calendar => ({ id, accountId, remoteId: id, name: id, color: '#2d772a', components: ['VEVENT', 'VTODO'], readOnly: false, visible: true, order: 0 });
 
-describe('X-PATRYKPRO-PERSISTENT', () => {
+describe('X-DAYBOOK-PERSISTENT', () => {
   it('is written on an event and a task, read back, and removed when off', () => {
     const ev = parse(createEventIcs({ ...eventData(), persistent: true }));
-    expect(ev.data).toContain('X-PATRYKPRO-PERSISTENT:TRUE');
+    expect(ev.data).toContain('X-DAYBOOK-PERSISTENT:TRUE');
     expect(eventDataFor(ev, { recurrenceId: undefined, start: new Date() } as never).persistent).toBe(true);
     const [off] = updateEvent(ev, { recurrenceId: undefined, start: new Date() }, { ...eventData(), persistent: false }, 'all');
-    expect((off as { data: string }).data).not.toContain('X-PATRYKPRO-PERSISTENT');
+    expect((off as { data: string }).data).not.toContain('X-DAYBOOK-PERSISTENT');
 
     const task = parse(createTaskIcs(emptyTask({ uid: 't', title: 'Pay rent', due: new Date(), persistent: true })));
     expect(readTask(task)?.persistent).toBe(true);
-    expect(updateTaskIcs(task, { ...readTask(task)!, persistent: false })).not.toContain('X-PATRYKPRO-PERSISTENT');
+    expect(updateTaskIcs(task, { ...readTask(task)!, persistent: false })).not.toContain('X-DAYBOOK-PERSISTENT');
   });
 
   it('belongs to a series: one instance turned on turns on all, and the override carries no copy', () => {
@@ -71,7 +71,7 @@ describe('X-PATRYKPRO-PERSISTENT', () => {
 
 describe('reminders of persistent items', () => {
   it('carry the flag, the UID and whether they are a task to the native engine', () => {
-    useSettings.setState({ language: 'en' });
+    useSettings.setState({});
     const due = new Date(Date.now() + 2 * 3600_000);
     useData.setState({
       calendars: [calendar('c1')],

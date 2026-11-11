@@ -13,7 +13,7 @@ const raw = readFileSync(new URL('../public/sw.js', import.meta.url), 'utf8');
 const VERSION = '1.2.0-0123456789';
 const source = stampServiceWorker(raw, VERSION);
 const ORIGIN = 'https://calendar.example';
-const CACHE = `calendar-shell-${VERSION}`;
+const CACHE = `daybook-shell-${VERSION}`;
 
 const SHELL_V1 = [
   '<!doctype html><html><head>',
@@ -165,8 +165,9 @@ describe('service worker', () => {
 
   it('drops the caches of earlier versions when it takes over', async () => {
     const sw = boot(network);
-    sw.store('calendar-shell-v4');
-    sw.store('calendar-shell-1.1.0-9876543210');
+    sw.store('calendar-shell-1.0.21-abcdef');
+    sw.store('daybook-shell-v4');
+    sw.store('daybook-shell-1.1.0-9876543210');
     await sw.install();
     await sw.activate();
     expect([...sw.stores.keys()]).toEqual([CACHE]);

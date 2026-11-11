@@ -28,7 +28,7 @@ beforeEach(() => {
       return { matches: max ? width <= Number(max[1]) : false, media: query, onchange: null, addEventListener() {}, removeEventListener() {}, addListener() {}, removeListener() {}, dispatchEvent: () => false };
     },
   });
-  useSettings.setState({ language: 'en', sidebarCollapsed: false, weekStartsOn: 0, tasksPanelOpen: false });
+  useSettings.setState({ sidebarCollapsed: false, weekStartsOn: 0, tasksPanelOpen: false });
   useKeyboardUiState.setState({ finePointer: true, hardware: false, typed: false });
   useUi.setState({ view: 'month', date: new Date(2026, 10, 4), navDir: 0 });
   useUi.getState().clearNavHistory();

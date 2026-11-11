@@ -18,7 +18,7 @@ function respond(body: unknown) {
 
 beforeEach(() => {
   setDaybookMode({ enabled: true, offline: false });
-  useSettings.setState({ language: 'en', weatherEnabled: true, weatherPlace: PLACE, weatherUnit: 'auto' });
+  useSettings.setState({ weatherEnabled: true, weatherPlace: PLACE, weatherUnit: 'auto' });
   useWeatherStore.setState({ key: '27.95,-82.46', days: { '2026-11-09': { date: '2026-11-09', code: 61, hi: 15, lo: 8 } }, fetchedAt: Date.now(), failedAt: 0 });
 });
 afterEach(() => {

@@ -58,7 +58,7 @@ describe('computeReminders', () => {
   });
 
   it('sets off at most five notifications per item, those nearest its time, with no overlong text', () => {
-    useSettings.setState({ language: 'en' });
+    useSettings.setState({});
     const now = new Date();
     const start = new Date(Math.ceil((now.getTime() + 3 * 3600_000) / 60_000) * 60_000);
     const due = new Date(start.getTime() + 3600_000);
@@ -270,43 +270,43 @@ describe('how a notification names the time', () => {
   // Thursday 15 October 2026, 17:00 on this machine's clock: when the reminder fired.
   const now = new Date(2026, 9, 15, 17, 0);
   const at = (day: number, hour = 0, minute = 0, month = 9, year = 2026) => new Date(year, month, day, hour, minute);
-  const pl = makeFormatter('pl', '24h');
+  const h24 = makeFormatter('en', '24h');
   const en = makeFormatter('en', '12h');
   /** Intl puts a narrow no-break space before AM and PM. */
   const plain = (s: string) => s.replace(/\s/g, ' ');
 
   it('names today, tomorrow and yesterday', () => {
-    expect(whenText(at(15, 18), false, now, pl)).toBe('Dzisiaj o godzinie 18:00');
-    expect(whenText(at(16, 9), false, now, pl)).toBe('Jutro o godzinie 9:00');
-    expect(whenText(at(14, 18), false, now, pl)).toBe('Wczoraj o godzinie 18:00');
+    expect(whenText(at(15, 18), false, now, h24)).toBe('Today at 18:00');
+    expect(whenText(at(16, 9), false, now, h24)).toBe('Tomorrow at 09:00');
+    expect(whenText(at(14, 18), false, now, h24)).toBe('Yesterday at 18:00');
     expect(plain(whenText(at(15, 18), false, now, en))).toBe('Today at 6:00 PM');
     expect(plain(whenText(at(16, 9), false, now, en))).toBe('Tomorrow at 9:00 AM');
     expect(plain(whenText(at(14, 18), false, now, en))).toBe('Yesterday at 6:00 PM');
   });
 
   it('names the rest of the coming week by its days, and gives the date further away', () => {
-    expect(whenText(at(17, 18), false, now, pl)).toBe('sobota o godzinie 18:00');
-    expect(whenText(at(21, 18), false, now, pl)).toBe('środa o godzinie 18:00');
+    expect(whenText(at(17, 18), false, now, h24)).toBe('Saturday at 18:00');
+    expect(whenText(at(21, 18), false, now, h24)).toBe('Wednesday at 18:00');
     expect(plain(whenText(at(17, 18), false, now, en))).toBe('Saturday at 6:00 PM');
     // A week ahead would share today's name.
-    expect(whenText(at(22, 18), false, now, pl)).toBe('22 paź o godzinie 18:00');
-    expect(whenText(at(13, 18), false, now, pl)).toBe('13 paź o godzinie 18:00');
+    expect(whenText(at(22, 18), false, now, h24)).toBe('Oct 22 at 18:00');
+    expect(whenText(at(13, 18), false, now, h24)).toBe('Oct 13 at 18:00');
     // With the year when it is another one.
-    expect(whenText(at(5, 9, 0, 0, 2027), false, now, pl)).toBe('5 sty 2027 o godzinie 9:00');
+    expect(whenText(at(5, 9, 0, 0, 2027), false, now, h24)).toBe('Jan 5, 2027 at 09:00');
   });
 
   it('names the day alone for an all-day item', () => {
-    expect(whenText(at(15), true, now, pl)).toBe('Dzisiaj');
-    expect(whenText(at(16), true, now, pl)).toBe('Jutro');
-    expect(whenText(at(19), true, now, pl)).toBe('poniedziałek');
-    expect(whenText(at(30), true, now, pl)).toBe('30 paź');
+    expect(whenText(at(15), true, now, h24)).toBe('Today');
+    expect(whenText(at(16), true, now, h24)).toBe('Tomorrow');
+    expect(whenText(at(19), true, now, h24)).toBe('Monday');
+    expect(whenText(at(30), true, now, h24)).toBe('Oct 30');
     expect(whenText(at(16), true, now, en)).toBe('Tomorrow');
   });
 
   it('puts the place on a second line', () => {
-    const r: Reminder = { id: 1, key: 'k|15', calendarId: 'c', at: at(15, 17, 45), title: 'Podlać kwiaty', start: at(15, 18), end: at(15, 18, 30), allDay: false, location: 'Balkon' };
-    expect(reminderText(r, now, pl)).toBe('Dzisiaj o godzinie 18:00\nBalkon');
-    expect(reminderText({ ...r, location: undefined }, now, pl)).toBe('Dzisiaj o godzinie 18:00');
+    const r: Reminder = { id: 1, key: 'k|15', calendarId: 'c', at: at(15, 17, 45), title: 'Water plants', start: at(15, 18), end: at(15, 18, 30), allDay: false, location: 'Balcony' };
+    expect(reminderText(r, now, h24)).toBe('Today at 18:00\nBalcony');
+    expect(reminderText({ ...r, location: undefined }, now, h24)).toBe('Today at 18:00');
   });
 });
 
@@ -332,7 +332,7 @@ describe('a notification in the browser', () => {
       },
     );
     const start = new Date(2026, 9, 16, 0, 30);
-    useSettings.setState({ notificationsEnabled: true, language: 'pl', timeFormat: '24h' });
+    useSettings.setState({ notificationsEnabled: true, timeFormat: '24h' });
     useData.setState({
       hydrated: true,
       calendars: [calendar('local|events', ['VEVENT'])],
@@ -341,7 +341,7 @@ describe('a notification in the browser', () => {
           plants: raw(
             'local|events',
             'plants',
-            createEventIcs({ uid: 'plants', title: 'Podlać kwiaty', description: '', location: 'Balkon', start, end: new Date(start.getTime() + 1800_000), allDay: false, timezone: 'UTC', alarms: [30], busy: true, attendees: [], categories: [] }),
+            createEventIcs({ uid: 'plants', title: 'Water plants', description: '', location: 'Balcony', start, end: new Date(start.getTime() + 1800_000), allDay: false, timezone: 'UTC', alarms: [30], busy: true, attendees: [], categories: [] }),
           ),
         },
       },
@@ -350,8 +350,8 @@ describe('a notification in the browser', () => {
     await vi.advanceTimersByTimeAsync(1000);
     expect(shown).toEqual([]);
     await vi.advanceTimersByTimeAsync(10 * 60_000);
-    // At 23:50 it would have said "Jutro" (tomorrow); at midnight the event is today.
-    expect(shown).toEqual([{ title: 'Podlać kwiaty', body: 'Dzisiaj o godzinie 0:30\nBalkon', icon: NOTIFICATION_ICON, badge: NOTIFICATION_BADGE }]);
+    // At 23:50 it would have said "Tomorrow"; at midnight the event is today.
+    expect(shown).toEqual([{ title: 'Water plants', body: 'Today at 00:30\nBalcony', icon: NOTIFICATION_ICON, badge: NOTIFICATION_BADGE }]);
   });
 
   it('still shows a reminder whose timer the browser held up past a recomputation', async () => {
@@ -366,7 +366,7 @@ describe('a notification in the browser', () => {
       },
     );
     const start = new Date(2026, 9, 20, 10, 15);
-    useSettings.setState({ notificationsEnabled: true, language: 'en', timeFormat: '24h' });
+    useSettings.setState({ notificationsEnabled: true, timeFormat: '24h' });
     useData.setState({
       hydrated: true,
       calendars: [calendar('local|events', ['VEVENT'])],
@@ -401,7 +401,7 @@ describe('a notification in the browser', () => {
       },
     );
     const start = new Date(2026, 9, 21, 10, 15);
-    useSettings.setState({ notificationsEnabled: true, language: 'en', timeFormat: '24h' });
+    useSettings.setState({ notificationsEnabled: true, timeFormat: '24h' });
     useData.setState({
       hydrated: true,
       calendars: [calendar('local|events', ['VEVENT'])],

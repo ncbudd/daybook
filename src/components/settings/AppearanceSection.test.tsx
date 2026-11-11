@@ -32,7 +32,7 @@ async function mount() {
 }
 
 beforeEach(async () => {
-  useSettings.setState({ language: 'en', textSize: 'system' });
+  useSettings.setState({ textSize: 'system' });
   await mount();
 });
 

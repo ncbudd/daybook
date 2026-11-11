@@ -1,12 +1,12 @@
 {
   "name": "daybook",
   "private": true,
-  "version": "1.0.21",
+  "version": "1.0.22",
   "description": "Daybook: a calendar and tasks app for Fastmail, on the web and Android (a fork of Calendar CE)",
   "license": "AGPL-3.0-only",
   "author": "Ncbudd",
   "contributors": [
-    "patryk.pro (https://patryk.pro), author of Calendar CE"
+    "patryk.pro, author of Calendar CE"
   ],
   "homepage": "https://calendar.ncbudd.org",
   "repository": {

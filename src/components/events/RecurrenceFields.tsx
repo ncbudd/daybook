@@ -224,7 +224,7 @@ function CustomRule({ rule, start, onChange }: { rule: RecurrenceRule; start: Da
           }
         >
           <option value="day">{t('repeat.monthlyOnDay', { n: monthDay })}</option>
-          <option value="weekday">{t('repeat.monthlyOnWeekday', { pos: ordinal(weekdayPos, weekday, fmt.lang, t) ?? '', day: weekdayName(fmt, weekday) })}</option>
+          <option value="weekday">{t('repeat.monthlyOnWeekday', { pos: ordinal(weekdayPos, t) ?? '', day: weekdayName(fmt, weekday) })}</option>
         </select>
       )}
 

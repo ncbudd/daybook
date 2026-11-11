@@ -30,7 +30,7 @@ beforeAll(() => {
 beforeEach(() => {
   vi.useFakeTimers({ toFake: ['Date'] });
   vi.setSystemTime(NOW);
-  useSettings.setState({ language: 'en', dayStartHour: 9, dayEndHour: 17, timeFormat: '12h' });
+  useSettings.setState({ dayStartHour: 9, dayEndHour: 17, timeFormat: '12h' });
 });
 afterEach(() => {
   vi.useRealTimers();

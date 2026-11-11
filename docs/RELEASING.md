@@ -1,0 +1,81 @@
+# Releasing
+
+One command publishes a release. It does four things:
+
+1. Builds the signed Android APK on the maintainer's PC and uploads it, with a signed `latest.json`, to `https://updates.ncbudd.org/daybook/`. The app's updater reads that.
+2. Tags the commit `vX.Y.Z` and pushes the tag.
+3. Creates the GitHub Release with the APK, `SHA256SUMS.txt` and notes.
+4. The pushed tag starts the `Release image` workflow, which builds and pushes `ghcr.io/ncbudd/daybook`.
+
+The signing keys stay on the maintainer's PC. They are never in the repository or in CI.
+
+## Before you start
+
+- JDK 21, the Android SDK, and `android/keystore.properties` (git-ignored).
+- The update signing key at `../daybook-keys/update-signing-key.pem` (or set `DAYBOOK_UPDATE_KEY`).
+- `npx wrangler@4 whoami` works (Cloudflare login).
+- `gh auth status` shows you logged in to GitHub.
+- The tests pass: `npm run typecheck` and `npx vitest run`.
+
+## Steps
+
+1. Bump the version in `package.json` and in `package-lock.json` (two places: the top `version` and `packages[""].version`). The Android version code follows from it.
+2. Commit it, and push `main`:
+
+   ```
+   git commit -am "Daybook 1.0.22"
+   git push origin main
+   ```
+
+3. Publish:
+
+   ```
+   node scripts/daybook-publish.mjs --notes "What changed, in a sentence or two."
+   ```
+
+   `--notes` is the text at the top of the release page. The script adds a "Changes" list from the commit subjects since the previous Daybook tag (a leading `Daybook:` or `Daybook X.Y.Z:` is removed, merge commits are skipped), the install steps and the APK's SHA-256.
+
+Useful flags:
+
+| Flag | What it does |
+| --- | --- |
+| `--dry-run` | Builds and signs, uploads nothing, creates no tag and no release. |
+| `--no-build` | Uses the APK built last time. |
+| `--no-github` | Publishes to R2 only: no tag, no GitHub Release. |
+| `--github-only` | Runs only the tag, push and GitHub Release, using `out/Daybook-X.Y.Z.apk`. For retrying after a failure. |
+
+## If a step fails
+
+Every step can be run again.
+
+- Failed before the R2 upload: fix it and run the same command.
+- Failed after the upload (the tag, the push or `gh`): run `node scripts/daybook-publish.mjs --github-only --notes "..."`. An existing release gets its notes and files replaced.
+- The script stops if tag `vX.Y.Z` already exists on another commit. Bump the version instead of moving the tag.
+
+## Verify
+
+- `https://updates.ncbudd.org/daybook/latest.json` shows the new `versionName`.
+- The release page lists the APK and `SHA256SUMS.txt`, and is marked Latest.
+- The `Release image` run on the Actions tab is green. Then:
+
+  ```
+  docker pull ghcr.io/ncbudd/daybook:vX.Y.Z
+  docker buildx imagetools inspect ghcr.io/ncbudd/daybook:vX.Y.Z
+  ```
+
+  The second command should list `linux/amd64` and `linux/arm64`.
+- Check the APK against the sums file: `sha256sum -c SHA256SUMS.txt` in the download folder.
+- Open an older install of the app and run the in-app update.
+
+If the image build fails, fix the cause and run the workflow again from the Actions tab (`Run workflow`, with the tag, for example `v1.0.22`). It builds the code at that tag. If the fix needs a code change, make a new release.
+
+## Roll back
+
+- **Android:** a phone only installs a version newer than its own. To stop a bad release, publish a fixed one with a higher version. To pull it at once, upload the previous `latest.json` and APK to R2 again (`npx wrangler@4 r2 object put airwave-updates/daybook/latest.json --file <old latest.json> --remote`). Phones that already updated keep the bad version until the fix is out.
+- **Docker:** users go back with `DAYBOOK_VERSION=vX.Y.Z` in `.env`, then `docker compose pull && docker compose up -d`. To move `release` and `latest` back, re-run the `Release image` workflow for the older tag. Run it last, because the newest run owns those two tags.
+- **GitHub Release:** mark a bad one as a pre-release or delete it with `gh release delete vX.Y.Z`. Delete the tag only if nobody pulled it: `git push origin :refs/tags/vX.Y.Z` and `git tag -d vX.Y.Z`.
+
+## Going public
+
+- In the repository's package settings, set the `daybook` package to public once. After that, `docker pull` needs no login.
+- Turn on private vulnerability reporting (Settings, Code security), which `SECURITY.md` points to.

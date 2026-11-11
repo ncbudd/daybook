@@ -23,7 +23,7 @@ let stop: () => void;
 
 beforeEach(() => {
   vi.useFakeTimers();
-  useSettings.setState({ ...DEFAULT_SETTINGS, language: 'en' });
+  useSettings.setState({ ...DEFAULT_SETTINGS });
   useUi.setState({ toasts: [] });
   stop = startSaveFeedback();
 });

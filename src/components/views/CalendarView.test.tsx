@@ -33,7 +33,7 @@ beforeEach(() => {
     configurable: true,
     value: (query: string) => ({ matches: /max-width/.test(query), media: query, addEventListener() {}, removeEventListener() {} }),
   });
-  useSettings.setState({ language: 'en', weekStartsOn: 1, showWeekends: true });
+  useSettings.setState({ weekStartsOn: 1, showWeekends: true });
   useUi.setState({ view: 'month', date: new Date(2026, 9, 16), popover: null, quickCreate: null });
   useUi.getState().clearNavHistory();
   host = document.body.appendChild(document.createElement('div'));

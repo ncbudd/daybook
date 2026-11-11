@@ -1,6 +1,7 @@
 // Reading, expanding and modifying VEVENTs.
 import ICAL from 'ical.js';
 import { normalizeItemColor } from '../color';
+import { LEGACY_HIDDEN, LEGACY_PERSISTENT, LEGACY_SINCE } from './xprops';
 import { HIDDEN_PROPERTY, readHidden, writeHidden } from '../hidden';
 import { PERSISTENT_PROPERTY, readPersistent, writePersistent } from '../persistent';
 import { readSince, SINCE_PROPERTY, writeSince } from '../milestone';
@@ -866,6 +867,8 @@ function moveListed(comp: ICAL.Component, move: Mover) {
 const OWN_PROPERTIES = new Set([
   'uid', 'dtstart', 'dtend', 'duration', 'recurrence-id', 'rrule', 'rdate', 'exdate', 'exrule',
   'dtstamp', 'last-modified', 'sequence', 'created', SINCE_PROPERTY, HIDDEN_PROPERTY, PERSISTENT_PROPERTY,
+  // The names earlier versions wrote stay listed: items not saved since still carry them.
+  LEGACY_SINCE, LEGACY_HIDDEN, LEGACY_PERSISTENT,
 ]);
 
 /** The properties of one name as text, in an order of their own: for telling whether two VEVENTs have the same. */

@@ -39,14 +39,14 @@ describe('the travel time property', () => {
 
   it('round-trips through the iCalendar text, and keeps a value it cannot read', () => {
     const ics = createEventIcs(base({ travel: 30 }));
-    expect(ics).toMatch(/^X-PATRYKPRO-TRAVEL:30\r$/m);
+    expect(ics).toMatch(/^X-DAYBOOK-TRAVEL:30\r$/m);
     const o = obj(ics);
     const [occ] = expandEvent(o, new Date(2026, 10, 1), new Date(2026, 11, 1));
     expect(occ.travel).toBe(30);
     expect(eventDataFor(o, occ).travel).toBe(30);
     // "None" takes it away.
     const [cleared] = updateEvent(o, occ, { ...eventDataFor(o, occ), travel: undefined }, 'all');
-    expect((cleared as { data: string }).data).not.toMatch(/X-PATRYKPRO-TRAVEL/);
+    expect((cleared as { data: string }).data).not.toMatch(/X-DAYBOOK-TRAVEL/);
     // Another client's value the app cannot read stays as written while it is not changed.
     const comp = new ICAL.Component('vevent');
     comp.updatePropertyWithValue('x-patrykpro-travel', 'soon');
@@ -64,7 +64,7 @@ describe('the travel time property', () => {
     const [op] = updateEvent(o, occ, { ...eventDataFor(o, occ), travel: 15 }, 'all');
     const data = (op as { data: string }).data;
     expect(data).toMatch(/X-OTHER-APP:keep me/);
-    expect(data).toMatch(/X-PATRYKPRO-TRAVEL:15/);
+    expect(data).toMatch(/X-DAYBOOK-TRAVEL:15/);
   });
 
   describe('in a repeating event', () => {
@@ -102,7 +102,7 @@ describe('the travel time property', () => {
       const next = obj((ops[1] as { data: string }).data, 'local://cal/next.ics');
       expect(expandEvent(old, new Date(2026, 10, 1), new Date(2027, 0, 1)).map((x) => x.travel)).toEqual([20, 20]);
       expect(expandEvent(next, new Date(2026, 10, 1), new Date(2026, 11, 20))[0].travel).toBe(60);
-      expect(parseIcs((ops[1] as { data: string }).data).toString()).toMatch(/X-PATRYKPRO-TRAVEL:60/);
+      expect(parseIcs((ops[1] as { data: string }).data).toString()).toMatch(/X-DAYBOOK-TRAVEL:60/);
     });
   });
 });

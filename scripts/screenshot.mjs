@@ -37,7 +37,7 @@ async function shoot(name, { width, height, scale = 1, touch = false, theme = 'h
   page.on('pageerror', (e) => console.error(`[${name}] page error:`, e.message));
   await page.addInitScript(
     ([theme, view, extra]) => {
-      const state = { themeMode: 'fixed', theme, defaultView: view, language: 'en', timeFormat: '12h', dayStartHour: 8, myEmails: 'me@example.com', ...extra };
+      const state = { themeMode: 'fixed', theme, defaultView: view, timeFormat: '12h', dayStartHour: 8, myEmails: 'me@example.com', ...extra };
       // The version the app stores (SETTINGS_VERSION), so nothing is migrated on load.
       localStorage.setItem('calendar.settings', JSON.stringify({ state, version: 5 }));
       if (localStorage.getItem('calendar.app') === null) {

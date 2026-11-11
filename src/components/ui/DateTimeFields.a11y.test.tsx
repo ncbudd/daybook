@@ -18,7 +18,7 @@ beforeEach(() => {
     configurable: true,
     value: (query: string) => ({ matches: false, media: query, addEventListener() {}, removeEventListener() {} }),
   });
-  useSettings.setState({ language: 'en', timeFormat: '24h' });
+  useSettings.setState({ timeFormat: '24h' });
   root = createRoot(document.body.appendChild(document.createElement('div')));
 });
 

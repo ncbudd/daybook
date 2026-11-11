@@ -3,21 +3,24 @@
 // comes back), survives a restart, and goes once the task is done, the event
 // dismissed, or the item deleted, cancelled, declined or no longer persistent.
 //
-// X-PATRYKPRO-PERSISTENT:TRUE on the series' master or on the VTODO, kept like
-// X-PATRYKPRO-HIDDEN (hidden.ts): the series' choice, never an override's.
-// The name is upstream Calendar CE's, so either app reads the other's choice.
+// X-DAYBOOK-PERSISTENT:TRUE on the series' master or on the VTODO, kept like
+// X-DAYBOOK-HIDDEN (hidden.ts): the series' choice, never an override's. Items
+// saved by earlier versions carry X-PATRYKPRO-PERSISTENT: it is read as well,
+// and dropped when the item is saved again.
 import type ICAL from 'ical.js';
+import { firstValue, LEGACY_PERSISTENT } from './ical/xprops';
 
-export const PERSISTENT_PROPERTY = 'x-patrykpro-persistent';
+export const PERSISTENT_PROPERTY = 'x-daybook-persistent';
 
 /** Whether a VEVENT or VTODO asks for a persistent notification: TRUE, in any case. */
 export function readPersistent(comp: ICAL.Component): boolean {
-  const value = comp.getFirstPropertyValue(PERSISTENT_PROPERTY);
+  const value = firstValue(comp, PERSISTENT_PROPERTY, LEGACY_PERSISTENT);
   return value != null && String(value).trim().toUpperCase() === 'TRUE';
 }
 
 /** Writes (or, when off, removes) the property. */
 export function writePersistent(comp: ICAL.Component, persistent: boolean | undefined) {
+  comp.removeAllProperties(LEGACY_PERSISTENT);
   if (persistent) comp.updatePropertyWithValue(PERSISTENT_PROPERTY, 'TRUE');
   else comp.removeAllProperties(PERSISTENT_PROPERTY);
 }

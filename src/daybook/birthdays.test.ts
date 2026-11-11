@@ -138,7 +138,7 @@ describe('the birthdays calendar', () => {
 
   const FASTMAIL = { id: 'fm', kind: 'caldav' as const, name: 'Fastmail', serverUrl: 'https://caldav.fastmail.com', managed: true };
   const setup = (contacts: Contact[], accounts: (typeof FASTMAIL)[] = [FASTMAIL]) => {
-    useSettings.setState({ language: 'en' });
+    useSettings.setState({});
     useData.setState({ calendars: [], objects: {}, hydrated: true, accounts: accounts as never });
     useContacts.setState({ contacts, fetchedAt: Date.now(), loaded: true });
   };

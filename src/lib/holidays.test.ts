@@ -2,7 +2,7 @@ import { describe, expect, it } from 'vitest';
 import { easterSunday, HOLIDAY_COUNTRIES, holidaysIn } from './holidays';
 
 const ymd = (d: Date) => `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}-${String(d.getDate()).padStart(2, '0')}`;
-const dates = (code: string, year: number) => Object.fromEntries(holidaysIn(code, year).map((h) => [h.name.en, ymd(h.date)]));
+const dates = (code: string, year: number) => Object.fromEntries(holidaysIn(code, year).map((h) => [h.name, ymd(h.date)]));
 
 describe('easterSunday', () => {
   it('matches known dates', () => {
@@ -21,7 +21,6 @@ describe('holidaysIn', () => {
     expect(pl['Whit Sunday']).toBe('2026-05-24');
     expect(pl['Corpus Christi']).toBe('2026-06-04');
     expect(pl['Independence Day']).toBe('2026-11-11');
-    expect(holidaysIn('PL', 2026).find((h) => h.name.en === 'Corpus Christi')?.name.pl).toBe('Boże Ciało');
   });
 
   it('honours the year a holiday was introduced', () => {
@@ -72,7 +71,7 @@ describe('holidaysIn', () => {
       const list = holidaysIn(country.code, 2026);
       expect(list.length).toBeGreaterThan(5);
       expect(list.every((h, i) => i === 0 || list[i - 1].date <= h.date)).toBe(true);
-      expect(list.every((h) => h.name.en && h.name.pl)).toBe(true);
+      expect(list.every((h) => h.name)).toBe(true);
     }
     expect(holidaysIn('XX', 2026)).toEqual([]);
   });

@@ -205,7 +205,7 @@ function FastmailConnection({ status, trusted, onChanged }: { status: FastmailSt
     status?.source === 'settings'
       ? `Set here on ${status.setAt ? dateTime(status.setAt) : 'an earlier day'}`
       : status?.source === 'environment'
-        ? 'From the server’s settings (Unraid template)'
+        ? 'From the server’s environment'
         : 'Not set yet';
 
   const reset = () => {

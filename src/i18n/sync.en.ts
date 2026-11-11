@@ -24,7 +24,7 @@ export const syncEn = {
   'save.accountRemoved': 'Account removed',
 
   // Settings → General, in groups
-  'settings.group.format': 'Language and format',
+  'settings.group.format': 'Format',
   'settings.group.view': 'Calendar view',
   'settings.group.newEvents': 'New events',
   'settings.allSettings': 'All settings',

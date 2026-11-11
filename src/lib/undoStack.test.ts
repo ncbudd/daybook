@@ -4,7 +4,7 @@ import { useUi } from '@/store/ui';
 import { clearUndo, nextUndoMessage, registerUndo, UNDO_WINDOW_MS, undoable, undoKeyHint, undoLast } from './undoStack';
 
 beforeEach(() => {
-  useSettings.setState({ language: 'en' });
+  useSettings.setState({});
   useUi.setState({ toasts: [] });
   clearUndo();
 });

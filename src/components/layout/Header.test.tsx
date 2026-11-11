@@ -32,7 +32,7 @@ beforeEach(() => {
       return { matches: max ? width <= Number(max[1]) : false, media: query, onchange: null, addEventListener() {}, removeEventListener() {}, addListener() {}, removeListener() {}, dispatchEvent: () => false };
     },
   });
-  useSettings.setState({ language: 'en', sidebarCollapsed: false, weekStartsOn: 1, tasksPanelOpen: false });
+  useSettings.setState({ sidebarCollapsed: false, weekStartsOn: 1, tasksPanelOpen: false });
   useKeyboardUiState.setState({ finePointer: false, hardware: false, typed: false });
   useUi.setState({ view: 'month', date: new Date(), navDir: 0 });
   useUi.getState().clearNavHistory();
@@ -154,14 +154,13 @@ describe('Header on a phone', () => {
   });
 
   it("takes the month's short name when the long one does not fit", async () => {
-    useSettings.setState({ language: 'pl' });
     useUi.setState({ date: new Date(new Date().getFullYear() + 1, 9, 16) });
     // Too narrow for any title longer than ten letters.
     const width = Object.getOwnPropertyDescriptor(HTMLElement.prototype, 'scrollWidth');
     Object.defineProperty(HTMLElement.prototype, 'scrollWidth', { configurable: true, get(this: HTMLElement) { return (this.textContent?.length ?? 0) > 10 ? 200 : 0; } });
     try {
       const bar = await header();
-      await vi.waitFor(() => expect(bar.querySelector('h1')!.textContent).toBe(`Paź ${new Date().getFullYear() + 1}`));
+      await vi.waitFor(() => expect(bar.querySelector('h1')!.textContent).toBe(`Oct ${new Date().getFullYear() + 1}`));
     } finally {
       if (width) Object.defineProperty(HTMLElement.prototype, 'scrollWidth', width);
       else delete (HTMLElement.prototype as { scrollWidth?: number }).scrollWidth;
@@ -169,29 +168,28 @@ describe('Header on a phone', () => {
   });
 
   it('names the month on screen, without this year', async () => {
-    useSettings.setState({ language: 'pl' });
     useUi.setState({ date: new Date(new Date().getFullYear(), 9, 16) });
     const bar = await header();
-    expect(bar.querySelector('h1')!.textContent).toBe('Październik');
+    expect(bar.querySelector('h1')!.textContent).toBe('October');
   });
 });
 
 describe('the phone title', () => {
-  const fmt = makeFormatter('pl', '24h');
+  const fmt = makeFormatter('en', '24h');
   const now = new Date(2026, 9, 16);
   const title = (view: Parameters<typeof phoneTitle>[1], date: Date) => phoneTitle(fmt, view, viewRange(view, date, 1, 4), date, now);
 
   it('is the month, with the year when it is not this one, in short when asked', () => {
-    expect(phoneTitle(fmt, 'month', viewRange('month', new Date(2027, 9, 1), 1, 4), new Date(2027, 9, 1), now, true)).toBe('Paź 2027');
-    expect(title('month', new Date(2026, 9, 1))).toBe('Październik');
-    expect(title('month', new Date(2027, 9, 1))).toBe('Październik 2027');
-    expect(title('day', new Date(2026, 9, 20))).toBe('Październik');
+    expect(phoneTitle(fmt, 'month', viewRange('month', new Date(2027, 9, 1), 1, 4), new Date(2027, 9, 1), now, true)).toBe('Oct 2027');
+    expect(title('month', new Date(2026, 9, 1))).toBe('October');
+    expect(title('month', new Date(2027, 9, 1))).toBe('October 2027');
+    expect(title('day', new Date(2026, 9, 20))).toBe('October');
     expect(title('year', new Date(2027, 0, 1))).toBe('2027');
   });
 
   it('names both months of a week across two', () => {
-    expect(title('week', new Date(2026, 9, 29))).toBe('Paź – Lis');
-    expect(title('week', new Date(2026, 11, 30))).toBe('Gru – Sty 2027');
+    expect(title('week', new Date(2026, 9, 29))).toBe('Oct – Nov');
+    expect(title('week', new Date(2026, 11, 30))).toBe('Dec – Jan 2027');
   });
 });
 

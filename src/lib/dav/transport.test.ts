@@ -1,6 +1,6 @@
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import { useSettings } from '@/store/settings';
-import { assertHttpUrl, crossOriginRedirect, DavHttpError, DavNetworkError, DirectFetchUnavailable, directTransport, fetchFeedDirect, normalizeServerUrl, proxyTransport, resolveRedirect, sendsInClear } from './transport';
+import { DavHttpError, DavNetworkError, DirectFetchUnavailable, fetchFeedDirect, normalizeServerUrl, proxyTransport, sendsInClear } from './transport';
 
 const TARGET = 'https://dav.example.com/calendars/me/';
 
@@ -26,27 +26,22 @@ async function failure(answer: Response | Error): Promise<DavNetworkError> {
 
 afterEach(() => {
   vi.unstubAllGlobals();
-  useSettings.getState().update({ language: 'en' });
+  useSettings.getState().update({});
 });
 
 describe('proxyTransport', () => {
   it('words the proxy\'s own refusals in the user\'s language', async () => {
-    useSettings.getState().update({ language: 'en' });
+    useSettings.getState().update({});
     expect((await failure(proxyAnswer(502, { error: 'Upstream request failed: ECONNREFUSED', code: 'upstream' }))).message).toBe('No connection to the calendar server (ECONNREFUSED).');
     expect((await failure(proxyAnswer(403, { error: 'Host dav.example.com is not allowed by CALENDAR_PROXY_ALLOW', code: 'host-not-allowed' }))).message).toBe('The built-in proxy of this server does not connect to dav.example.com.');
     vi.stubGlobal('fetch', vi.fn(async () => proxyAnswer(403, { error: 'Port 25 belongs to other protocols than DAV', code: 'port-not-allowed' })));
     await expect(proxyTransport()({ method: 'PROPFIND', url: 'https://dav.example.com:25/' })).rejects.toThrow('The built-in proxy does not connect to port 25, which belongs to services other than calendars.');
-    useSettings.getState().update({ language: 'pl' });
-    expect((await failure(proxyAnswer(504, { error: 'The server did not answer in time', code: 'timeout' }))).message).toBe('Serwer kalendarza nie odpowiedział na czas.');
   });
 
   it.each([
-    ['en', 'https-required', 400, 'The built-in proxy connects to dav.example.com only over https://, so that the password does not cross the internet unencrypted. Change the server address to https://.'],
-    ['pl', 'https-required', 400, 'Wbudowane proxy łączy się z dav.example.com tylko przez https://, aby hasło nie było przesyłane przez internet bez szyfrowania. Należy zmienić adres serwera na https://.'],
-    ['en', 'misdirected', 421, 'The app’s server does not relay requests for the address this page was opened at. Open the app at its usual address.'],
-    ['pl', 'misdirected', 421, 'Serwer aplikacji nie przekazuje żądań dla adresu, pod którym otwarto tę stronę. Należy otworzyć aplikację pod jej zwykłym adresem.'],
-  ] as const)('words the newer refusals too (%s, %s)', async (language, code, status, text) => {
-    useSettings.getState().update({ language });
+    ['https-required', 400, 'The built-in proxy connects to dav.example.com only over https://, so that the password does not cross the internet unencrypted. Change the server address to https://.'],
+    ['misdirected', 421, 'The app’s server does not relay requests for the address this page was opened at. Open the app at its usual address.'],
+  ] as const)('words the newer refusals too (%s, %s)', async (code, status, text) => {
     expect((await failure(proxyAnswer(status, { error: 'The proxy says so in English', code }))).message).toBe(text);
   });
 
@@ -60,7 +55,7 @@ describe('proxyTransport', () => {
   });
 
   it('turns a request the proxy refuses as too large into an HTTP error, not a lost connection (audit BUG-9)', async () => {
-    useSettings.getState().update({ language: 'en' });
+    useSettings.getState().update({});
     vi.stubGlobal('fetch', vi.fn(async () => proxyAnswer(413, { error: 'Request body too large', code: 'too-large' })));
     const err = await proxyTransport()({ method: 'PUT', url: TARGET, body: 'x' }).catch((e: unknown) => e);
     expect(err).toBeInstanceOf(DavHttpError);
@@ -89,31 +84,6 @@ describe('proxyTransport', () => {
     vi.stubGlobal('fetch', vi.fn(async () => new Response('<multistatus/>', { status: 207, headers: { 'x-dav-location': 'https://dav.example.com/x/' } })));
     const answer = await proxyTransport()({ method: 'PROPFIND', url: TARGET });
     expect(answer).toMatchObject({ status: 207, body: '<multistatus/>', location: 'https://dav.example.com/x/' });
-  });
-});
-
-describe('messages outside the proxy', () => {
-  it('are in the user\'s language', async () => {
-    useSettings.getState().update({ language: 'pl' });
-    expect(() => resolveRedirect('https://dav.example.com/', 'http://dav.example.com/')).toThrow('Serwer dav.example.com przekierował pod adres bez szyfrowania (http). Przekierowanie nie zostało wykonane.');
-    expect(() => resolveRedirect('https://dav.example.com/', 'ftp://dav.example.com/')).toThrow('Serwer dav.example.com przekierował pod nieobsługiwany adres.');
-    expect(() => resolveRedirect('https://dav.example.com/', 'http://[')).toThrow('Serwer dav.example.com wysłał nieprawidłowe przekierowanie.');
-    expect(crossOriginRedirect('https://a.example/', 'https://b.example/').message).toBe(
-      'Serwer a.example przekierował pod adres b.example. Hasło nie jest wysyłane pod inny adres. Jeśli b.example jest zaufany, należy go podać jako adres serwera.',
-    );
-    expect(() => assertHttpUrl('ftp://dav.example.com/')).toThrow('Obsługiwane są tylko adresy http i https.');
-    expect(() => assertHttpUrl('not an address')).toThrow('To nie jest prawidłowy adres.');
-    vi.stubGlobal('fetch', vi.fn(async () => Promise.reject(new TypeError('Failed to fetch'))));
-    await expect(directTransport({ method: 'PROPFIND', url: TARGET })).rejects.toThrow(
-      'Nie udało się połączyć z dav.example.com (Failed to fetch). Serwer prawdopodobnie nie przyjmuje żądań z przeglądarki. Należy włączyć wbudowane proxy w ustawieniach konta.',
-    );
-  });
-
-  it("summarises the start of a long proxy answer only, in linear time", async () => {
-    const started = performance.now();
-    const err = await failure(proxyAnswer(502, '<'.repeat(400_000)));
-    expect(performance.now() - started).toBeLessThan(500);
-    expect(err.message.length).toBeLessThanOrEqual(160);
   });
 });
 

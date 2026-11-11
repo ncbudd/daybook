@@ -23,7 +23,7 @@ beforeEach(() => {
       return { matches: max ? width <= Number(max[1]) : false, media: query, addEventListener() {}, removeEventListener() {} };
     },
   });
-  useSettings.setState({ language: 'en', fabAction: 'menu' });
+  useSettings.setState({ fabAction: 'menu' });
   actions.openNewEvent.mockReset();
   actions.openNewTask.mockReset();
   document.body.innerHTML = '<div id="root"></div>';

@@ -20,7 +20,7 @@ beforeEach(() => {
   document.body.innerHTML = '<div id="root"></div>';
   host = document.getElementById('root')!;
   logged = vi.spyOn(console, 'error').mockImplementation(() => {});
-  useSettings.setState({ language: 'en' });
+  useSettings.setState({});
 });
 
 afterEach(() => {
@@ -49,14 +49,6 @@ describe('ErrorBoundary', () => {
     expect(consoleText()).toContain('render/TypeError');
     expect(consoleText()).toContain('Thrower');
     expect(consoleText()).not.toContain('Dentist');
-  });
-
-  it('speaks the language of the app', async () => {
-    useSettings.setState({ language: 'pl' });
-    root = createRoot(host, ROOT_ERROR_OPTIONS);
-    root.render(h(ErrorBoundary, null, h(Thrower)));
-    await vi.waitFor(() => expect(host.textContent).toContain('Coś poszło nie tak'));
-    expect(host.textContent).toContain('Wczytaj ponownie');
   });
 
   it('leaves a page behind even when the error gets past every boundary', async () => {

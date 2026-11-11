@@ -36,7 +36,7 @@ beforeEach(() => {
     value: (query: string) => ({ matches: false, media: query, onchange: null, addEventListener() {}, removeEventListener() {}, addListener() {}, removeListener() {}, dispatchEvent: () => false }),
   });
   useApp.setState({ onboarded: false, storageMode: null });
-  useSettings.setState({ language: 'en' });
+  useSettings.setState({});
   links.current = links.none;
 });
 

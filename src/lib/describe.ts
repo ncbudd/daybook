@@ -1,5 +1,5 @@
 // Human readable descriptions of recurrence rules and alarms.
-import type { Lang, TFunction } from '@/i18n';
+import type { TFunction } from '@/i18n';
 import type { Formatter } from '@/hooks/useFormat';
 import type { RecurrenceRule, RuleAsWritten, WrittenRule } from './ical/types';
 import { externalLink, type LinkContext } from './externalLink';
@@ -27,7 +27,7 @@ export function describeRule(rule: RecurrenceRule, t: TFunction, fmt: Formatter)
   }
   if (rule.freq === 'MONTHLY' && rule.byDay?.length) {
     const m = /^(-?\d)?([A-Z]{2})$/.exec(rule.byDay[0]);
-    const pos = m && ordinal(Number(m[1] ?? 1), m[2], fmt.lang, t);
+    const pos = m && ordinal(Number(m[1] ?? 1), t);
     if (m && pos) s += ` (${t('repeat.monthlyOnWeekday', { pos, day: weekdayName(fmt, m[2]) })})`;
   } else if (rule.freq === 'MONTHLY' && rule.byMonthDay?.length) {
     s += ` (${t('repeat.monthlyOnDay', { n: rule.byMonthDay.join(', ') })})`;
@@ -49,27 +49,12 @@ const MAX_TIMES = 8;
 const MAX_VALUES = 31;
 
 /**
- * The weekdays whose name is feminine, in the languages whose ordinals agree
- * with it. The others have one form (English, Dutch, Czech "1.") or only
- * masculine weekdays (German, Spanish, French).
+ * "first" ... "fourth", "last" before a weekday, undefined for other
+ * positions.
  */
-const FEMININE_DAYS: Partial<Record<Lang, readonly string[]>> = {
-  pl: ['WE', 'SA', 'SU'], // środa, sobota, niedziela
-  cs: ['WE', 'SA', 'SU'], // středa, sobota, neděle
-  uk: ['WE', 'FR', 'SA', 'SU'], // середа, п'ятниця, субота, неділя
-  pt: ['MO', 'TU', 'WE', 'TH', 'FR'], // segunda-feira ... sexta-feira
-  it: ['SU'], // domenica
-};
-
-/**
- * "first" ... "fourth", "last" before the weekday `day` (a code such as
- * "WE"), undefined for other positions. The feminine forms (`pos.f.*`, the
- * same words as `pos.*` where there is one form) go with a feminine weekday
- * of `lang`; without a day the ordinal is masculine.
- */
-export function ordinal(n: number, day: string | undefined, lang: Lang, t: TFunction): string | undefined {
+export function ordinal(n: number, t: TFunction): string | undefined {
   if (![1, 2, 3, 4, -1].includes(n)) return undefined;
-  return day && FEMININE_DAYS[lang]?.includes(day) ? t(`pos.f.${n}` as 'pos.f.1') : t(`pos.${n}` as 'pos.1');
+  return t(`pos.${n}` as 'pos.1');
 }
 
 function sameDays(days: string[], set: string[]) {
@@ -85,7 +70,7 @@ function nthDays(days: string[], t: TFunction, fmt: Formatter): string | undefin
   const items: string[] = [];
   for (const d of days) {
     const m = NTH_DAY.exec(d);
-    const pos = m && ordinal(Number(m[1]), m[2], fmt.lang, t);
+    const pos = m && ordinal(Number(m[1]), t);
     if (!m || !pos) return undefined;
     items.push(t('repeat.desc.nthDay', { pos, day: weekdayName(fmt, m[2]) }));
   }
@@ -119,7 +104,7 @@ function describeWrittenRule(rule: WrittenRule, start: Date, t: TFunction, fmt: 
   if (setPos.length) {
     // The n-th of a set of days in each week, month or year: the last weekday of the month.
     if (setPos.length > 1 || monthDays.length || hours || minutes || fine || rule.freq === 'DAILY' || !days.length || !plain) return undefined;
-    const pos = ordinal(setPos[0], days.length === 1 ? days[0] : undefined, fmt.lang, t);
+    const pos = ordinal(setPos[0], t);
     if (!pos) return undefined;
     if (days.length === 1) details.push(t('repeat.desc.nthDays', { days: t('repeat.desc.nthDay', { pos, day: weekdayName(fmt, days[0]) }) }));
     else if (sameDays(days, WORK_DAYS)) details.push(t('repeat.desc.nthWorkDay', { pos }));

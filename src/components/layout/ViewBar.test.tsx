@@ -20,7 +20,7 @@ beforeEach(() => {
       return { matches: max ? width <= Number(max[1]) : false, media: query, addEventListener() {}, removeEventListener() {} };
     },
   });
-  useSettings.setState({ language: 'en', customDays: 4 });
+  useSettings.setState({ customDays: 4 });
   useUi.setState({ view: 'month', date: new Date(2026, 9, 16) });
   useUi.getState().clearNavHistory();
   document.body.innerHTML = '<div id="root"></div>';
@@ -60,10 +60,9 @@ describe('ViewBar', () => {
     expect(useUi.getState().view).toBe('month');
   });
 
-  it('goes to a real week, also in Polish', async () => {
-    useSettings.setState({ language: 'pl' });
+  it('goes to a real week', async () => {
     await bar();
-    expect(tabs().map((t) => t.textContent)).toEqual(['Agenda', 'Dzień', '4 dni', 'Tydzień', 'Miesiąc']);
+    expect(tabs().map((t) => t.textContent)).toEqual(['Agenda', 'Day', '4 days', 'Week', 'Month']);
     flushSync(() => tabs()[3].click());
     expect(useUi.getState().view).toBe('week');
   });

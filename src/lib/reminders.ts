@@ -539,7 +539,7 @@ export function startReminders(): () => void {
     if (isNative && (s.accounts !== prev.accounts || s.calendars !== prev.calendars || s.hydrated !== prev.hydrated)) void pushSyncConfig().catch(() => {});
   });
   const unsubSettings = useSettings.subscribe((s, prev) => {
-    if (s.notificationsEnabled !== prev.notificationsEnabled || s.phoneCalendar !== prev.phoneCalendar || s.language !== prev.language || s.deviceLanguage !== prev.deviceLanguage || s.timeFormat !== prev.timeFormat || s.myEmails !== prev.myEmails || s.morningSummary !== prev.morningSummary || s.morningSummaryMinutes !== prev.morningSummaryMinutes) {
+    if (s.notificationsEnabled !== prev.notificationsEnabled || s.phoneCalendar !== prev.phoneCalendar || s.timeFormat !== prev.timeFormat || s.myEmails !== prev.myEmails || s.morningSummary !== prev.morningSummary || s.morningSummaryMinutes !== prev.morningSummaryMinutes) {
       rescheduleReminders();
       if (isNative) void pushSyncConfig().catch(() => {});
     }

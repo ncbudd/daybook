@@ -32,7 +32,7 @@ beforeEach(() => {
   registerBackend('caldav', () => server);
   useApp.setState({ onboarded: false, storageMode: null });
   useData.setState({ accounts: [{ id: 'local', kind: 'local', name: 'On this device', useProxy: false }], calendars: [] });
-  useSettings.setState({ language: 'en', defaultCalendarId: undefined, defaultTaskListId: undefined });
+  useSettings.setState({ defaultCalendarId: undefined, defaultTaskListId: undefined });
   vi.spyOn(console, 'warn').mockImplementation(() => {});
 });
 

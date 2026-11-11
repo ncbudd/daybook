@@ -1,4 +1,4 @@
-// Calendar service worker: keeps the app shell available offline.
+// Daybook service worker: keeps the app shell available offline.
 // Calendar data itself lives in IndexedDB; DAV requests are never cached, and
 // neither is anything from another origin.
 //
@@ -6,7 +6,7 @@
 // so every release is a new worker: it fills a cache of its own when it is
 // installed and drops the caches of the releases before when it takes over.
 const VERSION = '__SW_VERSION__';
-const CACHE = `calendar-shell-${VERSION}`;
+const CACHE = `daybook-shell-${VERSION}`;
 const SHELL = '/';
 // Files with fixed names: served from the cache and refreshed in the background.
 const STATIC = /^\/(icons\/.+|favicon\.svg|manifest(\.[a-z-]+)?\.webmanifest|THIRD-PARTY-NOTICES\.txt)$/;

@@ -1,6 +1,6 @@
 # Tests on every push and pull request: the web app and its server, and the
 # Android app's unit tests. Nothing is deployed or published from here: the web
-# app is built on Tower and the Android app by scripts/daybook-publish.mjs.
+# server image is built by release.yml on a version tag and the Android app by scripts/daybook-publish.mjs.
 name: Tests
 
 on:

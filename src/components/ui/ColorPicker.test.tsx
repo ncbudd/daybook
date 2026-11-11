@@ -10,7 +10,7 @@ import { ColorPicker } from './ColorPicker';
 let root: Root | undefined;
 
 beforeEach(() => {
-  useSettings.setState({ language: 'en' });
+  useSettings.setState({});
   document.body.innerHTML = '';
 });
 
