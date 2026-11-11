@@ -39,6 +39,8 @@ public class MainActivity extends BridgeActivity {
         // Daybook: .ics files and webcal links opened with Daybook.
         registerPlugin(IncomingPlugin.class);
         registerPlugin(DisplayPlugin.class);
+        // Daybook: speaking a quick add (the system's speech screen).
+        registerPlugin(SpeechInputPlugin.class);
         // In place of Capacitor's own "WebView" plugin, which would let the page change where the app is served from.
         registerPlugin(WebViewGuardPlugin.class);
         super.onCreate(savedInstanceState);

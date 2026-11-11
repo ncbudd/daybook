@@ -127,4 +127,10 @@
     <uses-permission android:name="android.permission.WRITE_CALENDAR" />
     <!-- Daybook: updates come from updates.ncbudd.org, not an app store. -->
     <uses-permission android:name="android.permission.REQUEST_INSTALL_PACKAGES" />
+    <!-- Daybook: the system's speech screen for a spoken quick add (no microphone permission: it listens, not the app). -->
+    <queries>
+        <intent>
+            <action android:name="android.speech.action.RECOGNIZE_SPEECH" />
+        </intent>
+    </queries>
 </manifest>

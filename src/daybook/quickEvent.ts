@@ -32,6 +32,8 @@ const WEEKDAYS: Record<string, number> = {
 const MONTH = '(jan(?:uary)?|feb(?:ruary)?|mar(?:ch)?|apr(?:il)?|may|june?|july?|aug(?:ust)?|sep(?:t(?:ember)?)?|oct(?:ober)?|nov(?:ember)?|dec(?:ember)?)';
 const monthOf = (name: string) => MONTHS[name.toLowerCase().slice(0, 3)];
 /** A time alone as written after "@": "3pm", "15:30", "noon". */
+/** Words that may follow a bare hour ("at 9 tomorrow"); any other word makes it a place ("at 21 Main St"). */
+const DATE_WORD = /^(today|tonight|tomorrow|tmrw?|on|for|every|next|this|in|the|and|day|sun|sunday|mon|monday|tue|tues|tuesday|wed|weds|wednesday|thu|thur|thurs|thursday|fri|friday|sat|saturday)$/i;
 const TIME_ONLY = /^(\d{1,2}(:\d{2})?\s?(am|pm|a|p)?|noon|midnight)$/i;
 
 const day0 = (d: Date) => new Date(d.getFullYear(), d.getMonth(), d.getDate());
@@ -85,7 +87,8 @@ export function parseDateOnly(input: string, now = new Date()): Date | null {
 }
 
 export function parseQuickEvent(input: string, now = new Date(), defaultMinutes = 60, out?: { date: Date | null; title: string }): QuickEvent {
-  let text = ` ${input.trim().replace(/\s+/g, ' ')} `;
+  // "1 p.m." (as speech input writes it) reads as "1 pm".
+  let text = ` ${input.trim().replace(/\b([ap])\.\s?m\.?(?=\s|$)/gi, '$1m').replace(/\s+/g, ' ')} `;
   const today = day0(now);
   let date: Date | null = null;
   let endDate: Date | null = null;
@@ -93,9 +96,22 @@ export function parseQuickEvent(input: string, now = new Date(), defaultMinutes 
   let endClock: Clock | null = null;
   let minutes: number | null = null;
   let location = '';
-  const take = (re: RegExp, use: (m: RegExpExecArray) => boolean) => {
-    const m = re.exec(text);
-    if (m && use(m)) text = `${text.slice(0, m.index)} ${text.slice(m.index + m[0].length)}`.replace(/\s+/g, ' ');
+  /**
+   * Takes the first match `use` accepts. With `notAfterAt`, a match right after
+   * "at" or "@" is passed over: there it begins a place ("at 5th Street Dental",
+   * "at Sun Valley Diner", "at 5 May Plaza"), not a date.
+   */
+  const take = (re: RegExp, use: (m: RegExpExecArray) => boolean, notAfterAt = false) => {
+    const g = new RegExp(re.source, re.flags.includes('g') ? re.flags : `${re.flags}g`);
+    let m: RegExpExecArray | null;
+    while ((m = g.exec(text))) {
+      if (notAfterAt && /(?:\sat|@)\s?$/i.test(text.slice(0, m.index))) {
+        g.lastIndex = m.index + 1;
+        continue;
+      }
+      if (use(m)) text = `${text.slice(0, m.index)} ${text.slice(m.index + m[0].length)}`.replace(/\s+/g, ' ');
+      return;
+    }
   };
 
   // A place: "@ somewhere" anywhere, else a trailing "at <not a time>".
@@ -153,7 +169,13 @@ export function parseQuickEvent(input: string, now = new Date(), defaultMinutes 
   if (!startClock) {
     take(/\s(?:at\s|@\s?)?(\d{1,2}:\d{2}\s?(?:am|pm|a|p)?|\d{1,2}\s?(?:am|pm|a|p)|noon|midnight)(?=\s)/i, (m) => ((startClock = parseClock(m[1])), !!startClock));
   }
-  if (!startClock) take(/\s(?:at\s|@\s?)(\d{1,2})(?=\s)/i, (m) => ((startClock = parseClock(m[1])), !!startClock));
+  // A bare "at 9" is an hour, unless a name follows it: "at 21 Main St" is a place.
+  if (!startClock)
+    take(/\s(?:at\s|@\s?)(\d{1,2})(?=\s)/i, (m) => {
+      const next = text.slice(m.index + m[0].length).trim().split(' ')[0] ?? '';
+      if (/^[a-z]/i.test(next) && !DATE_WORD.test(next)) return false;
+      return (startClock = parseClock(m[1])), !!startClock;
+    });
   /** A bare hour that ends the line right after a day: "Brunch sunday 11". */
   const hourAfterDay = (text: string | undefined) => {
     if (!text || startClock) return;
@@ -171,7 +193,7 @@ export function parseQuickEvent(input: string, now = new Date(), defaultMinutes 
       const sc = startClock as Clock | null;
       if (w === 'tonight' && sc && !sc.sure && sc.h >= 1 && sc.h <= 11) startClock = { h: sc.h + 12, m: sc.m, sure: true };
       return true;
-    });
+    }, true);
   }
   if (!date) {
     take(/\s(?:on\s|this\s|next\s)?(sun|sunday|mon|monday|tue|tues|tuesday|wed|weds|wednesday|thu|thur|thurs|thursday|fri|friday|sat|saturday)(?:\s(?:at\s)?(\d{1,2}(?::\d{2})?)(?=\s$))?(?=\s)/i, (m) => {
@@ -182,7 +204,7 @@ export function parseQuickEvent(input: string, now = new Date(), defaultMinutes 
       if (diff === 0) diff = 7;
       date = addDays(today, diff);
       return true;
-    });
+    }, true);
   }
   if (!date) {
     take(new RegExp(`\\s(?:on\\s)?${MONTH}\\.?\\s(\\d{1,2})(?:st|nd|rd|th)?(?:,?\\s(\\d{4}))?(?=\\s)`, 'i'), (m) => {
@@ -195,10 +217,10 @@ export function parseQuickEvent(input: string, now = new Date(), defaultMinutes 
       while (!m[3] && !realDay(year, month, d)) year += 1; // feb 29: the next leap year
       date = new Date(year, month, d);
       return true;
-    });
+    }, true);
   }
   if (!date) {
-    take(new RegExp(`\\s(?:on\\s)?(\\d{1,2})(?:st|nd|rd|th)?\\s${MONTH}\\.?(?=\\s)`, 'i'), (m) => {
+    take(new RegExp(`\\s(?:on\\s)?(?:the\\s)?(\\d{1,2})(?:st|nd|rd|th)?\\s(?:of\\s)?${MONTH}\\.?(?=\\s)`, 'i'), (m) => {
       const month = monthOf(m[2]);
       const d = Number(m[1]);
       if (!realDay(2024, month, d)) return false;
@@ -207,7 +229,7 @@ export function parseQuickEvent(input: string, now = new Date(), defaultMinutes 
       while (!realDay(year, month, d)) year += 1;
       date = new Date(year, month, d);
       return true;
-    });
+    }, true);
   }
   if (!date) {
     take(/\s(?:on\s)?(\d{1,2})\/(\d{1,2})(?:\/(\d{2,4}))?(?=\s)/, (m) => {
@@ -221,15 +243,37 @@ export function parseQuickEvent(input: string, now = new Date(), defaultMinutes 
       while (!m[3] && !realDay(year, month, d)) year += 1; // feb 29: the next leap year
       date = new Date(year, month, d);
       return true;
-    });
+    }, true);
+  }
+  // A day of the month alone: "the 23rd", "on the 5th", "23rd", "the 23". The next
+  // time that day comes (today counts), skipping months too short for it.
+  if (!date) {
+    take(/\s(?:on\s)?(?:(?:the\s)(\d{1,2})(?:st|nd|rd|th)?|(\d{1,2})(?:st|nd|rd|th))(?=\s)/i, (m) => {
+      const d = Number(m[1] ?? m[2]);
+      if (d < 1 || d > 31) return false;
+      let y = today.getFullYear();
+      let mo = today.getMonth();
+      if (d < today.getDate()) mo += 1;
+      for (let i = 0; i < 12 && !realDay(y + Math.floor(mo / 12), mo % 12, d); i++) mo += 1;
+      y += Math.floor(mo / 12);
+      date = new Date(y, mo % 12, d);
+      return true;
+    }, true);
   }
   if (!date) {
-    take(/\sin\s(\d{1,3})\s(days?|weeks?)(?=\s)/i, (m) => ((date = addDays(today, Number(m[1]) * (/^w/i.test(m[2]) ? 7 : 1))), true));
+    take(/\sin\s(\d{1,3})\s(days?|weeks?)(?=\s)/i, (m) => ((date = addDays(today, Number(m[1]) * (/^w/i.test(m[2]) ? 7 : 1))), true), true);
   }
-  if (!date) take(/\snext\sweek(?=\s)/i, () => ((date = addDays(today, ((8 - today.getDay()) % 7) || 7)), true));
+  if (!date) take(/\snext\sweek(?=\s)/i, () => ((date = addDays(today, ((8 - today.getDay()) % 7) || 7)), true), true);
 
   // A place written as a trailing "at …" that was not a time.
-  if (!location) take(/\sat\s([^@]+?)\s*$/i, (m) => ((location = m[1].trim()), !!location && !/^\d/.test(location)));
+  // A number may start it ("at 2100 Henderson Mill Rd", "at 5th Street Dental"); a bare time or number does not.
+  if (!location)
+    take(/\sat\s([^@]+?)\s*$/i, (m) => {
+      const v = m[1].trim();
+      if (!v || TIME_ONLY.test(v) || /^\d+$/.test(v)) return false;
+      location = v;
+      return true;
+    });
 
   const title = text.trim().replace(/\s+(on|at|from)$/i, '').trim();
   if (out) {

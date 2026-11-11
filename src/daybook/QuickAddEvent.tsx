@@ -2,7 +2,7 @@
 // Enter to save (offline too: it goes through the same outbox as any edit).
 // Opened from the New event menu or with the Q key.
 import { useEffect, useMemo, useState } from 'react';
-import { Bell, CalendarClock, MapPin, Repeat, Sparkles } from 'lucide-react';
+import { Bell, CalendarClock, MapPin, Mic, Repeat, Sparkles } from 'lucide-react';
 import { Button } from '@/components/ui/Button';
 import { Modal } from '@/components/ui/Modal';
 import { defaultEventCalendarId, newEventDraft, saveEvent } from '@/lib/actions';
@@ -15,6 +15,7 @@ import { useUi } from '@/store/ui';
 import { useFormat, type Formatter } from '@/hooks/useFormat';
 import { useT } from '@/i18n';
 import { parseQuickLine } from './quickTokens';
+import { listenOnce, speechAvailable } from './speech';
 
 export const QUICK_ADD_EVENT = 'daybook:quick-add-event';
 
@@ -93,6 +94,31 @@ function QuickAddEventDialog({ onClose }: { onClose: () => void }) {
     return () => clearTimeout(timer);
   }, [summary]);
 
+  // Speaking it: the words go into the line (after what is typed there), to check before adding.
+  const [canSpeak, setCanSpeak] = useState(false);
+  const [listening, setListening] = useState(false);
+  const [micError, setMicError] = useState('');
+  useEffect(() => {
+    let alive = true;
+    void speechAvailable().then((ok) => alive && setCanSpeak(ok));
+    return () => {
+      alive = false;
+    };
+  }, []);
+  const speak = async () => {
+    setMicError('');
+    setListening(true);
+    try {
+      const heard = await listenOnce('Say the event');
+      if (heard) setText((cur) => (cur.trim() ? `${cur.trim()} ${heard}` : heard));
+    } catch (err) {
+      setMicError(err instanceof Error ? err.message : "Couldn't hear that. Try again.");
+    } finally {
+      setListening(false);
+      document.getElementById('quick-add-event-input')?.focus();
+    }
+  };
+
   const more = () => {
     const draft = draftFor();
     if (!draft) return;
@@ -127,15 +153,31 @@ function QuickAddEventDialog({ onClose }: { onClose: () => void }) {
         <label htmlFor="quick-add-event-input" className="sr-only">
           Event
         </label>
-        <input
-          id="quick-add-event-input"
-          className="field w-full"
-          value={text}
-          onChange={(e) => setText(e.target.value)}
-          placeholder="Lunch with Ola fri 12:30 at Panera"
-          autoComplete="off"
-          enterKeyHint="done"
-        />
+        <div className="relative">
+          <input
+            id="quick-add-event-input"
+            className={`field w-full ${canSpeak ? 'pr-12' : ''}`}
+            value={text}
+            onChange={(e) => setText(e.target.value)}
+            placeholder="Lunch with Ola fri 12:30 at Panera"
+            autoComplete="off"
+            enterKeyHint="done"
+          />
+          {canSpeak && (
+            <button
+              type="button"
+              data-quick-mic
+              onClick={() => void speak()}
+              disabled={listening}
+              aria-label={listening ? 'Listening…' : 'Say it'}
+              title="Say it"
+              className={`absolute top-1/2 right-1 flex size-10 -translate-y-1/2 items-center justify-center rounded-full transition-colors ${listening ? 'text-primary animate-pulse' : 'text-text-weak hover:bg-bg-weak hover:text-text'}`}
+            >
+              <Mic size={18} aria-hidden />
+            </button>
+          )}
+        </div>
+        {micError && <p className="text-danger mt-1.5 text-[0.8125rem]">{micError}</p>}
       </form>
       <div className="sr-only" aria-live="polite">
         {spoken}

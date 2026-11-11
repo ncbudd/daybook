@@ -30,6 +30,42 @@ describe('quick event', () => {
     expect(p('Party 12 dec').start).toEqual(at(2026, 11, 12));
   });
 
+  it('reads a day of the month alone as the next time that day comes', () => {
+    expect(p('Dentist appoint the 23rd at 1pm at pinewood dentistry')).toEqual({
+      title: 'Dentist appoint',
+      start: at(2026, 10, 23, 13, 0),
+      end: at(2026, 10, 23, 14, 0),
+      allDay: false,
+      location: 'pinewood dentistry',
+      understood: true,
+    });
+    // Already past this month: next month. Today counts.
+    expect(p('Rent on the 1st').start).toEqual(at(2026, 11, 1));
+    expect(p('Pay bill 4th').start).toEqual(at(2026, 10, 4));
+    expect(p('Call the 23 at 9am').start).toEqual(at(2026, 10, 23, 9, 0));
+    // A month too short for it is skipped.
+    expect(parseQuickEvent('Review the 31st', new Date(2026, 10, 4)).start).toEqual(at(2026, 11, 31));
+    // With a month, as before, and "the 23rd of december".
+    expect(p('Party the 23rd of december').start).toEqual(at(2026, 11, 23));
+    // As speech input writes it: "1 p.m.", "10:30 a.m.".
+    expect(p('Dentist appointment the 23rd at 1 p.m. at Pinewood Dentistry')).toMatchObject({ title: 'Dentist appointment', start: at(2026, 10, 23, 13, 0), location: 'Pinewood Dentistry' });
+    expect(p('Call mom tomorrow at 10:30 a.m.').start).toEqual(at(2026, 10, 5, 10, 30));
+    // A plain number is not a day: "Buy 2 tickets" keeps its number.
+    expect(p('Buy 2 tickets tomorrow').title).toBe('Buy 2 tickets');
+  });
+
+  it('keeps numbers in a place name as part of the place, not a date or time', () => {
+    expect(p('Dentist the 23rd at 1pm at 5th Street Dental')).toMatchObject({ title: 'Dentist', start: at(2026, 10, 23, 13, 0), location: '5th Street Dental' });
+    expect(p('Lunch at 5th Street Cafe at noon')).toMatchObject({ title: 'Lunch', start: at(2026, 10, 4, 12, 0), location: '5th Street Cafe' });
+    expect(p('Coffee tomorrow 9am at 21 Main St')).toMatchObject({ title: 'Coffee', start: at(2026, 10, 5, 9, 0), location: '21 Main St' });
+    expect(p('Dinner fri 7pm at 2100 Henderson Mill Rd')).toMatchObject({ title: 'Dinner', start: at(2026, 10, 6, 19, 0), location: '2100 Henderson Mill Rd' });
+    expect(p('Brunch at Sun Valley Diner sat 11am')).toMatchObject({ title: 'Brunch', start: at(2026, 10, 7, 11, 0), location: 'Sun Valley Diner' });
+    expect(p('Party the 23rd at The 23rd Street Diner')).toMatchObject({ start: at(2026, 10, 23), allDay: true, location: 'The 23rd Street Diner' });
+    expect(p('Shopping on the 23rd at 5 May Plaza')).toMatchObject({ title: 'Shopping', start: at(2026, 10, 23), location: '5 May Plaza' });
+    expect(p('Pickup at 3 tomorrow')).toMatchObject({ title: 'Pickup', start: at(2026, 10, 5, 15, 0), location: '' });
+    expect(p('Concert sat 8pm @ Studio 54')).toMatchObject({ title: 'Concert', start: at(2026, 10, 7, 20, 0), location: 'Studio 54' });
+  });
+
   it('reads lengths and guesses business hours for bare hours', () => {
     expect(p('Standup 9am for 15m')).toMatchObject({ start: at(2026, 10, 5, 9, 0), end: at(2026, 10, 5, 9, 15) });
     expect(p('Call Bob at 3')).toMatchObject({ title: 'Call Bob', start: at(2026, 10, 4, 15, 0) });
