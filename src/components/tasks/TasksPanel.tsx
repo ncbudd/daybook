@@ -1,7 +1,7 @@
 import { useMemo, useRef, useState } from 'react';
 import { X, Plus, ChevronDown, ListTodo, CheckCircle2, ArrowUpDown } from 'lucide-react';
 import { useTasks, useCalendarMap } from '@/hooks/useCalendarData';
-import { useIsNarrow } from '@/hooks/useMediaQuery';
+import { useIsCompact } from '@/hooks/useMediaQuery';
 import { useSettings } from '@/store/settings';
 import { calendarsFor, useData } from '@/store/data';
 import { useT } from '@/i18n';
@@ -24,7 +24,7 @@ import { SMART_LISTS, TASK_SORTS, buildGroups, listCounts, smartListOf, smartLis
 
 export function TasksPanel() {
   const open = useSettings((s) => s.tasksPanelOpen);
-  const narrow = useIsNarrow();
+  const narrow = useIsCompact();
   const update = useSettings((s) => s.update);
   const surface = useSettings((s) => s.surface);
   const backdrop = useBackdropDismiss(() => update({ tasksPanelOpen: false }));

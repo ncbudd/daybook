@@ -109,7 +109,7 @@ function SearchPanel() {
           stops[next].focus();
         }}
       >
-        <div className="border-border-weak flex items-center gap-3 border-b px-4">
+        <div className="border-border-weak flex items-center gap-3 border-b px-4 tiny:border-b-0">
           <Search size={20} className="text-text-weak shrink-0" />
           <input
             ref={inputRef}
@@ -134,9 +134,9 @@ function SearchPanel() {
             aria-controls={listId}
             aria-autocomplete="list"
             aria-activedescendant={flat.length > 0 ? optionId(active) : undefined}
-            className="h-14 min-w-0 flex-1 bg-transparent text-base outline-none"
+            className="h-14 min-w-0 flex-1 bg-transparent text-base outline-none tiny:h-10"
           />
-          <button type="button" aria-label={t('search.close')} className="text-text-weak hover:bg-bg-weak flex items-center justify-center rounded-lg p-1.5 pointer-coarse:min-h-11 pointer-coarse:min-w-11" onClick={close}>
+          <button type="button" aria-label={t('search.close')} className="text-text-weak hover:bg-bg-weak flex items-center justify-center rounded-lg p-1.5 pointer-coarse:min-h-11 pointer-coarse:min-w-11 tiny:min-h-8! tiny:min-w-8! tiny:p-1" onClick={close}>
             <X size={18} />
           </button>
         </div>
@@ -148,15 +148,15 @@ function SearchPanel() {
             setActive(0);
           }}
         />
-        <div id={listId} role="listbox" aria-label={t('nav.search')} className="min-h-0 flex-1 overflow-y-auto p-2">
+        <div id={listId} role="listbox" aria-label={t('nav.search')} className="min-h-0 flex-1 overflow-y-auto p-2 tiny:p-0.5">
           {query.trim().length < 2 ? (
-            <p className="text-text-weak px-3 py-6 text-center text-[0.8125rem]">{t('search.hint')}</p>
+            <p className="text-text-weak px-3 py-6 text-center text-[0.8125rem] tiny:hidden">{t('search.hint')}</p>
           ) : flat.length === 0 ? (
             <p className="text-text-weak px-3 py-6 text-center">{t('search.noResults', { q: query })}</p>
           ) : (
             <>
               {results.events.length > 0 && (
-                <h3 role="presentation" className="text-text-weak px-3 pt-2 pb-1 text-xs font-semibold tracking-wide uppercase">
+                <h3 role="presentation" className="text-text-weak px-3 pt-2 pb-1 text-xs font-semibold tracking-wide uppercase tiny:hidden">
                   {t('search.events')}
                 </h3>
               )}
@@ -172,13 +172,13 @@ function SearchPanel() {
                     tabIndex={-1}
                     onMouseEnter={() => setActive(i)}
                     onClick={() => choose(i)}
-                    className={`flex w-full items-start gap-3 rounded-lg px-3 py-2 text-left ${active === i ? 'bg-bg-weak' : ''}`}
+                    className={`flex w-full items-start gap-3 rounded-lg px-3 py-2 text-left tiny:py-1 ${active === i ? 'bg-bg-weak' : ''}`}
                   >
                     <span className="mt-1.5 h-2.5 w-2.5 shrink-0 rounded-full" style={{ background: color }} />
                     <span className="min-w-0 flex-1">
                       {/* Daybook: the words found are marked; a hidden event's name is not shown, so nothing is. */}
                       <span className="block truncate font-semibold">{e.hidden ? shownTitle(e, t) : <Highlight text={e.title || t('grid.noTitle')} query={parsed.text} />}</span>
-                      <span className="text-text-weak flex flex-wrap gap-x-3 text-[0.8125rem]">
+                      <span className="text-text-weak flex flex-wrap gap-x-3 text-[0.8125rem] tiny:hidden">
                         <span>
                           {fmt.date(e.start, { weekday: 'short', day: 'numeric', month: 'short', year: 'numeric' })}
                           {!e.allDay && `, ${fmt.time(e.start)}`}
@@ -208,7 +208,7 @@ function SearchPanel() {
                 );
               })}
               {results.tasks.length > 0 && (
-                <h3 role="presentation" className="text-text-weak px-3 pt-3 pb-1 text-xs font-semibold tracking-wide uppercase">
+                <h3 role="presentation" className="text-text-weak px-3 pt-3 pb-1 text-xs font-semibold tracking-wide uppercase tiny:hidden">
                   {t('search.tasks')}
                 </h3>
               )}
@@ -224,7 +224,7 @@ function SearchPanel() {
                     tabIndex={-1}
                     onMouseEnter={() => setActive(i)}
                     onClick={() => choose(i)}
-                    className={`flex w-full items-start gap-3 rounded-lg px-3 py-2 text-left ${active === i ? 'bg-bg-weak' : ''}`}
+                    className={`flex w-full items-start gap-3 rounded-lg px-3 py-2 text-left tiny:py-1 ${active === i ? 'bg-bg-weak' : ''}`}
                   >
                     <span className="mt-1 h-3.5 w-3.5 shrink-0 rounded-full border-2" style={{ borderColor: normalizeItemColor(calendarMap.get(task.calendarId)?.color) }} />
                     <span className="min-w-0 flex-1">
@@ -245,9 +245,9 @@ function SearchPanel() {
                   </button>
                 );
               })}
-              {results.more && <p className="text-text-weak px-3 pt-3 text-xs">{t('search.more', { n: results.events.length })}</p>}
-              <p className="text-text-hint px-3 pt-3 pb-1 text-xs">{t('search.range')}</p>
-              <p className="text-text-hint keys:block hidden px-3 pb-1 text-xs">{t('search.tokens')}</p>
+              {results.more && <p className="text-text-weak px-3 pt-3 text-xs tiny:hidden">{t('search.more', { n: results.events.length })}</p>}
+              <p className="text-text-hint px-3 pt-3 pb-1 text-xs tiny:hidden">{t('search.range')}</p>
+              <p className="text-text-hint keys:block hidden px-3 pb-1 text-xs tiny:hidden!">{t('search.tokens')}</p>
             </>
           )}
         </div>

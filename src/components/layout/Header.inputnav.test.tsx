@@ -81,11 +81,13 @@ describe('next event in the header', () => {
     expect(bar.querySelector('[data-next-event]')).toBeNull();
   });
 
-  it('is not in the phone header', async () => {
+  it('is a small line under the month in the phone header', async () => {
     width = 400;
     next.value = { title: 'Dentist', countdown: 'in 25 min', text: 'Dentist in 25 min' };
     const bar = await header();
-    expect(bar.querySelector('[data-next-event]')).toBeNull();
+    const chip = bar.querySelector('[data-next-event]')!;
+    expect(chip.textContent).toBe('Dentist in 25 min');
+    expect(chip.previousElementSibling?.tagName).toBe('H1');
   });
 });
 

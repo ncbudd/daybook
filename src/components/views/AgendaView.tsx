@@ -18,7 +18,7 @@ import { DEFAULT_TASK_COLOR, calendarColor, eventColor, readableText } from '@/l
 import { shownTitle } from '@/lib/hidden';
 import { DayWeather } from '@/daybook/DayWeather';
 
-type Row = { kind: 'event'; occ: Occurrence } | { kind: 'task'; task: Task };
+export type Row = { kind: 'event'; occ: Occurrence } | { kind: 'task'; task: Task };
 
 /** Daybook: a narrow column breaks a range at its dash ("9:30 AM –" / "9:45 AM"), never inside a time ("9:45" / "AM"). */
 function keepTimesWhole(text: string): string {
@@ -28,6 +28,25 @@ function keepTimesWhole(text: string): string {
 /** A day's tasks by due time (the list comes in store order, which put 12:26 before 12:11). Stable for equal times. */
 export function byDue<T extends { due?: Date }>(tasks: readonly T[]): T[] {
   return [...tasks].sort((a, b) => (a.due?.getTime() ?? 0) - (b.due?.getTime() ?? 0));
+}
+
+/**
+ * One day's rows in time order: all-day events, days a multi-day event passes
+ * through and tasks with a date only come first; then the timed ones, events by
+ * start and tasks by due time together. At the same time an event goes before a
+ * task; equal rows keep the order they came in (tasks arrive by `byDue`).
+ */
+export function byTime(rows: readonly Row[], day: Date): Row[] {
+  const dayStart = startOfDay(day).getTime();
+  const rank = (row: Row): [number, number, number] => {
+    if (row.kind === 'task') return row.task.dueAllDay || !row.task.due ? [0, 0, 1] : [1, row.task.due.getTime(), 1];
+    const start = row.occ.start.getTime();
+    return row.occ.allDay || start < dayStart ? [0, 0, 0] : [1, start, 0];
+  };
+  return rows
+    .map((row, i) => ({ row, i, r: rank(row) }))
+    .sort((a, b) => a.r[0] - b.r[0] || a.r[1] - b.r[1] || a.r[2] - b.r[2] || a.i - b.i)
+    .map((x) => x.row);
 }
 
 export function AgendaView() {
@@ -64,7 +83,7 @@ export function AgendaView() {
     if (settings.showTasksInCalendar) {
       for (const task of byDue(tasksInRange(tasks, range.start, range.end, true))) push(task.due!, { kind: 'task', task });
     }
-    return [...map.entries()].sort((a, b) => a[0] - b[0]);
+    return [...map.entries()].map(([k, rows]): [number, Row[]] => [k, byTime(rows, new Date(k))]).sort((a, b) => a[0] - b[0]);
   }, [occurrences, tasks, range, settings.showTasksInCalendar]);
 
   if (!groups.length) {

@@ -86,7 +86,7 @@ describe('Header on a wide screen', () => {
   });
 
   it('keeps the views in a menu and Tasks in the bar on a tablet', async () => {
-    width = 900;
+    width = 800;
     const bar = await header();
     expect(labels(bar)).toEqual(expect.arrayContaining(['Menu', 'Today', 'View', 'Search', 'Tasks', 'Settings']));
   });

@@ -262,7 +262,7 @@ function TaskForm({ state }: { state: TaskEditorState }) {
         {data.due && (
           <Row icon={<Bell size={18} />}>
             <div className="flex flex-col gap-2">
-              <AlarmFields alarms={data.alarms} allDay={data.dueAllDay} onChange={(alarms) => set({ alarms })} />
+              <AlarmFields task alarms={data.alarms} allDay={data.dueAllDay} onChange={(alarms) => set({ alarms })} />
               <PersistentToggle task checked={!!data.persistent} disabled={data.alarms.length === 0 && !data.persistent} onChange={(persistent) => set({ persistent })} />
             </div>
           </Row>

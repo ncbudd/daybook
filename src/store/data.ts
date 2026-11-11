@@ -476,6 +476,8 @@ const epochs = new Map<string, number>();
 const writing = new Map<string, number>();
 /** Daybook: ids of outbox entries being sent right now. */
 const sendingEntries = new Set<string>();
+/** Daybook: a sync asked for shortly, per account, for a change that waited behind a write on its way. */
+const retryTimers = new Map<string, ReturnType<typeof setTimeout>>();
 /** Calendars with a visibility or order change on its way; what the backend lists meanwhile is older. */
 const patching = new Map<string, number>();
 /** Calendars being renamed, recoloured or deleted on the server: a listing from meanwhile may be older. */
@@ -928,7 +930,9 @@ export const useData = create<DataState>()(
         // Daybook: while changes of this account wait, or with no connection
         // at all, this one waits too, behind them.
         const queueable = backend.remote && cal.accountId !== LOCAL_ACCOUNT_ID;
-        if (queueable && (pendingFor(cal.accountId).length > 0 || entryForUrl(url) || knownOffline())) {
+        // A write of the same item still on its way (an undo right after a save) waits behind it too,
+        // instead of racing it to the server.
+        if (queueable && (pendingFor(cal.accountId).length > 0 || entryForUrl(url) || writing.has(url) || knownOffline())) {
           return queueWrite(cal, url, change, previous);
         }
         hold(writing, url);
@@ -1007,16 +1011,19 @@ export const useData = create<DataState>()(
         const at = Date.now();
         const waiting = entryForUrl(url);
         let entry: OutboxEntry | null;
+        // A send that found the server out of reach is marked: only then may the banner show with a connection.
+        const mark = <E extends OutboxEntry | null>(e: E): E => (e && !trySoon ? { ...e, stalled: true } : e);
         if (waiting) {
           // A create on its way to the server cannot be called back: deleting it
           // again waits as a delete, sent once the create has arrived.
-          entry =
+          entry = mark(
             change.type === 'delete' && waiting.kind === 'create' && sendingEntries.has(waiting.id)
               ? { ...waiting, kind: 'delete', data: undefined, etag: '', at }
-              : fold(waiting, change, at);
+              : fold(waiting, change, at),
+          );
           void replaceEntry(waiting.id, entry);
         } else {
-          entry = newEntry({ accountId: cal.accountId, calendarId: cal.id, url, change, baseEtag: previous?.etag, at });
+          entry = mark(newEntry({ accountId: cal.accountId, calendarId: cal.id, url, change, baseEtag: previous?.etag, at }));
           void setOutbox([...outboxEntries(), entry]);
         }
         cacheObjects(cal.id);
@@ -1050,6 +1057,20 @@ export const useData = create<DataState>()(
             await replaceEntry(sent.id, null);
             continue;
           }
+          // A direct write of this item is still on its way: this change goes once it has arrived,
+          // in a sync shortly after, not racing it (and never marked as out of reach for it).
+          if (writing.has(sent.url)) {
+            if (!retryTimers.has(accountId)) {
+              retryTimers.set(
+                accountId,
+                setTimeout(() => {
+                  retryTimers.delete(accountId);
+                  void syncAfresh(accountId).catch(() => {});
+                }, 1500),
+              );
+            }
+            continue;
+          }
           hold(writing, sent.url);
           sendingEntries.add(sent.id);
           try {
@@ -1074,7 +1095,12 @@ export const useData = create<DataState>()(
               await replaceEntry(sent.id, { ...now, kind: now.kind === 'delete' ? 'delete' : 'update', etag: saved?.etag ?? '' });
             }
           } catch (err) {
-            if (isBackendError(err, ...QUEUE_CODES)) throw err;
+            if (isBackendError(err, ...QUEUE_CODES)) {
+              // Out of reach: the banner may now say it waits, even with a connection.
+              const cur = outboxEntries().find((e) => e.id === sent.id);
+              if (cur && cur.state === 'pending' && !cur.stalled) await replaceEntry(cur.id, { ...cur, stalled: true }).catch(() => {});
+              throw err;
+            }
             // A server with one UID per account (iCloud, SOGo, ...) refuses the
             // copy of a move while the original is there: the delete that waits
             // goes first, then the copy is tried once more. Never a conflict:

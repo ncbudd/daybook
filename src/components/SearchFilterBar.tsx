@@ -28,7 +28,7 @@ export function SearchFilterBar({ filters, onChange, calendars }: { filters: Sea
   const id = useId();
   const set = (patch: Partial<SearchFilters>) => onChange({ ...filters, ...patch });
   return (
-    <div role="group" aria-label={t('search.filters')} className="border-border-weak flex flex-wrap items-center gap-2 border-b px-4 py-2 short:shrink-0 short:flex-nowrap short:overflow-x-auto short:py-1">
+    <div role="group" aria-label={t('search.filters')} className="border-border-weak flex flex-wrap items-center gap-2 border-b px-4 py-2 short:shrink-0 short:flex-nowrap short:overflow-x-auto short:py-1 tiny:hidden">
       <div className="flex gap-1.5 short:shrink-0">
         {KINDS.map((k) => (
           <button

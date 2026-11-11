@@ -68,11 +68,39 @@ public class DavHttpClientTest {
         };
     }
 
+    /** Reads one request and drops the connection without an answer. */
+    private static RawServer.Script readThenDrop() {
+        return c -> c.readRequest();
+    }
+
+    @Test(timeout = 20000)
+    public void aWriteNeverGoesOutOnAPooledConnectionTheServerMayHaveClosed() throws Exception {
+        // Radicale's built-in server (and others) close idle keep-alive connections without
+        // notice; a write on such a connection failed with "unexpected end of stream" and,
+        // never being sent twice, waited for the next sync (found on the emulator).
+        try (RawServer server = new RawServer(answerOnceThenDrop(), c -> {
+            c.readRequest();
+            c.write("HTTP/1.1 201 Created\r\nContent-Length: 0\r\n\r\n");
+        })) {
+            warm(server);
+            Request put = new Request.Builder()
+                .url(server.url("/cal/b.ics"))
+                .put(RequestBody.create("BEGIN:VCALENDAR".getBytes(StandardCharsets.UTF_8), null))
+                .build();
+            try (Response res = DavHttpClient.execute(put)) {
+                assertEquals(201, res.code());
+            }
+            assertEquals(1, server.count("PUT"));
+        }
+    }
+
     @Test(timeout = 20000)
     public void aWriteIsNotSentAgainWhenTheConnectionBreaksAfterIt() throws Exception {
         // The server may well have stored the event before the connection broke. Sent again,
         // the PUT with If-None-Match: * fails its precondition and looks like a conflict.
-        try (RawServer server = new RawServer(answerOnceThenDrop(), c -> {
+        // Writes start on a fresh connection (idle pooled ones are dropped first), so the
+        // break is staged there: the second connection reads the PUT and drops.
+        try (RawServer server = new RawServer(answerOnceThenDrop(), readThenDrop(), c -> {
             c.readRequest();
             c.write("HTTP/1.1 412 Precondition Failed\r\nContent-Length: 0\r\n\r\n");
         })) {
@@ -94,7 +122,7 @@ public class DavHttpClientTest {
     @Test(timeout = 20000)
     public void otherWritingMethodsAreNotSentAgainEither() throws Exception {
         for (String method : new String[] {"DELETE", "MKCALENDAR", "PROPPATCH"}) {
-            try (RawServer server = new RawServer(answerOnceThenDrop(), c -> {
+            try (RawServer server = new RawServer(answerOnceThenDrop(), readThenDrop(), c -> {
                 c.readRequest();
                 c.write("HTTP/1.1 201 Created\r\nContent-Length: 0\r\n\r\n");
             })) {

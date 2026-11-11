@@ -31,6 +31,8 @@ export interface OutboxEntry {
   state: OutboxState;
   /** Why the server refused it (`failed`). */
   error?: string;
+  /** A send was tried and the server was out of reach: the unsent-changes banner may say so even with a connection. */
+  stalled?: boolean;
   /** For a conflict: the server's version now; null when it was deleted there. */
   server?: { etag: string; data: string } | null;
 }

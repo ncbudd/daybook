@@ -157,6 +157,27 @@ describe('the outbox', () => {
     await vi.waitFor(() => expect(held[0]).toMatch(/^putObject create .*one\.ics/));
   });
 
+  it('a delete right after a save (undo) waits for the save on its way, then goes, never marked out of reach (emulator V3P D1)', async () => {
+    const app = await ready();
+    await app.sync();
+    let let_go!: () => void;
+    const held = new Promise<void>((r) => (let_go = r));
+    app.fake.before = (call) => (call.startsWith('putObject') ? held : undefined);
+    const creating = app.state().applyOps([{ type: 'create', calendarId: app.cal().id, uid: 'quick', data: ics('quick', 'Quick') }]);
+    await vi.waitFor(() => expect(app.titles()).toEqual(['Quick']));
+    const url = Object.keys(app.state().objects[app.cal().id])[0];
+    // Undo while the create is still on its way.
+    await app.state().applyOps([{ type: 'delete', url, etag: '' }]);
+    expect(app.entries()).toMatchObject([{ kind: 'delete', state: 'pending' }]);
+    expect(app.entries()[0].stalled).toBeFalsy();
+    app.fake.before = undefined;
+    let_go();
+    await creating;
+    await vi.waitFor(() => expect(app.entries()).toEqual([]), { timeout: 15000 });
+    expect(app.onServer()).toEqual([]);
+    expect(app.titles()).toEqual([]);
+  });
+
   it('folds several edits of one item into one change, and a create deleted again into none', async () => {
     const app = await ready();
     await app.sync();

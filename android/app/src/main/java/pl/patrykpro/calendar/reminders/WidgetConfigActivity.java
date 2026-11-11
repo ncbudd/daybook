@@ -94,7 +94,7 @@ public class WidgetConfigActivity extends AppCompatActivity {
         title.setTypeface(Typeface.SERIF);
         root.addView(title);
 
-        days = choices(root, "Days to show", new String[] {"Today", "3 days", "A week", "2 weeks"}, indexOf(WidgetOptions.DAY_CHOICES, start.days, 2), text, weak, accent);
+        days = choices(root, "Days to show", new String[] {"Today", "3 days", "A week", "15 days"}, indexOf(WidgetOptions.DAY_CHOICES, start.days, 2), text, weak, accent);
 
         heading(root, "In the list", weak);
         tasks = toggle(root, "Tasks", start.tasks, text, accent);

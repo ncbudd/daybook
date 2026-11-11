@@ -1,5 +1,22 @@
 import { describe, expect, it } from 'vitest';
-import { pendingNoticeText, serverNameFor } from './OutboxUi';
+import { pendingBannerShown, pendingNoticeText, serverNameFor } from './OutboxUi';
+import type { OutboxEntry } from '@/store/outbox';
+
+const entry = (over: Partial<OutboxEntry> = {}): OutboxEntry => ({ id: 'a', accountId: 'fm', calendarId: 'c', url: 'u', kind: 'create', etag: '', at: 1_000_000, state: 'pending', ...over });
+
+describe('when the unsent-changes banner shows', () => {
+  const t0 = 1_000_000;
+  it('stays quiet for a change merely in flight, online', () => {
+    expect(pendingBannerShown([entry()], false, t0 + 100)).toBe(false);
+    expect(pendingBannerShown([entry()], false, t0 + 14_000)).toBe(false);
+    expect(pendingBannerShown([], true, t0)).toBe(false);
+  });
+  it('shows offline, after a failed send, or once clearly slow', () => {
+    expect(pendingBannerShown([entry()], true, t0 + 100)).toBe(true);
+    expect(pendingBannerShown([entry({ stalled: true })], false, t0 + 100)).toBe(true);
+    expect(pendingBannerShown([entry()], false, t0 + 15_000)).toBe(true);
+  });
+});
 
 const fastmail = { id: 'fm', kind: 'caldav' as const, name: 'Fastmail', serverUrl: 'https://caldav.fastmail.com', managed: true };
 const radicale = { id: 'rad', kind: 'caldav' as const, name: 'Radicale', serverUrl: 'http://127.0.0.1:5232' };

@@ -20,7 +20,7 @@ import java.util.Set;
 public final class WidgetOptions {
     private static final String PREFS = "daybook_widgets";
 
-    public static final int[] DAY_CHOICES = {1, 3, 7, 14};
+    public static final int[] DAY_CHOICES = {1, 3, 7, 15};
     public static final int[] OPACITY_CHOICES = {100, 85, 60, 35, 0};
 
     public static final String LOOK_SYSTEM = "system";
@@ -31,7 +31,7 @@ public final class WidgetOptions {
     public static final String ADD_TASK = "task";
     public static final String ADD_NONE = "none";
 
-    /** Days from today, today included: 1 (today only) to 14. */
+    /** Days from today, today included: 1 (today only) to 15 (today and 14 days ahead; a saved 14 reads as 15). */
     public final int days;
     public final boolean tasks;
     public final boolean places;
@@ -58,7 +58,7 @@ public final class WidgetOptions {
     }
 
     static int clampDays(int days) {
-        return Math.max(1, Math.min(AgendaStore.DAYS - 1, days));
+        return Math.max(1, Math.min(AgendaStore.DAYS, days == 14 ? 15 : days));
     }
 
     public boolean shows(String calendar) {

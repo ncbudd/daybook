@@ -59,6 +59,11 @@ final class DavHttpClient {
     static Response execute(Request request) throws IOException {
         boolean safe = SAFE.contains(request.method());
         OkHttpClient client = safe ? READS : WRITES;
+        // A write is never sent twice, so it must not start on a pooled connection
+        // the server may have closed meanwhile: idle ones go first (connections in
+        // use by a sync running alongside are left alone). Writes are few; the
+        // extra handshake costs little.
+        if (!safe) client.connectionPool().evictAll();
         try {
             return client.newCall(request).execute();
         } catch (IOException e) {

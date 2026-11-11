@@ -368,7 +368,7 @@ describe('the outbox notice and dialog', () => {
     const root = createRoot(container());
     await act(async () => root.render(h(OutboxNotice)));
     expect(document.querySelector('[data-outbox-notice]')).toBeNull();
-    useOutbox.setState({ entries: [{ id: 'p1', accountId: 'a', calendarId: 'a|work', url: 'u2', kind: 'create', data: ICS('New'), etag: '', at: Date.now() - 10_000, state: 'pending' }] });
+    useOutbox.setState({ entries: [{ id: 'p1', accountId: 'a', calendarId: 'a|work', url: 'u2', kind: 'create', data: ICS('New'), etag: '', at: Date.now() - 20_000, state: 'pending' }] });
     await vi.waitFor(() => expect(text()).toContain('1 change saved on this device. It’ll sync'));
     await act(async () => root.unmount());
     useOutbox.setState({ entries: [] });

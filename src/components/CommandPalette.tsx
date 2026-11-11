@@ -103,7 +103,7 @@ function CommandPalette({ onClose }: { onClose: () => void }) {
           stops[next].focus();
         }}
       >
-        <div className="border-border-weak flex items-center gap-3 border-b px-4">
+        <div className="border-border-weak flex items-center gap-3 border-b px-4 tiny:border-b-0">
           <CommandIcon size={20} className="text-text-weak shrink-0" aria-hidden />
           <input
             ref={input}
@@ -139,20 +139,20 @@ function CommandPalette({ onClose }: { onClose: () => void }) {
             aria-activedescendant={items.length > 0 ? optionId(current) : undefined}
             autoComplete="off"
             spellCheck={false}
-            className="h-14 min-w-0 flex-1 bg-transparent text-base outline-none"
+            className="h-14 min-w-0 flex-1 bg-transparent text-base outline-none tiny:h-10"
           />
-          <button type="button" aria-label={t('common.close')} className="text-text-weak hover:bg-bg-weak flex items-center justify-center rounded-lg p-1.5 pointer-coarse:min-h-11 pointer-coarse:min-w-11" onClick={onClose}>
+          <button type="button" aria-label={t('common.close')} className="text-text-weak hover:bg-bg-weak flex items-center justify-center rounded-lg p-1.5 pointer-coarse:min-h-11 pointer-coarse:min-w-11 tiny:min-h-8! tiny:min-w-8! tiny:p-1" onClick={onClose}>
             <X size={18} />
           </button>
         </div>
-        <div id={listId} role="listbox" aria-label={t('palette.title')} className="min-h-0 flex-1 overflow-y-auto p-2">
+        <div id={listId} role="listbox" aria-label={t('palette.title')} className="min-h-0 flex-1 overflow-y-auto p-2 tiny:p-0.5">
           {items.length === 0 ? (
             <p className="text-text-weak px-3 py-6 text-center">{t('palette.empty')}</p>
           ) : (
             headed.map(({ c, i, heading }) => (
               <div key={c.id} role="presentation">
                 {heading && (
-                  <h3 role="presentation" className="text-text-weak px-3 pt-2 pb-1 text-xs font-semibold tracking-wide uppercase">
+                  <h3 role="presentation" className="text-text-weak px-3 pt-2 pb-1 text-xs font-semibold tracking-wide uppercase tiny:hidden">
                     {heading}
                   </h3>
                 )}
@@ -164,7 +164,7 @@ function CommandPalette({ onClose }: { onClose: () => void }) {
                   tabIndex={-1}
                   onMouseEnter={() => setActive(i)}
                   onClick={() => run(c)}
-                  className={`flex w-full items-center gap-3 rounded-lg px-3 py-2 text-left ${current === i ? 'bg-bg-weak' : ''}`}
+                  className={`flex w-full items-center gap-3 rounded-lg px-3 py-2 text-left tiny:py-1 ${current === i ? 'bg-bg-weak' : ''}`}
                 >
                   {c.color && <span className="size-2.5 shrink-0 rounded-full" style={{ background: calendarColor(c.color) }} aria-hidden />}
                   <span className="min-w-0 flex-1 truncate">{c.label}</span>

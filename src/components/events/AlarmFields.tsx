@@ -29,16 +29,20 @@ export function AlarmFields({
   allDay,
   onChange,
   label,
+  task,
 }: {
   alarms: number[];
   allDay: boolean;
   onChange: (a: number[]) => void;
   /** What names each notification's field; "Notifications" unless the list sits among others of its kind. */
   label?: string;
+  /** The list is a task's: "At due time" where an event says "At time of event". */
+  task?: boolean;
 }) {
   const t = useT();
   const fieldLabel = label ?? t('editor.notifications');
   const fmt = useFormat();
+  const describe = (m: number) => (task && m === 0 && !allDay ? t('alarm.atDue') : describeAlarm(m, allDay, t, fmt));
   const presets = allDay ? ALL_DAY_PRESETS : TIMED_PRESETS;
 
   // Row being edited as number + unit. While it is, values are neither sorted
@@ -78,7 +82,7 @@ export function AlarmFields({
                 }} aria-label={fieldLabel}>
                 {[...new Set([...presets, m])].sort((a, b) => a - b).map((p) => (
                   <option key={p} value={p}>
-                    {describeAlarm(p, allDay, t, fmt)}
+                    {describe(p)}
                   </option>
                 ))}
                 {!allDay && <option value={-1}>{t('repeat.custom')}</option>}
@@ -96,7 +100,7 @@ export function AlarmFields({
                 <span className="text-text-weak shrink-0">{t('alarm.before')}</span>
               </div>
             )}
-            <button type="button" aria-label={`${t('alarm.remove')}: ${describeAlarm(m, allDay, t, fmt)}`} title={t('alarm.remove')} className={`text-text-weak hover:bg-bg-weak flex shrink-0 items-center justify-center rounded-lg p-2 disabled:opacity-50 ${TOUCH_MIN}`} onClick={() => {
+            <button type="button" aria-label={`${t('alarm.remove')}: ${describe(m)}`} title={t('alarm.remove')} className={`text-text-weak hover:bg-bg-weak flex shrink-0 items-center justify-center rounded-lg p-2 disabled:opacity-50 ${TOUCH_MIN}`} onClick={() => {
               setCustom(null);
               onChange(normalize(alarms.filter((_, j) => j !== i)));
             }}>

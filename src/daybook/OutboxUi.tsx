@@ -19,8 +19,18 @@ import { onQueued, outboxCounts, useOutbox, type OutboxEntry } from '@/store/out
 import { useUi } from '@/store/ui';
 import { useFormat, type Formatter } from '@/hooks/useFormat';
 
-/** Waiting changes are said only once they have waited this long: a quick send needs no notice. */
-const QUIET_MS = 4000;
+/** With a connection and no failed send, a waiting change is said only once it has waited clearly longer than a normal send. */
+const SLOW_MS = 15000;
+
+/**
+ * Whether the banner says changes wait: with no connection, once a send found the server out of reach,
+ * or when one has waited clearly longer than a normal send. A change merely on its way raises nothing.
+ */
+export function pendingBannerShown(entries: readonly OutboxEntry[], offline: boolean, now: number): boolean {
+  const pending = entries.filter((e) => e.state === 'pending');
+  if (!pending.length) return false;
+  return offline || pending.some((e) => e.stalled || now - e.at >= SLOW_MS);
+}
 
 /** A short summary of an item's text: its title and when it is. */
 export function describeItem(data: string | undefined, fmt?: Formatter): { title: string; when: string; where: string } {
@@ -99,16 +109,16 @@ export function OutboxNotice({ className = '' }: { className?: string }) {
   );
   const oldestPending = useMemo(() => Math.min(...entries.filter((e) => e.state === 'pending').map((e) => e.at)), [entries]);
 
-  // Wakes up once the quiet time of the oldest waiting change is over.
+  // Wakes up once the oldest waiting change has waited longer than a normal send.
   useEffect(() => {
     if (!counts.pending) return;
-    const wait = oldestPending + QUIET_MS - Date.now();
+    const wait = oldestPending + SLOW_MS - Date.now();
     if (wait <= 0) return;
     const timer = setTimeout(() => setNow(Date.now()), wait + 50);
     return () => clearTimeout(timer);
   }, [counts.pending, oldestPending]);
 
-  const showPending = counts.pending > 0 && (offline || now - oldestPending >= QUIET_MS || Date.now() - oldestPending >= QUIET_MS);
+  const showPending = pendingBannerShown(entries, offline, Math.max(now, Date.now()));
   const needsChoice = counts.conflict + counts.failed;
   if (!showPending && !needsChoice) return open ? <OutboxDialog onClose={() => setOpen(false)} /> : null;
 
@@ -159,7 +169,7 @@ function VersionCard({ label, data }: { label: string; data: string | undefined 
   );
 }
 
-function EntryRow({ entry }: { entry: OutboxEntry }) {
+function EntryRow({ entry, server }: { entry: OutboxEntry; server: string }) {
   const [busy, setBusy] = useState(false);
   const run = (action: () => Promise<void>) => async () => {
     setBusy(true);
@@ -202,7 +212,7 @@ function EntryRow({ entry }: { entry: OutboxEntry }) {
       </p>
       <div className="flex flex-col gap-3 sm:flex-row">
         <VersionCard label="This device" data={mine} />
-        <VersionCard label="Fastmail (changed elsewhere)" data={theirs} />
+        <VersionCard label={`${server === 'the server' ? 'Server' : server} (changed elsewhere)`} data={theirs} />
       </div>
       {/* The safe choice first; the one that overwrites what changed elsewhere last. */}
       <div className="flex flex-wrap gap-2">
@@ -212,7 +222,7 @@ function EntryRow({ entry }: { entry: OutboxEntry }) {
           </Button>
         )}
         <Button size="sm" variant="outline" disabled={busy} onClick={run(() => store.resolveConflict(entry.id, 'theirs'))}>
-          Keep Fastmail’s
+          {server === 'the server' ? 'Keep the server’s' : `Keep ${server}’s`}
         </Button>
         <Button size="sm" variant="primary" loading={busy} onClick={run(() => store.resolveConflict(entry.id, 'mine'))}>
           Keep this device’s
@@ -234,7 +244,7 @@ export function OutboxDialog({ onClose }: { onClose: () => void }) {
       <p className="text-text-weak text-[0.8125rem]">Nothing is lost while these wait. Daybook keeps your version on this device until you choose.</p>
       <ul className="divide-border-weak divide-y">
         {entries.map((e) => (
-          <EntryRow key={e.id} entry={e} />
+          <EntryRow key={e.id} entry={e} server={serverNameFor([e.accountId])} />
         ))}
       </ul>
     </Modal>

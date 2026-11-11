@@ -171,7 +171,7 @@ export function Header() {
 
   return (
     // On a touch screen its buttons are 44 px targets (TOUCH_AREA); a mouse keeps the compact toolbar.
-    <header className={`bg-frame text-frame-text flex h-14 shrink-0 items-center gap-1 pr-2 pl-2 sm:gap-2 sm:pr-3 ${TOUCH_AREA} ${collapsed ? '' : 'lg:pl-0'}`}>
+    <header className={`bg-frame text-frame-text flex h-14 shrink-0 items-center gap-1 pr-2 pl-2 sm:gap-2 sm:pr-3 ${TOUCH_AREA} ${collapsed ? '' : 'min-[840px]:pl-0'}`}>
       {narrow && (
         <IconButton tone="frame" label={t('nav.menu')} onClick={() => setSidebarOpen(true)}>
           <MenuIcon size={20} />
@@ -301,9 +301,12 @@ function PhoneHeader({ title, todayShown }: { title: ReactNode; todayShown: bool
       <IconButton tone="frame" label={t('nav.menu')} onClick={() => setSidebarOpen(true)}>
         <MenuIcon size={20} />
       </IconButton>
-      <h1 className="flex min-w-0 flex-1" aria-live="polite">
-        {title}
-      </h1>
+      <div className="flex min-w-0 flex-1 flex-col justify-center">
+        <h1 className="flex min-w-0" aria-live="polite">
+          {title}
+        </h1>
+        <PhoneNextEvent />
+      </div>
       {!todayShown && (
         <button
           type="button"
@@ -368,6 +371,20 @@ function NextEventChip() {
       className="border-frame-border text-frame-weak hidden max-w-[16rem] min-w-0 shrink items-center truncate rounded-full border px-3 py-1 text-[0.8125rem] font-medium lg:inline-flex"
     >
       <span className="truncate">{next.text}</span>
+    </span>
+  );
+}
+
+/**
+ * The same countdown on a phone: a small line under the month, so the buttons
+ * beside the title keep their room. It truncates before anything moves.
+ */
+function PhoneNextEvent() {
+  const next = useNextEvent();
+  if (!next) return null;
+  return (
+    <span data-next-event title={next.text} className="text-frame-weak pointer-events-none -mt-1.5 truncate pl-1 text-[0.6875rem] leading-3 font-medium">
+      {next.text}
     </span>
   );
 }

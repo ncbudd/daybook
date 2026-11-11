@@ -204,7 +204,7 @@ public class DaybookAgendaTest {
         assertEquals(day, rows.get(1).day);
 
         // Two weeks reach the event next week; the default (a week) does not, nor shows places.
-        WidgetOptions wide = new WidgetOptions(14, true, false, null, WidgetOptions.LOOK_SYSTEM, 100, WidgetOptions.ADD_EVENT);
+        WidgetOptions wide = new WidgetOptions(15, true, false, null, WidgetOptions.LOOK_SYSTEM, 100, WidgetOptions.ADD_EVENT);
         assertEquals("Next week", AgendaWidgetService.rows(items, now, words, wide).get(AgendaWidgetService.rows(items, now, words, wide).size() - 1).title);
         List<AgendaWidgetService.Row> week = AgendaWidgetService.rows(items, now, words);
         for (AgendaWidgetService.Row r : week) {
@@ -226,7 +226,9 @@ public class DaybookAgendaTest {
         assertEquals(35, back.opacity);
         assertEquals(WidgetOptions.ADD_NONE, back.add);
         WidgetOptions odd = WidgetOptions.fromJson(new org.json.JSONObject("{\"days\":99,\"look\":\"neon\",\"opacity\":-5,\"add\":\"rocket\"}"));
-        assertEquals(AgendaStore.DAYS - 1, odd.days);
+        assertEquals(AgendaStore.DAYS, odd.days);
+        assertEquals(15, new WidgetOptions(14, true, false, null, WidgetOptions.LOOK_SYSTEM, 100, WidgetOptions.ADD_EVENT).days);
+        assertEquals(15, WidgetOptions.DAY_CHOICES[WidgetOptions.DAY_CHOICES.length - 1]);
         assertEquals(WidgetOptions.LOOK_SYSTEM, odd.look);
         assertEquals(0, odd.opacity);
         assertEquals(WidgetOptions.ADD_EVENT, odd.add);

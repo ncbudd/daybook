@@ -28,7 +28,7 @@ public final class AgendaStore {
     private static final String VAULT_AGENDA = "daybook.agenda";
     /** More items than this is not a week of a real calendar; the rest is left out. */
     static final int MAX_ITEMS = 800;
-    /** How far ahead the agenda reaches, in days from the start of today (a widget shows up to 14). */
+    /** How far ahead the agenda reaches, in days from the start of today (a widget shows up to 15: today and 14 days ahead). */
     public static final int DAYS = 15;
     private static final String VAULT_CALENDARS = "daybook.agendaCalendars";
     private static final Object LOCK = new Object();

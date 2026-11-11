@@ -118,6 +118,17 @@ describe('useKeyboardUi', () => {
     expect(localStorage.getItem('calendar.keys')).toBeNull();
   });
 
+  it('takes Ctrl, Alt and Meta as a keyboard, even in a text field', async () => {
+    for (const key of ['Control', 'Alt', 'Meta']) {
+      localStorage.clear();
+      vi.resetModules();
+      root?.unmount();
+      const { shown } = await start();
+      press(key, { target: document.getElementById('field')! });
+      await vi.waitFor(() => expect(shown(), key).toBe(true));
+    }
+  });
+
   it('takes arrows and Escape as a keyboard', async () => {
     for (const key of ['ArrowDown', 'Escape']) {
       localStorage.clear();

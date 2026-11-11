@@ -70,6 +70,8 @@ function isEditable(target: EventTarget | null): boolean {
 export function isKeyboardPress(e: KeyboardEvent): boolean {
   if (e.isComposing || e.keyCode === 229) return false;
   const key = e.key;
+  // Ctrl, Alt and Meta exist only on a hardware keyboard (a soft one has none), in a text field or not.
+  if (key === 'Control' || key === 'Alt' || key === 'Meta' || key === 'AltGraph') return true;
   if (typeof key !== 'string' || !(key.length === 1 || key.startsWith('Arrow') || key === 'Escape')) return false;
   return !isEditable(e.target);
 }
