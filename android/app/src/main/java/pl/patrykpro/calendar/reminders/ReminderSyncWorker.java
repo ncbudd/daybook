@@ -47,6 +47,8 @@ public class ReminderSyncWorker extends Worker {
     static final String LEAVE_NOW_DEFAULT = "Leave now: %1$s";
     private static final String TAG = "CalendarReminders";
     private static final String PERIODIC = "calendar-reminder-sync";
+    /** The 30-minute job. Its own name, so that the hourly one of older versions is replaced once and this one is then kept (KEEP) instead of restarted at every app start. */
+    private static final String PERIODIC_30 = "calendar-reminder-sync-30m";
     private static final String ONCE = "calendar-reminder-sync-now";
     /** More reminders than this for one calendar within the horizon is not a real calendar; the rest is ignored. */
     static final int MAX_REMINDERS = 5000;
@@ -71,13 +73,30 @@ public class ReminderSyncWorker extends Worker {
         super(context, params);
     }
 
+    /** A {@code pending} flag older than this is taken as left behind by a page that stopped before its outbox emptied. */
+    static final long PENDING_MAX_AGE_MS = 10L * 60000L;
+
+    /**
+     * Whether the app's "changes of this calendar wait to be sent" flag still holds: the app stamps the
+     * configuration with when it set the flag ({@code pendingSince}); a flag without a stamp, or older than
+     * {@link #PENDING_MAX_AGE_MS}, is stale and the calendar is refreshed (so a task done on the server clears its notification).
+     */
+    static boolean pendingBlocks(JSONObject cal, long now) {
+        if (!cal.optBoolean("pending", false)) return false;
+        long since = cal.optLong("pendingSince", 0);
+        return since > 0 && now - since < PENDING_MAX_AGE_MS;
+    }
+
     public static void ensurePeriodic(Context context) {
         Constraints constraints = new Constraints.Builder().setRequiredNetworkType(NetworkType.CONNECTED).build();
         // Daybook: every 30 minutes (was hourly), so the phone calendar copy Android Auto reads stays fresh.
         PeriodicWorkRequest request = new PeriodicWorkRequest.Builder(ReminderSyncWorker.class, 30, TimeUnit.MINUTES, 10, TimeUnit.MINUTES)
             .setConstraints(constraints)
             .build();
-        WorkManager.getInstance(context).enqueueUniquePeriodicWork(PERIODIC, ExistingPeriodicWorkPolicy.UPDATE, request);
+        WorkManager work = WorkManager.getInstance(context);
+        work.cancelUniqueWork(PERIODIC);
+        // KEEP: UPDATE restarted the 30-minute timer at every app start, so someone opening the app often rarely got a background run.
+        work.enqueueUniquePeriodicWork(PERIODIC_30, ExistingPeriodicWorkPolicy.KEEP, request);
     }
 
     /** A refresh as soon as there is network. One already waiting or running is replaced: the app asks after a change. */
@@ -306,7 +325,7 @@ public class ReminderSyncWorker extends Worker {
         for (int i = 0; i < calendars.length() && !stopped.getAsBoolean(); i++) {
             JSONObject cal = calendars.optJSONObject(i);
             if (cal == null || !cal.optBoolean("visible", true) || cal.optString("url").isEmpty()) continue;
-            if (cal.optBoolean("pending", false)) continue;
+            if (pendingBlocks(cal, now)) continue;
             String key = cal.optString("key");
             Set<String> self = emailsOf(cal.optJSONArray("selfEmails"));
             try {

@@ -20,7 +20,7 @@ beforeAll(() => {
 beforeEach(() => {
   setDaybookMode({ enabled: true, offline: false });
   useSettings.setState({ language: 'en', weatherEnabled: false, weatherPlace: undefined, weatherUnit: 'auto' });
-  useData.setState({ calendars: [], objects: {}, hydrated: true });
+  useData.setState({ calendars: [], objects: {}, hydrated: true, accounts: [{ id: 'fm', kind: 'caldav', name: 'Fastmail', serverUrl: 'https://caldav.fastmail.com', managed: true }] as never });
   useContacts.setState({ contacts: [], fetchedAt: Date.now(), loaded: true });
 });
 afterEach(() => {
@@ -29,7 +29,7 @@ afterEach(() => {
   root = null;
   document.body.innerHTML = '';
   setDaybookMode({ enabled: false, offline: false });
-  useData.setState({ calendars: [], objects: {} });
+  useData.setState({ calendars: [], objects: {}, accounts: [] });
 });
 
 function show() {
@@ -56,6 +56,29 @@ describe('Birthdays and weather settings', () => {
     expect(document.body.textContent).toContain('No birthdays found in your contacts yet.');
     click(toggle('Birthdays from contacts')!);
     await vi.waitFor(() => expect(useData.getState().calendars.filter((c) => c.birthdays)).toHaveLength(0));
+  });
+
+  it('does not offer birthdays without a Fastmail account, and adds no calendar', () => {
+    useData.setState({ accounts: [{ id: 'a', kind: 'caldav', name: 'Radicale', serverUrl: 'http://127.0.0.1:5232' }] as never });
+    show();
+    expect(document.body.textContent).not.toContain('Birthdays from contacts');
+    expect(useData.getState().calendars.filter((c) => c.birthdays)).toHaveLength(0);
+    expect(document.body.textContent).toContain('Weather in day headings');
+  });
+
+  it('says the lookup failed (not "no place") when the request fails', async () => {
+    vi.stubGlobal('fetch', vi.fn(() => Promise.reject(new TypeError('Failed to fetch'))));
+    useSettings.setState({ weatherEnabled: true });
+    show();
+    const input = document.querySelector<HTMLInputElement>('#set-weather-place')!;
+    const set = Object.getOwnPropertyDescriptor(HTMLInputElement.prototype, 'value')!.set!;
+    flushSync(() => {
+      set.call(input, 'tampa');
+      input.dispatchEvent(new Event('input', { bubbles: true }));
+    });
+    flushSync(() => (document.querySelector('form') as HTMLFormElement).requestSubmit());
+    await vi.waitFor(() => expect(document.body.textContent).toContain("Couldn't look up places. Check your connection."));
+    expect(document.body.textContent).not.toContain('No place found for that.');
   });
 
   it('switches the weather on and asks where', () => {

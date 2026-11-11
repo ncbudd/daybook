@@ -9,6 +9,28 @@
 //   popped in at the corner and jumped into place when the animation ended.
 //   Every panel is therefore placed by left/top (`transform: false`).
 import type { CSSProperties } from 'react';
+import type { Middleware } from '@floating-ui/react';
+
+/** `value` kept within `padding` of both ends of a span of `boundary`, for a box of `size` (the start wins when it cannot fit). */
+export function clampInto(value: number, size: number, boundary: number, padding: number): number {
+  return Math.max(padding, Math.min(value, boundary - size - padding));
+}
+
+/**
+ * Last middleware of a popover placed beside something: `shift` only moves
+ * a panel along the side it sits on, so a panel flipped to the left of a
+ * target near the middle of a wide phone could still start off the page
+ * (or above it). This keeps the whole panel inside the viewport.
+ */
+export function keepInViewport(padding = 8): Middleware {
+  return {
+    name: 'keepInViewport',
+    fn: ({ x, y, rects }) => ({
+      x: clampInto(x, rects.floating.width, document.documentElement.clientWidth, padding),
+      y: clampInto(y, rects.floating.height, window.innerHeight, padding),
+    }),
+  };
+}
 
 /** The panel's style: its placement once there is one, and unseen before. */
 export function placedStyle(styles: CSSProperties, isPositioned: boolean): CSSProperties {

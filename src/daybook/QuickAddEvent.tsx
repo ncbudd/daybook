@@ -140,9 +140,9 @@ function QuickAddEventDialog({ onClose }: { onClose: () => void }) {
       <div className="sr-only" aria-live="polite">
         {spoken}
       </div>
-      <div className="mt-3 min-h-16 text-[0.8125rem]">
+      <div className="mt-3 min-h-16 text-[0.8125rem] short:mt-1.5 short:min-h-0">
         {parsed ? (
-          <div className="bg-bg-weak flex flex-col gap-1.5 rounded-xl p-3">
+          <div className="bg-bg-weak flex flex-col gap-1.5 rounded-xl p-3 short:gap-1 short:p-2">
             <span className="font-semibold">{parsed.title || text.trim()}</span>
             <span className="text-text-weak flex items-center gap-1.5">
               <CalendarClock size={14} aria-hidden />
@@ -156,19 +156,19 @@ function QuickAddEventDialog({ onClose }: { onClose: () => void }) {
               </span>
             )}
             {target && (
-              <span data-quick-calendar className={`flex items-center gap-1.5 ${parsed.unknownCalendar ? 'text-warning' : 'text-text-weak'}`}>
+              <span data-quick-calendar className={`flex items-center gap-1.5 short:order-first ${parsed.unknownCalendar ? 'text-warning' : 'text-text-weak'}`}>
                 <span className="size-2.5 shrink-0 rounded-full" style={{ background: calendarColor(target.color) }} aria-hidden />
                 {calendarText}
               </span>
             )}
             {repeatText && (
-              <span data-quick-repeat className="text-text-weak flex items-center gap-1.5">
+              <span data-quick-repeat className="text-text-weak flex items-center gap-1.5 short:order-first">
                 <Repeat size={14} aria-hidden />
                 {t('quick.repeatLine', { rule: repeatText })}
               </span>
             )}
             {alarmText && (
-              <span data-quick-alarm className="text-text-weak flex items-center gap-1.5">
+              <span data-quick-alarm className="text-text-weak flex items-center gap-1.5 short:order-first">
                 <Bell size={14} aria-hidden />
                 {t('quick.reminderLine', { when: alarmText })}
               </span>

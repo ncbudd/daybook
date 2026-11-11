@@ -36,6 +36,34 @@ describe('event form times', () => {
     expect(withEndTime(timed, 720).start).toBeUndefined();
   });
 
+  it('keeps a one-day event on its day when the start moves late in the evening, so a typed end stays on that day (N1)', () => {
+    // From 11:30 PM typed into a new event of 30 minutes (from 9:00 PM): the end must not roll to the next day.
+    const evening = { start: at(2026, 11, 11, 21), end: at(2026, 11, 11, 21, 30), allDay: false, timezone: 'America/New_York' };
+    const late = withStartTime(evening, 23 * 60 + 30);
+    expect(stamp(late.start!)).toEqual([2026, 11, 11, 23, 30]);
+    expect(stamp(late.end!)).toEqual([2026, 11, 11, 23, 59]);
+    // Then To 11:45 PM: same day, 15 minutes.
+    const typed = withEndTime({ ...evening, ...late }, 23 * 60 + 45);
+    expect(stamp(typed.end!)).toEqual([2026, 11, 11, 23, 45]);
+    expect(isRangeInvalid({ ...evening, ...late, ...typed })).toBe(false);
+    // The same, with start 11:30 PM already and To typed directly.
+    const direct = { start: at(2026, 11, 11, 23, 30), end: at(2026, 11, 11, 23, 59), allDay: false, timezone: 'America/New_York' };
+    expect(stamp(withEndTime(direct, 23 * 60 + 45).end!)).toEqual([2026, 11, 11, 23, 45]);
+  });
+
+  it('lets an event that already spans midnight keep its length when the start moves', () => {
+    const overnight = { start: at(2026, 11, 11, 22), end: at(2026, 11, 12, 1), allDay: false, timezone: 'America/New_York' };
+    const moved = withStartTime(overnight, 23 * 60);
+    expect(stamp(moved.end!)).toEqual([2026, 11, 12, 2, 0]);
+  });
+
+  it('flags an end typed earlier than the start, on the same day', () => {
+    const evening = { start: at(2026, 11, 11, 23, 30), end: at(2026, 11, 11, 23, 59), allDay: false, timezone: 'America/New_York' };
+    const earlier = withEndTime(evening, 22 * 60);
+    expect(stamp(earlier.end!)).toEqual([2026, 11, 11, 22, 0]);
+    expect(isRangeInvalid({ ...evening, ...earlier })).toBe(true);
+  });
+
   it('flags an end before the start', () => {
     expect(isRangeInvalid(timed)).toBe(false);
     expect(isRangeInvalid({ ...timed, ...withEndTime(timed, 9 * 60) })).toBe(true);

@@ -31,10 +31,19 @@ export function withStartDate(data: Times, date: Date): Patch {
   return { start, end: new Date(start.getTime() + (data.end.getTime() - data.start.getTime())) };
 }
 
-/** Changes the start time; the event keeps its length. */
+/**
+ * Changes the start time; the event keeps its length. An event that was within
+ * one day stays within it: a start late in the evening would otherwise push the
+ * end past midnight, and an end typed next (11:45 PM) would then keep that next
+ * day. The end stops at 11:59 PM instead.
+ */
 export function withStartTime(data: Times, minutes: number): Patch {
   const start = setMinutesOfDay(data.start, minutes);
-  return { start, end: new Date(start.getTime() + (data.end.getTime() - data.start.getTime())) };
+  const end = new Date(start.getTime() + (data.end.getTime() - data.start.getTime()));
+  if (!data.allDay && dayOf(data.start).getTime() === dayOf(data.end).getTime() && dayOf(end).getTime() !== dayOf(start).getTime()) {
+    return { start, end: setMinutesOfDay(start, 24 * 60 - 1) };
+  }
+  return { start, end };
 }
 
 /** Sets the (shown, inclusive) end day. */

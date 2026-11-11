@@ -5,6 +5,7 @@ import { useUi } from '@/store/ui';
 import { onAccountRemoved, useData } from '@/store/data';
 import { useT } from '@/i18n';
 import { useFormat } from '@/hooks/useFormat';
+import { useVisibleHeight } from '@/hooks/useVisibleHeight';
 import { useCalendarMap, useSelfEmails, useTasks } from '@/hooks/useCalendarData';
 import { openEditTask } from '@/lib/actions';
 import { eventColor, normalizeItemColor } from '@/lib/color';
@@ -41,6 +42,7 @@ function SearchPanel() {
   // Typing stays instant: the search catches up when the keystrokes pause.
   const deferredQuery = useDeferredValue(query);
   const close = () => setSearch(false);
+  const visible = useVisibleHeight();
 
   useEffect(() => {
     const opener = document.activeElement as HTMLElement | null;
@@ -88,10 +90,11 @@ function SearchPanel() {
   };
 
   return createPortal(
-    <div className="animate-fade fixed inset-0 z-50 flex items-start justify-center p-3 pt-[8vh]" style={{ background: 'var(--backdrop)' }} onMouseDown={(e) => e.target === e.currentTarget && close()}>
+    // The height is the visible part of the page, so that the results keep the room an on-screen keyboard leaves.
+    <div className="animate-fade fixed inset-0 z-50 flex items-start justify-center p-3 pt-[8vh] short:p-0! short:pt-0!" style={{ background: 'var(--backdrop)', height: visible }} onMouseDown={(e) => e.target === e.currentTarget && close()}>
       <div
         ref={dialogRef}
-        className="animate-pop bg-bg-elevated text-text shadow-elevated flex max-h-[80vh] w-full max-w-[640px] flex-col overflow-hidden rounded-2xl"
+        className="animate-pop bg-bg-elevated text-text shadow-elevated flex max-h-[80vh] w-full max-w-[640px] flex-col overflow-hidden rounded-2xl short:max-h-full! short:rounded-none"
         role="dialog"
         aria-modal="true"
         aria-label={t('nav.search')}

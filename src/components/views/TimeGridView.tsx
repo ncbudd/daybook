@@ -140,8 +140,9 @@ function peerSide(side: -1 | 1): string {
 function DayHead({ day, today, fmt, narrow = false }: { day: Date; today: boolean; fmt: ReturnType<typeof useFormat>; narrow?: boolean }) {
   return (
     <>
-      <span className={`text-[0.6875rem] font-semibold tracking-wide uppercase ${today ? 'text-primary' : 'text-text-weak'}`}>{fmt.weekdayShort(day)}</span>
-      <span className={`flex h-8 min-w-8 db-serif items-center justify-center rounded-full px-1 text-lg leading-none font-semibold ${today ? 'bg-primary text-primary-contrast' : ''}`}>{day.getDate()}</span>
+      {/* In a very narrow column (seven days on a small screen with large text) the names and numbers tighten so that they do not run together. */}
+      <span className={`text-[0.6875rem] font-semibold tracking-wide uppercase @max-[2.2rem]:text-[0.5625rem] @max-[2.2rem]:tracking-normal ${today ? 'text-primary' : 'text-text-weak'}`}>{fmt.weekdayShort(day)}</span>
+      <span className={`flex h-8 min-w-8 db-serif items-center justify-center rounded-full px-1 text-lg leading-none font-semibold @max-[2.2rem]:h-7 @max-[2.2rem]:min-w-7 @max-[2.2rem]:px-0 @max-[2.2rem]:text-base ${today ? 'bg-primary text-primary-contrast' : ''}`}>{day.getDate()}</span>
       <DayWeather day={day} compact={narrow} />
     </>
   );
@@ -523,14 +524,14 @@ export function TimeGridView({ days, peers = null }: { days: Date[]; peers?: { b
         <div className="min-w-0 flex-1 overflow-x-clip">
           <div ref={headRef} data-pager className="relative grid" style={{ gridTemplateColumns: `repeat(${days.length}, minmax(0, 1fr))` }}>
             {days.map((d) => (
-              <button key={d.toISOString()} type="button" onClick={() => goTo(d, 'day')} className="hover:bg-bg-weak flex flex-col items-center gap-0.5 py-2 transition-colors">
+              <button key={d.toISOString()} type="button" onClick={() => goTo(d, 'day')} className="@container hover:bg-bg-weak flex flex-col items-center gap-0.5 py-2 transition-colors">
                 <DayHead day={d} today={isSameDay(d, now)} fmt={fmt} narrow={phone && days.length > 4} />
               </button>
             ))}
             {peerLayouts?.map((p) => (
               <div key={p.side} data-pager-peer={p.side} inert aria-hidden className={`${peerSide(p.side)} grid`} style={{ gridTemplateColumns: `repeat(${p.days.length}, minmax(0, 1fr))` }}>
                 {p.days.map((d) => (
-                  <div key={d.toISOString()} className="flex flex-col items-center gap-0.5 py-2">
+                  <div key={d.toISOString()} className="@container flex flex-col items-center gap-0.5 py-2">
                     <DayHead day={d} today={isSameDay(d, now)} fmt={fmt} narrow={phone && days.length > 4} />
                   </div>
                 ))}

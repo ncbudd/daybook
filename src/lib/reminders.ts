@@ -488,11 +488,18 @@ async function pushSyncConfig() {
             shown: c.visible,
             selfEmails: [...(self.get(c.accountId) ?? [])],
             pending: waiting.has(c.id),
+            // When the flag was set: the worker ignores one older than 10 minutes (a page that stopped before its outbox emptied).
+            pendingSince: waiting.has(c.id) ? Date.now() : 0,
           },
         ];
       }),
     },
   });
+}
+
+/** Which calendars exist and which are shown: the copy in the phone's calendar follows a change of it. */
+export function visibilityKey(calendars: readonly { id: string; visible: boolean }[]): string {
+  return calendars.map((c) => `${c.id}:${c.visible ? 1 : 0}`).join('|');
 }
 
 let debounce: ReturnType<typeof setTimeout> | undefined;
@@ -518,8 +525,17 @@ export function rescheduleReminders() {
 export function startReminders(): () => void {
   rescheduleReminders();
   if (isNative) void pushSyncConfig().catch(() => {});
+  // Daybook: the copy in the phone's calendar follows changes made here (a few seconds after the last).
+  let copyTimer: ReturnType<typeof setTimeout> | undefined;
+  const scheduleCopy = () => {
+    if (!isNative || !useSettings.getState().phoneCalendar) return;
+    clearTimeout(copyTimer);
+    copyTimer = setTimeout(() => void PhoneCalendar.syncNow().catch(() => {}), 5000);
+  };
   const unsubData = useData.subscribe((s, prev) => {
     if (s.revision !== prev.revision || s.calendars !== prev.calendars) rescheduleReminders();
+    // A calendar hidden or shown (or added, removed) reaches the phone's calendar too, not at the next 30-minute run.
+    if (s.calendars !== prev.calendars && prev.calendars.length > 0 && visibilityKey(s.calendars) !== visibilityKey(prev.calendars)) scheduleCopy();
     if (isNative && (s.accounts !== prev.accounts || s.calendars !== prev.calendars || s.hydrated !== prev.hydrated)) void pushSyncConfig().catch(() => {});
   });
   const unsubSettings = useSettings.subscribe((s, prev) => {
@@ -537,13 +553,7 @@ export function startReminders(): () => void {
     waitingKey = key;
     void pushSyncConfig().catch(() => {});
   });
-  // Daybook: the copy in the phone's calendar follows changes made here (a few seconds after the last).
-  let copyTimer: ReturnType<typeof setTimeout> | undefined;
-  const unsubWrites = onServerWrite(() => {
-    if (!isNative || !useSettings.getState().phoneCalendar) return;
-    clearTimeout(copyTimer);
-    copyTimer = setTimeout(() => void PhoneCalendar.syncNow().catch(() => {}), 5000);
-  });
+  const unsubWrites = onServerWrite(scheduleCopy);
   // Daybook: Done on a persistent notification works in the background (TaskDoneWorker). A task
   // completed on the server brings a refresh; one the phone left to the app is done here.
   const native: Promise<{ remove: () => Promise<void> }>[] = [];
@@ -551,7 +561,13 @@ export function startReminders(): () => void {
     void takePendingDone();
     native.push(NativeReminders.addListener('pendingDone', () => void takePendingDone()));
     native.push(NativeReminders.addListener('tasksChanged', () => void import('./actions').then((a) => a.syncNow(true))));
-    native.push(CapApp.addListener('resume', () => void takePendingDone()));
+    native.push(
+      CapApp.addListener('resume', () => {
+        void takePendingDone();
+        // The flags of calendars with waiting changes are brought up to date (or cleared) when the app is back.
+        void pushSyncConfig().catch(() => {});
+      }),
+    );
   }
   const hourly = setInterval(rescheduleReminders, 3600000);
   return () => {

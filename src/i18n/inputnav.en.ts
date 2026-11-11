@@ -16,6 +16,7 @@ export const inputNavEn = {
   'dateJump.invalid': 'That is not a date I can read',
   'dateJump.go': 'Go to {date}',
   'palette.title': 'Command palette',
+  'palette.commands': 'Commands',
   'palette.placeholder': 'Type a command, or a date to go to',
   'palette.empty': 'No matching command',
   'palette.hint': 'Enter runs the highlighted command. Esc closes.',

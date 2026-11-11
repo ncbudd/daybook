@@ -186,6 +186,8 @@ function PanelContent() {
                 })),
               ]}
             />
+            {/* Done is always newest first, in groups by day: a sort choice would do nothing there. */}
+            {smartList !== 'done' && (
             <Menu
               placement="bottom-end"
               trigger={
@@ -196,6 +198,7 @@ function PanelContent() {
               }
               items={TASK_SORTS.map((id) => ({ label: t(`tasks.sort.${id}` as 'tasks.sort.date'), checked: sort === id, onSelect: () => update({ tasksSort: id }) }))}
             />
+            )}
           </div>
           {writableTarget && (
             <form

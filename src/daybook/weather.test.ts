@@ -140,6 +140,13 @@ describe('findWeatherPlaces', () => {
     expect((fetchMock.mock.calls[0] as unknown as [string])[0]).toBe('/api/daybook/places?q=tampa');
   });
 
+  it('fails (rather than finding nothing) when the request fails or the server answers with an error', async () => {
+    vi.stubGlobal('fetch', vi.fn(() => respond({}, false)));
+    await expect(findWeatherPlaces('tampa')).rejects.toThrow();
+    vi.stubGlobal('fetch', vi.fn(() => Promise.reject(new TypeError('Failed to fetch'))));
+    await expect(findWeatherPlaces('tampa')).rejects.toThrow();
+  });
+
   it('asks nothing for one letter or without a route', async () => {
     const fetchMock = vi.fn(() => respond({ places: [] }));
     vi.stubGlobal('fetch', fetchMock);

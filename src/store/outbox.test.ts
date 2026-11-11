@@ -81,6 +81,20 @@ async function ready() {
 }
 
 describe('the outbox', () => {
+  it('tells the "kept for later" listeners when the server was out of reach, not when a change only waits behind one that is on its way', async () => {
+    const app = await ready();
+    await app.sync();
+    const told: string[] = [];
+    app.onQueued((e) => told.push(e.url));
+    app.offline();
+    await app.state().applyOps([{ type: 'create', calendarId: app.cal().id, uid: 'a', data: ics('a', 'A') }]);
+    expect(told).toHaveLength(1);
+    // The connection is back; a second change queues behind the first, which is sent in a moment: no notice.
+    app.online();
+    await app.state().applyOps([{ type: 'create', calendarId: app.cal().id, uid: 'b', data: ics('b', 'B') }]);
+    expect(told).toHaveLength(1);
+  });
+
   it('keeps a change made without a connection, on screen and on disk, and sends it with the next sync', async () => {
     const app = await ready();
     await app.sync();

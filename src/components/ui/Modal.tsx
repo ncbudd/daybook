@@ -200,7 +200,7 @@ export function Modal({ open, onClose, dismissible = true, title, children, foot
   return createPortal(
     <div
       ref={backdrop}
-      className={`animate-fade fixed inset-0 z-50 flex items-center justify-center p-3 sm:p-6 ${sheet ? 'max-sm:p-0' : ''}`}
+      className={`animate-fade fixed inset-0 z-50 flex items-center justify-center p-3 sm:p-6 short:p-0! ${sheet ? 'max-sm:p-0' : ''}`}
       style={{ background: 'var(--backdrop)' }}
       onMouseDown={(e) => {
         if (e.target !== e.currentTarget) return;
@@ -216,13 +216,13 @@ export function Modal({ open, onClose, dismissible = true, title, children, foot
         aria-modal="true"
         aria-labelledby={title !== undefined ? titleId : undefined}
         tabIndex={-1}
-        className={`animate-pop bg-bg-elevated text-text shadow-elevated flex max-h-[calc(100%-2rem)] w-full flex-col overflow-hidden rounded-2xl text-pretty outline-none ${TOUCH_AREA} ${SIZES[size]} ${mobile}`}
+        className={`animate-pop bg-bg-elevated text-text shadow-elevated flex max-h-[calc(100%-2rem)] w-full flex-col overflow-hidden rounded-2xl text-pretty outline-none short:max-h-full! short:overflow-y-auto! ${TOUCH_AREA} ${SIZES[size]} ${mobile}`}
       >
         {title !== undefined && (
           // Marked for the toasts, which keep clear of it (Toasts.tsx).
-          <div data-dialog-header className={`flex items-center gap-3 px-4 pt-4 pb-2 sm:px-6 sm:pt-5 ${sheet ? 'max-sm:pt-[calc(0.75rem+var(--safe-top))]' : ''}`}>
+          <div data-dialog-header className={`flex items-center gap-3 px-4 pt-4 pb-2 sm:px-6 sm:pt-5 short:pt-[calc(0.25rem+var(--safe-top))]! short:pb-0! tiny:hidden ${sheet ? 'max-sm:pt-[calc(0.75rem+var(--safe-top))]' : ''}`}>
             {/* The padding stands in for the close button, so every dialog's title sits at the same height. */}
-            <h2 id={titleId} className={`min-w-0 flex-1 truncate text-lg font-semibold ${dismissible ? '' : 'py-1'}`}>
+            <h2 id={titleId} className={`min-w-0 flex-1 line-clamp-2 break-words text-lg font-semibold ${dismissible ? '' : 'py-1'}`}>
               {title}
             </h2>
             {dismissible && (
@@ -232,9 +232,11 @@ export function Modal({ open, onClose, dismissible = true, title, children, foot
             )}
           </div>
         )}
-        <div className="min-h-0 flex-1 overflow-y-auto px-4 py-3 sm:px-6">{children}</div>
+        {/* In a short viewport the panel scrolls as a whole and the actions stay pinned at its foot. */}
+        <div className="min-h-0 flex-1 overflow-y-auto px-4 py-3 sm:px-6 short:flex-none! short:overflow-visible! short:py-1.5">{children}</div>
         {footer && (
-          <div className={`flex flex-wrap items-center justify-end gap-2 px-4 pt-3 pb-4 sm:px-6 sm:pb-5 ${sheet ? 'max-sm:pb-[calc(1rem+var(--safe-bottom))]' : ''}`}>
+          <div
+            className={`flex flex-wrap items-center justify-end gap-2 px-4 pt-3 pb-4 sm:px-6 sm:pb-5 short:bg-bg-elevated short:border-border-weak short:sticky short:bottom-0 short:mt-auto short:border-t short:pt-1.5! short:pb-[calc(0.375rem+var(--safe-bottom))]! ${sheet ? 'max-sm:pb-[calc(1rem+var(--safe-bottom))]' : ''}`}>
             {footer}
           </div>
         )}

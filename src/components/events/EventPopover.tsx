@@ -19,7 +19,7 @@ import { IconButton } from '@/components/ui/Button';
 import { IconRow } from '@/components/ui/Controls';
 import { Menu } from '@/components/ui/Menu';
 import { useBackdropDismiss } from '@/components/ui/backdrop';
-import { placedStyle, popIn } from '@/components/ui/floating';
+import { keepInViewport, placedStyle, popIn } from '@/components/ui/floating';
 import { EASE_OUT, animatePeriod, prefersReducedMotion } from '@/hooks/usePeriodTransition';
 import { VelocityTracker } from '@/hooks/useSwipePager';
 import { canDeleteItems, useData } from '@/store/data';
@@ -57,6 +57,7 @@ export function EventPopover() {
           elements.floating.style.maxHeight = `${Math.max(240, availableHeight)}px`;
         },
       }),
+      keepInViewport(12),
     ],
     whileElementsMounted: autoUpdate,
     // Placed by left/top: the pop-in animation owns `transform` (see floating.ts).

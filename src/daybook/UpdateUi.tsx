@@ -129,7 +129,8 @@ export function UpdateRow() {
       useAvailableUpdate.setState({ info: found.available ? found : null });
       setChecked(found);
     } catch (err) {
-      setError(err instanceof Error ? err.message : String(err));
+      console.warn('Update check failed', err);
+      setError('Couldn’t check for updates. Check your connection.');
     } finally {
       setBusy(false);
     }

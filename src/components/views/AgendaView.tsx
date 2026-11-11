@@ -107,7 +107,7 @@ export function AgendaView() {
                     const task = row.task;
                     const c = calendarColor(calendars.get(task.calendarId)?.color ?? DEFAULT_TASK_COLOR, DEFAULT_TASK_COLOR);
                     return (
-                      <li key={taskItemKey(task)} data-agenda-task className="hover:bg-bg-weak flex items-start gap-3 rounded-lg px-2 py-2">
+                      <li key={taskItemKey(task)} data-agenda-task className="@container hover:bg-bg-weak flex items-start gap-3 rounded-lg px-2 py-2">
                         {/* The ring ticks the task off; its hit area reaches beyond it (44 px for a finger). */}
                         <button
                           type="button"
@@ -120,9 +120,10 @@ export function AgendaView() {
                         >
                           {task.completed && <Check size={7} strokeWidth={4} color={readableText(c)} />}
                         </button>
-                        <button type="button" className="flex min-w-0 flex-1 items-start gap-3 text-left" onClick={(e) => openTaskCard(task, e.currentTarget)}>
-                          <span className="text-text-weak w-[5.5rem] shrink-0 pt-px text-[0.8125rem] tabular-nums sm:w-28">{task.dueAllDay ? '' : fmt.time(task.due!)}</span>
-                          <span className={`block min-w-0 flex-1 truncate font-semibold ${task.completed ? 'text-text-weak line-through' : ''}`}>{task.title || t('grid.noTitle')}</span>
+                        <button type="button" className="flex min-w-0 flex-1 flex-wrap items-start gap-x-3 text-left @max-[15rem]:gap-y-0.5" onClick={(e) => openTaskCard(task, e.currentTarget)}>
+                          {/* When the row is narrow (a small screen, large text) the time sits above the title and the title may take two lines. */}
+                          <span className="text-text-weak w-[5.5rem] shrink-0 pt-px text-[0.8125rem] tabular-nums sm:w-28 @max-[15rem]:w-auto @max-[15rem]:min-w-0 @max-[15rem]:shrink @max-[15rem]:grow @max-[15rem]:basis-0">{task.dueAllDay ? '' : fmt.time(task.due!)}</span>
+                          <span className={`block min-w-0 flex-1 truncate font-semibold @max-[15rem]:basis-full @max-[15rem]:line-clamp-2 @max-[15rem]:break-words @max-[15rem]:whitespace-normal ${task.completed ? 'text-text-weak line-through' : ''}`}>{task.title || t('grid.noTitle')}</span>
                         </button>
                       </li>
                     );
@@ -139,19 +140,20 @@ export function AgendaView() {
                   else if (multiDay) time = `${fmt.time(occ.start)} –`;
                   else time = fmt.timeRange(occ.start, occ.end);
                   return (
-                    <li key={occ.key + k}>
+                    <li key={occ.key + k} className="@container">
                       <button
                         type="button"
-                        className="hover:bg-bg-weak flex w-full items-start gap-3 rounded-lg px-2 py-2 text-left"
+                        className="hover:bg-bg-weak flex w-full flex-wrap items-start gap-x-3 rounded-lg px-2 py-2 text-left @max-[15rem]:gap-y-0.5"
                         onClick={(e) => {
                           const r = e.currentTarget.getBoundingClientRect();
                           openPopover({ occurrence: occ, anchor: { x: r.left, y: r.top, width: Math.min(r.width, 320), height: r.height }, viaKeyboard: e.detail === 0 });
                         }}
                       >
                         <EventDot color={color} reply={occ.selfStatus} className="mt-1.5 h-2.5 w-2.5" />
-                        <span className="text-text-weak w-[5.5rem] shrink-0 pt-px text-[0.8125rem] tabular-nums sm:w-28">{keepTimesWhole(time)}</span>
-                        <span className="min-w-0 flex-1">
-                          <span className={`block truncate font-semibold ${past ? 'text-text-weak' : ''} ${occ.status === 'CANCELLED' || declined ? 'line-through' : ''}`}>
+                        {/* When the row is narrow (a small screen, large text) the time sits above the title and the title may take two lines. */}
+                        <span className="text-text-weak w-[5.5rem] shrink-0 pt-px text-[0.8125rem] tabular-nums sm:w-28 @max-[15rem]:w-auto @max-[15rem]:min-w-0 @max-[15rem]:shrink @max-[15rem]:grow @max-[15rem]:basis-0">{keepTimesWhole(time)}</span>
+                        <span className="min-w-0 flex-1 @max-[15rem]:basis-full @max-[15rem]:pl-[1.375rem]">
+                          <span className={`block truncate font-semibold @max-[15rem]:line-clamp-2 @max-[15rem]:break-words @max-[15rem]:whitespace-normal ${past ? 'text-text-weak' : ''} ${occ.status === 'CANCELLED' || declined ? 'line-through' : ''}`}>
                             {shownTitle(occ, t)}
                             {occ.isRecurring && <Repeat size={12} className="text-text-hint ml-1.5 inline-block" />}
                           </span>

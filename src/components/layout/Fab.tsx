@@ -53,7 +53,7 @@ export function Fab() {
     <>
       {open && <div data-fab-scrim className="fixed inset-0 z-20" style={{ background: 'var(--backdrop)' }} onClick={() => setOpen(false)} aria-hidden />}
       {open && (
-        <div role="menu" aria-label={t('sidebar.newEvent')} className="fixed right-4 bottom-[calc(3.5rem+1rem+3.5rem+0.75rem+var(--safe-bottom))] z-30 flex flex-col items-end gap-3">
+        <div role="menu" aria-label={t('sidebar.newEvent')} className="fixed right-2 bottom-[calc(3.5rem+1rem+3.5rem+0.25rem+var(--safe-bottom))] z-30 flex max-h-[calc(100%-3.5rem-1rem-3.5rem-0.25rem-var(--safe-bottom)-var(--safe-top)-0.5rem)] flex-col items-end gap-3 overflow-y-auto p-2">
           {options.map((o) => (
             <button
               key={o.label}

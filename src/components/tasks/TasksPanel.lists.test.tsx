@@ -139,6 +139,14 @@ describe('the tasks panel lists', () => {
     expect(document.querySelector('button[aria-label^="Sort"]')!.getAttribute('aria-label')).toBe('Sort: Title');
   });
 
+  it('has no sort control on the Done tab, where the order is always newest first', () => {
+    show([{ title: 'Finished', done: '20261109T100000Z' }], 'done');
+    expect(document.body.textContent).toContain('Finished');
+    expect(document.querySelector('button[aria-label^="Sort"]')).toBeNull();
+    flushSync(() => useSettings.setState({ tasksSmartList: 'today' }));
+    expect(document.querySelector('button[aria-label^="Sort"]')).not.toBeNull();
+  });
+
   it('shows a subtask due today as a task of its own when its parent has no date', () => {
     const parent = todo(0, { title: 'Project' });
     const child = todo(1, { title: 'Call the bank', due: 0 });

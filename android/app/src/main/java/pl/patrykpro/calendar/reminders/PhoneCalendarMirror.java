@@ -53,6 +53,12 @@ public final class PhoneCalendarMirror {
     /** Whether the Daybook account may have calendars in Android's calendar (unknown counts as yes). */
     private static final String KEY_PRESENT = "present";
     /**
+     * Set the moment the app turns the copy off (setEnabled), before the sync configuration reaches the
+     * vault: a run that started with the old configuration reads it at its start and again before it
+     * writes, so "off" holds even against a run already under way.
+     */
+    private static final String KEY_DISABLED = "disabled";
+    /**
      * One copy run (or removal) at a time: the periodic and the one-time
      * refresh can run together, and two runs that both find no calendar would
      * each create one.
@@ -335,6 +341,11 @@ public final class PhoneCalendarMirror {
             record(context, 0, "Calendar permission not granted");
             return 0;
         }
+        // Turned off in the app, though this run was started with the configuration from before: nothing is written.
+        if (isDisabled(context)) {
+            removeIfPresentLocked(context);
+            return 0;
+        }
         ContentResolver cr = context.getContentResolver();
         Map<String, Long> own;
         try {
@@ -352,6 +363,7 @@ public final class PhoneCalendarMirror {
         int total = 0;
         String untitled = "(No title)";
         List<String> failures = new ArrayList<>();
+        boolean off = false;
         for (int i = 0; calendars != null && i < calendars.length() && !stopped.getAsBoolean(); i++) {
             JSONObject cal = calendars.optJSONObject(i);
             // Daybook: a calendar hidden in the app (shown false) is not copied either.
@@ -367,6 +379,11 @@ public final class PhoneCalendarMirror {
                     failures.add(cal.optString("name", "?") + ": the server did not expand repeating events");
                     continue;
                 }
+                // Fetching took a while: the copy may have been turned off meanwhile.
+                if (isDisabled(context)) {
+                    off = true;
+                    break;
+                }
                 long id = ensureCalendar(cr, own, key, cal.optString("name"), cal.optString("color"));
                 if (id < 0) throw new IllegalStateException("Android did not create the calendar");
                 total += replaceEvents(cr, id, rows);
@@ -374,6 +391,11 @@ public final class PhoneCalendarMirror {
                 String message = e.getMessage();
                 failures.add(cal.optString("name", "?") + ": " + (message != null && !message.isEmpty() ? message : "copy failed"));
             }
+        }
+        if (off || isDisabled(context)) {
+            // What this run wrote (or an earlier one left) goes again.
+            removeIfPresentLocked(context);
+            return 0;
         }
         if (!stopped.getAsBoolean()) {
             for (Map.Entry<String, Long> e : own.entrySet()) {
@@ -415,6 +437,34 @@ public final class PhoneCalendarMirror {
             if (ownCalendars(context.getContentResolver()).isEmpty()) setPresent(context, false);
             else removeAll(context);
         }
+    }
+
+    /** Takes the copy away if there is one; the caller holds MIRROR_LOCK. */
+    private static void removeIfPresentLocked(Context context) {
+        if (!hasPermission(context)) return;
+        if (ownCalendars(context.getContentResolver()).isEmpty()) setPresent(context, false);
+        else removeAll(context);
+    }
+
+    /**
+     * The app turns the copy on or off. Off is recorded at once (before the removal and before the
+     * new configuration is stored), so that a copy run under way stops writing and cleans up after itself.
+     */
+    public static void setEnabled(Context context, boolean enabled) {
+        setDisabled(context.getSharedPreferences(PREFS, Context.MODE_PRIVATE), !enabled);
+    }
+
+    static boolean isDisabled(Context context) {
+        return isDisabled(context.getSharedPreferences(PREFS, Context.MODE_PRIVATE));
+    }
+
+    static boolean isDisabled(SharedPreferences prefs) {
+        return prefs.getBoolean(KEY_DISABLED, false);
+    }
+
+    static void setDisabled(SharedPreferences prefs, boolean disabled) {
+        // commit(): the next read, on another thread, must see it.
+        prefs.edit().putBoolean(KEY_DISABLED, disabled).commit();
     }
 
     private static void setPresent(Context context, boolean present) {

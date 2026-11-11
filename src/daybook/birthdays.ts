@@ -12,7 +12,7 @@
 // The title is "Anna's birthday"; with a known year of birth the event also
 // carries the date it counts from, and the grids and cards add the age
 // ("Anna's birthday (36)", "Turns 36") through the milestone helpers.
-import { loadContacts, useContacts, type Contact } from '@/daybook/contacts';
+import { contactsAccount, loadContacts, useContacts, type Contact } from '@/daybook/contacts';
 import { createEventIcs } from '@/lib/ical/events';
 import type { RawObject } from '@/lib/ical/parse';
 import { resolveLang, t as translate } from '@/i18n';
@@ -141,6 +141,8 @@ export async function setBirthdaysOn(on: boolean): Promise<boolean> {
   const data = useData.getState();
   const cal = birthdayCalendar();
   if (on) {
+    // Contacts come only from a Fastmail account: without one the calendar would stay empty for good.
+    if (!cal && !contactsAccount(data.accounts)) return false;
     if (!cal) data.addBirthdayCalendar({ name: translate('birthdays.calendarName'), color: BIRTHDAY_COLOR });
     // The contacts may be from before birthdays were kept; fetch them again, then draw.
     syncBirthdays();

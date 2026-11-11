@@ -4,6 +4,13 @@
    data-keys on <html>): shortcut hints, "Ctrl+Enter saves". */
 @custom-variant keys (&:where([data-keys], [data-keys] *));
 
+/* `short:` styles apply in a short viewport: a phone turned sideways, or one
+   whose soft keyboard is up. Dialogs, search and the palette give up their
+   margins and chrome there so that the part that matters keeps its room. */
+@custom-variant short (@media (max-height: 480px));
+/* `tiny:`: what a soft keyboard leaves of a phone turned sideways. */
+@custom-variant tiny (@media (max-height: 220px));
+
 /* Theme tokens are set at runtime by applyTheme(); these are the Hearth
    defaults (Daybook) so the first paint is already themed. */
 :root {

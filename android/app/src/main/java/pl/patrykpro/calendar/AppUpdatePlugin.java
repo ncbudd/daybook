@@ -184,7 +184,9 @@ public class AppUpdatePlugin extends Plugin {
                     call.resolve(out);
                 }
             } catch (Exception e) {
-                call.reject(e.getMessage() != null ? e.getMessage() : "Could not check for updates");
+                // The detail (an unknown host, a timeout) stays in the log; the app shows a plain sentence.
+                android.util.Log.w("AppUpdate", "Update check failed: " + e);
+                call.reject("Couldn’t check for updates. Check your connection.");
             }
         });
     }

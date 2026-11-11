@@ -288,7 +288,7 @@ export function SegmentedControl<T extends string | number>({
   id?: string;
 }) {
   const layout = full
-    ? `grid w-full ${fit ? 'auto-cols-auto' : 'auto-cols-fr'} grid-flow-col sm:inline-grid sm:w-auto ${phoneColumns === 2 ? 'max-sm:grid-flow-row max-sm:grid-cols-2' : ''}`
+    ? `max-sm:@container grid w-full ${fit ? 'auto-cols-auto' : 'auto-cols-fr'} grid-flow-col sm:inline-grid sm:w-auto ${phoneColumns === 2 ? 'max-sm:grid-flow-row max-sm:grid-cols-2' : ''}`
     : 'inline-flex max-w-full flex-wrap';
   return (
     <div id={id} role="group" aria-labelledby={labelledBy} aria-label={labelledBy ? undefined : label} className={`bg-bg-weak border-border-weak rounded-lg border p-0.5 ${layout}`}>
@@ -300,11 +300,11 @@ export function SegmentedControl<T extends string | number>({
           aria-label={o.name}
           title={o.name}
           onClick={() => onChange(o.value)}
-          className={`flex min-w-0 items-center justify-center rounded-[calc(var(--radius-lg)-2px)] py-1.5 text-[0.8125rem] font-medium transition-colors ${full ? 'px-2' : 'px-3'} ${TOUCH_MIN_H} ${
+          className={`flex min-w-0 items-center justify-center rounded-[calc(var(--radius-lg)-2px)] py-1.5 text-[0.8125rem] font-medium transition-colors @max-[18rem]:px-0.5 @max-[18rem]:text-[0.6875rem] ${full ? 'px-2' : 'px-3'} ${TOUCH_MIN_H} ${
             o.value === value ? 'bg-bg text-text ring-border ring-1 font-semibold shadow-sm' : 'text-text-weak hover:text-text'
           }`}
         >
-          {full ? <span className="min-w-0 truncate">{o.label}</span> : o.label}
+          {full ? <span className="min-w-0 truncate @max-[18rem]:leading-tight @max-[18rem]:[overflow-wrap:anywhere] @max-[18rem]:whitespace-normal">{o.label}</span> : o.label}
         </button>
       ))}
     </div>

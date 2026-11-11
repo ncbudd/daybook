@@ -15,7 +15,7 @@ import { presetRule, weekdayCode, type RepeatPreset } from '@/lib/ical/recurrenc
 import type { EventData } from '@/lib/ical/types';
 import { Button, IconButton } from '@/components/ui/Button';
 import { useBackdropDismiss } from '@/components/ui/backdrop';
-import { placedStyle, popIn } from '@/components/ui/floating';
+import { keepInViewport, placedStyle, popIn } from '@/components/ui/floating';
 import { TOUCH_AREA } from '@/components/ui/touch';
 import { CalendarRow, DateTimeRow, DescriptionRow, LocationRow, MilestoneRow, ParticipantsRow, RepeatButton, TitleRow } from './EventFields';
 import { useTitleAutofill } from '@/daybook/titleSuggest';
@@ -51,7 +51,7 @@ function QuickCreateForm({ qc }: { qc: QuickCreateState }) {
 
   const { refs, floatingStyles, isPositioned } = useFloating({
     placement: 'right-start',
-    middleware: [offset(10), flip({ fallbackPlacements: ['left-start', 'bottom', 'top'] }), shift({ padding: 12 })],
+    middleware: [offset(10), flip({ fallbackPlacements: ['left-start', 'bottom', 'top'] }), shift({ padding: 12 }), keepInViewport(12)],
     whileElementsMounted: autoUpdate,
     // Placed by left/top: the pop-in animation owns `transform` (see floating.ts).
     transform: false,

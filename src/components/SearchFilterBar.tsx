@@ -21,15 +21,15 @@ const WHENS: { value: SearchWhen; label: 'search.filter.anyTime' | 'search.filte
 ];
 
 const CHIP = 'h-8 rounded-full border px-3 text-[0.8125rem] font-medium transition-colors pointer-coarse:h-11';
-const SMALL_SELECT = 'field h-8 w-auto min-w-0 max-w-[11rem] py-0 text-[0.8125rem] pointer-coarse:h-11';
+const SMALL_SELECT = 'field h-8 w-auto min-w-0 max-w-[11rem] py-0 text-[0.8125rem] pointer-coarse:h-11 short:shrink-0';
 
 export function SearchFilterBar({ filters, onChange, calendars }: { filters: SearchFilters; onChange: (f: SearchFilters) => void; calendars: readonly Calendar[] }) {
   const t = useT();
   const id = useId();
   const set = (patch: Partial<SearchFilters>) => onChange({ ...filters, ...patch });
   return (
-    <div role="group" aria-label={t('search.filters')} className="border-border-weak flex flex-wrap items-center gap-2 border-b px-4 py-2">
-      <div className="flex gap-1.5">
+    <div role="group" aria-label={t('search.filters')} className="border-border-weak flex flex-wrap items-center gap-2 border-b px-4 py-2 short:shrink-0 short:flex-nowrap short:overflow-x-auto short:py-1">
+      <div className="flex gap-1.5 short:shrink-0">
         {KINDS.map((k) => (
           <button
             key={k.value}

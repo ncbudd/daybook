@@ -136,9 +136,10 @@ describe('the birthdays calendar', () => {
     useContacts.setState({ contacts: [], fetchedAt: 0, loaded: false });
   });
 
-  const setup = (contacts: Contact[]) => {
+  const FASTMAIL = { id: 'fm', kind: 'caldav' as const, name: 'Fastmail', serverUrl: 'https://caldav.fastmail.com', managed: true };
+  const setup = (contacts: Contact[], accounts: (typeof FASTMAIL)[] = [FASTMAIL]) => {
     useSettings.setState({ language: 'en' });
-    useData.setState({ calendars: [], objects: {}, hydrated: true });
+    useData.setState({ calendars: [], objects: {}, hydrated: true, accounts: accounts as never });
     useContacts.setState({ contacts, fetchedAt: Date.now(), loaded: true });
   };
 
@@ -191,6 +192,12 @@ describe('the birthdays calendar', () => {
     await setBirthdaysOn(true);
     expect(useData.getState().calendars.filter((c) => c.birthdays)).toHaveLength(1);
     expect(await setBirthdaysOn(false)).toBe(false);
+    expect(useData.getState().calendars.filter((c) => c.birthdays)).toHaveLength(0);
+  });
+
+  it('is not added when no account can supply contacts', async () => {
+    setup([], []);
+    expect(await setBirthdaysOn(true)).toBe(false);
     expect(useData.getState().calendars.filter((c) => c.birthdays)).toHaveLength(0);
   });
 

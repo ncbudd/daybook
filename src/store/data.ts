@@ -1020,7 +1020,9 @@ export const useData = create<DataState>()(
           void setOutbox([...outboxEntries(), entry]);
         }
         cacheObjects(cal.id);
-        if (entry) notifyQueued(entry);
+        // Said only when the server is out of reach (no connection, or the send just failed): a change that merely
+        // waits behind one still on its way (`trySoon`, with a connection) is sent in a moment and needs no notice.
+        if (entry && (!trySoon || knownOffline())) notifyQueued(entry);
         // With a connection, the change need not wait for the next round. A
         // sync already running may be past its sending step: a fresh one follows it.
         if (trySoon && !knownOffline()) void syncAfresh(cal.accountId).catch(() => {});

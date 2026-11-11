@@ -1,6 +1,6 @@
 import { useEffect, useLayoutEffect, useMemo, useRef, useState, type ReactNode } from 'react';
 import { isSameDay, isSameMonth, isSameYear } from 'date-fns';
-import { CalendarRange, ChevronLeft, ChevronRight, ChevronDown, Menu as MenuIcon, MoreVertical, PanelLeftOpen, Plus, Search, Settings, ListTodo, Keyboard, Server } from 'lucide-react';
+import { CalendarRange, ChevronLeft, ChevronRight, ChevronDown, Menu as MenuIcon, MoreVertical, PanelLeftOpen, Plus, Search, Settings, ListTodo, Keyboard, Server, Command } from 'lucide-react';
 import { useUi } from '@/store/ui';
 import { useSettings, VIEWS, type ViewType } from '@/store/settings';
 import { UpdateDot, useUpdateMenuItems } from '@/daybook/UpdateUi';
@@ -341,6 +341,8 @@ function PhoneHeader({ title, todayShown }: { title: ReactNode; todayShown: bool
           // Year left the bottom bar for the N-days view (ViewBar).
           { label: t('view.year'), icon: <CalendarRange size={16} />, checked: view === 'year', onSelect: () => setView('year') },
           { label: t('nav.settings'), icon: <Settings size={16} />, hint: 'S', onSelect: () => openSettings('general', { list: true }) },
+          // A touch way into the command palette (the shortcut is for a keyboard).
+          { label: t('palette.commands'), icon: <Command size={16} />, onSelect: openCommandPalette },
           ...(keys ? [{ label: t('nav.shortcuts'), icon: <Keyboard size={16} />, hint: '?', onSelect: () => useUi.getState().setShortcutsOpen(true) }] : []),
         ]}
       />

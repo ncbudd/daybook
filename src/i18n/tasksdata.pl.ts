@@ -55,6 +55,7 @@ export const tasksdataPl: Record<keyof typeof tasksdataEn, string> = {
   'weather.placeHint': 'Town or ZIP code',
   'weather.find': 'Find',
   'weather.noMatch': 'No place found for that.',
+  'weather.lookupFailed': "Couldn't look up places. Check your connection.",
   'weather.unavailable': 'Weather is not available here. It needs the Daybook server or a connection.',
   'weather.unit': 'Temperature',
   'weather.unit.auto': 'Automatic',

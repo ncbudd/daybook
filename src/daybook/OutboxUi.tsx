@@ -13,6 +13,7 @@ import { AlertTriangle, CloudOff, CloudUpload, RefreshCw } from 'lucide-react';
 import { Button } from '@/components/ui/Button';
 import { Modal } from '@/components/ui/Modal';
 import { useData } from '@/store/data';
+import { contactsAccount } from '@/daybook/contacts';
 import { parseIcs } from '@/lib/ical/parse';
 import { onQueued, outboxCounts, useOutbox, type OutboxEntry } from '@/store/outbox';
 import { useUi } from '@/store/ui';
@@ -54,6 +55,23 @@ export function describeItem(data: string | undefined, fmt?: Formatter): { title
     when = show(date, !!m[4]);
   }
   return { title: prop('SUMMARY') || '(untitled)', when, where: prop('LOCATION') };
+}
+
+/** "Fastmail" when every one of the accounts (by id) is the Fastmail one, else "the server". */
+export function serverNameFor(accountIds: readonly (string | undefined)[], accounts = useData.getState().accounts): string {
+  const ids = accountIds.filter((id): id is string => !!id);
+  if (!ids.length) return 'the server';
+  return ids.every((id) => {
+    const a = accounts.find((x) => x.id === id);
+    return !!a && contactsAccount([a]) !== undefined;
+  })
+    ? 'Fastmail'
+    : 'the server';
+}
+
+/** The sentence under a waiting change: why it waits, and what it waits for. */
+export function pendingNoticeText(count: number, syncing: boolean, offline: boolean, server: string): string {
+  return `${plural(count, 'change', 'changes')} saved on this device. ${syncing && !offline ? 'Syncing…' : `${count === 1 ? 'It’ll' : 'They’ll'} sync when ${offline ? 'you’re back online' : `Daybook can reach ${server}`}.`}`;
 }
 
 function plural(n: number, one: string, many: string) {
@@ -99,7 +117,7 @@ export function OutboxNotice({ className = '' }: { className?: string }) {
   if (counts.failed) parts.push(`${plural(counts.failed, 'change', 'changes')} couldn't be saved`);
   const text = needsChoice
     ? parts.join(' · ')
-    : `${plural(counts.pending, 'change', 'changes')} saved on this device. ${syncing && !offline ? 'Syncing…' : `${counts.pending === 1 ? 'It’ll' : 'They’ll'} sync when ${offline ? 'you’re back online' : 'Daybook can reach Fastmail'}.`}`;
+    : pendingNoticeText(counts.pending, syncing, offline, serverNameFor(entries.filter((e) => e.state === 'pending').map((e) => e.accountId)));
   const Icon = needsChoice ? AlertTriangle : offline ? CloudOff : CloudUpload;
 
   return (
@@ -246,10 +264,10 @@ export function useQueuedNotice(): void {
       told = false;
     };
     window.addEventListener('online', reset);
-    const stop = onQueued(() => {
+    const stop = onQueued((entry) => {
       if (told) return;
       told = true;
-      useUi.getState().toast('Saved on this device. It’ll sync when Daybook can reach Fastmail.', 'info');
+      useUi.getState().toast(`Saved on this device. It’ll sync when Daybook can reach ${serverNameFor([entry.accountId])}.`, 'info');
     });
     return () => {
       stop();

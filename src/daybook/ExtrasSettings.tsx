@@ -12,7 +12,7 @@ import { SettingGroup, SettingRow, ToggleRow } from '@/components/ui/Controls';
 import { SELECT_INLINE } from '@/components/settings/styles';
 import { errorMessage, useUi } from '@/store/ui';
 import { setBirthdaysOn, withBirthdays } from './birthdays';
-import { useContacts } from './contacts';
+import { contactsAccount, useContacts } from './contacts';
 import { findWeatherPlaces, unitFor, weatherRoute, type WeatherPlace } from './weather';
 
 export function DaybookExtras() {
@@ -28,9 +28,12 @@ export function DaybookExtras() {
 function BirthdaysRow() {
   const t = useT();
   const on = useData((s) => s.calendars.some((c) => c.birthdays));
+  const canHave = useData((s) => contactsAccount(s.accounts) !== undefined);
   const contacts = useContacts((s) => s.contacts);
   const loaded = useContacts((s) => s.loaded);
   const count = on && loaded ? withBirthdays(contacts).length : -1;
+  // Contacts are read from a Fastmail account only. Without one the option is not offered (an existing calendar can still be switched off).
+  if (!on && !canHave) return null;
   return (
     <ToggleRow
       label={t('birthdays.setting')}
@@ -82,13 +85,20 @@ function PlaceRow({ current, onPick }: { current: WeatherPlace | undefined; onPi
   const [text, setText] = useState('');
   const [results, setResults] = useState<WeatherPlace[] | null>(null);
   const [busy, setBusy] = useState(false);
-  useEffect(() => setResults(null), [text]);
+  const [failed, setFailed] = useState(false);
+  useEffect(() => {
+    setResults(null);
+    setFailed(false);
+  }, [text]);
   const find = async () => {
     if (text.trim().length < 2 || busy) return;
     setBusy(true);
+    setFailed(false);
     try {
       setResults(await findWeatherPlaces(text));
     } catch {
+      // The request failed (offline, server down): not the same as "no match".
+      setFailed(true);
       setResults([]);
     } finally {
       setBusy(false);
@@ -111,7 +121,7 @@ function PlaceRow({ current, onPick }: { current: WeatherPlace | undefined; onPi
         </form>
         {results && results.length === 0 && (
           <p role="status" className="text-text-weak text-[0.8125rem]">
-            {t('weather.noMatch')}
+            {failed ? t('weather.lookupFailed') : t('weather.noMatch')}
           </p>
         )}
         {results && results.length > 0 && (

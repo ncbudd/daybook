@@ -35,8 +35,8 @@ export function ViewBar() {
   };
 
   return (
-    <nav className="bg-frame border-frame-border pb-safe shrink-0 border-t px-1.5">
-      <div role="tablist" aria-label={t('nav.view')} className="grid h-14 grid-cols-5 items-center">
+    <nav className="@container bg-frame border-frame-border pb-safe shrink-0 border-t px-1.5">
+      <div role="tablist" aria-label={t('nav.view')} className="grid min-h-14 grid-cols-5 items-center">
         {PHONE_VIEWS.map((v, i) => {
           const selected = v === view;
           return (
@@ -51,7 +51,7 @@ export function ViewBar() {
               tabIndex={v === focusable ? 0 : -1}
               onClick={() => setView(v)}
               onKeyDown={(e) => onKeyDown(e, i)}
-              className={`mx-0.5 h-10 min-w-0 truncate rounded-xl px-1 text-[0.8125rem] transition-colors ${
+              className={`mx-px min-h-10 min-w-0 rounded-xl px-0 py-1 text-center text-[0.8125rem] leading-tight [overflow-wrap:anywhere] @max-[22rem]:text-[0.6875rem] @max-[16rem]:text-[0.625rem] transition-colors ${
                 selected ? 'bg-primary-weak text-frame-text font-semibold' : 'text-frame-weak hover:bg-frame-hover font-medium'
               }`}
             >

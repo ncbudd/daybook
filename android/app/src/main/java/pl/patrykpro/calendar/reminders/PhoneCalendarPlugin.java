@@ -50,6 +50,13 @@ public class PhoneCalendarPlugin extends Plugin {
         call.resolve();
     }
 
+    /** Records that the copy is on or off, at once: a copy run under way then writes nothing more and removes what it wrote. */
+    @PluginMethod
+    public void setEnabled(PluginCall call) {
+        PhoneCalendarMirror.setEnabled(getContext(), Boolean.TRUE.equals(call.getBoolean("enabled", false)));
+        call.resolve();
+    }
+
     /** Removes every Daybook calendar from Android's calendar. */
     @PluginMethod
     public void removeAll(PluginCall call) {

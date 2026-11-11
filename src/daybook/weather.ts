@@ -173,7 +173,7 @@ export async function findWeatherPlaces(query: string, signal?: AbortSignal): Pr
   const out: WeatherPlace[] = [];
   if (route === 'server') {
     const res = await fetch(`/api/daybook/places?q=${encodeURIComponent(q)}`, { credentials: 'same-origin', signal });
-    if (!res.ok) return [];
+    if (!res.ok) throw new Error(`Place search failed: HTTP ${res.status}`);
     const body = (await res.json()) as { places?: { label?: unknown; lat?: unknown; lon?: unknown }[] };
     for (const p of Array.isArray(body.places) ? body.places : []) {
       if (typeof p.label === 'string' && typeof p.lat === 'number' && typeof p.lon === 'number' && Number.isFinite(p.lat) && Number.isFinite(p.lon)) {
@@ -182,7 +182,7 @@ export async function findWeatherPlaces(query: string, signal?: AbortSignal): Pr
     }
   } else {
     const res = await fetch(`${PHOTON}?q=${encodeURIComponent(q)}&limit=6&lang=en`, { credentials: 'omit', signal });
-    if (!res.ok) return [];
+    if (!res.ok) throw new Error(`Place search failed: HTTP ${res.status}`);
     const features = ((await res.json()) as { features?: { geometry?: { coordinates?: unknown } }[] }).features ?? [];
     for (const f of features.slice(0, 8)) {
       const [lon, lat] = Array.isArray(f.geometry?.coordinates) ? (f.geometry.coordinates as unknown[]) : [];

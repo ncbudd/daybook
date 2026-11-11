@@ -35,7 +35,7 @@ export function Sidebar() {
   }
   if (collapsed) return null;
   return (
-    <aside className="bg-frame text-frame-text flex h-full w-[var(--sidebar-width)] shrink-0 flex-col">
+    <aside className="bg-frame text-frame-text flex h-full w-[var(--sidebar-width)] shrink-0 flex-col short:overflow-y-auto">
       <SidebarContent collapsible />
     </aside>
   );
@@ -51,7 +51,7 @@ function SidebarDrawer({ backdrop, onClose }: { backdrop: ReturnType<typeof useB
         <aside
           ref={panel}
           // Wider on a touch screen, so that the days of the mini calendar are 44 px targets on most phones.
-          className="animate-slide-left bg-frame text-frame-text pt-safe pb-safe flex h-full w-[min(var(--sidebar-width),86vw)] flex-col shadow-2xl pointer-coarse:w-[min(21rem,86vw)]"
+          className="animate-slide-left bg-frame text-frame-text pt-safe pb-safe flex h-full w-[min(var(--sidebar-width),86vw)] flex-col shadow-2xl pointer-coarse:w-[min(21rem,86vw)] short:overflow-y-auto"
           onClick={(e) => e.stopPropagation()}
         >
           <SidebarContent />
@@ -80,7 +80,7 @@ function SidebarContent({ collapsible = false }: { collapsible?: boolean }) {
 
   return (
     <>
-      <div className="flex h-14 shrink-0 items-center justify-between pr-3 pl-5">
+      <div className="flex h-14 shrink-0 items-center justify-between pr-3 pl-5 short:h-10">
         <Logo />
         {collapsible && (
           <IconButton tone="frame" label={t('sidebar.collapse')} className="text-frame-weak" onClick={() => useSettings.getState().update({ sidebarCollapsed: true })}>
@@ -91,7 +91,8 @@ function SidebarContent({ collapsible = false }: { collapsible?: boolean }) {
       <div className="px-4 pt-1 pb-3">
         <NewButton />
       </div>
-      <div className="min-h-0 flex-1 overflow-y-auto px-3 pb-3">
+      {/* In a short viewport the whole sidebar scrolls, so that the calendars below the month stay within reach. */}
+      <div className="min-h-0 flex-1 overflow-y-auto px-3 pb-3 short:flex-none short:overflow-visible">
         <div className="px-1 pb-4 pointer-coarse:px-0">
           <MiniCalendar selected={date} highlight={highlight} onSelect={(d) => goTo(d)} />
         </div>

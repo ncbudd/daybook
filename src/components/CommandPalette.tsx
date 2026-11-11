@@ -9,8 +9,10 @@ import { createPortal } from 'react-dom';
 import { Command as CommandIcon, X } from 'lucide-react';
 import { useT } from '@/i18n';
 import { useFormat } from '@/hooks/useFormat';
+import { useVisibleHeight } from '@/hooks/useVisibleHeight';
 import { useData } from '@/store/data';
 import { calendarColor } from '@/lib/color';
+import { BACK_DEPTH, useBackButtonLayer } from '@/components/onboarding/back';
 import { buildCommands, paletteItems, type Command } from '@/lib/commands';
 
 export const COMMAND_PALETTE_EVENT = 'daybook:command-palette';
@@ -32,6 +34,13 @@ export function CommandPaletteHost() {
 function CommandPalette({ onClose }: { onClose: () => void }) {
   const t = useT();
   const fmt = useFormat();
+  // The visible part of the page, so that the commands keep the room an on-screen keyboard leaves.
+  const visible = useVisibleHeight();
+  // Android Back (and the web Back) close the palette first, like any other layer.
+  useBackButtonLayer(BACK_DEPTH.palette, () => {
+    onClose();
+    return true;
+  });
   const [query, setQuery] = useState('');
   const [active, setActive] = useState(0);
   const input = useRef<HTMLInputElement>(null);
@@ -70,13 +79,13 @@ function CommandPalette({ onClose }: { onClose: () => void }) {
   const headed = items.map((c, i) => ({ c, i, heading: i === 0 || items[i - 1].group !== c.group ? c.group : null }));
 
   return createPortal(
-    <div className="animate-fade fixed inset-0 z-50 flex items-start justify-center p-3 pt-[8vh]" style={{ background: 'var(--backdrop)' }} onMouseDown={(e) => e.target === e.currentTarget && onClose()}>
+    <div className="animate-fade fixed inset-0 z-50 flex items-start justify-center p-3 pt-[8vh] short:p-0! short:pt-0!" style={{ background: 'var(--backdrop)', height: visible }} onMouseDown={(e) => e.target === e.currentTarget && onClose()}>
       <div
         ref={dialog}
         role="dialog"
         aria-modal="true"
         aria-label={t('palette.title')}
-        className="animate-pop bg-bg-elevated text-text shadow-elevated flex max-h-[80vh] w-full max-w-[560px] flex-col overflow-hidden rounded-2xl"
+        className="animate-pop bg-bg-elevated text-text shadow-elevated flex max-h-[80vh] w-full max-w-[560px] flex-col overflow-hidden rounded-2xl short:max-h-full! short:rounded-none"
         onKeyDown={(e) => {
           if (e.key === 'Escape') {
             e.preventDefault();
@@ -169,7 +178,7 @@ function CommandPalette({ onClose }: { onClose: () => void }) {
             ))
           )}
         </div>
-        <p className="text-text-hint border-border-weak border-t px-4 py-2 text-xs">{t('palette.hint')}</p>
+        <p className="text-text-hint border-border-weak border-t px-4 py-2 text-xs short:hidden">{t('palette.hint')}</p>
       </div>
     </div>,
     document.body,
