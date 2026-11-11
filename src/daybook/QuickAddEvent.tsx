@@ -1,7 +1,7 @@
 // Daybook: "Quick add event": one line, a preview of what was understood,
 // Enter to save (offline too: it goes through the same outbox as any edit).
 // Opened from the New event menu or with the Q key.
-import { useEffect, useMemo, useState } from 'react';
+import { useEffect, useMemo, useRef, useState } from 'react';
 import { Bell, CalendarClock, MapPin, Mic, Repeat, Sparkles } from 'lucide-react';
 import { Button } from '@/components/ui/Button';
 import { Modal } from '@/components/ui/Modal';
@@ -15,7 +15,7 @@ import { useUi } from '@/store/ui';
 import { useFormat, type Formatter } from '@/hooks/useFormat';
 import { useT } from '@/i18n';
 import { parseQuickLine } from './quickTokens';
-import { listenOnce, speechAvailable } from './speech';
+import { speechAvailable, startListening, type Listening } from './speech';
 
 export const QUICK_ADD_EVENT = 'daybook:quick-add-event';
 
@@ -105,16 +105,33 @@ function QuickAddEventDialog({ onClose }: { onClose: () => void }) {
       alive = false;
     };
   }, []);
+  // While listening the words go into the line as they come (after what was typed), so the preview follows along.
+  const [level, setLevel] = useState(0);
+  const session = useRef<Listening | null>(null);
+  useEffect(() => () => session.current?.cancel(), []);
   const speak = async () => {
+    // A second tap: done talking.
+    if (session.current) {
+      session.current.stop();
+      return;
+    }
     setMicError('');
+    const base = text.trim();
+    const join = (words: string) => (base && words ? `${base} ${words}` : base || words);
     setListening(true);
+    setLevel(0);
     try {
-      const heard = await listenOnce('Say the event');
-      if (heard) setText((cur) => (cur.trim() ? `${cur.trim()} ${heard}` : heard));
+      const s = await startListening({ partial: (words) => setText(join(words.trim())), level: setLevel }, 'Say the event');
+      session.current = s;
+      const heard = await s.done;
+      setText(join(heard));
     } catch (err) {
+      setText(base);
       setMicError(err instanceof Error ? err.message : "Couldn't hear that. Try again.");
     } finally {
+      session.current = null;
       setListening(false);
+      setLevel(0);
       document.getElementById('quick-add-event-input')?.focus();
     }
   };
@@ -159,7 +176,8 @@ function QuickAddEventDialog({ onClose }: { onClose: () => void }) {
             className={`field w-full ${canSpeak ? 'pr-12' : ''}`}
             value={text}
             onChange={(e) => setText(e.target.value)}
-            placeholder="Lunch with Ola fri 12:30 at Panera"
+            readOnly={listening}
+            placeholder={listening ? 'Listening…' : 'Lunch with Ola fri 12:30 at Panera'}
             autoComplete="off"
             enterKeyHint="done"
           />
@@ -168,15 +186,22 @@ function QuickAddEventDialog({ onClose }: { onClose: () => void }) {
               type="button"
               data-quick-mic
               onClick={() => void speak()}
-              disabled={listening}
-              aria-label={listening ? 'Listening…' : 'Say it'}
-              title="Say it"
-              className={`absolute top-1/2 right-1 flex size-10 -translate-y-1/2 items-center justify-center rounded-full transition-colors ${listening ? 'text-primary animate-pulse' : 'text-text-weak hover:bg-bg-weak hover:text-text'}`}
+              aria-label={listening ? 'Stop listening' : 'Say it'}
+              aria-pressed={listening}
+              title={listening ? 'Stop listening' : 'Say it'}
+              className={`absolute top-1/2 right-1 flex size-10 -translate-y-1/2 items-center justify-center rounded-full transition-[background-color,color,box-shadow] duration-100 ${listening ? 'bg-primary text-primary-contrast' : 'text-text-weak hover:bg-bg-weak hover:text-text'}`}
+              style={listening ? { boxShadow: `0 0 0 ${3 + Math.round(level * 9)}px color-mix(in srgb, var(--primary) 22%, transparent)` } : undefined}
             >
               <Mic size={18} aria-hidden />
             </button>
           )}
         </div>
+        {listening && (
+          <p data-quick-listening className="text-primary mt-1.5 flex items-center gap-1.5 text-[0.8125rem] font-medium" aria-live="polite">
+            <span className="bg-primary size-2 animate-pulse rounded-full" aria-hidden />
+            Listening… tap the mic when you’re done
+          </p>
+        )}
         {micError && <p className="text-danger mt-1.5 text-[0.8125rem]">{micError}</p>}
       </form>
       <div className="sr-only" aria-live="polite">
