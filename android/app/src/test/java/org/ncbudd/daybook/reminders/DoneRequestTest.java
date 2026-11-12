@@ -12,7 +12,7 @@ import org.junit.Test;
 public class DoneRequestTest {
     private static StandingStore.Record record(boolean task) {
         Reminder r = new Reminder("cal|rec|5000|-600", 4400, "Pay rent", "", true, 5000, false, true, task, "rec", "cal");
-        return new StandingStore.Record(r, 1, "nonce", "Europe/Warsaw");
+        return new StandingStore.Record(r, 1, "nonce", "Europe/Berlin");
     }
 
     @Test
@@ -36,7 +36,7 @@ public class DoneRequestTest {
         assertEquals("rec", d.uid);
         assertEquals(5000, d.due);
         assertTrue(d.floating);
-        assertEquals("Europe/Warsaw", d.zone);
+        assertEquals("Europe/Berlin", d.zone);
     }
 
     @Test

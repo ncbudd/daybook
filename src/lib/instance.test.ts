@@ -75,7 +75,7 @@ function eventIcs(uid: string, title = uid, start = new Date(2026, 9, 14, 9, 0))
     start,
     end: new Date(start.getTime() + 3600_000),
     allDay: false,
-    timezone: 'Europe/Warsaw',
+    timezone: 'Europe/Berlin',
     alarms: [],
     busy: true,
     attendees: [],

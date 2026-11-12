@@ -19,7 +19,7 @@ const base = (over: Partial<EventData> = {}): EventData => ({
   start: new Date(2026, 2, 28, 18),
   end: new Date(2026, 2, 28, 19, 15),
   allDay: false,
-  timezone: 'Europe/Warsaw',
+  timezone: 'Europe/Berlin',
   alarms: [15],
   busy: true,
   attendees: [{ email: 'ola@example.com' }],

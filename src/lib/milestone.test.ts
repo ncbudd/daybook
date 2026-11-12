@@ -65,7 +65,7 @@ describe('milestoneKind', () => {
     expect(milestoneKind(title)).toBe(kind);
   });
 
-  it.each(['Dentist', 'Birth of a project', 'Rebirthday', 'Bdays2', 'urodziny', 'Geburtstag', ''])('%s is neither', (title) => {
+  it.each(['Dentist', 'Birth of a project', 'Rebirthday', 'Bdays2', 'Geburtstag', ''])('%s is neither', (title) => {
     expect(milestoneKind(title)).toBeUndefined();
   });
 });

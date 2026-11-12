@@ -1,7 +1,7 @@
 import { describe, expect, it } from 'vitest';
 import { setMinutesOfDay, stepDate, viewRange, wallMinutes } from './date';
 
-// Tests run with TZ=Europe/Warsaw: clocks go back on 2026-10-25 (25 h day)
+// Tests run with TZ=Europe/Berlin: clocks go back on 2026-10-25 (25 h day)
 // and forward on 2027-03-28 (23 h day).
 describe('wall-clock grid positions', () => {
   it('keeps events on their hour line when the day has 25 hours', () => {

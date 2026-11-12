@@ -147,7 +147,7 @@ export default defineConfig(({ mode }) => {
     worker: { format: 'es' },
     test: {
       environment: 'node',
-      env: { TZ: 'Europe/Warsaw' },
+      env: { TZ: 'Europe/Berlin' },
       include: ['src/**/*.test.ts', 'src/**/*.test.tsx', 'server/**/*.test.ts', 'scripts/**/*.test.ts'],
     },
   };

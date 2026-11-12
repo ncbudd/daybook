@@ -20,7 +20,7 @@ public class RemindersUnitTest {
     public void idMatchesTheWebImplementation() {
         // Reference values computed with reminderId() in src/lib/reminders.ts.
         assertEquals(573704761, Reminder.idFor("https://x.test/cal/a.ics#2026-10-12T09:00:00|15"));
-        assertEquals(692962227, Reminder.idFor("zażółć|0"));
+        assertEquals(490633514, Reminder.idFor("grüße|0"));
     }
 
     @Test
@@ -44,21 +44,21 @@ public class RemindersUnitTest {
     @Test
     public void parsesFoldedLinesParamsAndEscapes() {
         String ics = "BEGIN:VCALENDAR\r\nBEGIN:VEVENT\r\nUID:abc\r\nSUMMARY:Long ti\r\n tle\\, with comma\r\n"
-            + "DTSTART;TZID=\"Europe/Warsaw\":20261012T090000\r\nLOCATION:Room\\n2\r\n"
+            + "DTSTART;TZID=\"Europe/Berlin\":20261012T090000\r\nLOCATION:Room\\n2\r\n"
             + "BEGIN:VALARM\r\nACTION:DISPLAY\r\nTRIGGER:-PT15M\r\nEND:VALARM\r\nEND:VEVENT\r\nEND:VCALENDAR\r\n";
         List<IcsMini.Component> roots = IcsMini.parse(ics);
         assertEquals(1, roots.size());
         IcsMini.Component ev = roots.get(0).all("VEVENT").get(0);
         assertEquals("Long title, with comma", ev.text("SUMMARY"));
         assertEquals("Room\n2", ev.text("LOCATION"));
-        assertEquals("Europe/Warsaw", ev.prop("DTSTART").param("TZID"));
+        assertEquals("Europe/Berlin", ev.prop("DTSTART").param("TZID"));
         assertEquals(1, ev.all("VALARM").size());
     }
 
     @Test
     public void parsesTimesInAllForms() {
-        IcsMini.Component ev = IcsMini.parse("BEGIN:VEVENT\r\nA:20261012T070000Z\r\nB;TZID=Europe/Warsaw:20261012T090000\r\nC;VALUE=DATE:20261012\r\n"
-            + "D;TZID=/freeassociation.sourceforge.net/Tzfile/Europe/Warsaw:20261012T090000\r\nEND:VEVENT\r\n").get(0);
+        IcsMini.Component ev = IcsMini.parse("BEGIN:VEVENT\r\nA:20261012T070000Z\r\nB;TZID=Europe/Berlin:20261012T090000\r\nC;VALUE=DATE:20261012\r\n"
+            + "D;TZID=/freeassociation.sourceforge.net/Tzfile/Europe/Berlin:20261012T090000\r\nEND:VEVENT\r\n").get(0);
         long utc = IcsMini.parseTime(ev.prop("A")).millis;
         assertEquals(utc, IcsMini.parseTime(ev.prop("B")).millis);
         assertEquals(utc, IcsMini.parseTime(ev.prop("D")).millis);
@@ -421,7 +421,7 @@ public class RemindersUnitTest {
 
     @Test
     public void parsedTimesSayWhetherTheyFloat() {
-        IcsMini.Component ev = IcsMini.parse("BEGIN:VEVENT\r\nA:20261012T070000Z\r\nB;TZID=Europe/Warsaw:20261012T090000\r\nC;VALUE=DATE:20261012\r\nD:20261012T090000\r\nEND:VEVENT\r\n").get(0);
+        IcsMini.Component ev = IcsMini.parse("BEGIN:VEVENT\r\nA:20261012T070000Z\r\nB;TZID=Europe/Berlin:20261012T090000\r\nC;VALUE=DATE:20261012\r\nD:20261012T090000\r\nEND:VEVENT\r\n").get(0);
         assertFalse(IcsMini.parseTime(ev.prop("A")).floating);
         assertFalse(IcsMini.parseTime(ev.prop("B")).floating);
         assertTrue(IcsMini.parseTime(ev.prop("C")).floating);

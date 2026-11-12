@@ -30,7 +30,7 @@ import org.ncbudd.daybook.vault.TestKeys;
 import org.ncbudd.daybook.vault.VaultException;
 
 public class ReminderStoreTest {
-    private static final TimeZone WARSAW = TimeZone.getTimeZone("Europe/Warsaw");
+    private static final TimeZone BERLIN = TimeZone.getTimeZone("Europe/Berlin");
     private static final TimeZone NEW_YORK = TimeZone.getTimeZone("America/New_York");
 
     private final MemoryValues prefs = new MemoryValues();
@@ -43,7 +43,7 @@ public class ReminderStoreTest {
     @Before
     public void fixZone() {
         zoneBefore = TimeZone.getDefault();
-        TimeZone.setDefault(WARSAW);
+        TimeZone.setDefault(BERLIN);
     }
 
     @After
@@ -343,14 +343,14 @@ public class ReminderStoreTest {
     @Test
     public void movesFloatingRemindersWithTheTimeZone() throws Exception {
         // An all-day event on 12 October with a reminder at 9:00 that day, and a meeting at a fixed instant.
-        long allDay = at(WARSAW, 2026, 10, 12, 9, 0);
-        long meeting = at(WARSAW, 2026, 10, 12, 15, 0);
+        long allDay = at(BERLIN, 2026, 10, 12, 9, 0);
+        long meeting = at(BERLIN, 2026, 10, 12, 15, 0);
         store.replaceAllSets(sets("a", new Reminder[] {
             new Reminder("allday|540", allDay, "Birthday", "12 Oct 2026", true),
             new Reminder("meeting|0", meeting, "Call", "12 Oct 2026, 15:00"),
         }), "app");
         store.addExtra(new Reminder("meeting|0|snooze1", meeting + 600000, "Call", ""));
-        assertFalse(store.rezone(WARSAW));
+        assertFalse(store.rezone(BERLIN));
 
         assertTrue(store.rezone(NEW_YORK));
         assertEquals(at(NEW_YORK, 2026, 10, 12, 9, 0), store.find("allday|540").at);
@@ -364,7 +364,7 @@ public class ReminderStoreTest {
         // The change is on disk, and going back restores the original time.
         restart();
         assertEquals(at(NEW_YORK, 2026, 10, 12, 9, 0), store.find("allday|540").at);
-        assertTrue(store.rezone(WARSAW));
+        assertTrue(store.rezone(BERLIN));
         assertEquals(allDay, store.find("allday|540").at);
     }
 
@@ -372,9 +372,9 @@ public class ReminderStoreTest {
     public void movesATimedReminderWithoutAZoneLikeAnAllDayOne() throws Exception {
         // As the app sends them: "Wake up" at 7:00 wherever the phone is, and a call at a fixed instant,
         // each reminded 15 minutes before. Only the first is marked.
-        JSONObject wake = new JSONObject().put("key", "wake|15").put("at", at(WARSAW, 2026, 10, 12, 6, 45))
+        JSONObject wake = new JSONObject().put("key", "wake|15").put("at", at(BERLIN, 2026, 10, 12, 6, 45))
             .put("title", "Wake up").put("body", "Mon 12 Oct, 07:00").put("floating", true);
-        JSONObject call = new JSONObject().put("key", "call|15").put("at", at(WARSAW, 2026, 10, 12, 14, 45))
+        JSONObject call = new JSONObject().put("key", "call|15").put("at", at(BERLIN, 2026, 10, 12, 14, 45))
             .put("title", "Call").put("body", "Mon 12 Oct, 15:00");
         store.replaceAllSets(sets("a", new Reminder[] {Reminder.fromJson(wake), Reminder.fromJson(call)}), "app");
 
@@ -383,13 +383,13 @@ public class ReminderStoreTest {
         assertEquals(at(NEW_YORK, 2026, 10, 12, 6, 45), store.find("wake|15").at);
         assertEquals("Mon 12 Oct, 07:00", store.find("wake|15").body);
         assertTrue(store.find("wake|15").floating);
-        assertEquals(at(WARSAW, 2026, 10, 12, 14, 45), store.find("call|15").at);
+        assertEquals(at(BERLIN, 2026, 10, 12, 14, 45), store.find("call|15").at);
         assertFalse(store.find("call|15").floating);
     }
 
     @Test
     public void aPushFromTheAppSetsTheZoneItsTimesAreIn() throws Exception {
-        long allDay = at(WARSAW, 2026, 10, 12, 9, 0);
+        long allDay = at(BERLIN, 2026, 10, 12, 9, 0);
         store.replaceAllSets(sets("a", new Reminder("allday|540", allDay, "Birthday", "", true)), "app");
         // The device moves, and the app pushes times it already computed for the new zone.
         TimeZone.setDefault(NEW_YORK);
@@ -402,7 +402,7 @@ public class ReminderStoreTest {
 
     @Test
     public void theWorkerShiftsOlderSetsBeforeAddingItsOwn() throws Exception {
-        long allDay = at(WARSAW, 2026, 10, 12, 9, 0);
+        long allDay = at(BERLIN, 2026, 10, 12, 9, 0);
         store.replaceAllSets(sets("a", new Reminder("allday|540", allDay, "Birthday", "", true)), "app");
         TimeZone.setDefault(NEW_YORK);
         store.replaceSet("b", Collections.singletonList(new Reminder("other|0", at(NEW_YORK, 2026, 10, 13, 8, 0), "Other", "", true)), "worker");
@@ -413,16 +413,16 @@ public class ReminderStoreTest {
     @Test
     public void keepsTheWallClockAcrossZonesAndDaylightSaving() {
         // 9:00 stays 9:00.
-        assertEquals(at(NEW_YORK, 2026, 7, 1, 9, 0), ReminderStore.sameWallClock(at(WARSAW, 2026, 7, 1, 9, 0), WARSAW, NEW_YORK));
-        assertEquals(at(WARSAW, 2026, 1, 15, 0, 0), ReminderStore.sameWallClock(at(NEW_YORK, 2026, 1, 15, 0, 0), NEW_YORK, WARSAW));
+        assertEquals(at(NEW_YORK, 2026, 7, 1, 9, 0), ReminderStore.sameWallClock(at(BERLIN, 2026, 7, 1, 9, 0), BERLIN, NEW_YORK));
+        assertEquals(at(BERLIN, 2026, 1, 15, 0, 0), ReminderStore.sameWallClock(at(NEW_YORK, 2026, 1, 15, 0, 0), NEW_YORK, BERLIN));
         // Across the date line the calendar day is kept, not the instant.
         TimeZone auckland = TimeZone.getTimeZone("Pacific/Auckland");
         assertEquals(at(NEW_YORK, 2026, 12, 24, 0, 0), ReminderStore.sameWallClock(at(auckland, 2026, 12, 24, 0, 0), auckland, NEW_YORK));
-        // 02:30 does not exist in Warsaw on the night the clocks go forward; the result is a valid instant close to it.
-        long gap = ReminderStore.sameWallClock(at(NEW_YORK, 2026, 3, 29, 2, 30), NEW_YORK, WARSAW);
-        assertTrue(Math.abs(gap - at(WARSAW, 2026, 3, 29, 3, 30)) <= 3600000L);
-        long same = at(WARSAW, 2026, 5, 5, 12, 0);
-        assertEquals(same, ReminderStore.sameWallClock(same, WARSAW, WARSAW));
+        // 02:30 does not exist in Berlin on the night the clocks go forward; the result is a valid instant close to it.
+        long gap = ReminderStore.sameWallClock(at(NEW_YORK, 2026, 3, 29, 2, 30), NEW_YORK, BERLIN);
+        assertTrue(Math.abs(gap - at(BERLIN, 2026, 3, 29, 3, 30)) <= 3600000L);
+        long same = at(BERLIN, 2026, 5, 5, 12, 0);
+        assertEquals(same, ReminderStore.sameWallClock(same, BERLIN, BERLIN));
     }
 
     // -----------------------------------------------------------------
@@ -474,7 +474,7 @@ public class ReminderStoreTest {
 
     @Test
     public void keepsTheItemsTimeAcrossJson() throws Exception {
-        long start = at(WARSAW, 2026, 10, 15, 18, 0);
+        long start = at(BERLIN, 2026, 10, 15, 18, 0);
         Reminder timed = Reminder.fromJson(new Reminder("k|15", start - 900000, "Gas meter", "Hall", false, start, false).toJson());
         assertTrue(timed.hasStart());
         assertEquals(start, timed.start);
@@ -497,7 +497,7 @@ public class ReminderStoreTest {
 
     @Test
     public void wordsTheTimeWhenTheNotificationIsShown() {
-        long start = at(WARSAW, 2026, 10, 15, 18, 0);
+        long start = at(BERLIN, 2026, 10, 15, 18, 0);
         Reminder r = new Reminder("k|15", start - 900000, "Gas meter", "Hall", false, start, false);
         // The same reminder, shown at two moments, is worded from each of them.
         assertEquals("time " + start + " seen 1\nHall", r.text(WHEN, 1));
@@ -508,7 +508,7 @@ public class ReminderStoreTest {
 
     @Test
     public void aChangedTimeOfTheItemIsAChange() throws Exception {
-        long start = at(WARSAW, 2026, 10, 15, 18, 0);
+        long start = at(BERLIN, 2026, 10, 15, 18, 0);
         store.replaceAllSets(sets("a", new Reminder("k|15", start - 900000, "Call", "", false, start, false)), "app");
         long written = store.getSets().get("a").updatedAt;
         Thread.sleep(5);
@@ -526,8 +526,8 @@ public class ReminderStoreTest {
     @Test
     public void movesTheItemsTimeWithAFloatingReminder() throws Exception {
         // "Wake up" at 7:00 on the device's clock, reminded at 6:45; a call at a fixed instant.
-        long wake = at(WARSAW, 2026, 10, 12, 7, 0);
-        long call = at(WARSAW, 2026, 10, 12, 15, 0);
+        long wake = at(BERLIN, 2026, 10, 12, 7, 0);
+        long call = at(BERLIN, 2026, 10, 12, 15, 0);
         store.replaceAllSets(sets("a", new Reminder[] {
             new Reminder("wake|15", wake - 900000, "Wake up", "", true, wake, false),
             new Reminder("call|15", call - 900000, "Call", "", false, call, false),
@@ -544,7 +544,7 @@ public class ReminderStoreTest {
 
     @Test
     public void aSnoozedCopyKeepsTheItemsTime() {
-        long start = at(WARSAW, 2026, 10, 15, 18, 0);
+        long start = at(BERLIN, 2026, 10, 15, 18, 0);
         Reminder r = new Reminder("k|15", start - 900000, "Gas meter", "Hall", true, start, false);
         Reminder copy = r.snoozed("k|15|snooze1", start - 300000);
         assertEquals("k|15|snooze1", copy.key);

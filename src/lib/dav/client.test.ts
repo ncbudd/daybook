@@ -138,7 +138,7 @@ describe('CalDavClient', () => {
 
   it('discovers principal and home via .well-known redirect and keeps auth', async () => {
     const { transport, log } = mockTransport([principalHandler]);
-    const client = new CalDavClient(transport, { username: 'alice', password: 'zażółć' });
+    const client = new CalDavClient(transport, { username: 'alice', password: 'grüße' });
     const info = await client.discover('dav.example.com');
     expect(info).toEqual({
       principalUrl: 'https://dav.example.com/dav/principals/alice/',
@@ -252,7 +252,7 @@ describe('canonicalHref', () => {
     expect(canonicalHref('/cal/x-1%40calendar.example.org.ics')).toBe('/cal/x-1@calendar.example.org.ics');
     expect(canonicalHref('/cal/x-1@calendar.example.org.ics')).toBe('/cal/x-1@calendar.example.org.ics');
     expect(canonicalHref('/cal/a b%20c.ics')).toBe('/cal/a%20b%20c.ics');
-    expect(canonicalHref('/cal/zaż%C3%B3łć.ics')).toBe('/cal/za%C5%BC%C3%B3%C5%82%C4%87.ics');
+    expect(canonicalHref('/cal/gr%C3%BCßé.ics')).toBe('/cal/gr%C3%BC%C3%9F%C3%A9.ics');
     expect(canonicalHref('https://h.test:8443/dav/%7Euser/')).toBe('https://h.test:8443/dav/~user/');
   });
 

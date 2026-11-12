@@ -27,7 +27,7 @@ import org.ncbudd.daybook.vault.VaultException;
  * zone change (AND-3) and deleted events (AND-12).
  */
 public class StandingItemTest {
-    private static final TimeZone WARSAW = TimeZone.getTimeZone("Europe/Warsaw");
+    private static final TimeZone BERLIN = TimeZone.getTimeZone("Europe/Berlin");
     private static final TimeZone NEW_YORK = TimeZone.getTimeZone("America/New_York");
     private static final long HOUR = 3600_000L;
 
@@ -39,7 +39,7 @@ public class StandingItemTest {
     @Before
     public void fixZone() {
         zoneBefore = TimeZone.getDefault();
-        TimeZone.setDefault(WARSAW);
+        TimeZone.setDefault(BERLIN);
     }
 
     @After
@@ -115,9 +115,9 @@ public class StandingItemTest {
         s.put(task("cal|t|" + nine + "|0", nine, nine, true, true), 1, null);
         s.put(new Reminder("cal|z|" + nine + "|0", nine, "Zoned", "", false, nine, false, true, true, "z", "cal"), 1, null);
 
-        // Landed in Warsaw: the server's floating DUE now reads as 09:00 Warsaw time.
-        TimeZone.setDefault(WARSAW);
-        long nineHere = ReminderStore.sameWallClock(nine, NEW_YORK, WARSAW);
+        // Landed in Berlin: the server's floating DUE now reads as 09:00 Berlin time.
+        TimeZone.setDefault(BERLIN);
+        long nineHere = ReminderStore.sameWallClock(nine, NEW_YORK, BERLIN);
         ReminderSyncWorker.StandingFindings f = new ReminderSyncWorker.StandingFindings();
         f.tasksListed = true;
         f.tasksOutstanding.add(StandingStore.token("t", true, nineHere));
@@ -165,10 +165,10 @@ public class StandingItemTest {
     @Test
     public void inZoneMovesOnlyFloatingTimes() {
         long t = 1791788400000L;
-        assertEquals(t, ReminderStore.inZone(t, false, "America/New_York", WARSAW));
-        assertEquals(t, ReminderStore.inZone(t, true, "", WARSAW));
-        assertEquals(t, ReminderStore.inZone(t, true, "Europe/Warsaw", WARSAW));
-        assertEquals(Reminder.NO_START, ReminderStore.inZone(Reminder.NO_START, true, "America/New_York", WARSAW));
-        assertEquals(t - 6 * HOUR, ReminderStore.inZone(t, true, "America/New_York", WARSAW));
+        assertEquals(t, ReminderStore.inZone(t, false, "America/New_York", BERLIN));
+        assertEquals(t, ReminderStore.inZone(t, true, "", BERLIN));
+        assertEquals(t, ReminderStore.inZone(t, true, "Europe/Berlin", BERLIN));
+        assertEquals(Reminder.NO_START, ReminderStore.inZone(Reminder.NO_START, true, "America/New_York", BERLIN));
+        assertEquals(t - 6 * HOUR, ReminderStore.inZone(t, true, "America/New_York", BERLIN));
     }
 }

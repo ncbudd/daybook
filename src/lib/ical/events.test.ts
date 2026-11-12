@@ -18,17 +18,17 @@ VERSION:2.0
 PRODID:test
 BEGIN:VEVENT
 UID:weekly-1
-DTSTART;TZID=Europe/Warsaw:20261005T090000
-DTEND;TZID=Europe/Warsaw:20261005T100000
+DTSTART;TZID=Europe/Berlin:20261005T090000
+DTEND;TZID=Europe/Berlin:20261005T100000
 RRULE:FREQ=WEEKLY;BYDAY=MO
-EXDATE;TZID=Europe/Warsaw:20261019T090000
+EXDATE;TZID=Europe/Berlin:20261019T090000
 SUMMARY:Standup
 END:VEVENT
 BEGIN:VEVENT
 UID:weekly-1
-RECURRENCE-ID;TZID=Europe/Warsaw:20261012T090000
-DTSTART;TZID=Europe/Warsaw:20261012T110000
-DTEND;TZID=Europe/Warsaw:20261012T120000
+RECURRENCE-ID;TZID=Europe/Berlin:20261012T090000
+DTSTART;TZID=Europe/Berlin:20261012T110000
+DTEND;TZID=Europe/Berlin:20261012T120000
 SUMMARY:Standup (moved)
 END:VEVENT
 END:VCALENDAR`;
@@ -108,7 +108,7 @@ const baseData = (over: Partial<EventData> = {}): EventData => ({
   start: new Date(2026, 9, 14, 12),
   end: new Date(2026, 9, 14, 13),
   allDay: false,
-  timezone: 'Europe/Warsaw',
+  timezone: 'Europe/Berlin',
   alarms: [10],
   busy: true,
   attendees: [],
@@ -120,12 +120,12 @@ describe('writing events', () => {
   it('creates an event that round-trips', () => {
     const ics = createEventIcs(baseData({ rrule: { freq: 'WEEKLY', interval: 2, byDay: ['WE'], count: 5 } }));
     expect(ics).toContain('BEGIN:VTIMEZONE');
-    expect(ics).toContain('DTSTART;TZID=Europe/Warsaw:20261014T120000');
+    expect(ics).toContain('DTSTART;TZID=Europe/Berlin:20261014T120000');
     expect(ics).toMatch(/RRULE:FREQ=WEEKLY.*INTERVAL=2/);
     expect(ics).toContain('TRIGGER:-PT10M');
     const obj = parse(ics);
     const data = eventDataFor(obj, { start: new Date(2026, 9, 14, 12), end: new Date(2026, 9, 14, 13) });
-    expect(data).toMatchObject({ title: 'Lunch', location: 'Cafe', alarms: [10], timezone: 'Europe/Warsaw' });
+    expect(data).toMatchObject({ title: 'Lunch', location: 'Cafe', alarms: [10], timezone: 'Europe/Berlin' });
     expect(data.rrule).toMatchObject({ freq: 'WEEKLY', interval: 2, count: 5 });
     expect(expandEvent(obj, new Date(2026, 9, 1), new Date(2027, 1, 1))).toHaveLength(5);
   });
@@ -257,7 +257,7 @@ END:VCALENDAR`);
   ])('ignores a VTIMEZONE with %s and reads the event in the zone of its name', (_, rule) => {
     const obj = parse(`BEGIN:VCALENDAR
 BEGIN:VTIMEZONE
-TZID:Europe/Warsaw
+TZID:Europe/Berlin
 BEGIN:DAYLIGHT
 DTSTART:19700329T020000
 RRULE:${rule}
@@ -267,8 +267,8 @@ END:DAYLIGHT
 END:VTIMEZONE
 BEGIN:VEVENT
 UID:zone
-DTSTART;TZID=Europe/Warsaw:20261012T090000
-DTEND;TZID=Europe/Warsaw:20261012T100000
+DTSTART;TZID=Europe/Berlin:20261012T090000
+DTEND;TZID=Europe/Berlin:20261012T100000
 SUMMARY:One-off
 END:VEVENT
 END:VCALENDAR`);
@@ -313,8 +313,8 @@ describe('rules the editor does not show in full', () => {
     parse(`BEGIN:VCALENDAR
 BEGIN:VEVENT
 UID:kept-rule
-DTSTART;TZID=Europe/Warsaw:20260105T090000
-DTEND;TZID=Europe/Warsaw:20260105T100000
+DTSTART;TZID=Europe/Berlin:20260105T090000
+DTEND;TZID=Europe/Berlin:20260105T100000
 RRULE:${rule}
 ${extra}SUMMARY:Review
 END:VEVENT
@@ -327,7 +327,7 @@ END:VCALENDAR`);
   };
 
   it('a title edit keeps BYSETPOS, WKST and the EXDATEs', () => {
-    const obj = series('FREQ=MONTHLY;BYDAY=MO,TU,WE,TH,FR;BYSETPOS=-1;WKST=SU', 'EXDATE;TZID=Europe/Warsaw:20260227T090000\n');
+    const obj = series('FREQ=MONTHLY;BYDAY=MO,TU,WE,TH,FR;BYSETPOS=-1;WKST=SU', 'EXDATE;TZID=Europe/Berlin:20260227T090000\n');
     expect(expandEvent(obj, ...Q1).map((o) => o.start.getDate())).toEqual([30, 31]);
     const edited = retitle(obj);
     expect(edited.data).toMatch(/BYSETPOS=-1/);
@@ -339,7 +339,7 @@ END:VCALENDAR`);
   });
 
   it('a title edit keeps an HOURLY rule and its EXDATEs', () => {
-    const obj = series('FREQ=HOURLY;INTERVAL=6;COUNT=8', 'EXDATE;TZID=Europe/Warsaw:20260105T150000\n');
+    const obj = series('FREQ=HOURLY;INTERVAL=6;COUNT=8', 'EXDATE;TZID=Europe/Berlin:20260105T150000\n');
     expect(expandEvent(obj, ...Q1)).toHaveLength(7);
     const edited = retitle(obj);
     expect(edited.data).toMatch(/RRULE:FREQ=HOURLY/);
@@ -489,7 +489,7 @@ END:VCALENDAR`);
     expect(floating).toMatchObject({ allDay: false, floating: true, start: new Date(2026, 9, 12, 7) });
     const [allDay] = expandEvent(event('DTSTART;VALUE=DATE:20261012', 'f2'), ...RANGE);
     expect(allDay).toMatchObject({ allDay: true, floating: true });
-    const [zoned] = expandEvent(event('DTSTART;TZID=Europe/Warsaw:20261012T070000\nDTEND;TZID=Europe/Warsaw:20261012T080000', 'f3'), ...RANGE);
+    const [zoned] = expandEvent(event('DTSTART;TZID=Europe/Berlin:20261012T070000\nDTEND;TZID=Europe/Berlin:20261012T080000', 'f3'), ...RANGE);
     expect(zoned.floating).toBe(false);
     const [utc] = expandEvent(event('DTSTART:20261012T070000Z\nDTEND:20261012T080000Z', 'f4'), ...RANGE);
     expect(utc.floating).toBe(false);
@@ -512,8 +512,8 @@ END:VEVENT
 BEGIN:VEVENT
 UID:series
 RECURRENCE-ID:20261013T070000
-DTSTART;TZID=Europe/Warsaw:20261013T090000
-DTEND;TZID=Europe/Warsaw:20261013T100000
+DTSTART;TZID=Europe/Berlin:20261013T090000
+DTEND;TZID=Europe/Berlin:20261013T100000
 SUMMARY:Wake up late
 END:VEVENT
 END:VCALENDAR`);
@@ -583,8 +583,8 @@ describe('an event that does not repeat', () => {
   const ONE = `BEGIN:VCALENDAR
 BEGIN:VEVENT
 UID:one-1
-DTSTART;TZID=Europe/Warsaw:20261110T090000
-DTEND;TZID=Europe/Warsaw:20261110T100000
+DTSTART;TZID=Europe/Berlin:20261110T090000
+DTEND;TZID=Europe/Berlin:20261110T100000
 SUMMARY:Once
 ATTENDEE;PARTSTAT=DECLINED:mailto:me@example.com
 END:VEVENT
@@ -614,16 +614,16 @@ describe('an override naming its instance in UTC', () => {
   const ics = `BEGIN:VCALENDAR
 BEGIN:VEVENT
 UID:utc-rid
-DTSTART;TZID=Europe/Warsaw:20261005T090000
-DTEND;TZID=Europe/Warsaw:20261005T100000
+DTSTART;TZID=Europe/Berlin:20261005T090000
+DTEND;TZID=Europe/Berlin:20261005T100000
 RRULE:FREQ=WEEKLY;COUNT=3
 SUMMARY:Standup
 END:VEVENT
 BEGIN:VEVENT
 UID:utc-rid
 RECURRENCE-ID:20261012T070000Z
-DTSTART;TZID=Europe/Warsaw:20261012T110000
-DTEND;TZID=Europe/Warsaw:20261012T120000
+DTSTART;TZID=Europe/Berlin:20261012T110000
+DTEND;TZID=Europe/Berlin:20261012T120000
 SUMMARY:Standup (moved)
 END:VEVENT
 END:VCALENDAR`;
@@ -638,7 +638,7 @@ END:VCALENDAR`;
   });
 
   it('shows it once moved into the range from an instance outside of it, and once moved out of it', () => {
-    const moved = parse(ics.replace('DTSTART;TZID=Europe/Warsaw:20261012T110000\nDTEND;TZID=Europe/Warsaw:20261012T120000', 'DTSTART;TZID=Europe/Warsaw:20261030T110000\nDTEND;TZID=Europe/Warsaw:20261030T120000'));
+    const moved = parse(ics.replace('DTSTART;TZID=Europe/Berlin:20261012T110000\nDTEND;TZID=Europe/Berlin:20261012T120000', 'DTSTART;TZID=Europe/Berlin:20261030T110000\nDTEND;TZID=Europe/Berlin:20261030T120000'));
     expect(expandEvent(moved, new Date(2026, 9, 20), new Date(2026, 10, 1)).map((o) => [o.start.getDate(), o.title])).toEqual([[30, 'Standup (moved)']]);
     expect(expandEvent(moved, new Date(2026, 9, 1), new Date(2026, 10, 1)).map((o) => [o.start.getDate(), o.title])).toEqual([
       [5, 'Standup'],
@@ -713,8 +713,8 @@ describe('editing every instance from one across a change of the clocks', () => 
     const obj = parse(`BEGIN:VCALENDAR
 BEGIN:VEVENT
 UID:dst-all
-DTSTART;TZID=Europe/Warsaw:20261017T100000
-DTEND;TZID=Europe/Warsaw:20261017T110000
+DTSTART;TZID=Europe/Berlin:20261017T100000
+DTEND;TZID=Europe/Berlin:20261017T110000
 RRULE:FREQ=WEEKLY
 SUMMARY:Market
 END:VEVENT

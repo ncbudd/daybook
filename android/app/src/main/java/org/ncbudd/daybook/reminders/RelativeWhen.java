@@ -15,9 +15,9 @@ import org.ncbudd.daybook.R;
 /**
  * The time of an item as a reminder words it at the moment it is shown, in
  * the device's language, time zone and clock (12 or 24 hours):
- * - today, tomorrow and yesterday by name: "Today at 18:00", "Jutro o godzinie 9:00";
- * - the rest of the coming week by the day's name: "Thursday at 18:00", "czwartek o godzinie 18:00";
- * - anything further by a short date, with the year when it is another one: "23 Oct at 18:00", "23 paź 2027".
+ * - today, tomorrow and yesterday by name: "Today at 18:00", "Morgen um 9:00";
+ * - the rest of the coming week by the day's name: "Thursday at 18:00", "Donnerstag um 18:00";
+ * - anything further by a short date, with the year when it is another one: "23 Oct at 18:00", "23 Oct 2027".
  * An item of whole days gets the day alone.
  */
 public final class RelativeWhen implements WhenFormat {
@@ -26,7 +26,7 @@ public final class RelativeWhen implements WhenFormat {
         final String today;
         final String tomorrow;
         final String yesterday;
-        /** A day and a time of day: "%1$s at %2$s", "%1$s o godzinie %2$s". */
+        /** A day and a time of day: "%1$s at %2$s", "%1$s um %2$s". */
         final String dayAtTime;
 
         public Words(String today, String tomorrow, String yesterday, String dayAtTime) {

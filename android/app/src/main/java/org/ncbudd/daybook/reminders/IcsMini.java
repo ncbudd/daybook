@@ -226,7 +226,7 @@ public final class IcsMini {
      */
     private static TimeZone zoneFor(String tzid) {
         String id = tzid;
-        // "/freeassociation.sourceforge.net/Europe/Warsaw" style prefixes.
+        // "/freeassociation.sourceforge.net/Europe/Berlin" style prefixes.
         String[] segments = tzid.split("/");
         TimeZone tz = TimeZone.getTimeZone(id);
         if (!tz.getID().equals("GMT") || id.equals("GMT")) return tz;

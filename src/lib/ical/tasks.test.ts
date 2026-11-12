@@ -237,7 +237,7 @@ END:VCALENDAR`,
   it('marks a due date or time that names no zone as floating', () => {
     expect(todo('DUE;VALUE=DATE:20261015', '"d1"')).toMatchObject({ dueAllDay: true, dueFloating: true });
     expect(todo('DUE:20261015T070000', '"d2"')).toMatchObject({ dueAllDay: false, dueFloating: true, due: new Date(2026, 9, 15, 7) });
-    expect(todo('DUE;TZID=Europe/Warsaw:20261015T070000', '"d3"').dueFloating).toBe(false);
+    expect(todo('DUE;TZID=Europe/Berlin:20261015T070000', '"d3"').dueFloating).toBe(false);
     expect(todo('DUE:20261015T070000Z', '"d4"').dueFloating).toBe(false);
     expect(todo('DTSTART:20261015T070000', '"d5"').dueFloating).toBe(false);
     // What the app writes itself is anchored to a zone.

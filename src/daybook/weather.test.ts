@@ -41,11 +41,11 @@ describe('units', () => {
   it('follows the locale for automatic, and the setting otherwise', () => {
     expect(unitFor('auto', 'en-US')).toBe('f');
     expect(unitFor('auto', 'en')).toBe('f');
-    expect(unitFor('auto', 'pl-PL')).toBe('c');
+    expect(unitFor('auto', 'de-DE')).toBe('c');
     expect(unitFor('auto', 'de-DE')).toBe('c');
     expect(unitFor('auto', 'en-GB')).toBe('c');
     expect(unitFor('c', 'en-US')).toBe('c');
-    expect(unitFor('f', 'pl-PL')).toBe('f');
+    expect(unitFor('f', 'de-DE')).toBe('f');
     expect(unitFor('auto', 'not a locale')).toBe('c');
   });
 

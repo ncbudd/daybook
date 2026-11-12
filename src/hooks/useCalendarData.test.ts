@@ -7,7 +7,7 @@ import { currentOccurrence } from './useCalendarData';
 
 const calendar: Calendar = { id: 'local|personal', accountId: 'local', remoteId: 'personal', name: 'Personal', color: '#2d772a', components: ['VEVENT'], readOnly: false, visible: true, order: 0 };
 const event = (start: Date, over: Partial<EventData> = {}) =>
-  createEventIcs({ uid: 'dentist', title: 'Dentist', description: '', location: '', start, end: new Date(start.getTime() + 3600_000), allDay: false, timezone: 'Europe/Warsaw', alarms: [], busy: true, attendees: [], categories: [], ...over });
+  createEventIcs({ uid: 'dentist', title: 'Dentist', description: '', location: '', start, end: new Date(start.getTime() + 3600_000), allDay: false, timezone: 'Europe/Berlin', alarms: [], busy: true, attendees: [], categories: [], ...over });
 const store = (data: string, etag: string) => {
   const raw: RawObject = { url: 'dentist.ics', etag, calendarId: calendar.id, data };
   useData.setState({ calendars: [calendar], objects: { [calendar.id]: { [raw.url]: raw } } });
@@ -28,7 +28,7 @@ describe('currentOccurrence', () => {
     const shown = expandEvent(parseObject(raw)!, new Date(2026, 9, 12), new Date(2026, 9, 13))[0];
     const moved = series.replace(
       'END:VCALENDAR',
-      'BEGIN:VEVENT\r\nUID:dentist\r\nRECURRENCE-ID;TZID=Europe/Warsaw:20261012T090000\r\nDTSTART;TZID=Europe/Warsaw:20261013T170000\r\nDTEND;TZID=Europe/Warsaw:20261013T180000\r\nSUMMARY:Dentist (moved)\r\nEND:VEVENT\r\nEND:VCALENDAR',
+      'BEGIN:VEVENT\r\nUID:dentist\r\nRECURRENCE-ID;TZID=Europe/Berlin:20261012T090000\r\nDTSTART;TZID=Europe/Berlin:20261013T170000\r\nDTEND;TZID=Europe/Berlin:20261013T180000\r\nSUMMARY:Dentist (moved)\r\nEND:VEVENT\r\nEND:VCALENDAR',
     );
     store(moved, '"2"');
     expect(currentOccurrence(shown)).toMatchObject({ key: shown.key, start: new Date(2026, 9, 13, 17), title: 'Dentist (moved)' });

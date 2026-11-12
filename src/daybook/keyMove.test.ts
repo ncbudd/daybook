@@ -78,7 +78,7 @@ describe('where it goes', () => {
     expect(movedTimes(day, new Date(2026, 10, 13), true, { minutes: 4, days: 1, resize: 2 })).toEqual({ start: new Date(2026, 10, 13), end: new Date(2026, 10, 14) });
   });
 
-  it('keeps the time on the clock across the night the clocks change (Europe/Warsaw, 29 March 2026)', () => {
+  it('keeps the time on the clock across the night the clocks change (Europe/Berlin, 29 March 2026)', () => {
     const before = new Date(2026, 2, 28, 9);
     const moved = movedTimes(before, new Date(2026, 2, 28, 10), false, { ...NO_STEPS, days: 1 });
     expect(moved.start.getHours()).toBe(9);

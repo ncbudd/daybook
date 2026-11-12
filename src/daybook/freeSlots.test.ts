@@ -2,7 +2,7 @@ import { describe, expect, it } from 'vitest';
 import type { Occurrence } from '@/lib/ical/types';
 import { busyFrom, freeSlots, workingHours, type BusyBlock } from './freeSlots';
 
-// Tests run in Europe/Warsaw (vite.config.ts); times are local wall-clock.
+// Tests run in Europe/Berlin (vite.config.ts); times are local wall-clock.
 const at = (d: number, h: number, m = 0) => new Date(2026, 10, d, h, m); // November 2026
 const busy = (d: number, h1: number, m1: number, h2: number, m2: number): BusyBlock => ({ start: at(d, h1, m1), end: at(d, h2, m2) });
 const labels = (slots: { start: Date; end: Date }[]) => slots.map((s) => `${s.start.getDate()} ${s.start.getHours()}:${String(s.start.getMinutes()).padStart(2, '0')}-${s.end.getHours()}:${String(s.end.getMinutes()).padStart(2, '0')}`);
@@ -59,7 +59,7 @@ describe('freeSlots', () => {
   });
 
   it('keeps working hours and real lengths on a day when the clocks change', () => {
-    // Europe/Warsaw springs forward on 28 March 2027: 02:00 does not exist, so 1:00-5:00 is three hours.
+    // Europe/Berlin springs forward on 28 March 2027: 02:00 does not exist, so 1:00-5:00 is three hours.
     const day = (h: number, m = 0) => new Date(2027, 2, 28, h, m);
     const slots = freeSlots({ now: new Date(2027, 2, 27, 20, 0), minutes: 60, dayStartHour: 1, dayEndHour: 5, days: 2, perGap: 3, limit: 10, busy: [] });
     const onTheDay = slots.filter((s) => s.start.getDate() === 28);

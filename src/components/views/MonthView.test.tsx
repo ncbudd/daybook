@@ -53,7 +53,7 @@ beforeEach(() => {
     objectUrl: `e${i}`,
     calendarId: 'work',
     uid: `e${i}`,
-    title: `Przegląd auta ${i}`,
+    title: `Car service ${i}`,
     location: '',
     description: '',
     start: new Date(2026, 9, 14, 8 + i),
@@ -210,7 +210,7 @@ describe('the months beside it during a swipe', () => {
   });
 
   it('show the previous month to the left and the next one to the right, with their own weeks and events', () => {
-    data.occurrences.push({ ...data.occurrences[0], key: 'nov', objectUrl: 'nov', uid: 'nov', title: 'Przegląd roczny', start: new Date(2026, 10, 18, 10), end: new Date(2026, 10, 18, 11) });
+    data.occurrences.push({ ...data.occurrences[0], key: 'nov', objectUrl: 'nov', uid: 'nov', title: 'Annual review', start: new Date(2026, 10, 18, 10), end: new Date(2026, 10, 18, 11) });
     const host = month(true);
     const pager = host.querySelector('[data-pager]')!;
     const before = pager.querySelector<HTMLElement>(':scope > [data-pager-peer="-1"]')!;
@@ -220,8 +220,8 @@ describe('the months beside it during a swipe', () => {
     // September 2026 has five weeks from Monday 31 August, November six from Monday 26 October.
     expect(before.children).toHaveLength(5);
     expect(after.children).toHaveLength(6);
-    expect(after.textContent).toContain('Przegląd roczny');
-    expect(pager.firstElementChild!.textContent).not.toContain('Przegląd roczny');
+    expect(after.textContent).toContain('Annual review');
+    expect(pager.firstElementChild!.textContent).not.toContain('Annual review');
   });
 
   it('cannot be touched, focused or found as days', () => {

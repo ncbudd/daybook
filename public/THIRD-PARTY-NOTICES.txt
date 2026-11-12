@@ -1,5 +1,5 @@
-Daybook 1.0.22: third-party notices
-Generated on 2026-11-11 by scripts/third-party-notices.mjs.
+Daybook 1.0.23: third-party notices
+Generated on 2026-11-12 by scripts/third-party-notices.mjs.
 
 Daybook is a modified version of Calendar CE, Copyright (c) 2026 patryk.pro;
 the changes are Copyright (c) 2026 Ncbudd. It is free software under

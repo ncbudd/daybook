@@ -43,7 +43,7 @@ const event = (over: Partial<EventData> = {}): EventData => ({
   start: new Date(2026, 9, 5, 18),
   end: new Date(2026, 9, 5, 19, 15),
   allDay: false,
-  timezone: 'Europe/Warsaw',
+  timezone: 'Europe/Berlin',
   alarms: [15],
   busy: true,
   attendees: [],
@@ -154,16 +154,16 @@ describe('title suggestions', () => {
 describe('the search', () => {
   it('finds an event from years ago, marks the words, names its calendar and year, and filters', async () => {
     load([
-      ['home', event({ title: 'Dentist Łódź', start: new Date(2019, 2, 14, 9), end: new Date(2019, 2, 14, 10) })],
+      ['home', event({ title: 'Dentist Zoë', start: new Date(2019, 2, 14, 9), end: new Date(2019, 2, 14, 10) })],
       ['work', event({ title: 'Dentist follow-up', start: new Date(2031, 0, 6, 9), end: new Date(2031, 0, 6, 10) })],
     ]);
     act(() => useUi.setState({ searchOpen: true, searchQuery: '' }));
     draw(h(SearchOverlay));
     const input = document.querySelector<HTMLInputElement>('input[role="combobox"]')!;
-    act(() => useUi.getState().setSearch(true, 'lodz'));
+    act(() => useUi.getState().setSearch(true, 'zoe'));
     await vi.waitFor(() => expect(document.querySelectorAll('[role="option"]')).toHaveLength(1));
     const row = document.querySelector('[role="option"]')!;
-    expect(row.querySelector('mark')!.textContent).toBe('Łódź');
+    expect(row.querySelector('mark')!.textContent).toBe('Zoë');
     expect(row.textContent).toContain('2019');
     expect(row.textContent).toContain('Home');
     expect(document.body.textContent).toContain('Searching every year that is synced');

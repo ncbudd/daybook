@@ -10,7 +10,7 @@ import type { DavRequest, Transport } from '@/lib/dav/transport';
 // also compiles them, which takes a while on a busy machine.
 vi.setConfig({ testTimeout: 30_000 });
 
-const PASSWORD = 'correct horse zażółć';
+const PASSWORD = 'correct horse grüße';
 
 type Answer = { status: number; body?: string; headers?: Record<string, string> };
 
@@ -184,7 +184,7 @@ describe('an install of version 1', () => {
     expect(stored.passwordBox).toBe(account.passwordBox);
     expect(stored).toMatchObject({ username: 'alice', homeUrl: 'https://dav.example.com/alice/', lastSync: 1760000000000 });
     expect(raw()).not.toContain(PASSWORD);
-    expect(raw()).not.toContain('zażółć');
+    expect(raw()).not.toContain('grüße');
   });
 
   it('has the password again after the next start, and signs in with it', async () => {

@@ -23,7 +23,7 @@ function ics(uid: string, title = uid): string {
     start: new Date(2026, 9, 12, 9, 0),
     end: new Date(2026, 9, 12, 10, 0),
     allDay: false,
-    timezone: 'Europe/Warsaw',
+    timezone: 'Europe/Berlin',
     alarms: [],
     busy: true,
     attendees: [],
@@ -784,7 +784,7 @@ describe('local calendars on disk', () => {
 
   it('generates a holiday calendar again when its stored copy is missing', async () => {
     const first = await boot({ account: false });
-    const cal = first.state().addHolidayCalendar({ country: 'PL', name: 'Święta', color: '#2d772a' });
+    const cal = first.state().addHolidayCalendar({ country: 'PL', name: 'Holidays', color: '#2d772a' });
     await vi.waitFor(async () => expect((await first.storage.loadObjects(cal.id))!.length).toBeGreaterThan(50));
     await first.storage.saveObjects(cal.id, 'not a list' as never);
 
@@ -983,12 +983,12 @@ describe('feed and holiday calendars', () => {
   it('are told apart from the ones the user writes to', async () => {
     const { state, isGeneratedCalendar } = await boot({ account: false });
     await state().setupLocalDefaults();
-    const holidays = state().addHolidayCalendar({ country: 'PL', name: 'Święta', color: '#2d772a' });
+    const holidays = state().addHolidayCalendar({ country: 'PL', name: 'Holidays', color: '#2d772a' });
     expect(holidays.remoteId).toMatch(/^holidays-PL-/);
     expect(holidays.id).toBe(`local|${holidays.remoteId}`);
     expect(state().calendars.filter(isGeneratedCalendar).map((c) => c.id)).toEqual([holidays.id]);
     expect(Object.keys(state().objects[holidays.id]).length).toBeGreaterThan(50);
-    expect(holidays).toMatchObject({ name: 'Święta', color: '#2d772a', visible: true, order: 2, holidayCountry: 'PL', readOnly: true });
+    expect(holidays).toMatchObject({ name: 'Holidays', color: '#2d772a', visible: true, order: 2, holidayCountry: 'PL', readOnly: true });
   });
 
 });

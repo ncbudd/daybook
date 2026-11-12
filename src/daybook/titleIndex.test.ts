@@ -14,7 +14,7 @@ const event = (over: Partial<EventData> = {}): EventData => ({
   start: new Date(2026, 9, 5, 18),
   end: new Date(2026, 9, 5, 19, 15),
   allDay: false,
-  timezone: 'Europe/Warsaw',
+  timezone: 'Europe/Berlin',
   alarms: [],
   busy: true,
   attendees: [],
@@ -96,12 +96,12 @@ describe('the title index', () => {
 
 describe('suggestions', () => {
   const entry = (title: string, count: number, at: number): TitleSuggestion => ({ ...entryOf(event({ title }), 'home', at)!, count });
-  const map = new Map([entry('Gym', 5, 1), entry('Gym with Ola', 1, 2), entry('Lunch at the gym', 3, 3), entry('Łódź trip', 1, 1), entry('Dentist', 1, 1)].map((e) => [e.key, e]));
+  const map = new Map([entry('Gym', 5, 1), entry('Gym with Sam', 1, 2), entry('Lunch at the gym', 3, 3), entry('São Paulo trip', 1, 1), entry('Dentist', 1, 1)].map((e) => [e.key, e]));
 
   it('offers titles that start with what is typed first, then those with a word that does, from two letters on', () => {
     expect(suggestTitles('g', map)).toEqual([]);
-    expect(suggestTitles('gy', map).map((s) => s.title)).toEqual(['Gym', 'Gym with Ola', 'Lunch at the gym']);
-    expect(suggestTitles('LODZ', map).map((s) => s.title)).toEqual(['Łódź trip']);
+    expect(suggestTitles('gy', map).map((s) => s.title)).toEqual(['Gym', 'Gym with Sam', 'Lunch at the gym']);
+    expect(suggestTitles('SAO PAULO', map).map((s) => s.title)).toEqual(['São Paulo trip']);
     expect(suggestTitles('gy', map, 1)).toHaveLength(1);
   });
 });

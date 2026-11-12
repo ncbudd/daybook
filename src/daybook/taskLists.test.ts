@@ -3,7 +3,7 @@ import { emptyTask } from '@/lib/ical/tasks';
 import type { Task } from '@/lib/ical/types';
 import { buildGroups, completionDay, listCounts, smartListOf, smartListOr, sortBy, startAfterDue, taskSortOr } from './taskLists';
 
-// Tests run in Europe/Warsaw (vite.config.ts); dates are local wall-clock.
+// Tests run in Europe/Berlin (vite.config.ts); dates are local wall-clock.
 const NOW = new Date(2026, 10, 9, 14, 30); // Mon 9 Nov 2026, 2:30 PM
 const day = (n: number, h = 0, m = 0) => new Date(2026, 10, 9 + n, h, m);
 

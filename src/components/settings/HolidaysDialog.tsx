@@ -16,7 +16,7 @@ export function HolidaysDialog() {
   return <HolidaysForm />;
 }
 
-/** Country suggested from the browser's region ("pl-PL" -> PL). */
+/** Country suggested from the browser's region ("de-DE" -> DE). */
 function guessCountry(): string {
   const regions = (typeof navigator !== 'undefined' ? navigator.languages : []).map((l) => l.split('-')[1]?.toUpperCase());
   return HOLIDAY_COUNTRIES.find((c) => regions.includes(c.code))?.code ?? HOLIDAY_COUNTRIES[0].code;

@@ -90,7 +90,7 @@ describe('computeReminders', () => {
 });
 
 describe('reminders days or weeks ahead, across a change of the clocks (audit BUG-7)', () => {
-  // The tests run on Warsaw's clocks: summer time ended on 25 October 2026 and begins on 29 March 2026.
+  // The tests run on Berlin's clocks: summer time ended on 25 October 2026 and begins on 29 March 2026.
   it('counts whole days on the calendar and the rest as exact time', () => {
     // An all-day event on Friday 30 October, "1 week before at 09:00" (TRIGGER:-P6DT15H): Friday 23 October at 09:00.
     expect(triggerAt(new Date(2026, 9, 30), 6 * 1440 + 15 * 60)).toEqual(new Date(2026, 9, 23, 9, 0));
@@ -104,7 +104,7 @@ describe('reminders days or weeks ahead, across a change of the clocks (audit BU
 
   it('computes an event reminder a day before by the clock, a fixed instant as that instant', () => {
     const start = new Date(2026, 9, 26, 9, 0);
-    const ics = createEventIcs({ uid: 'dst', title: 'Dentist', description: '', location: '', start, end: start, allDay: false, timezone: 'Europe/Warsaw', alarms: [1440], busy: true, attendees: [], categories: [] });
+    const ics = createEventIcs({ uid: 'dst', title: 'Dentist', description: '', location: '', start, end: start, allDay: false, timezone: 'Europe/Berlin', alarms: [1440], busy: true, attendees: [], categories: [] });
     const fixed = ics.replace(/BEGIN:VALARM[\s\S]*?END:VALARM\r\n/, 'BEGIN:VALARM\r\nACTION:DISPLAY\r\nDESCRIPTION:x\r\nTRIGGER;VALUE=DATE-TIME:20261025T080000Z\r\nEND:VALARM\r\n');
     useData.setState({ calendars: [calendar('local|events', ['VEVENT'])], objects: { 'local|events': { dst: raw('local|events', 'dst', ics) } } });
     expect(computeReminders(new Date(2026, 9, 24, 12, 0), 3 * 86400_000).map((r) => r.at)).toEqual([new Date(2026, 9, 25, 9, 0)]);
@@ -214,10 +214,10 @@ END:VCALENDAR`;
     // A date-only due is at midnight, so its reminder ten minutes before is on the day before.
     const dayAfter = floating(new Date(tomorrow.getFullYear(), tomorrow.getMonth(), tomorrow.getDate() + 1)).slice(0, 8);
     // A day later, so that wherever the tests run it lies ahead and inside the window.
-    const inWarsaw = floating(new Date(start.getTime() + 86400_000));
+    const inBerlin = floating(new Date(start.getTime() + 86400_000));
     const events: Record<string, string> = {
       'local-time': vevent('local-time', `DTSTART:${floating(start)}`, alarm('TRIGGER:-PT15M')),
-      zoned: vevent('zoned', `DTSTART;TZID=Europe/Warsaw:${inWarsaw}`, alarm('TRIGGER:-PT15M')),
+      zoned: vevent('zoned', `DTSTART;TZID=Europe/Berlin:${inBerlin}`, alarm('TRIGGER:-PT15M')),
       utc: vevent('utc', `DTSTART:${utc(start)}`, alarm('TRIGGER:-PT15M')),
       'all-day': vevent('all-day', `DTSTART;VALUE=DATE:${day}`, alarm('TRIGGER:PT9H')),
       // A trigger at a fixed instant stays where it is, whatever the start does.

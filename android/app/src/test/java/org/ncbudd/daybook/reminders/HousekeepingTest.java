@@ -23,7 +23,7 @@ import java.util.TimeZone;
  * midnight (AND-9) and the downloaded update left in the cache (AND-14).
  */
 public class HousekeepingTest {
-    private static final TimeZone WARSAW = TimeZone.getTimeZone("Europe/Warsaw");
+    private static final TimeZone BERLIN = TimeZone.getTimeZone("Europe/Berlin");
 
     @Test
     public void keepsTheFirstCalendarOfEachKeyAndRemovesTheDoubles() {
@@ -44,14 +44,14 @@ public class HousekeepingTest {
 
     @Test
     public void theWidgetIsRedrawnAtTheNextLocalMidnight() {
-        assertEquals(at(WARSAW, 2026, 11, 10, 0, 0), WidgetTicker.nextLocalMidnight(at(WARSAW, 2026, 11, 9, 23, 59), WARSAW));
-        assertEquals(at(WARSAW, 2026, 11, 11, 0, 0), WidgetTicker.nextLocalMidnight(at(WARSAW, 2026, 11, 10, 0, 0), WARSAW));
-        // Days of 23 and 25 hours (Warsaw's clock changes, 2027-03-28 and 2026-10-25).
-        long march = WidgetTicker.nextLocalMidnight(at(WARSAW, 2027, 3, 28, 0, 30), WARSAW);
-        assertEquals(at(WARSAW, 2027, 3, 29, 0, 0), march);
-        assertEquals(23 * 3600_000L, march - at(WARSAW, 2027, 3, 28, 0, 0));
-        long october = WidgetTicker.nextLocalMidnight(at(WARSAW, 2026, 10, 25, 12, 0), WARSAW);
-        assertEquals(25 * 3600_000L, october - at(WARSAW, 2026, 10, 25, 0, 0));
+        assertEquals(at(BERLIN, 2026, 11, 10, 0, 0), WidgetTicker.nextLocalMidnight(at(BERLIN, 2026, 11, 9, 23, 59), BERLIN));
+        assertEquals(at(BERLIN, 2026, 11, 11, 0, 0), WidgetTicker.nextLocalMidnight(at(BERLIN, 2026, 11, 10, 0, 0), BERLIN));
+        // Days of 23 and 25 hours (Berlin's clock changes, 2027-03-28 and 2026-10-25).
+        long march = WidgetTicker.nextLocalMidnight(at(BERLIN, 2027, 3, 28, 0, 30), BERLIN);
+        assertEquals(at(BERLIN, 2027, 3, 29, 0, 0), march);
+        assertEquals(23 * 3600_000L, march - at(BERLIN, 2027, 3, 28, 0, 0));
+        long october = WidgetTicker.nextLocalMidnight(at(BERLIN, 2026, 10, 25, 12, 0), BERLIN);
+        assertEquals(25 * 3600_000L, october - at(BERLIN, 2026, 10, 25, 0, 0));
     }
 
     @Test

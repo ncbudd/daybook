@@ -38,7 +38,7 @@ function draw(element: ReactElement) {
 }
 
 const event = (): EventData =>
-  ({ title: '', description: '', location: '', start: new Date(2026, 9, 14, 9), end: new Date(2026, 9, 14, 10), allDay: false, timezone: 'Europe/Warsaw', alarms: [], busy: true, attendees: [], categories: [] }) as unknown as EventData;
+  ({ title: '', description: '', location: '', start: new Date(2026, 9, 14, 9), end: new Date(2026, 9, 14, 10), allDay: false, timezone: 'Europe/Berlin', alarms: [], busy: true, attendees: [], categories: [] }) as unknown as EventData;
 
 describe('adding guests', () => {
   it('says to tap Add without a keyboard, and Add adds the typed address', () => {

@@ -1,8 +1,8 @@
 // Edits of a whole repeating event, or of it from one instance on: its
 // excluded and added dates, and its overrides, move with it (audit BUG-1 to
-// BUG-4, 2026-11-09). The tests run on Europe/Warsaw clocks; the series are in
+// BUG-4, 2026-11-09). The tests run on Europe/Berlin clocks; the series are in
 // America/New_York (the owner's zone), whose clocks change a week after
-// Warsaw's, on 1 November 2026.
+// Berlin's, on 1 November 2026.
 import { describe, expect, it } from 'vitest';
 import { movedEventData } from '@/lib/actions';
 import { eventDataFor, expandEvent, updateEvent, type WriteOp } from './events';
@@ -288,7 +288,7 @@ END:VEVENT`),
   });
 
   it('counts the days on the calendar of the series, not of the device', () => {
-    // 21:00 in New York is 03:00 the next day in Warsaw: a move of one hour later in New York is no change of day there.
+    // 21:00 in New York is 03:00 the next day in Berlin: a move of one hour later in New York is no change of day there.
     expect(ruleFollowingStart({ freq: 'WEEKLY', interval: 1, byDay: ['MO'] }, atNy('2026-10-05 17:00'), atNy('2026-10-05 21:00'), 'America/New_York')).toEqual({
       freq: 'WEEKLY',
       interval: 1,

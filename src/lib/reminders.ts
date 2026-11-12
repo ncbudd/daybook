@@ -274,9 +274,9 @@ function currentFormatter(): Formatter {
 
 /**
  * The time of an event or a task as a notification shown at `now` names it:
- * today, tomorrow and yesterday by name ("Today at 18:00", "Jutro o godzinie
+ * today, tomorrow and yesterday by name ("Today at 18:00", "Tomorrow at
  * 9:00"), the rest of the coming week by the weekday ("Thursday at 18:00",
- * "czwartek o godzinie 18:00"), anything further by the short date, with the
+ * "Friday at 18:00"), anything further by the short date, with the
  * year when it is another one. An all-day item gets the day alone. As
  * RelativeWhen.java does on Android.
  */

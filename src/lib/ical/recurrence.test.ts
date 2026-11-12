@@ -8,13 +8,13 @@ import type { EventData, RecurrenceRule } from './types';
 
 const parse = (data: string, url = 'https://x.test/cal/a.ics') => parseObject({ url, etag: '"1"', calendarId: 'cal', data: data.replace(/\r?\n/g, '\r\n') })!;
 
-/** A series from 5 January 2026, 9:00 in Warsaw, with `lines` (RRULE, RDATE, EXDATE, ...) in it. */
+/** A series from 5 January 2026, 9:00 in Berlin, with `lines` (RRULE, RDATE, EXDATE, ...) in it. */
 const series = (...lines: string[]) =>
   parse(`BEGIN:VCALENDAR
 BEGIN:VEVENT
 UID:written
-DTSTART;TZID=Europe/Warsaw:20260105T090000
-DTEND;TZID=Europe/Warsaw:20260105T100000
+DTSTART;TZID=Europe/Berlin:20260105T090000
+DTEND;TZID=Europe/Berlin:20260105T100000
 ${lines.join('\n')}
 SUMMARY:Review
 END:VEVENT
@@ -49,8 +49,8 @@ describe('recurrences the editors cannot show', () => {
     // FREQ=YEARLY;BYMONTH=1;BYMONTHDAY=5 is the yearly preset from 5 January (see below).
     ['BYMONTH', 'RRULE:FREQ=YEARLY;BYMONTH=1,7;BYMONTHDAY=5'],
     ['two days of the month', 'RRULE:FREQ=MONTHLY;BYMONTHDAY=5,20'],
-    ['extra dates', 'RRULE:FREQ=WEEKLY;COUNT=3', 'RDATE;TZID=Europe/Warsaw:20260302T090000'],
-    ['only extra dates', 'RDATE;TZID=Europe/Warsaw:20260302T090000,20260316T090000'],
+    ['extra dates', 'RRULE:FREQ=WEEKLY;COUNT=3', 'RDATE;TZID=Europe/Berlin:20260302T090000'],
+    ['only extra dates', 'RDATE;TZID=Europe/Berlin:20260302T090000,20260316T090000'],
     ['two rules', 'RRULE:FREQ=MONTHLY;BYMONTHDAY=5', 'RRULE:FREQ=MONTHLY;BYMONTHDAY=20'],
   ])('reads one with %s as written, not as a simpler rule', (_, ...lines) => {
     const data = eventDataFor(series(...lines), { start: new Date(2026, 0, 5, 9), end: new Date(2026, 0, 5, 10), recurrenceId: '2026-01-05T09:00:00' });
@@ -70,19 +70,19 @@ describe('recurrences the editors cannot show', () => {
   });
 
   it('a series with BYSETPOS keeps its rule and EXDATEs when only the title changes', () => {
-    const obj = series(LAST_WORK_DAY, 'EXDATE;TZID=Europe/Warsaw:20260227T090000');
+    const obj = series(LAST_WORK_DAY, 'EXDATE;TZID=Europe/Berlin:20260227T090000');
     expect(days(obj)).toEqual(['1/30', '3/31']);
     const edited = saveAll(obj, (d) => ({ ...d, title: 'Monthly review' }));
     expect(eventPart(edited)).toMatch(/^RRULE:FREQ=MONTHLY;BYDAY=MO,TU,WE,TH,FR;BYSETPOS=-1$/m);
-    expect(eventPart(edited)).toMatch(/^EXDATE;TZID=Europe\/Warsaw:20260227T090000$/m);
+    expect(eventPart(edited)).toMatch(/^EXDATE;TZID=Europe\/Berlin:20260227T090000$/m);
     expect(days(edited)).toEqual(['1/30', '3/31']);
   });
 
   it.each([
-    ['BYSETPOS', [LAST_WORK_DAY, 'EXDATE;TZID=Europe/Warsaw:20260227T090000']],
+    ['BYSETPOS', [LAST_WORK_DAY, 'EXDATE;TZID=Europe/Berlin:20260227T090000']],
     ['HOURLY', ['RRULE:FREQ=HOURLY;INTERVAL=6;COUNT=8']],
-    ['extra dates', ['RRULE:FREQ=WEEKLY;COUNT=3', 'RDATE;TZID=Europe/Warsaw:20260302T090000']],
-    ['only extra dates', ['RDATE;TZID=Europe/Warsaw:20260302T090000']],
+    ['extra dates', ['RRULE:FREQ=WEEKLY;COUNT=3', 'RDATE;TZID=Europe/Berlin:20260302T090000']],
+    ['only extra dates', ['RDATE;TZID=Europe/Berlin:20260302T090000']],
   ])('"Does not repeat" removes a recurrence with %s', (_, lines) => {
     const edited = saveAll(series(...lines), (d) => ({ ...d, rrule: undefined, ruleAsWritten: undefined }));
     expect(eventPart(edited)).not.toMatch(/^(RRULE|RDATE|EXDATE|EXRULE)/m);
@@ -90,9 +90,9 @@ describe('recurrences the editors cannot show', () => {
   });
 
   it.each([
-    ['BYSETPOS', [LAST_WORK_DAY, 'EXDATE;TZID=Europe/Warsaw:20260126T090000']],
+    ['BYSETPOS', [LAST_WORK_DAY, 'EXDATE;TZID=Europe/Berlin:20260126T090000']],
     ['HOURLY', ['RRULE:FREQ=HOURLY;INTERVAL=6;COUNT=8']],
-    ['extra dates', ['RDATE;TZID=Europe/Warsaw:20260302T090000', 'EXRULE:FREQ=MONTHLY']],
+    ['extra dates', ['RDATE;TZID=Europe/Berlin:20260302T090000', 'EXRULE:FREQ=MONTHLY']],
   ])('"Weekly" replaces a recurrence with %s', (_, lines) => {
     const edited = saveAll(series(...lines), (d) => ({ ...d, rrule: { freq: 'WEEKLY', interval: 1, byDay: ['MO'], count: 4 } }));
     expect(eventPart(edited)).toMatch(/^RRULE:FREQ=WEEKLY;COUNT=4;BYDAY=MO$/m);
@@ -111,7 +111,7 @@ describe('recurrences the editors cannot show', () => {
   });
 
   it('keeps a series made of extra dates on a title edit', () => {
-    const obj = series('RDATE;TZID=Europe/Warsaw:20260302T090000,20260316T090000');
+    const obj = series('RDATE;TZID=Europe/Berlin:20260302T090000,20260316T090000');
     expect(days(obj)).toEqual(['3/2', '3/16']);
     expect(days(saveAll(obj, (d) => ({ ...d, title: 'Visit' })))).toEqual(['3/2', '3/16']);
   });
@@ -123,7 +123,7 @@ describe('recurrences the editors cannot show', () => {
   });
 
   it('"this and following" carries the later extra and deleted dates over to the new series', () => {
-    const obj = series('RRULE:FREQ=WEEKLY;UNTIL=20260210T120000Z', 'RDATE;TZID=Europe/Warsaw:20260107T090000,20260301T090000', 'EXDATE;TZID=Europe/Warsaw:20260126T090000');
+    const obj = series('RRULE:FREQ=WEEKLY;UNTIL=20260210T120000Z', 'RDATE;TZID=Europe/Berlin:20260107T090000,20260301T090000', 'EXDATE;TZID=Europe/Berlin:20260126T090000');
     expect(days(obj)).toEqual(['1/5', '1/7', '1/12', '1/19', '2/2', '2/9', '3/1']);
     const occs = expandEvent(obj, ...Q1);
     const third = occs.find((o) => o.start.getDate() === 12)!;
@@ -140,14 +140,14 @@ describe('recurrences the editors cannot show', () => {
   });
 
   it('a deleted instance stays deleted in the new series of a "this and following" edit of a plain weekly series', () => {
-    const obj = series('RRULE:FREQ=WEEKLY;UNTIL=20260203T120000Z', 'EXDATE;TZID=Europe/Warsaw:20260126T090000');
+    const obj = series('RRULE:FREQ=WEEKLY;UNTIL=20260203T120000Z', 'EXDATE;TZID=Europe/Berlin:20260126T090000');
     const second = expandEvent(obj, ...Q1)[1];
     const [, fresh] = updateEvent(obj, second, { ...eventDataFor(obj, second), title: 'Later' }, 'future');
     expect(days(parse((fresh as { data: string }).data, 'https://x.test/cal/b.ics'))).toEqual(['1/12', '1/19', '2/2']);
   });
 
   it.each([
-    ['a weekly rule the editor shows', ['RRULE:FREQ=WEEKLY;COUNT=6', 'EXDATE;TZID=Europe/Warsaw:20260202T090000'], 'RRULE:FREQ=WEEKLY;COUNT=4'],
+    ['a weekly rule the editor shows', ['RRULE:FREQ=WEEKLY;COUNT=6', 'EXDATE;TZID=Europe/Berlin:20260202T090000'], 'RRULE:FREQ=WEEKLY;COUNT=4'],
     ['a BYSETPOS rule', [`${LAST_WORK_DAY};COUNT=6`], 'RRULE:FREQ=MONTHLY;COUNT=4;BYDAY=MO,TU,WE,TH,FR;BYSETPOS=-1'],
   ])('"this and following" of %s with a COUNT leaves the series as long as it was', (_, lines, rest) => {
     const YEAR: [Date, Date] = [new Date(2026, 0, 1), new Date(2027, 0, 1)];
@@ -180,7 +180,7 @@ describe('recurrences the editors cannot show', () => {
   });
 
   it('"delete this and following" ends every rule and drops the later extra dates', () => {
-    const obj = series('RRULE:FREQ=MONTHLY;BYMONTHDAY=5', 'RRULE:FREQ=MONTHLY;BYMONTHDAY=20', 'RDATE;TZID=Europe/Warsaw:20260310T090000');
+    const obj = series('RRULE:FREQ=MONTHLY;BYMONTHDAY=5', 'RRULE:FREQ=MONTHLY;BYMONTHDAY=20', 'RDATE;TZID=Europe/Berlin:20260310T090000');
     expect(days(obj)).toEqual(['1/5', '1/20', '2/5', '2/20', '3/5', '3/10', '3/20']);
     const feb = expandEvent(obj, ...Q1)[2];
     const [op] = deleteEvent(obj, feb, 'future');
@@ -192,10 +192,10 @@ describe('recurrences the editors cannot show', () => {
   });
 
   it('"delete this and following" of a series made of extra dates removes those dates', () => {
-    const obj = series('RDATE;TZID=Europe/Warsaw:20260302T090000,20260316T090000');
+    const obj = series('RDATE;TZID=Europe/Berlin:20260302T090000,20260316T090000');
     const [op] = deleteEvent(obj, expandEvent(obj, ...Q1)[1], 'future');
     expect(days(written(op))).toEqual(['3/2']);
-    expect(eventPart(written(op))).toMatch(/^RDATE;TZID=Europe\/Warsaw:20260302T090000$/m);
+    expect(eventPart(written(op))).toMatch(/^RDATE;TZID=Europe\/Berlin:20260302T090000$/m);
   });
 });
 
@@ -235,12 +235,12 @@ END:VCALENDAR`);
 // often write them, are read as the editor's rule when -- and only when -- they
 // have the same dates from their DTSTART (editorSpelling, sameDates).
 
-/** A series named Birthday from `start`: a local date and time in Warsaw, or a date (all-day). */
+/** A series named Birthday from `start`: a local date and time in Berlin, or a date (all-day). */
 const from = (start: string, rule: string) =>
   parse(`BEGIN:VCALENDAR
 BEGIN:VEVENT
 UID:folded
-${start.length === 8 ? `DTSTART;VALUE=DATE:${start}` : `DTSTART;TZID=Europe/Warsaw:${start}`}
+${start.length === 8 ? `DTSTART;VALUE=DATE:${start}` : `DTSTART;TZID=Europe/Berlin:${start}`}
 RRULE:${rule}
 SUMMARY:Birthday
 END:VEVENT

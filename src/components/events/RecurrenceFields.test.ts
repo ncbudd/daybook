@@ -66,7 +66,7 @@ const LAST_WORK_DAY = 'FREQ=MONTHLY;BYDAY=MO,TU,WE,TH,FR;BYSETPOS=-1';
  * instance.
  */
 function openSeries(rule = LAST_WORK_DAY, day = '20260130') {
-  const obj = parse(['BEGIN:VEVENT', 'UID:s1', `DTSTART;TZID=Europe/Warsaw:${day}T090000`, `DTEND;TZID=Europe/Warsaw:${day}T100000`, `RRULE:${rule}`, 'SUMMARY:Review', 'END:VEVENT']);
+  const obj = parse(['BEGIN:VEVENT', 'UID:s1', `DTSTART;TZID=Europe/Berlin:${day}T090000`, `DTEND;TZID=Europe/Berlin:${day}T100000`, `RRULE:${rule}`, 'SUMMARY:Review', 'END:VEVENT']);
   const [occ] = expandEvent(obj, new Date(2026, 0, 1), new Date(2026, 3, 1));
   store(obj, ['VEVENT']);
   useUi.setState({ eventEditor: { mode: 'edit', calendarId: 'cal', occurrence: occ, data: eventDataFor(obj, occ) } });
@@ -231,7 +231,7 @@ describe('event editor with a rule in another form of a preset', () => {
     expect(repeatSelect().value).toBe('yearly');
     expect(selectedText(repeatSelect())).toBe('Every year on February 3');
     const written = await saveForAll();
-    expect(written).toMatch(/^DTSTART;TZID=Europe\/Warsaw:20260203T090000$/m);
+    expect(written).toMatch(/^DTSTART;TZID=Europe\/Berlin:20260203T090000$/m);
     expect(written).toMatch(/^RRULE:FREQ=YEARLY$/m);
   });
 

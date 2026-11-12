@@ -21,10 +21,10 @@ afterEach(() => {
 describe('secretBox', () => {
   it('seals a secret and opens it again', async () => {
     const box = await freshModule();
-    const sealed = await box.sealSecret('zażółć gęślą jaźń 🔑', 'account-1');
+    const sealed = await box.sealSecret('grüße café naïve 🔑', 'account-1');
     expect(sealed).toMatch(/^v1\.[A-Za-z0-9+/=]+\.[A-Za-z0-9+/=]+$/);
-    expect(sealed).not.toContain('zażółć');
-    expect(await box.openSecret(sealed!, 'account-1')).toBe('zażółć gęślą jaźń 🔑');
+    expect(sealed).not.toContain('grüße');
+    expect(await box.openSecret(sealed!, 'account-1')).toBe('grüße café naïve 🔑');
   });
 
   it('gives a different result every time', async () => {

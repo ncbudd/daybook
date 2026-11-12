@@ -24,18 +24,18 @@ const title = (chip: HTMLElement, text: string) => [...chip.querySelectorAll('sp
 
 describe('BarChip', () => {
   it("is the phone's chip when dense: 11 px medium text, cut with a fade, no ellipsis", () => {
-    const chip = draw(h(BarChip, { dense: true, title: 'Przegląd auta', color: '#0a7268', eventStyle: 'filled' }));
+    const chip = draw(h(BarChip, { dense: true, title: 'Car service', color: '#0a7268', eventStyle: 'filled' }));
     expect(classes(chip)).toEqual(expect.arrayContaining(['text-[0.6875rem]', 'font-medium', 'pl-1', 'pr-px', 'rounded-l-sm', 'rounded-r-sm']));
-    const span = title(chip, 'Przegląd auta');
+    const span = title(chip, 'Car service');
     expect(span.className).not.toContain('truncate');
     for (const c of CLIP_FADE.split(' ')) expect(span.classList).toContain(c);
     expect(span.className).toContain('[mask-image:');
   });
 
   it('stays as it was on a computer', () => {
-    const chip = draw(h(BarChip, { title: 'Przegląd auta', color: '#0a7268', eventStyle: 'filled' }));
+    const chip = draw(h(BarChip, { title: 'Car service', color: '#0a7268', eventStyle: 'filled' }));
     expect(classes(chip)).toEqual(expect.arrayContaining(['text-[0.75rem]', 'font-semibold', 'px-1.5', 'rounded-l-md']));
-    expect(title(chip, 'Przegląd auta').classList).toContain('truncate');
+    expect(title(chip, 'Car service').classList).toContain('truncate');
   });
 
   it('keeps square ends where the event goes on in the next or previous week', () => {

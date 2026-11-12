@@ -27,7 +27,7 @@ const gym = (over: Partial<EventData> = {}): EventData => ({
   start: new Date(2026, 10, 9, 18),
   end: new Date(2026, 10, 9, 19, 15),
   allDay: false,
-  timezone: 'Europe/Warsaw',
+  timezone: 'Europe/Berlin',
   rrule: { freq: 'WEEKLY', interval: 1, byDay: ['MO', 'WE', 'FR'], until: new Date(2027, 0, 1) },
   alarms: [15],
   busy: true,

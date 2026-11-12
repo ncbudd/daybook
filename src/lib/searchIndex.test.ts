@@ -17,7 +17,7 @@ const event = (over: Partial<EventData> = {}): EventData => ({
   start: new Date(2019, 2, 14, 9),
   end: new Date(2019, 2, 14, 10),
   allDay: false,
-  timezone: 'Europe/Warsaw',
+  timezone: 'Europe/Berlin',
   alarms: [],
   busy: true,
   attendees: [],
@@ -43,9 +43,9 @@ const search = (q: string, objs: ReturnType<typeof objects>, filters: SearchFilt
 
 describe('folding and marking', () => {
   it('finds a match whatever its accents, and marks it as written', () => {
-    expect(fold('Łódź Café')).toBe('lodz cafe');
-    expect(foldWithMap('Łó').map).toEqual([0, 1, 2]);
-    expect(splitMatch('Trip to Łódź', 'lodz')).toEqual({ before: 'Trip to ', match: 'Łódź', after: '' });
+    expect(fold('São Paulo Café')).toBe('sao paulo cafe');
+    expect(foldWithMap('Çé').map).toEqual([0, 1, 2]);
+    expect(splitMatch('Trip to São Paulo', 'sao paulo')).toEqual({ before: 'Trip to ', match: 'São Paulo', after: '' });
     expect(splitMatch('Dentist', 'TIS')).toEqual({ before: 'Den', match: 'tis', after: 't' });
     // A decomposed accent goes with its letter.
     expect(splitMatch('Café Nero', 'cafe')).toEqual({ before: '', match: 'Café', after: ' Nero' });

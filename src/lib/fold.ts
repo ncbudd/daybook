@@ -1,4 +1,4 @@
-// Text folded for matching: lower case, without accents ("Łódź" → "lodz"),
+// Text folded for matching: lower case, without accents ("São Paulo" → "sao paulo"),
 // so a search finds what was typed either way. Shared by the search
 // (src/lib/searchIndex.ts) and the title suggestions (src/daybook/titleSuggest.ts).
 

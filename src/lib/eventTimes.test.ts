@@ -5,7 +5,7 @@ const at = (y: number, mo: number, d: number, h = 0, mi = 0) => new Date(y, mo -
 const stamp = (d: Date) => [d.getFullYear(), d.getMonth() + 1, d.getDate(), d.getHours(), d.getMinutes()];
 
 describe('event form times', () => {
-  const timed = { start: at(2026, 10, 13, 10), end: at(2026, 10, 13, 10, 30), allDay: false, timezone: 'Europe/Warsaw' };
+  const timed = { start: at(2026, 10, 13, 10), end: at(2026, 10, 13, 10, 30), allDay: false, timezone: 'Europe/Berlin' };
   const allDay = { start: at(2026, 10, 13), end: at(2026, 10, 15), allDay: true, timezone: 'floating' };
 
   it('keeps the duration when the start moves', () => {
@@ -18,7 +18,7 @@ describe('event form times', () => {
   });
 
   it('keeps the number of days of an all-day event, also across a clock change', () => {
-    // Clocks go back on 25 October 2026 (tests run in Europe/Warsaw).
+    // Clocks go back on 25 October 2026 (tests run in Europe/Berlin).
     const moved = withStartDate(allDay, at(2026, 10, 24));
     expect(stamp(moved.start!)).toEqual([2026, 10, 24, 0, 0]);
     expect(stamp(moved.end!)).toEqual([2026, 10, 26, 0, 0]);

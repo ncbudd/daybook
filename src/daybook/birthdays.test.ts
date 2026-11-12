@@ -205,7 +205,7 @@ describe('the birthdays calendar', () => {
     const a = [contact('Anna', { month: 5, day: 12 })];
     const v = birthdaysVersion(a, 'en', 2026);
     expect(birthdaysVersion([...a, contact('Nobody')], 'en', 2026)).toBe(v);
-    expect(birthdaysVersion(a, 'pl', 2026)).not.toBe(v);
+    expect(birthdaysVersion(a, 'de', 2026)).not.toBe(v);
     expect(birthdaysVersion(a, 'en', 2027)).not.toBe(v);
     expect(birthdaysVersion([contact('Anna', { month: 5, day: 13 })], 'en', 2026)).not.toBe(v);
   });

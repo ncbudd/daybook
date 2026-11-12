@@ -23,7 +23,7 @@ function event(uid: string, title = uid): string {
     start: new Date(2026, 9, 12, 9, 0),
     end: new Date(2026, 9, 12, 10, 0),
     allDay: false,
-    timezone: 'Europe/Warsaw',
+    timezone: 'Europe/Berlin',
     alarms: [],
     busy: true,
     attendees: [],
@@ -65,7 +65,7 @@ async function localData(app: App) {
   await state().setupLocalDefaults();
   const extra = await state().createCalendar(LOCAL, { name: 'Trips', color: '#ec9607', components: ['VEVENT'], description: 'Where to next' });
   state().setCalendarVisible(extra.id, false);
-  const holidays = state().addHolidayCalendar({ country: 'PL', name: 'Święta', color: '#2d772a' });
+  const holidays = state().addHolidayCalendar({ country: 'PL', name: 'Holidays', color: '#2d772a' });
   await state().applyOps([
     { type: 'create', calendarId: 'local|personal', uid: 'e1', data: event('e1', 'Dentist') },
     { type: 'create', calendarId: 'local|personal', uid: 'e2', data: event('e2', 'Lunch') },
@@ -109,7 +109,7 @@ describe('planMigration', () => {
         { id: 'local|tasks', name: 'My tasks', items: 1, readOnly: false },
         { id: extra.id, name: 'Trips', items: 1, readOnly: false },
       ],
-      generated: [{ id: holidays.id, name: 'Święta' }],
+      generated: [{ id: holidays.id, name: 'Holidays' }],
       items: 4,
       resumes: false,
     });
@@ -146,7 +146,7 @@ describe('from this device to a server', () => {
       },
     });
 
-    expect(result).toMatchObject({ copied: 4, present: 0, unreadable: 0, complete: true, sourceEmpty: false, generated: [{ id: holidays.id, name: 'Święta' }] });
+    expect(result).toMatchObject({ copied: 4, present: 0, unreadable: 0, complete: true, sourceEmpty: false, generated: [{ id: holidays.id, name: 'Holidays' }] });
     expect(result.calendars.map((c) => [c.name, c.copied, c.verified, c.deleted])).toEqual([
       ['My calendar', 2, true, false],
       ['My tasks', 1, true, false],

@@ -57,7 +57,7 @@ describe('scoreCommand / filterCommands', () => {
   });
 
   it('ignores case and accents', () => {
-    expect(filterCommands([{ id: 'x', label: 'Żółć', group: 'g' }], 'zolc')).toHaveLength(1);
+    expect(filterCommands([{ id: 'x', label: 'Crème brûlée', group: 'g' }], 'creme brulee')).toHaveLength(1);
     expect(scoreCommand(list[3], 'NEW')).toBeGreaterThan(0);
   });
 });

@@ -33,7 +33,7 @@ public class SecretVaultTest {
         vault.putString("empty", "");
         assertEquals("", vault.getString("empty"));
         StringBuilder large = new StringBuilder();
-        for (int i = 0; i < 20000; i++) large.append("Zażółć gęślą jaźń 📅 ");
+        for (int i = 0; i < 20000; i++) large.append("Grüße café naïve 📅 ");
         vault.putString("large", large.toString());
         assertEquals(large.toString(), vault.getString("large"));
     }

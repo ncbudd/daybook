@@ -167,7 +167,7 @@ function event(uid: string, alarms: number[] = []): string {
     start: new Date(2026, 9, 12, 9, 0),
     end: new Date(2026, 9, 12, 10, 0),
     allDay: false,
-    timezone: 'Europe/Warsaw',
+    timezone: 'Europe/Berlin',
     alarms,
     busy: true,
     attendees: [],

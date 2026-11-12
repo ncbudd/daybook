@@ -74,7 +74,7 @@ public class SecretVaultDeviceTest {
 
     @Test
     public void sealsAndOpensWithTheKeystoreKey() throws Exception {
-        String secret = "{\"password\":\"s3cr3t-value\"} zażółć 📅";
+        String secret = "{\"password\":\"s3cr3t-value\"} grüße 📅";
         vault.putString("other.secret", secret);
         assertEquals(secret, vault.getString("other.secret"));
 

@@ -101,8 +101,8 @@ describe('fetchFeedDirect', () => {
     );
 
   it('reads the answer as text, any status', async () => {
-    vi.stubGlobal('fetch', vi.fn(async () => new Response('BEGIN:VCALENDAR X-NAME:Zażółć', { status: 200 })));
-    expect(await fetchFeedDirect(FEED)).toMatchObject({ status: 200, body: 'BEGIN:VCALENDAR X-NAME:Zażółć' });
+    vi.stubGlobal('fetch', vi.fn(async () => new Response('BEGIN:VCALENDAR X-NAME:Grüße', { status: 200 })));
+    expect(await fetchFeedDirect(FEED)).toMatchObject({ status: 200, body: 'BEGIN:VCALENDAR X-NAME:Grüße' });
     vi.stubGlobal('fetch', vi.fn(async () => new Response('no', { status: 403 })));
     expect(await fetchFeedDirect(FEED)).toMatchObject({ status: 403, body: 'no' });
   });

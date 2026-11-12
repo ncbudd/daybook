@@ -31,12 +31,12 @@ describe.skipIf(!url)('CalDAV server integration', () => {
       const ics = createEventIcs({
         uid,
         title: 'Integration standup',
-        description: 'zażółć gęślą jaźń',
+        description: 'grüße café naïve',
         location: 'Room 1',
         start: new Date(2026, 9, 12, 9, 0),
         end: new Date(2026, 9, 12, 9, 15),
         allDay: false,
-        timezone: 'Europe/Warsaw',
+        timezone: 'Europe/Berlin',
         rrule: { freq: 'WEEKLY', interval: 1, byDay: ['MO', 'WE'] },
         alarms: [10],
         busy: true,
@@ -49,7 +49,7 @@ describe.skipIf(!url)('CalDAV server integration', () => {
       const refs = await client.listObjects(calUrl);
       expect(refs).toHaveLength(1);
       const [fetched] = await client.multiget(calUrl, refs.map((r) => r.url));
-      expect(fetched.data).toContain('zażółć gęślą jaźń');
+      expect(fetched.data).toContain('grüße café naïve');
       const etag = etag1 ?? fetched.etag;
 
       // Initial sync token, then edit a single occurrence and sync incrementally.
@@ -57,7 +57,7 @@ describe.skipIf(!url)('CalDAV server integration', () => {
       const obj = parseObject({ url: objUrl, etag, calendarId: 'c', data: fetched.data })!;
       const occs = expandEvent(obj, new Date(2026, 9, 12), new Date(2026, 9, 19));
       expect(occs.map((o) => o.start.getDate())).toEqual([12, 14]);
-      const [op] = updateEvent(obj, occs[1], { ...occs[1], ...{ uid, title: 'Moved standup', description: '', location: '', start: new Date(2026, 9, 14, 11), end: new Date(2026, 9, 14, 11, 30), allDay: false, timezone: 'Europe/Warsaw', alarms: [], busy: true, attendees: [], categories: [] } }, 'single');
+      const [op] = updateEvent(obj, occs[1], { ...occs[1], ...{ uid, title: 'Moved standup', description: '', location: '', start: new Date(2026, 9, 14, 11), end: new Date(2026, 9, 14, 11, 30), allDay: false, timezone: 'Europe/Berlin', alarms: [], busy: true, attendees: [], categories: [] } }, 'single');
       await client.putObject(objUrl, (op as { data: string }).data, 'update', etag);
 
       if (before.syncToken) {

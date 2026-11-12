@@ -44,7 +44,7 @@ public class EncodingTest {
         assertNotBase64("QUJD\n");
         assertNotBase64("QU*D");        // outside the alphabet
         assertNotBase64("QU-_");        // the URL-safe alphabet is another encoding
-        assertNotBase64("QUJł");   // outside ASCII
+        assertNotBase64("QUJé");   // outside ASCII
         assertArrayEquals(new byte[0], Encoding.fromBase64(""));
         assertArrayEquals(new byte[] {'A'}, Encoding.fromBase64("QQ=="));
         assertArrayEquals(new byte[] {'A', 'B'}, Encoding.fromBase64("QUI="));
