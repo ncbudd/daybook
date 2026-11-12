@@ -15,3 +15,5 @@ export function newRecoveryCodes(count?: number): string[];
 export function normaliseRecoveryCode(code: string): string;
 export function seal(key: Uint8Array, plaintext: string): string;
 export function open(key: Uint8Array, box: string): string;
+export function sealAuthSecret<T extends { totpSecret?: string }>(key: Uint8Array, auth: T): (Omit<T, 'totpSecret'> & { totpBox: string }) | null;
+export function authTotpSecret(key: Uint8Array, auth: { totpBox?: string; totpSecret?: string } | null | undefined): string | undefined;

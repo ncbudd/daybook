@@ -8,10 +8,14 @@
 //   node server/daybook/cli.mjs revoke-sessions  sign every browser out
 //   node server/daybook/cli.mjs unlock           end the lock on one-time codes after repeated wrong codes
 //   node server/daybook/cli.mjs status           what is set up (shows no secrets)
+//   node server/daybook/cli.mjs key              show the key that seals the saved passwords, to move it out of the data folder
+//   node server/daybook/cli.mjs key --new        print a fresh random key (changes nothing)
 //
-// The data folder is DAYBOOK_DATA_DIR (default /data).
+// The data folder is DAYBOOK_DATA_DIR (default /data). The key comes from
+// DAYBOOK_ENCRYPTION_KEY, else the file DAYBOOK_ENCRYPTION_KEY_FILE, else secret.key there.
 import { createInterface } from 'node:readline';
-import { hashPassword, newRecoveryCodes, newTotpSecret, normaliseRecoveryCode, sha256, totpUri, verifyTotp } from './crypto.mjs';
+import { randomBytes } from 'node:crypto';
+import { hashPassword, newRecoveryCodes, newTotpSecret, normaliseRecoveryCode, seal, sha256, totpUri, verifyTotp } from './crypto.mjs';
 import { createStore } from './store.mjs';
 
 const MIN_PASSWORD = 12;
@@ -82,10 +86,36 @@ function printRecoveryCodes(codes) {
   console.log('');
 }
 
+/** The `key` command: shows the key in use (hex, as DAYBOOK_ENCRYPTION_KEY takes it) or, with --new, a fresh one. */
+async function keyCommand(store, args) {
+  if (args.includes('--new')) {
+    console.log(randomBytes(32).toString('hex'));
+    console.error('A new random key. It seals nothing yet: put it in DAYBOOK_ENCRYPTION_KEY (or a file named by DAYBOOK_ENCRYPTION_KEY_FILE) BEFORE the first start, or use `key` to move the existing one.');
+    return;
+  }
+  const found = await store.currentKey(process.env.DAYBOOK_ENCRYPTION_KEY, process.env.DAYBOOK_ENCRYPTION_KEY_FILE);
+  if (!found) {
+    console.log('There is no key yet (the server makes one at its first start). Use `key --new` to make your own before then.');
+    return;
+  }
+  const where = { env: 'DAYBOOK_ENCRYPTION_KEY', file: 'DAYBOOK_ENCRYPTION_KEY_FILE', 'data-folder': 'secret.key in the data folder' }[found.source];
+  console.error(`This is the key now in use (from ${where}). Treat it like a password.`);
+  if (found.source === 'data-folder') {
+    console.error('A backup of the data folder holds it next to the secrets it seals. To move it out, put the line below in the server environment');
+    console.error('(Unraid Compose Manager: compose.override.yaml, under the daybook service: environment), or in a file outside the data folder named by DAYBOOK_ENCRYPTION_KEY_FILE.');
+    console.error('At the next start the server uses it, and deletes secret.key from the data folder. Keep a copy of the key somewhere safe: without it the saved Fastmail password and authenticator secret cannot be opened.');
+  }
+  console.log(`DAYBOOK_ENCRYPTION_KEY=${found.key.toString('hex')}`);
+}
+
 async function main() {
   const [command = 'help', ...args] = process.argv.slice(2);
   const force = args.includes('--force');
   const store = createStore(process.env.DAYBOOK_DATA_DIR ?? '/data');
+  if (command === 'key') return keyCommand(store, args);
+  // The same key the server uses; a key from the environment or a file takes over from secret.key here too.
+  const key = await store.encryptionKey(process.env.DAYBOOK_ENCRYPTION_KEY, process.env.DAYBOOK_ENCRYPTION_KEY_FILE, (line) => console.warn(line));
+  const sealTotp = (secret) => seal(key, secret);
   const auth = await store.read('auth.json');
   const io = prompter();
   try {
@@ -103,7 +133,7 @@ async function main() {
         await store.write('auth.json', {
           username,
           passwordHash,
-          totpSecret: secret,
+          totpBox: sealTotp(secret),
           lastTotpStep: step,
           recoveryCodes: codes.map((c) => sha256(normaliseRecoveryCode(c))),
           created: Date.now(),
@@ -130,7 +160,8 @@ async function main() {
         const codes = newRecoveryCodes();
         const rest = { ...auth };
         delete rest.codeLock;
-        await store.write('auth.json', { ...rest, totpSecret: secret, lastTotpStep: step, recoveryCodes: codes.map((c) => sha256(normaliseRecoveryCode(c))) });
+        delete rest.totpSecret;
+        await store.write('auth.json', { ...rest, totpBox: sealTotp(secret), lastTotpStep: step, recoveryCodes: codes.map((c) => sha256(normaliseRecoveryCode(c))) });
         await store.write('sessions.json', []);
         printRecoveryCodes(codes);
         console.log('New authenticator set. Remove the old Daybook entry from the app. Every browser has been signed out.');
@@ -165,12 +196,13 @@ async function main() {
         if (auth?.codeLock?.until > Date.now()) console.log(`Codes locked:    until ${new Date(auth.codeLock.until).toLocaleString()} after ${auth.codeLock.count} wrong codes with the right password (unlock ends it)`);
         else if (auth?.codeLock?.count) console.log(`Wrong codes:     ${auth.codeLock.count} recently, typed with the right password`);
         console.log(`Signed in:       ${sessions.length} browser(s)`);
+        if (auth) console.log(`Authenticator:   ${auth.totpBox ? 'sealed with the key' : 'in the clear (sealed at the next server start)'}`);
         const envSet = Boolean(process.env.DAYBOOK_FASTMAIL_USERNAME && process.env.DAYBOOK_FASTMAIL_APP_PASSWORD);
         console.log(`Fastmail login:  ${fastmail?.box ? `set in Settings (${fastmail.username})` : envSet ? `from the environment (${process.env.DAYBOOK_FASTMAIL_USERNAME})` : 'not set'}`);
         return;
       }
       default:
-        console.log('Commands: setup, set-password, reset-2fa, recovery-codes, revoke-sessions, unlock, status');
+        console.log('Commands: setup, set-password, reset-2fa, recovery-codes, revoke-sessions, unlock, status, key');
     }
   } finally {
     io.close();

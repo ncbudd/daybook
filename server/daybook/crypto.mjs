@@ -173,3 +173,23 @@ export function open(key, box) {
   decipher.setAuthTag(Buffer.from(tag, 'base64url'));
   return Buffer.concat([decipher.update(Buffer.from(data, 'base64url')), decipher.final()]).toString('utf8');
 }
+
+// ---- The authenticator secret in auth.json, sealed like the Fastmail password ----
+
+/**
+ * `auth` with a plaintext `totpSecret` replaced by `totpBox` (a `seal` result,
+ * so the field is versioned by the box's own `v1.` prefix), or null when there
+ * is no plaintext secret to seal.
+ */
+export function sealAuthSecret(key, auth) {
+  if (!auth || typeof auth.totpSecret !== 'string' || !auth.totpSecret) return null;
+  const next = { ...auth, totpBox: seal(key, auth.totpSecret) };
+  delete next.totpSecret;
+  return next;
+}
+
+/** The authenticator secret of an auth record, opened with `key` when sealed; undefined when it has none. */
+export function authTotpSecret(key, auth) {
+  if (auth?.totpBox) return open(key, auth.totpBox);
+  return auth?.totpSecret;
+}

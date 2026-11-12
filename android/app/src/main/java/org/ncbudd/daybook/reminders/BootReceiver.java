@@ -54,6 +54,8 @@ public class BootReceiver extends BroadcastReceiver {
         final PendingResult pending = goAsync();
         new Thread(() -> {
             try {
+                // Before restore: it overwrites the list of scheduled ids the clean-up reads.
+                LegacyAlarms.clearOnce(app);
                 ReminderScheduler.restore(app, afterBoot);
                 // Daybook: persistent notifications are gone after a restart (and an update): put them back.
                 if (afterBoot || Intent.ACTION_MY_PACKAGE_REPLACED.equals(intent.getAction())) ReminderNotifier.repostStanding(app);

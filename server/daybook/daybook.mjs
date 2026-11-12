@@ -21,8 +21,14 @@
 //                                  access. Used until one is set from the
 //                                  settings page, which then takes priority.
 //   DAYBOOK_ENCRYPTION_KEY         32-byte key (64 hex or base64) that seals the
-//                                  settings-page password. Default: secret.key
-//                                  in the data folder, made on first start.
+//                                  settings-page password and the authenticator
+//                                  secret. Best kept outside the data folder.
+//   DAYBOOK_ENCRYPTION_KEY_FILE    Path of a file holding that key (a Docker
+//                                  secret, a separate mount); used when the
+//                                  variable above is not set. With neither: the
+//                                  legacy secret.key in the data folder, made on
+//                                  first start. A key from the variable or file
+//                                  takes over from secret.key at the next start.
 //   DAYBOOK_FEED_HOSTS             Extra hosts the proxy may fetch calendar
 //                                  feeds from, without any credentials (comma
 //                                  separated). Default: none; Fastmail only.
@@ -60,7 +66,7 @@
 // Accounts are set up with the command line: `node server/daybook/cli.mjs setup`.
 import { request as httpsRequest } from 'node:https';
 import { clientAddress, clientKey, fromLoopback, fromTrustedProxy, hostAllowed, hostHeaderAllowed, PROXY_ERROR_HEADER, PROXY_PATH, publicHosts, TARGET_HEADER } from '../davProxy.mjs';
-import { normaliseRecoveryCode, open, randomToken, safeEqual, seal, sha256, verifyPassword, verifyTotp } from './crypto.mjs';
+import { authTotpSecret, normaliseRecoveryCode, open, randomToken, safeEqual, seal, sealAuthSecret, sha256, verifyPassword, verifyTotp } from './crypto.mjs';
 import { createStore } from './store.mjs';
 
 export const API_PREFIX = '/api/daybook/';
@@ -360,8 +366,20 @@ export function createDaybook(options = {}) {
 
   let authCache = { at: -1, value: null };
   async function readAuth() {
+    // The key is settled (and moved, when it now comes from the environment) before auth.json is trusted.
+    const key = await encryptionKey();
     const at = await store.changedAt('auth.json');
-    if (at !== authCache.at) authCache = { at, value: at ? await store.read('auth.json') : null };
+    if (at !== authCache.at) {
+      let value = at ? await store.read('auth.json') : null;
+      // An authenticator secret written in the clear (older versions, or the command line of one) is sealed now.
+      const sealed = sealAuthSecret(key, value);
+      if (sealed) {
+        await store.write('auth.json', sealed);
+        authCache = { at: await store.changedAt('auth.json'), value: sealed };
+        return sealed;
+      }
+      authCache = { at, value };
+    }
     return authCache.value;
   }
   async function writeAuth(value) {
@@ -580,7 +598,13 @@ export function createDaybook(options = {}) {
         let checked = false;
         if (/^\d{3}\s?\d{3}$/.test(typed)) {
           if (!codesLocked) {
-            step = verifyTotp(auth.totpSecret, typed, { nowMs: now(), lastStep: auth.lastTotpStep ?? -1 });
+            let secret;
+            try {
+              secret = authTotpSecret(await encryptionKey(), auth);
+            } catch {
+              console.error('daybook: the authenticator secret does not open with the configured key; use cli.mjs reset-2fa, or put back the key it was sealed with');
+            }
+            if (secret) step = verifyTotp(secret, typed, { nowMs: now(), lastStep: auth.lastTotpStep ?? -1 });
             checked = true;
           }
         } else if (typed) {
@@ -610,11 +634,13 @@ export function createDaybook(options = {}) {
   // ---- the Fastmail app password ----
 
   let keyPromise;
-  const encryptionKey = () => (keyPromise ??= store.encryptionKey(env.DAYBOOK_ENCRYPTION_KEY));
+  /** The sealing key. The first call settles where it lives and moves secrets over from secret.key if need be. */
+  const encryptionKey = () => (keyPromise ??= store.encryptionKey(env.DAYBOOK_ENCRYPTION_KEY, env.DAYBOOK_ENCRYPTION_KEY_FILE, (line) => console.warn(line)));
   let fastmailCache = { at: -1, value: null };
 
   /** The stored login (settings page) or the one from the environment; null when neither is set. */
   async function fastmailCredentials() {
+    await encryptionKey(); // settled first: a key move rewrites fastmail.json
     const at = await store.changedAt('fastmail.json');
     if (at !== fastmailCache.at) {
       let value = null;
@@ -935,5 +961,5 @@ export function createDaybook(options = {}) {
     return true;
   }
 
-  return { handleApi, guardProxy, authenticate, fastmailCredentials, redirectDirect, davOrigin, carddavOrigin, store };
+  return { handleApi, guardProxy, authenticate, fastmailCredentials, redirectDirect, ready: async () => void (await encryptionKey()), davOrigin, carddavOrigin, store };
 }

@@ -1,19 +1,23 @@
 // Daybook: the few files the server keeps in its data folder.
 //
-//   auth.json      user name, password hash, authenticator secret, recovery
+//   auth.json      user name, password hash, authenticator secret (sealed:
+//                  totpBox, with the same key and scheme as fastmail.json), recovery
 //                  code hashes, the last one-time code step used, the count
 //                  and lock for wrong codes typed with the right password
 //                  (codeLock), addresses that signed in before (knownKeys)
 //   sessions.json  signed-in browsers (hashes of their tokens, never the tokens)
 //   fastmail.json  the Fastmail app password set from the settings page, sealed
-//   secret.key     the 32-byte key that seals it (unless DAYBOOK_ENCRYPTION_KEY)
+//   secret.key     the 32-byte key that seals both (legacy: DAYBOOK_ENCRYPTION_KEY or
+//                  DAYBOOK_ENCRYPTION_KEY_FILE keep the key out of this folder, and
+//                  remove this file at the next start)
 //
 // Writes go to a temporary file that is then renamed over the old one, so a
 // crash or a full disk never leaves half a file. Files are readable by the
 // server's user only.
 import { randomBytes } from 'node:crypto';
-import { chmod, mkdir, readFile, rename, stat, writeFile } from 'node:fs/promises';
+import { chmod, mkdir, readFile, rename, rm, stat, writeFile } from 'node:fs/promises';
 import { join } from 'node:path';
+import { open, seal, sealAuthSecret } from './crypto.mjs';
 
 export function createStore(dir) {
   const path = (name) => join(dir, name);
@@ -54,21 +58,110 @@ export function createStore(dir) {
     return next;
   }
 
-  /** The key that seals secrets: from `envKey` (64 hex characters or base64 of 32 bytes), else secret.key, made on first use. */
-  async function encryptionKey(envKey) {
-    if (envKey) {
-      const text = envKey.trim();
-      const key = /^[0-9a-f]{64}$/i.test(text) ? Buffer.from(text, 'hex') : Buffer.from(text, 'base64');
-      if (key.length !== 32) throw new Error('DAYBOOK_ENCRYPTION_KEY must be 32 bytes (64 hex characters or base64)');
-      return key;
-    }
+  /** The key that seals secrets, as the owner wrote it: 64 hex characters or base64 of 32 bytes. */
+  function parseKey(text, where) {
+    const clean = String(text).trim();
+    const key = /^[0-9a-f]{64}$/i.test(clean) ? Buffer.from(clean, 'hex') : Buffer.from(clean, 'base64');
+    if (key.length !== 32) throw new Error(`${where} must be 32 bytes (64 hex characters or base64)`);
+    return key;
+  }
+
+  /** The legacy key file (32 raw bytes), or null when there is none. */
+  async function legacyKey() {
+    let key;
     try {
-      const key = await readFile(path('secret.key'));
-      if (key.length === 32) return key;
-      throw new Error('Daybook secret.key is damaged; remove it and set the Fastmail app password again');
+      key = await readFile(path('secret.key'));
     } catch (err) {
-      if (err?.code !== 'ENOENT') throw err;
+      if (err?.code === 'ENOENT') return null;
+      throw err;
     }
+    if (key.length !== 32) throw new Error('Daybook secret.key is damaged; restore it from a backup, or remove it and set the Fastmail app password and authenticator again');
+    return key;
+  }
+
+  /** The key from DAYBOOK_ENCRYPTION_KEY, else from the file DAYBOOK_ENCRYPTION_KEY_FILE names; null when neither is set. */
+  async function configuredKey(envKey, keyFile) {
+    if (envKey && envKey.trim()) return { key: parseKey(envKey, 'DAYBOOK_ENCRYPTION_KEY'), source: 'env' };
+    if (keyFile && keyFile.trim()) {
+      let raw;
+      try {
+        raw = await readFile(keyFile.trim());
+      } catch {
+        throw new Error('DAYBOOK_ENCRYPTION_KEY_FILE is set but its file cannot be read; refusing to start so no secret is sealed with another key');
+      }
+      // The same text format as the variable; a file of exactly 32 raw bytes (the old secret.key) works too.
+      const key = raw.length === 32 ? raw : parseKey(raw.toString('utf8'), 'The file named by DAYBOOK_ENCRYPTION_KEY_FILE');
+      return { key, source: 'file' };
+    }
+    return null;
+  }
+
+  /** Whether anything on disk is sealed (so a key made up now could never open it). */
+  async function hasSealed() {
+    const fastmail = await read('fastmail.json');
+    const auth = await read('auth.json');
+    return Boolean(fastmail?.box || auth?.totpBox);
+  }
+
+  /** Moves everything sealed with `oldKey` to `newKey`, then removes secret.key. Idempotent; on any failure secret.key stays. */
+  async function moveKey(newKey, oldKey) {
+    if (newKey.equals(oldKey)) {
+      await rm(path('secret.key'));
+      return;
+    }
+    const reseal = (box, what) => {
+      try {
+        open(newKey, box);
+        return null; // already under the new key (an earlier start was interrupted)
+      } catch {
+        // not the new key's: try the old one
+      }
+      try {
+        return seal(newKey, open(oldKey, box));
+      } catch {
+        throw new Error(`the ${what} opens with neither the configured key nor secret.key`);
+      }
+    };
+    try {
+      const writes = [];
+      const fastmail = await read('fastmail.json');
+      if (fastmail?.box) {
+        const box = reseal(fastmail.box, 'saved Fastmail password');
+        if (box) writes.push(['fastmail.json', { ...fastmail, box }]);
+      }
+      const auth = await read('auth.json');
+      if (auth?.totpBox) {
+        const box = reseal(auth.totpBox, 'authenticator secret');
+        if (box) writes.push(['auth.json', { ...auth, totpBox: box }]);
+      } else if (auth?.totpSecret) {
+        writes.push(['auth.json', sealAuthSecret(newKey, auth)]);
+      }
+      for (const [name, value] of writes) await write(name, value);
+      await rm(path('secret.key'));
+    } catch (err) {
+      throw new Error(`Daybook could not move its secrets to the key from DAYBOOK_ENCRYPTION_KEY(_FILE): ${err?.message ?? err}. Nothing was lost: secret.key is kept. Fix the key (or unset it) and start again.`);
+    }
+  }
+
+  /**
+   * The key that seals secrets. Order: `envKey`, then the file `keyFile` names,
+   * then secret.key in the data folder (legacy), else a new secret.key (fresh
+   * install). A key from the environment or a file takes over from secret.key
+   * (see moveKey). `warn` gets one line when the key lives in the data folder.
+   */
+  async function encryptionKey(envKey, keyFile, warn = () => {}) {
+    const configured = await configuredKey(envKey, keyFile);
+    const legacy = await legacyKey();
+    if (configured) {
+      if (legacy) await moveKey(configured.key, legacy);
+      return configured.key;
+    }
+    const advice = 'the key sealing the saved passwords is stored in the data folder next to them, so a backup of it holds both; set DAYBOOK_ENCRYPTION_KEY or DAYBOOK_ENCRYPTION_KEY_FILE (node server/daybook/cli.mjs key shows the current key)';
+    if (legacy) {
+      warn(`daybook: ${advice}`);
+      return legacy;
+    }
+    if (await hasSealed()) throw new Error('Daybook has sealed secrets but no key: set DAYBOOK_ENCRYPTION_KEY or DAYBOOK_ENCRYPTION_KEY_FILE to the key they were sealed with (a new key could not open them)');
     await ensureDir();
     const key = randomBytes(32);
     try {
@@ -79,7 +172,16 @@ export function createStore(dir) {
       throw err;
     }
     await chmod(path('secret.key'), 0o600).catch(() => {});
+    warn(`daybook: made a new key in the data folder; ${advice}`);
     return key;
+  }
+
+  /** The key now in use as `{ key, source }` ("env", "file", "data-folder"), or null before one exists. Makes and moves nothing. */
+  async function currentKey(envKey, keyFile) {
+    const configured = await configuredKey(envKey, keyFile);
+    if (configured) return configured;
+    const legacy = await legacyKey();
+    return legacy ? { key: legacy, source: 'data-folder' } : null;
   }
 
   /** When the file last changed (ms), or 0 when it does not exist. */
@@ -92,5 +194,5 @@ export function createStore(dir) {
     }
   }
 
-  return { dir, read, write, encryptionKey, changedAt };
+  return { dir, read, write, encryptionKey, currentKey, changedAt };
 }

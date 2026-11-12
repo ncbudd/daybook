@@ -6,3 +6,11 @@ services:
       net.unraid.docker.managed: "composeman"
       net.unraid.docker.webui: "http://<server-ip>:8797/"
       net.unraid.docker.icon: "https://raw.githubusercontent.com/lucide-icons/lucide/main/icons/calendar-days.svg"
+    # Optional, recommended: the key that seals the saved Fastmail password and the
+    # authenticator secret, kept out of the data folder (/mnt/user/appdata/daybook/data)
+    # that Appdata Backup copies. Replace the placeholder with the output of
+    # `docker exec daybook node server/daybook/cli.mjs key` (the existing key, so nothing
+    # needs re-entering) or `... key --new` (fresh install). At the next start the server
+    # deletes secret.key from the data folder. Keep a copy of the key in your password manager.
+    # environment:
+    #   DAYBOOK_ENCRYPTION_KEY: "<64-hex-character-key>"

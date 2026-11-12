@@ -23,6 +23,13 @@ services:
       # never see it. A password saved in Settings takes priority.
       DAYBOOK_FASTMAIL_USERNAME: ${DAYBOOK_FASTMAIL_USERNAME:-}
       DAYBOOK_FASTMAIL_APP_PASSWORD: ${DAYBOOK_FASTMAIL_APP_PASSWORD:-}
+      # Optional, recommended: the key that seals the saved Fastmail password and the
+      # authenticator secret, kept OUTSIDE the data volume so a backup of the volume
+      # alone cannot open them. 64 hex characters in a Docker secret (see "secrets"
+      # below and docs/configuration.md), or a path outside DAYBOOK_DATA. Without it
+      # the key is a file in /data, next to what it seals.
+      # DAYBOOK_ENCRYPTION_KEY_FILE: /run/secrets/daybook_key
+      # DAYBOOK_ENCRYPTION_KEY: ${DAYBOOK_ENCRYPTION_KEY:-}
       # "false" only while testing over plain http:// on your own network.
       DAYBOOK_COOKIE_SECURE: ${DAYBOOK_COOKIE_SECURE:-true}
       # The CalDAV hosts the proxy may contact (comma separated).
@@ -33,6 +40,10 @@ services:
       # Daybook's login, sessions and sealed Fastmail app password. A named
       # volume by default; DAYBOOK_DATA can be a folder owned by user 1000.
       - ${DAYBOOK_DATA:-daybook-data}:/data
+    # For the key above: uncomment this and the "secrets:" block at the bottom, and put the key
+    # (`node server/daybook/cli.mjs key --new`) in ./daybook_key.txt, outside the backed-up data.
+    # secrets:
+    #   - daybook_key
     healthcheck:
       test: ["CMD-SHELL", "wget -qO /dev/null http://127.0.0.1:8787/ || exit 1"]
       interval: 30s
@@ -53,6 +64,10 @@ services:
       - ALL
     security_opt:
       - no-new-privileges:true
+
+# secrets:
+#   daybook_key:
+#     file: ./daybook_key.txt
 
 volumes:
   daybook-data:

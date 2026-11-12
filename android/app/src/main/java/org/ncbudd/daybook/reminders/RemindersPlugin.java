@@ -98,7 +98,10 @@ public class RemindersPlugin extends Plugin {
         NotificationPrompt.register(getActivity());
         ReminderNotifier.ensureChannel(context);
         ReminderSyncWorker.ensurePeriodic(context);
-        new Thread(() -> ReminderScheduler.rescheduleAll(context)).start();
+        new Thread(() -> {
+            LegacyAlarms.clearOnce(context);
+            ReminderScheduler.rescheduleAll(context);
+        }).start();
     }
 
     @PluginMethod

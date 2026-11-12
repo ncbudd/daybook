@@ -57,6 +57,8 @@ export interface Daybook {
   fastmailCredentials(): Promise<FastmailCredentials | null>;
   /** With DAYBOOK_TUNNEL_ONLY: sends a request that did not come through the reverse proxy to the public address. True when handled. */
   redirectDirect(req: IncomingMessage, res: ServerResponse): boolean;
+  /** Settles the sealing key and moves secrets over from secret.key; rejects with a clear message when that cannot be done safely. */
+  ready(): Promise<void>;
   davOrigin: string;
   carddavOrigin: string;
 }
