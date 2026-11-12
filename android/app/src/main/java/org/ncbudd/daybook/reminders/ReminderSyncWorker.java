@@ -687,7 +687,8 @@ public class ReminderSyncWorker extends Worker {
                     if (due == null || due.millis >= to) continue;
                     String title = todo.text("SUMMARY");
                     if (title == null || title.isEmpty() || title.length() > MAX_REMINDER_TEXT) title = untitled;
-                    out.add(new AgendaStore.Item(title, due.millis, due.millis, due.allDay, true, color, "", calendarKey));
+                    String uid = todo.text("UID");
+                    out.add(new AgendaStore.Item(title, due.millis, due.millis, due.allDay, true, color, "", calendarKey, uid == null ? "" : uid, due.floating));
                 } catch (RuntimeException e) {
                     // One odd task is left out.
                 }

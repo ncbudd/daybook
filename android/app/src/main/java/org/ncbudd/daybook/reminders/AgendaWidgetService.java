@@ -34,8 +34,18 @@ public class AgendaWidgetService extends RemoteViewsService {
         final String place;
         /** Daybook: the day it is listed under (local midnight), which a tap opens. */
         final long day;
+        /** Daybook: for a task the check can mark done: its calendar and UID, due time and whether that follows the wall clock; else empty. */
+        final String calendar;
+        final String uid;
+        final long due;
+        final boolean floating;
 
         private Row(String heading, String time, String title, String color, boolean task, boolean overdue, String place, long day) {
+            this(heading, time, title, color, task, overdue, place, day, "", "", 0, false);
+        }
+
+        private Row(String heading, String time, String title, String color, boolean task, boolean overdue, String place, long day,
+                    String calendar, String uid, long due, boolean floating) {
             this.heading = heading;
             this.time = time;
             this.title = title;
@@ -44,6 +54,20 @@ public class AgendaWidgetService extends RemoteViewsService {
             this.overdue = overdue;
             this.place = place == null ? "" : place;
             this.day = day;
+            this.calendar = calendar;
+            this.uid = uid;
+            this.due = due;
+            this.floating = floating;
+        }
+
+        /** A task row the check can mark done. */
+        static Row task(String time, String title, String color, boolean overdue, long day, AgendaStore.Item item) {
+            boolean can = item.completable();
+            return new Row(null, time, title, color, true, overdue, "", day, can ? item.calendar : "", can ? item.uid : "", item.start, item.floating);
+        }
+
+        boolean completable() {
+            return task && !uid.isEmpty();
         }
 
         static Row heading(String text) {
@@ -101,7 +125,7 @@ public class AgendaWidgetService extends RemoteViewsService {
                     if (!options.tasks) continue;
                     boolean overdue = item.start < dayStart;
                     if ((d == 0 && overdue) || (item.start >= from && item.start < to)) {
-                        day.add(Row.item(overdue ? "Overdue" : item.allDay ? "Task" : words.time(item.start), title, item.color, true, overdue, "", from));
+                        day.add(Row.task(overdue ? "Overdue" : item.allDay ? "Task" : words.time(item.start), title, item.color, overdue, from, item));
                     }
                     continue;
                 }
@@ -196,6 +220,16 @@ public class AgendaWidgetService extends RemoteViewsService {
             int fallback = look != null ? look.accent : context.getColor(R.color.widget_accent);
             v.setInt(R.id.widget_item_color, "setColorFilter", parseColor(row.color, fallback));
             v.setImageViewResource(R.id.widget_item_color, row.task ? R.drawable.widget_dot_task : R.drawable.widget_dot_event);
+            // A task that says which task it is gets a check to tap in place of its ring.
+            boolean check = row.completable();
+            v.setViewVisibility(R.id.widget_item_color, check ? android.view.View.GONE : android.view.View.VISIBLE);
+            v.setViewVisibility(R.id.widget_item_check, check ? android.view.View.VISIBLE : android.view.View.GONE);
+            if (check) {
+                v.setInt(R.id.widget_item_check, "setColorFilter", parseColor(row.color, fallback));
+                v.setContentDescription(R.id.widget_item_check, context.getString(R.string.widget_task_done, row.title));
+                v.setOnClickFillInIntent(R.id.widget_item_check, WidgetActions.fill(new Intent(),
+                    WidgetActions.completeExtras(row.calendar, row.uid, row.due, row.floating, java.util.TimeZone.getDefault().getID())));
+            }
             v.setTextViewText(R.id.widget_item_time, row.time);
             int weak = look != null ? look.textWeak : context.getColor(R.color.widget_text_weak);
             v.setTextColor(R.id.widget_item_time, row.overdue ? (look != null ? look.danger : context.getColor(R.color.widget_danger)) : weak);
@@ -213,12 +247,7 @@ public class AgendaWidgetService extends RemoteViewsService {
 
         /** What a tap on a row fills into the widget's template: open the app on that day. */
         private static Intent openDay(long day) {
-            Intent fill = new Intent();
-            if (day > 0) {
-                fill.putExtra(AgendaWidgetProvider.EXTRA_ACTION, AgendaWidgetProvider.ACTION_OPEN_DAY);
-                fill.putExtra(AgendaWidgetProvider.EXTRA_DAY, day);
-            }
-            return fill;
+            return WidgetActions.fill(new Intent(), WidgetActions.openDayExtras(day));
         }
 
         @Override

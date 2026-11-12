@@ -98,6 +98,15 @@
                 android:name="android.appwidget.provider"
                 android:resource="@xml/daybook_widget_info" />
         </receiver>
+        <!-- Daybook: the target of the widget list's taps. Shows nothing: opens the app on a day, or marks
+             a task done without opening it. Its own task, so it can never bring the app's task forward. -->
+        <activity
+            android:name=".reminders.WidgetActionActivity"
+            android:exported="false"
+            android:excludeFromRecents="true"
+            android:noHistory="true"
+            android:taskAffinity="org.ncbudd.daybook.widgetaction"
+            android:theme="@android:style/Theme.NoDisplay" />
         <service
             android:name=".reminders.AgendaWidgetService"
             android:exported="false"

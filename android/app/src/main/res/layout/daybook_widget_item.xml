@@ -20,6 +20,18 @@
         android:scaleType="center"
         android:src="@drawable/widget_dot_event" />
 
+    <!-- Daybook: a task's check: a round target of 40dp that marks it done (AgendaWidgetService). -->
+    <ImageView
+        android:id="@+id/widget_item_check"
+        android:layout_width="40dp"
+        android:layout_height="40dp"
+        android:layout_marginStart="-11dp"
+        android:layout_marginEnd="-7dp"
+        android:padding="11dp"
+        android:scaleType="fitCenter"
+        android:src="@drawable/widget_check_open"
+        android:visibility="gone" />
+
     <TextView
         android:id="@+id/widget_item_time"
         android:layout_width="72dp"

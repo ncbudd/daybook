@@ -25,7 +25,7 @@ import org.ncbudd.daybook.R;
  * the agenda the app and the background refresh keep (AgendaStore). Each
  * widget is set up on its own (WidgetConfigActivity, WidgetOptions): days,
  * tasks, places, calendars, look, background and the +. A tap on the date
- * opens the app; on an item, that item's day.
+ * opens the app; on an item, that item's day; the check of a task marks it done without opening the app.
  */
 public class AgendaWidgetProvider extends AppWidgetProvider {
     /** Daybook: whether any agenda widget is on the home screen (the worker keeps those fresh even with reminders off). */
@@ -125,7 +125,7 @@ public class AgendaWidgetProvider extends AppWidgetProvider {
         v.setOnClickPendingIntent(R.id.widget_empty, open);
         // The template of the items' taps: mutable from Android 12 on, as the list fills it in.
         int templateFlags = PendingIntent.FLAG_UPDATE_CURRENT | (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S ? PendingIntent.FLAG_MUTABLE : 0);
-        v.setPendingIntentTemplate(R.id.widget_list, PendingIntent.getActivity(context, 1, openApp(context), templateFlags));
+        v.setPendingIntentTemplate(R.id.widget_list, PendingIntent.getActivity(context, 1, actionTarget(context), templateFlags));
 
         boolean task = WidgetOptions.ADD_TASK.equals(options.add);
         String addAction = task ? ACTION_NEW_TASK : ACTION_NEW_EVENT;
@@ -152,6 +152,11 @@ public class AgendaWidgetProvider extends AppWidgetProvider {
         // A see-through widget has no header band: it would sit on the wallpaper alone.
         if (options.opacity < 100) v.setInt(R.id.widget_header, "setBackgroundColor", 0);
         else if (look != null) v.setInt(R.id.widget_header, "setBackgroundResource", look.header);
+    }
+
+    /** The template of the list's taps (WidgetActionActivity): the row's fill-in says open a day or mark a task done. */
+    static Intent actionTarget(Context context) {
+        return new Intent(context, WidgetActionActivity.class).setFlags(Intent.FLAG_ACTIVITY_NEW_TASK | Intent.FLAG_ACTIVITY_NO_ANIMATION);
     }
 
     static Intent openApp(Context context) {

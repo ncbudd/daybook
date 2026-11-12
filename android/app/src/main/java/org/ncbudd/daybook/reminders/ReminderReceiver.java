@@ -118,6 +118,16 @@ public class ReminderReceiver extends BroadcastReceiver {
         DoneRequest request = DoneRequest.of(cal, uid, intent.getLongExtra(DoneRequest.EXTRA_DUE, Reminder.NO_START),
             intent.getBooleanExtra(DoneRequest.EXTRA_FLOATING, false), intent.getStringExtra(DoneRequest.EXTRA_ZONE), record);
         if (request == null) return;
+        carryOutDone(app, key, request);
+    }
+
+    /**
+     * Queues the Done (the job, else the app's queue), then takes the task off the screen: its
+     * notification, and its row in the agenda widget, before the server has been asked. Shared by
+     * the notification's Done and the widget's check (WidgetActionActivity).
+     */
+    private static void carryOutDone(Context app, String key, DoneRequest request) {
+        int notice = Reminder.noticeIdFor(key);
         if (!TaskDoneWorker.enqueue(app, request)) {
             // No background job: the app does it when it next runs.
             if (!PendingDone.add(app, request.calendar, request.uid, request.due, request.floating, request.zone)) return;
@@ -134,6 +144,11 @@ public class ReminderReceiver extends BroadcastReceiver {
         } catch (VaultException | RuntimeException ignored) {
         }
         androidx.core.app.NotificationManagerCompat.from(app).cancel(notice);
+        try {
+            AgendaStore.removeTask(app, request.calendar, request.uid, request.due);
+        } catch (RuntimeException ignored) {
+            // The widget catches up with the next refresh.
+        }
     }
 
     /** Daybook: a persistent notification swiped away comes back, quietly, while its item is not dealt with. */

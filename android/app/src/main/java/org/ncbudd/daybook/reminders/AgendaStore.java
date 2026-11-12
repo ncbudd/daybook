@@ -48,8 +48,16 @@ public final class AgendaStore {
         public final String place;
         /** The calendar it comes from: what a refresh of that calendar replaces. */
         public final String calendar;
+        /** Daybook: a task's UID (what the widget's check marks done); empty for an event or a row stored by an earlier version. */
+        public final String uid;
+        /** Daybook: a task's due time follows the wall clock (it names no zone). */
+        public final boolean floating;
 
         public Item(String title, long start, long end, boolean allDay, boolean task, String color, String place, String calendar) {
+            this(title, start, end, allDay, task, color, place, calendar, "", false);
+        }
+
+        public Item(String title, long start, long end, boolean allDay, boolean task, String color, String place, String calendar, String uid, boolean floating) {
             this.title = title == null ? "" : Reminder.clip(title, Reminder.MAX_TITLE);
             this.start = start;
             this.end = Math.max(start, end);
@@ -58,6 +66,13 @@ public final class AgendaStore {
             this.color = color == null ? "" : color;
             this.place = place == null ? "" : Reminder.clip(place, Reminder.MAX_TITLE);
             this.calendar = calendar == null ? "" : calendar;
+            this.uid = !task || uid == null || uid.length() > Reminder.MAX_KEY ? "" : uid;
+            this.floating = task && floating;
+        }
+
+        /** Whether the widget can offer a check for it: a task that says which task it is. */
+        public boolean completable() {
+            return task && !uid.isEmpty() && !calendar.isEmpty();
         }
 
         JSONObject toJson() throws JSONException {
@@ -70,14 +85,63 @@ public final class AgendaStore {
             if (!color.isEmpty()) o.put("color", color);
             if (!place.isEmpty()) o.put("place", place);
             o.put("cal", calendar);
+            if (!uid.isEmpty()) o.put("uid", uid);
+            if (floating) o.put("floating", true);
             return o;
         }
 
         static Item fromJson(JSONObject o) {
             if (o == null || !o.has("start")) return null;
             long start = o.optLong("start");
-            return new Item(o.optString("title"), start, o.optLong("end", start), o.optBoolean("allDay"), o.optBoolean("task"), o.optString("color"), o.optString("place"), o.optString("cal"));
+            return new Item(o.optString("title"), start, o.optLong("end", start), o.optBoolean("allDay"), o.optBoolean("task"), o.optString("color"), o.optString("place"), o.optString("cal"), o.optString("uid"), o.optBoolean("floating"));
         }
+    }
+
+    /**
+     * Daybook: {@code items} without the task the widget's check (or a notification's Done)
+     * marked done, until the app has dealt with it: a repeating task is still open on the server
+     * with its old date, and would otherwise come back with the next refresh.
+     * {@code pending}: PendingDone.peek, each {id, cal, uid, due?}.
+     */
+    static List<Item> withoutDone(List<Item> items, JSONArray pending) {
+        if (pending == null || pending.length() == 0) return items;
+        List<Item> out = new ArrayList<>(items.size());
+        for (Item item : items) if (!isPending(item, pending)) out.add(item);
+        return out;
+    }
+
+    private static boolean isPending(Item item, JSONArray pending) {
+        if (!item.completable()) return false;
+        for (int i = 0; i < pending.length(); i++) {
+            JSONObject o = pending.optJSONObject(i);
+            if (o == null || !item.calendar.equals(o.optString("cal")) || !item.uid.equals(o.optString("uid"))) continue;
+            if (!o.has("due") || o.optLong("due") == item.start) return true;
+        }
+        return false;
+    }
+
+    /** The widget list without {@code gone}: the same task of the same calendar at the same due time. */
+    static List<Item> without(List<Item> items, String calendar, String uid, long due) {
+        List<Item> out = new ArrayList<>(items.size());
+        for (Item item : items) {
+            if (item.completable() && item.calendar.equals(calendar) && item.uid.equals(uid) && item.start == due) continue;
+            out.add(item);
+        }
+        return out;
+    }
+
+    /**
+     * Daybook: a task marked done from the widget leaves the agenda at once, before the server has
+     * been asked; the next refresh puts it back if the Done never went through (and the task is
+     * still open then).
+     */
+    public static void removeTask(Context context, String calendar, String uid, long due) {
+        synchronized (LOCK) {
+            List<Item> now = read(context);
+            List<Item> next = without(now, calendar, uid, due);
+            if (next.size() != now.size()) store(context, next);
+        }
+        AgendaWidgetProvider.refresh(context);
     }
 
     static List<Item> parse(JSONArray arr) {
@@ -187,7 +251,8 @@ public final class AgendaStore {
     }
 
     private static void store(Context context, List<Item> items) {
-        List<Item> list = new ArrayList<>(items.size() > MAX_ITEMS ? items.subList(0, MAX_ITEMS) : items);
+        List<Item> kept = withoutDone(items, PendingDone.peek(context));
+        List<Item> list = new ArrayList<>(kept.size() > MAX_ITEMS ? kept.subList(0, MAX_ITEMS) : kept);
         sort(list);
         JSONArray arr = new JSONArray();
         try {

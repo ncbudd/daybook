@@ -36,13 +36,13 @@ function run(command, cwd = process.cwd(), env = process.env) {
 
 /** Runs a program with an argument list; returns its status and output. */
 function capture(program, programArgs, { allowFail = false } = {}) {
-  const result = spawnSync(program, programArgs, { encoding: 'utf8', shell: process.platform === 'win32' && program === 'gh' });
+  const result = spawnSync(program, programArgs, { encoding: 'utf8' });
   if (result.status !== 0 && !allowFail) throw new Error(`Failed: ${program} ${programArgs.join(' ')}\n${result.stderr ?? ''}`);
   return { status: result.status, out: (result.stdout ?? '').trim() };
 }
 function runArgs(program, programArgs) {
   console.log(`> ${program} ${programArgs.map((a) => (/\s/.test(a) ? JSON.stringify(a) : a)).join(' ')}`);
-  const result = spawnSync(program, programArgs, { stdio: 'inherit', shell: process.platform === 'win32' && program === 'gh' });
+  const result = spawnSync(program, programArgs, { stdio: 'inherit' });
   if (result.status !== 0) throw new Error(`Failed: ${program} ${programArgs[0]}`);
 }
 

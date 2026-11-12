@@ -25,6 +25,9 @@ export interface AgendaItem {
   task?: true;
   color?: string;
   place?: string;
+  /** A task's UID and whether its due time names no zone: what the widget's check marks done (AgendaStore.Item). */
+  uid?: string;
+  floating?: true;
   /** The calendar's id: what a refresh of that calendar on the phone replaces. */
   cal: string;
 }
@@ -78,6 +81,8 @@ export function computeAgenda(now: Date): AgendaItem[] {
         if (!task || task.completed || !task.due || task.due >= to) continue;
         const item: AgendaItem = { title: clip(task.title), start: task.due.getTime(), end: task.due.getTime(), task: true, cal: cal.id };
         if (task.dueAllDay) item.allDay = true;
+        if (task.uid) item.uid = task.uid;
+        if (task.dueFloating) item.floating = true;
         if (cal.color) item.color = cal.color;
         out.push(item);
       }

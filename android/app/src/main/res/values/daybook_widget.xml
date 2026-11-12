@@ -28,6 +28,7 @@
     <string name="widget_description">Today and the days ahead, set up your way</string>
     <string name="widget_empty">Nothing coming up. Enjoy the open days.</string>
     <string name="widget_add">New event</string>
+    <string name="widget_task_done">Mark done: %1$s</string>
     <string name="widget_add_task">New task</string>
     <string name="widget_settings_title">Agenda widget</string>
     <!-- Dark icons on the light settings screen, light ones on the dark. -->
