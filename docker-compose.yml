@@ -24,7 +24,7 @@ services:
       # "false" only while testing over plain http:// on your own network.
       # DAYBOOK_COOKIE_SECURE: "true"
       # The CalDAV hosts the proxy may contact (comma separated).
-      CALENDAR_PROXY_ALLOW: "caldav.fastmail.com"
+      CALENDAR_PROXY_ALLOW: "caldav.fastmail.com,carddav.fastmail.com"
       CALENDAR_PROXY_OPEN: "false"
       CALENDAR_PROXY_ALLOW_PRIVATE: "false"
       CALENDAR_PROXY_DISABLED: "false"

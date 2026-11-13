@@ -35,9 +35,9 @@ For Android changes also run `npm run android:sync` and `cd android && ./gradlew
 
 ## Shipping
 
-- **Web:** a tag `vX.Y.Z` builds and pushes the Docker image; see [docs/RELEASING.md](docs/RELEASING.md).
-- **Android:** `npm version X.Y.Z --no-git-tag-version`, then `node scripts/daybook-publish.mjs --notes "…"`, then commit
-  "Daybook X.Y.Z".
+Follow [docs/RELEASING.md](docs/RELEASING.md): bump the version, regenerate the notices (`npm run licenses`), commit
+and push, then run `node scripts/daybook-publish.mjs --notes "…"`. That publishes the APK, tags that commit and creates
+the GitHub Release; the tag builds the Docker image.
 
 ## Licence
 

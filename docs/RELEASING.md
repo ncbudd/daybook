@@ -20,14 +20,15 @@ The signing keys stay on the maintainer's PC. They are never in the repository o
 ## Steps
 
 1. Bump the version in `package.json` and in `package-lock.json` (two places: the top `version` and `packages[""].version`). The Android version code follows from it.
-2. Commit it, and push `main`:
+2. Regenerate the third-party notices, which carry the version (CI checks them): `npm run licenses`.
+3. Commit it all, and push `main`:
 
    ```
    git commit -am "Daybook 1.0.22"
    git push origin main
    ```
 
-3. Publish:
+4. Publish:
 
    ```
    node scripts/daybook-publish.mjs --notes "What changed, in a sentence or two."

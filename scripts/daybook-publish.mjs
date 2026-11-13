@@ -46,13 +46,17 @@ function runArgs(program, programArgs) {
   if (result.status !== 0) throw new Error(`Failed: ${program} ${programArgs[0]}`);
 }
 
-// Daybook's own release tags; the tags before them belong to the original app.
-const OWN_TAG = /^v1\.0\.(\d+)$/;
+// Daybook's own release tags: vMAJOR.MINOR.PATCH.
+const OWN_TAG = /^v(\d+)\.(\d+)\.(\d+)$/;
 
 /** The newest Daybook tag older than this one, or null. */
 function previousTag(tag) {
-  const number = (t) => Number(t.match(OWN_TAG)[1]);
-  const older = capture('git', ['tag', '--list', 'v1.0.*']).out.split('\n').map((t) => t.trim()).filter((t) => OWN_TAG.test(t) && number(t) < number(tag));
+  // The same ordering as the Android version code.
+  const number = (t) => {
+    const [, a, b, c] = t.match(OWN_TAG).map(Number);
+    return a * 1_000_000 + b * 1_000 + c;
+  };
+  const older = capture('git', ['tag', '--list', 'v*']).out.split('\n').map((t) => t.trim()).filter((t) => OWN_TAG.test(t) && number(t) < number(tag));
   return older.sort((a, b) => number(b) - number(a))[0] ?? null;
 }
 
@@ -137,6 +141,11 @@ const live = await fetch(`${BASE_URL}latest.json`, { cache: 'no-store' })
   .then((r) => (r.ok ? r.json() : null))
   .catch(() => null);
 if (live && live.versionCode >= versionCode && !dry) throw new Error(`Version ${version} (${versionCode}) is not newer than the published ${live.versionName} (${live.versionCode}); bump package.json`);
+// The notices carry the version and CI checks them: a release from a commit whose notices are stale
+// would leave the tagged commit failing its checks.
+if (!dry && spawnSync('node', ['scripts/third-party-notices.mjs', '--check'], { stdio: 'inherit' }).status !== 0) {
+  throw new Error('public/THIRD-PARTY-NOTICES.txt is out of date: run `npm run licenses`, commit it, then publish again.');
+}
 
 if (!noBuild) {
   run('node scripts/android-sync.mjs');

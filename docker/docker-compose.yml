@@ -33,7 +33,7 @@ services:
       # "false" only while testing over plain http:// on your own network.
       DAYBOOK_COOKIE_SECURE: ${DAYBOOK_COOKIE_SECURE:-true}
       # The CalDAV hosts the proxy may contact (comma separated).
-      CALENDAR_PROXY_ALLOW: ${CALENDAR_PROXY_ALLOW:-caldav.fastmail.com}
+      CALENDAR_PROXY_ALLOW: ${CALENDAR_PROXY_ALLOW:-caldav.fastmail.com,carddav.fastmail.com}
       # Number of reverse proxies in front of the container (0 = none).
       CALENDAR_TRUST_PROXY: ${CALENDAR_TRUST_PROXY:-1}
     volumes:
