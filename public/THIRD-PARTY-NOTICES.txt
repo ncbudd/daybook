@@ -1,5 +1,5 @@
 Daybook 1.0.24: third-party notices
-Generated on 2026-11-12 by scripts/third-party-notices.mjs.
+Generated on 2026-11-13 by scripts/third-party-notices.mjs.
 
 Daybook is a modified version of Calendar CE, Copyright (c) 2026 patryk.pro;
 the changes are Copyright (c) 2026 Ncbudd. It is free software under
@@ -21,7 +21,7 @@ Contents
 ==============================================================================
 
 ------------------------------------------------------------------------------
-@capacitor/android 8.5.3
+@capacitor/android 8.6.0
 Licence: MIT
 Copyright (c) 2017-present Drifty Co.
 Source: https://github.com/ionic-team/capacitor
@@ -173,7 +173,7 @@ OF CONTRACT, TORT OR OTHERWISE, ARISING FROM, OUT OF OR IN CONNECTION
 WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE SOFTWARE.
 
 ------------------------------------------------------------------------------
-@capacitor/core 8.5.3
+@capacitor/core 8.6.0
 Licence: MIT
 Copyright (c) 2017-present Drifty Co.
 Source: https://github.com/ionic-team/capacitor
@@ -801,7 +801,7 @@ See the License for the specific language governing permissions and
 limitations under the License.
 
 ------------------------------------------------------------------------------
-lucide-react 1.56.0
+lucide-react 1.70.0
 Licence: ISC
 Copyright (c) 2026 Lucide Icons and Contributors
 Copyright (c) 2013-present Cole Bemis
@@ -852,7 +852,7 @@ OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE
 SOFTWARE.
 
 ------------------------------------------------------------------------------
-react 19.3.0
+react 19.3.1
 Licence: MIT
 Copyright (c) Meta Platforms, Inc. and affiliates.
 Source: https://github.com/react/react
@@ -880,7 +880,7 @@ OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE
 SOFTWARE.
 
 ------------------------------------------------------------------------------
-react-dom 19.3.0
+react-dom 19.3.1
 Licence: MIT
 Copyright (c) Meta Platforms, Inc. and affiliates.
 Source: https://github.com/react/react
@@ -983,7 +983,7 @@ OTHER TORTIOUS ACTION, ARISING OUT OF OR IN CONNECTION WITH THE USE OR
 PERFORMANCE OF THIS SOFTWARE.
 
 ------------------------------------------------------------------------------
-zustand 5.0.15
+zustand 5.1.0
 Licence: MIT
 Copyright (c) 2019 Paul Henschel
 Source: https://github.com/pmndrs/zustand
@@ -1088,7 +1088,7 @@ Copyright 2014 The Source Serif 4 Project Authors (https://github.com/adobe-font
 Small parts of these tools end up in the files of the app.
 
 ------------------------------------------------------------------------------
-tailwindcss 4.3.3: base styles (preflight) compiled into the stylesheet
+tailwindcss 4.3.5: base styles (preflight) compiled into the stylesheet
 Licence: MIT
 
 MIT License
@@ -1114,7 +1114,7 @@ OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE
 SOFTWARE.
 
 ------------------------------------------------------------------------------
-vite 8.3.4: module preload helper added to the scripts
+vite 8.3.6: module preload helper added to the scripts
 Licence: MIT
 
 Vite is released under the MIT license:
@@ -1142,7 +1142,7 @@ OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE
 SOFTWARE.
 
 ------------------------------------------------------------------------------
-rolldown 1.2.13: module runtime helpers added to the scripts
+rolldown 1.2.16: module runtime helpers added to the scripts
 Licence: MIT
 
 MIT License
