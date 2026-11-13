@@ -157,7 +157,9 @@ export function entryForUrl(url: string): OutboxEntry | undefined {
  * the two cancel out (made here and deleted again before the server saw it).
  * A conflict or failure stays one, with the newest local version.
  */
-export function fold(entry: OutboxEntry, change: QueuedChange, at: number): OutboxEntry | null {
+export function fold(waiting: OutboxEntry, change: QueuedChange, at: number): OutboxEntry | null {
+  // A refused change the user edits again is theirs to send again: it is tried at the next sync (a conflict still needs a choice).
+  const entry: OutboxEntry = waiting.state === 'failed' ? { ...waiting, state: 'pending', error: undefined } : waiting;
   if (change.type === 'delete') {
     if (entry.kind === 'create') return null;
     return { ...entry, kind: 'delete', data: undefined, at };

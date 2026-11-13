@@ -63,6 +63,16 @@ public class CleartextPasswordTest {
     }
 
     @Test
+    public void aLocalLookingNameThroughAProxyDoesNotGetThePassword() {
+        assertTrue(CleartextPassword.mayCarryPassword(HttpUrl.parse("http://nas/dav/"), null, false));
+        assertFalse(CleartextPassword.mayCarryPassword(HttpUrl.parse("http://nas/dav/"), null, true));
+        assertFalse(CleartextPassword.mayCarryPassword(HttpUrl.parse("http://radicale.lan/"), null, true));
+        // https and an address given as an address are unchanged.
+        assertTrue(CleartextPassword.mayCarryPassword(HttpUrl.parse("https://nas/dav/"), null, true));
+        assertTrue(CleartextPassword.mayCarryPassword(HttpUrl.parse("http://192.168.1.5/"), null, true));
+    }
+
+    @Test
     public void readsAddressesWithoutLookingThemUp() {
         assertNull(CleartextPassword.literal("dav.example.org"));
         assertNull(CleartextPassword.literal("999.1.1.1"));

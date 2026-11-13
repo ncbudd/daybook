@@ -280,14 +280,21 @@ const MonthGrid = memo(function MonthGrid({ month, height, peer }: { month: Date
           const startX = e.clientX;
           const startY = e.clientY;
           const fromDay = dayAt(e.clientX, e.clientY) ?? startOfDay(occ.start);
+          // Gone with the press: released or cancelled, a stray listener would start a drag by a later move.
+          const stop = () => {
+            window.removeEventListener('pointermove', onMove);
+            window.removeEventListener('pointerup', stop);
+            window.removeEventListener('pointercancel', stop);
+          };
           const onMove = (ev: PointerEvent) => {
             if (Math.hypot(ev.clientX - startX, ev.clientY - startY) > 5) {
-              window.removeEventListener('pointermove', onMove);
+              stop();
               setDragging({ occ, fromDay, overDay: fromDay });
             }
           };
           window.addEventListener('pointermove', onMove);
-          window.addEventListener('pointerup', () => window.removeEventListener('pointermove', onMove), { once: true });
+          window.addEventListener('pointerup', stop);
+          window.addEventListener('pointercancel', stop);
         }}
         onClick={(e) => {
           if (dragging || dragEnded.current) return;

@@ -58,6 +58,15 @@ export function PullToRefresh({ root }: { root: RefObject<HTMLElement | null> })
     const move = (e: TouchEvent) => {
       const g = gesture.current;
       if (!g) return;
+      // Something under the finger took the move (an event picked up in the time grid): not a pull.
+      if (e.defaultPrevented) {
+        gesture.current = null;
+        if (pullRef.current) {
+          pullRef.current = 0;
+          setPull(0);
+        }
+        return;
+      }
       const dx = e.touches[0].clientX - g.x;
       const dy = e.touches[0].clientY - g.y;
       if (!g.decided) {

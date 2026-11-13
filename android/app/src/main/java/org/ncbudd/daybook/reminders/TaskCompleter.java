@@ -179,7 +179,9 @@ final class TaskCompleter {
                     } else if (DAV.equals(p.getNamespace()) && "href".equals(p.getName())) {
                         href = p.nextText().trim();
                     } else if (DAV.equals(p.getNamespace()) && "getetag".equals(p.getName())) {
-                        etag = p.nextText().trim();
+                        // A second, empty answer (another propstat) does not erase the etag.
+                        String found = p.nextText().trim();
+                        if (!found.isEmpty()) etag = found;
                     } else if (CALDAV.equals(p.getNamespace()) && "calendar-data".equals(p.getName())) {
                         ics = p.nextText();
                     }
@@ -217,8 +219,14 @@ final class TaskCompleter {
     }
 
     static String value(String line) {
-        int colon = line.indexOf(':');
-        return colon < 0 ? "" : line.substring(colon + 1).trim();
+        // The first colon outside a quoted parameter value ends the name and parameters.
+        boolean quoted = false;
+        for (int i = 0; i < line.length(); i++) {
+            char c = line.charAt(i);
+            if (c == '"') quoted = !quoted;
+            else if (c == ':' && !quoted) return line.substring(i + 1).trim();
+        }
+        return "";
     }
 
     /** The UID of the task (the VTODO without RECURRENCE-ID) in {@code ics}, or null. */

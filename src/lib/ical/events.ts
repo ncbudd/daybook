@@ -7,7 +7,7 @@ import { PERSISTENT_PROPERTY, readPersistent, writePersistent } from '../persist
 import { readSince, SINCE_PROPERTY, writeSince } from '../milestone';
 import { readTravel, writeTravel } from '../travel';
 import { cloneRoot, newUid, parseIcs, wrapCalendar, type ParsedObject } from './parse';
-import { applyRecurrence, budgetExpansion, budgetRecurrence, keepsRule, readRecurrence, recurToIcal } from './recurrence';
+import { applyRecurrence, budgetExpansion, budgetRecurrence, floatingTime, keepsRule, readRecurrence, recurToIcal } from './recurrence';
 import { dateToIcal, nowUtc, setTextProp, setTimeProp, zoneOf } from './time';
 import { buildVTimezone } from './timezone';
 import type { Attendee, EditScope, EventData, EventStatus, Occurrence, PartStat, RecurrenceRule } from './types';
@@ -70,7 +70,13 @@ function readAlarms(comp: ICAL.Component, start: ICAL.Time | null, wallClock = f
   for (const alarm of comp.getAllSubcomponents('valarm')) {
     const trigger = alarm.getFirstProperty('trigger');
     if (!trigger) continue;
-    const value = trigger.getFirstValue();
+    // A TRIGGER ical.js cannot read (a malformed duration) is one reminder lost, not the whole event.
+    let value: unknown;
+    try {
+      value = trigger.getFirstValue();
+    } catch {
+      continue;
+    }
     if (value instanceof ICAL.Duration) {
       if (relatedToEnd(trigger)) {
         if (end && start) relative.add(Math.round((start.toJSDate().getTime() - end.toJSDate().getTime()) / 60000 - value.toSeconds() / 60));
@@ -568,7 +574,7 @@ export function applyEventData(comp: ICAL.Component, data: EventData, opts: { rr
   setTimeProp(comp, 'dtend', dateToIcal(end, tz, data.allDay));
 
   // An unchanged rule, or one the editor could only show, stays as written.
-  if (opts.rrule) applyRecurrence(comp, data, data.allDay);
+  if (opts.rrule) applyRecurrence(comp, data, data.allDay, !data.allDay && data.timezone === 'floating');
 
   comp.removeAllProperties('categories');
   if (data.categories.length) {
@@ -685,7 +691,9 @@ function endSeriesBefore(root: ICAL.Component, master: ICAL.Component, rid: ICAL
     ended.count = null;
     ended.until = rid.isDate
       ? ICAL.Time.fromData({ year: u.getFullYear(), month: u.getMonth() + 1, day: u.getDate(), isDate: true })
-      : ICAL.Time.fromJSDate(u, true);
+      : zoneOf(rid) === 'floating'
+        ? floatingTime(u)
+        : ICAL.Time.fromJSDate(u, true);
     prop.setValue(ended);
   }
   const cut = rid.toJSDate().getTime();
@@ -1039,13 +1047,16 @@ export function updateEvent(
     // of a change of the clocks than the first one keeps as it is.
     // Counted on the clock of the series (its zone), as its instances are.
     const duration = data.end.getTime() - data.start.getTime();
+    // An all-day series is as many calendar days as it was, not as many hours: a spring-forward day has 23.
+    const days = Math.round((Date.UTC(data.end.getFullYear(), data.end.getMonth(), data.end.getDate()) - Date.UTC(data.start.getFullYear(), data.start.getMonth(), data.start.getDate())) / DAY_MS);
+    const endFor = (newStart: Date) => (data.allDay ? new Date(newStart.getFullYear(), newStart.getMonth(), newStart.getDate() + days) : new Date(newStart.getTime() + duration));
     const to = dateToIcal(data.start, data.allDay ? 'floating' : data.timezone, data.allDay);
     const rule = data.rrule ? recurToIcal(data.rrule, data.allDay) : master.getFirstPropertyValue('rrule');
     const shift = seriesMover(dateToIcal(occ.start, zoneOf(masterStart), masterStart.isDate), to, rule);
     const newStart = (shift ? shift(masterStart) : masterStart).toJSDate();
     const before = snapshotSeries(master);
     const from = masterStart.clone();
-    applyEventData(master, { ...data, start: newStart, end: new Date(newStart.getTime() + duration) }, { rrule: true });
+    applyEventData(master, { ...data, start: newStart, end: endFor(newStart) }, { rrule: true });
     // Excluded and added dates, and the overrides' instances, move with the
     // series; the overrides take on what the edit changed and they did not.
     const move = seriesMover(from, master.getFirstPropertyValue('dtstart') as ICAL.Time, master.getFirstPropertyValue('rrule'));
@@ -1067,7 +1078,8 @@ export function updateEvent(
   } catch {
     model = undefined;
   }
-  const rules = [...rulesFrom(master, rid), ...master.getAllProperties('exrule').map((p) => copyProperty(p))];
+  const counted = rulesFrom(master, rid);
+  const rules = [...counted, ...master.getAllProperties('exrule').map((p) => copyProperty(p))];
   const before = snapshotSeries(master);
   // The new series is a copy of the master, which keeps what the app does not show.
   const base = ICAL.Component.fromString(master.toString());
@@ -1075,7 +1087,12 @@ export function updateEvent(
   // The same count as before (also with its days moved by a drag): the instances left of it.
   const sameCount = !!data.rrule && !!model && data.rrule.count === model.count && data.rrule.freq === model.freq && data.rrule.interval === model.interval;
   const carried =
-    (unchanged || sameCount) && data.rrule && rules.length === 1 ? { ...data, rrule: { ...data.rrule, count: (rules[0].getFirstValue() as ICAL.Recur).count ?? undefined } } : data;
+    (unchanged || sameCount) && data.rrule && rules.length === 1
+      ? { ...data, rrule: { ...data.rrule, count: (rules[0].getFirstValue() as ICAL.Recur).count ?? undefined } }
+      : // The rule's COUNT was used up before `rid` (an RDATE came after it): the rule must not start over.
+        unchanged && !counted.length && master.hasProperty('rrule')
+        ? { ...data, rrule: undefined }
+        : data;
   const uid = newUid();
   for (const name of ['rrule', 'rdate', 'exdate', 'exrule', 'created', 'dtstamp', 'last-modified', 'sequence']) base.removeAllProperties(name);
   for (const c of [base, ...overrides]) c.updatePropertyWithValue('uid', uid);

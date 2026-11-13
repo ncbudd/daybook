@@ -131,10 +131,17 @@ function applyTaskData(comp: ICAL.Component, data: TaskData) {
   setTextProp(comp, 'description', data.description);
   const tz = localTimezone();
 
-  if (data.due) setTimeProp(comp, 'due', dateToIcal(data.due, tz, data.dueAllDay));
-  else comp.removeAllProperties('due');
-  if (data.start) setTimeProp(comp, 'dtstart', dateToIcal(data.start, tz, data.dueAllDay));
-  else comp.removeAllProperties('dtstart');
+  // A date the user did not change stays as written (its zone, floating, a timed start beside a DATE due):
+  // writing it back in the device's zone would turn another client's task into this device's.
+  const was = { due: timeValue(comp, 'due'), start: timeValue(comp, 'dtstart') };
+  const sameAs = (old: ICAL.Time | undefined, now: Date | undefined) => !!old && !!now && old.toJSDate().getTime() === now.getTime();
+  const allDayChanged = !!was.due && was.due.isDate !== data.dueAllDay;
+  if (data.due) {
+    if (!(sameAs(was.due, data.due) && !allDayChanged)) setTimeProp(comp, 'due', dateToIcal(data.due, tz, data.dueAllDay));
+  } else comp.removeAllProperties('due');
+  if (data.start) {
+    if (!(sameAs(was.start, data.start) && !allDayChanged)) setTimeProp(comp, 'dtstart', dateToIcal(data.start, tz, data.dueAllDay));
+  } else comp.removeAllProperties('dtstart');
   comp.removeAllProperties('duration');
 
   const status: TaskStatus = data.completed ? 'COMPLETED' : data.status === 'COMPLETED' ? 'NEEDS-ACTION' : data.status;

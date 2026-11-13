@@ -25,7 +25,11 @@ function prompter() {
   const lines = [];
   const waiting = [];
   rl.on('line', (line) => (waiting.length ? waiting.shift()(line) : lines.push(line)));
-  rl.on('close', () => waiting.splice(0).forEach((resolve) => resolve(null)));
+  let closed = false;
+  rl.on('close', () => {
+    closed = true;
+    waiting.splice(0).forEach((resolve) => resolve(null));
+  });
   let muted = false;
   if (process.stdin.isTTY) {
     const write = rl._writeToOutput?.bind(rl);
@@ -41,6 +45,7 @@ function prompter() {
         resolve(line);
       };
       if (lines.length) done(lines.shift());
+      else if (closed) done(null); // stdin ended before the question: no answer will come
       else waiting.push(done);
     });
   return { ask, close: () => rl.close() };
@@ -114,7 +119,9 @@ async function main() {
   const store = createStore(process.env.DAYBOOK_DATA_DIR ?? '/data');
   if (command === 'key') return keyCommand(store, args);
   // The same key the server uses; a key from the environment or a file takes over from secret.key here too.
-  const key = await store.encryptionKey(process.env.DAYBOOK_ENCRYPTION_KEY, process.env.DAYBOOK_ENCRYPTION_KEY_FILE, (line) => console.warn(line));
+  // Only the commands that seal something need it; help and status must not create secret.key.
+  const needsKey = ['setup', 'reset-2fa'].includes(command);
+  const key = needsKey ? await store.encryptionKey(process.env.DAYBOOK_ENCRYPTION_KEY, process.env.DAYBOOK_ENCRYPTION_KEY_FILE, (line) => console.warn(line)) : null;
   const sealTotp = (secret) => seal(key, secret);
   const auth = await store.read('auth.json');
   const io = prompter();
@@ -189,7 +196,10 @@ async function main() {
         return;
       }
       case 'status': {
-        const sessions = (await store.read('sessions.json', [])).filter((s) => s.expires > Date.now());
+        // The server's cap: no session outlasts DAYBOOK_SESSION_MAX_DAYS from its sign-in.
+        const maxDays = Number(process.env.DAYBOOK_SESSION_MAX_DAYS);
+        const maxSessionMs = (Number.isFinite(maxDays) && maxDays > 0 ? maxDays : 90) * 86_400_000;
+        const sessions = (await store.read('sessions.json', [])).filter((s) => s.expires > Date.now() && !(Number.isFinite(s.created) && s.created + maxSessionMs <= Date.now()));
         const fastmail = await store.read('fastmail.json');
         console.log(`Set up:          ${auth ? `yes, user "${auth.username}"` : 'no (run setup)'}`);
         if (auth) console.log(`Recovery codes:  ${(auth.recoveryCodes ?? []).length} left`);

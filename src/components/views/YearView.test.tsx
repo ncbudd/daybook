@@ -59,6 +59,20 @@ function draw(view: typeof YearView | typeof AgendaView) {
   return host;
 }
 
+describe('the days of the year', () => {
+  it('have a name with the full date, and mark today', () => {
+    useUi.setState({ view: 'year', date: new Date(2026, 10, 12) });
+    const host = draw(YearView);
+    const day = host.querySelector<HTMLButtonElement>('button[aria-label="Thursday, November 12"]');
+    expect(day?.textContent).toBe('12');
+    const today = new Date();
+    useUi.setState({ view: 'year', date: today });
+    root!.unmount();
+    const again = draw(YearView);
+    expect(again.querySelectorAll('button[aria-current="date"]')).toHaveLength(1);
+  });
+});
+
 describe('the year on a phone', () => {
   it('shows two months side by side and opens at this month', () => {
     const now = new Date();

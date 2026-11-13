@@ -1,4 +1,4 @@
-import { useMemo, useRef, useState } from 'react';
+import { useEffect, useMemo, useRef, useState } from 'react';
 import { Sparkles, ChevronDown, Plus, MoreHorizontal, Eye, EyeOff, Pencil, Trash2, Focus, RefreshCw, ListTodo, CalendarPlus, Lock, Rss, PartyPopper, PanelLeftClose } from 'lucide-react';
 import { useData, calendarsFor, isGeneratedCalendar, type Calendar } from '@/store/data';
 import { useUi, errorMessage } from '@/store/ui';
@@ -28,6 +28,10 @@ export function Sidebar() {
   const setOpen = useUi((s) => s.setSidebarOpen);
   const collapsed = useSettings((s) => s.sidebarCollapsed);
   const backdrop = useBackdropDismiss(() => setOpen(false));
+  // A window widened while the drawer was open: no drawer is drawn, so Back must not stay answered by it (nor must narrowing again pop it open).
+  useEffect(() => {
+    if (!narrow && open) setOpen(false);
+  }, [narrow, open, setOpen]);
 
   if (narrow) {
     if (!open) return null;

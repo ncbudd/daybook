@@ -1,9 +1,10 @@
-import { useEffect, useState } from 'react';
+import { useEffect, useRef, useState } from 'react';
 import { CalendarPlus, ListTodo, Plus, Sparkles } from 'lucide-react';
 import { useIsMobile } from '@/hooks/useMediaQuery';
 import { useT } from '@/i18n';
 import { nextSlot } from '@/lib/date';
 import { openNewEvent, openNewTask } from '@/lib/actions';
+import { BACK_DEPTH, useBackButtonLayer } from '@/components/onboarding/back';
 import { openQuickAddEvent } from '@/daybook/QuickAddEvent';
 import { FAB_ACTIONS, useSettings } from '@/store/settings';
 import { BookmarkCheck } from 'lucide-react';
@@ -29,6 +30,36 @@ export function Fab() {
   const action = FAB_ACTIONS.includes(stored) ? stored : 'menu';
   // Daybook: "New from template…" once there is a template (src/daybook/templates.ts).
   const hasTemplates = useSettings((s) => templatesOf(s.eventTemplates).length > 0);
+  // Android Back (and the web Back) close the menu first.
+  useBackButtonLayer(
+    BACK_DEPTH.sheet,
+    () => {
+      setOpen(false);
+      return true;
+    },
+    open,
+  );
+  // A keyboard opens the menu onto its first item; closing hands the focus back to the button.
+  const menu = useRef<HTMLDivElement>(null);
+  const trigger = useRef<HTMLButtonElement>(null);
+  useEffect(() => {
+    if (!open) return;
+    menu.current?.querySelector<HTMLElement>('[role="menuitem"]')?.focus({ preventScroll: true });
+    const button = trigger.current;
+    return () => {
+      const now = document.activeElement;
+      if (button?.isConnected && (!now || now === document.body || menu.current?.contains(now))) button.focus({ preventScroll: true });
+    };
+  }, [open]);
+  const onMenuKey = (e: React.KeyboardEvent) => {
+    if (e.key !== 'ArrowDown' && e.key !== 'ArrowUp' && e.key !== 'Home' && e.key !== 'End') return;
+    const items = [...(menu.current?.querySelectorAll<HTMLElement>('[role="menuitem"]') ?? [])];
+    if (!items.length) return;
+    e.preventDefault();
+    const at = items.indexOf(document.activeElement as HTMLElement);
+    const next = e.key === 'Home' ? 0 : e.key === 'End' ? items.length - 1 : e.key === 'ArrowDown' ? (at + 1) % items.length : (at <= 0 ? items.length : at) - 1;
+    items[next].focus();
+  };
   useEffect(() => {
     if (!open) return;
     const onKey = (e: KeyboardEvent) => e.key === 'Escape' && setOpen(false);
@@ -53,7 +84,7 @@ export function Fab() {
     <>
       {open && <div data-fab-scrim className="fixed inset-0 z-20" style={{ background: 'var(--backdrop)' }} onClick={() => setOpen(false)} aria-hidden />}
       {open && (
-        <div role="menu" aria-label={t('sidebar.newEvent')} className="fixed right-2 bottom-[calc(3.5rem+1rem+3.5rem+0.25rem+var(--safe-bottom))] z-30 flex max-h-[calc(100%-3.5rem-1rem-3.5rem-0.25rem-var(--safe-bottom)-var(--safe-top)-0.5rem)] flex-col items-end gap-3 overflow-y-auto p-2">
+        <div ref={menu} onKeyDown={onMenuKey} role="menu" aria-label={t('sidebar.newEvent')} className="fixed right-2 bottom-[calc(3.5rem+1rem+3.5rem+0.25rem+var(--safe-bottom))] z-30 flex max-h-[calc(100%-3.5rem-1rem-3.5rem-0.25rem-var(--safe-bottom)-var(--safe-top)-0.5rem)] flex-col items-end gap-3 overflow-y-auto p-2">
           {options.map((o) => (
             <button
               key={o.label}
@@ -69,6 +100,7 @@ export function Fab() {
         </div>
       )}
       <button
+        ref={trigger}
         type="button"
         aria-label={open ? t('common.close') : (direct?.label ?? t('sidebar.newEvent'))}
         aria-haspopup={direct ? undefined : 'menu'}

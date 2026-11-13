@@ -13,12 +13,29 @@ import { useVisibleHeight } from '@/hooks/useVisibleHeight';
 import { useData } from '@/store/data';
 import { calendarColor } from '@/lib/color';
 import { BACK_DEPTH, useBackButtonLayer } from '@/components/onboarding/back';
+import { setPaletteOpen } from './paletteState';
 import { buildCommands, paletteItems, type Command } from '@/lib/commands';
 
 export const COMMAND_PALETTE_EVENT = 'daybook:command-palette';
 
 export function openCommandPalette(): void {
   window.dispatchEvent(new Event(COMMAND_PALETTE_EVENT));
+}
+
+/**
+ * Makes the page behind the palette inert (pointer, keyboard, assistive
+ * technology): `aria-modal` alone is not enforced. Only what was not inert
+ * already, and not painted above the dialogs (toasts), and only until the
+ * palette goes.
+ */
+function inertBehind(palette: HTMLElement): () => void {
+  const made: HTMLElement[] = [];
+  for (const child of document.body.children) {
+    if (!(child instanceof HTMLElement) || child.contains(palette) || child.hasAttribute('inert') || Number(getComputedStyle(child).zIndex) > 50) continue;
+    child.setAttribute('inert', '');
+    made.push(child);
+  }
+  return () => made.forEach((el) => el.removeAttribute('inert'));
 }
 
 export function CommandPaletteHost() {
@@ -57,8 +74,13 @@ function CommandPalette({ onClose }: { onClose: () => void }) {
   const openerRef = useRef<HTMLElement | null>(document.activeElement as HTMLElement | null);
   useEffect(() => {
     const opener = openerRef.current;
+    setPaletteOpen(true);
+    const release = dialog.current ? inertBehind(dialog.current) : () => {};
     input.current?.focus();
     return () => {
+      setPaletteOpen(false);
+      // Before the focus goes back: an inert element cannot take it.
+      release();
       // The focus goes back to where it was, unless the command moved it to a dialog of its own.
       if (opener?.isConnected && (!document.activeElement || document.activeElement === document.body)) opener.focus({ preventScroll: true });
     };

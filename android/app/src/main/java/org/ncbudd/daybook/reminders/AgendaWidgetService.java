@@ -39,13 +39,15 @@ public class AgendaWidgetService extends RemoteViewsService {
         final String uid;
         final long due;
         final boolean floating;
+        /** Daybook: the zone a floating due time was worked out in (see AgendaStore.Item#zone). */
+        final String zone;
 
         private Row(String heading, String time, String title, String color, boolean task, boolean overdue, String place, long day) {
-            this(heading, time, title, color, task, overdue, place, day, "", "", 0, false);
+            this(heading, time, title, color, task, overdue, place, day, "", "", 0, false, "");
         }
 
         private Row(String heading, String time, String title, String color, boolean task, boolean overdue, String place, long day,
-                    String calendar, String uid, long due, boolean floating) {
+                    String calendar, String uid, long due, boolean floating, String zone) {
             this.heading = heading;
             this.time = time;
             this.title = title;
@@ -58,12 +60,13 @@ public class AgendaWidgetService extends RemoteViewsService {
             this.uid = uid;
             this.due = due;
             this.floating = floating;
+            this.zone = zone;
         }
 
         /** A task row the check can mark done. */
         static Row task(String time, String title, String color, boolean overdue, long day, AgendaStore.Item item) {
             boolean can = item.completable();
-            return new Row(null, time, title, color, true, overdue, "", day, can ? item.calendar : "", can ? item.uid : "", item.start, item.floating);
+            return new Row(null, time, title, color, true, overdue, "", day, can ? item.calendar : "", can ? item.uid : "", item.start, item.floating, item.zone);
         }
 
         boolean completable() {
@@ -228,7 +231,7 @@ public class AgendaWidgetService extends RemoteViewsService {
                 v.setInt(R.id.widget_item_check, "setColorFilter", parseColor(row.color, fallback));
                 v.setContentDescription(R.id.widget_item_check, context.getString(R.string.widget_task_done, row.title));
                 v.setOnClickFillInIntent(R.id.widget_item_check, WidgetActions.fill(new Intent(),
-                    WidgetActions.completeExtras(row.calendar, row.uid, row.due, row.floating, java.util.TimeZone.getDefault().getID())));
+                    WidgetActions.completeExtras(row.calendar, row.uid, row.due, row.floating, row.zone.isEmpty() ? java.util.TimeZone.getDefault().getID() : row.zone)));
             }
             v.setTextViewText(R.id.widget_item_time, row.time);
             int weak = look != null ? look.textWeak : context.getColor(R.color.widget_text_weak);

@@ -14,7 +14,9 @@ import { isRangeInvalid } from '@/lib/eventTimes';
 import { presetRule, weekdayCode, type RepeatPreset } from '@/lib/ical/recurrence';
 import type { EventData } from '@/lib/ical/types';
 import { Button, IconButton } from '@/components/ui/Button';
+import { BACK_DEPTH, useBackButtonLayer } from '@/components/onboarding/back';
 import { useBackdropDismiss } from '@/components/ui/backdrop';
+import { useDiscardGuard } from '@/components/ui/discardGuard';
 import { keepInViewport, placedStyle, popIn } from '@/components/ui/floating';
 import { TOUCH_AREA } from '@/components/ui/touch';
 import { CalendarRow, DateTimeRow, DescriptionRow, LocationRow, MilestoneRow, ParticipantsRow, RepeatButton, TitleRow } from './EventFields';
@@ -47,7 +49,17 @@ function QuickCreateForm({ qc }: { qc: QuickCreateState }) {
   const [saving, setSaving] = useState(false);
   const calendarColor = calendars.find((c) => c.id === calendarId)?.color;
   const dialog = useRef<HTMLDivElement>(null);
-  const backdrop = useBackdropDismiss(close);
+  // Anything typed or changed is asked about before it is thrown away, as in the full editor.
+  const dirty = !!draft && !!data && (JSON.stringify(data) !== JSON.stringify(draft.data) || repeat !== 'none' || calendarId !== draft.calendarId);
+  const dismiss = useDiscardGuard(dirty, close);
+  const dismissRef = useRef(dismiss);
+  dismissRef.current = dismiss;
+  const backdrop = useBackdropDismiss(() => void dismiss());
+  // Android Back (and the web Back) close the form, through the same question.
+  useBackButtonLayer(BACK_DEPTH.sheet, () => {
+    void dismissRef.current();
+    return true;
+  });
 
   const { refs, floatingStyles, isPositioned } = useFloating({
     placement: 'right-start',
@@ -93,13 +105,13 @@ function QuickCreateForm({ qc }: { qc: QuickCreateState }) {
       const target = e.target as HTMLElement;
       const layer = target.closest?.('[role="dialog"],[role="menu"],[role="listbox"]');
       if (target.closest?.('[aria-expanded="true"]') || (layer && layer !== dialog.current)) return;
-      close();
+      void dismissRef.current();
     };
     const onDown = (e: PointerEvent) => {
       const target = e.target as HTMLElement;
       if (dialog.current?.contains(target) || target.closest('[role="menu"],[role="dialog"],[role="listbox"]')) return;
       // Clicking the grid again is handled by the grid itself.
-      if (!target.closest('.time-grid-bg,[data-day]')) close();
+      if (!target.closest('.time-grid-bg,[data-day]')) void dismissRef.current();
     };
     window.addEventListener('keydown', onKey);
     window.addEventListener('pointerdown', onDown, true);
@@ -122,10 +134,18 @@ function QuickCreateForm({ qc }: { qc: QuickCreateState }) {
     const onUp = () => {
       window.removeEventListener('pointermove', onMove);
       window.removeEventListener('pointerup', onUp);
+      window.removeEventListener('pointercancel', onUp);
+      stopMove.current = null;
     };
+    stopMove.current?.();
+    stopMove.current = onUp;
     window.addEventListener('pointermove', onMove);
     window.addEventListener('pointerup', onUp);
+    window.addEventListener('pointercancel', onUp);
   };
+  // The form going while it is being moved (saved, closed) leaves no listener behind.
+  const stopMove = useRef<(() => void) | null>(null);
+  useEffect(() => () => stopMove.current?.(), []);
 
   // Daybook: the title suggests past events and fills in what they had (src/daybook/titleSuggest.tsx).
   const titleSuggest = useTitleAutofill({
@@ -212,7 +232,7 @@ function QuickCreateForm({ qc }: { qc: QuickCreateState }) {
           >
             <div className="flex items-center justify-between pt-2 pr-2 pl-4">
               <span className="font-semibold">{t('editor.create')}</span>
-              <IconButton label={t('common.close')} onClick={close}>
+              <IconButton label={t('common.close')} onClick={() => void dismiss()}>
                 <X size={20} />
               </IconButton>
             </div>
@@ -236,7 +256,7 @@ function QuickCreateForm({ qc }: { qc: QuickCreateState }) {
         >
           <div className="bg-bg-weak border-border-weak flex h-10 shrink-0 cursor-grab items-center justify-between border-b pr-1.5 pl-3 active:cursor-grabbing" onPointerDown={startMove}>
             <GripVertical size={16} className="text-text-hint" />
-            <IconButton label={t('common.close')} size={30} onClick={close} onPointerDown={(e) => e.stopPropagation()}>
+            <IconButton label={t('common.close')} size={30} onClick={() => void dismiss()} onPointerDown={(e) => e.stopPropagation()}>
               <X size={18} />
             </IconButton>
           </div>

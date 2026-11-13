@@ -26,6 +26,7 @@ import { DEFAULT_TASK_COLOR, eventColor } from '@/lib/color';
 import { shownTitle } from '@/lib/hidden';
 import { handleKeyMove } from '@/daybook/keyMove';
 import { KeyMovePreview } from './KeyMovePreview';
+import { dragStartMinute, secondaryHourLabel, wallSpan } from './gridMath';
 import { TravelBlock } from './TravelBlock';
 
 type Item = { kind: 'event'; occ: Occurrence } | { kind: 'task'; task: Task };
@@ -384,7 +385,7 @@ export function TimeGridView({ days, peers = null }: { days: Date[]; peers?: { b
       return;
     }
     if (current.kind === 'create') setDrag({ ...current, curMin: roundToStep(cell.min, SNAP), curDay: cell.day });
-    else if (current.kind === 'move') setDrag({ ...current, day: cell.day, min: roundToStep(cell.min - current.grabOffsetMin, SNAP) });
+    else if (current.kind === 'move') setDrag({ ...current, day: cell.day, min: dragStartMinute(cell.min, current.grabOffsetMin, SNAP) });
     else setDrag({ ...current, endMin: Math.max(roundToStep(cell.min, SNAP), minutesOfDay(current.occ.start) + SNAP) });
   };
 
@@ -476,7 +477,7 @@ export function TimeGridView({ days, peers = null }: { days: Date[]; peers?: { b
   const secondaryLabel = (h: number) => {
     const d = new Date(days[0].getFullYear(), days[0].getMonth(), days[0].getDate(), h);
     const p = zonedParts(settings.secondaryTimezone, d);
-    return fmt.hourLabel(p.hour) + (p.minute ? `:${String(p.minute).padStart(2, '0')}` : '');
+    return secondaryHourLabel(fmt, p);
   };
 
   const quickCreateGhost =
@@ -485,8 +486,7 @@ export function TimeGridView({ days, peers = null }: { days: Date[]; peers?: { b
           .map((day, i) => ({ i, day }))
           .filter(({ day }) => isSameDay(day, quickCreate.start))
           .map(({ i, day }) => {
-            const top = (quickCreate.start.getTime() - startOfDay(day).getTime()) / 60000;
-            const bottom = Math.min(1440, (quickCreate.end.getTime() - startOfDay(day).getTime()) / 60000);
+            const { top, bottom } = wallSpan(quickCreate.start, quickCreate.end, day);
             return { i, top, height: Math.max(18, (bottom - top) * pxPerMin - 2) };
           })[0]
       : undefined;
@@ -713,7 +713,7 @@ export function TimeGridView({ days, peers = null }: { days: Date[]; peers?: { b
                   .map((b) => (
                     <div key={b.item.kind === 'task' ? taskItemKey(b.item.task) : b.item.occ.key} className="absolute" style={allDayBox(b, p.days.length)}>
                       {b.item.kind === 'task' ? (
-                        <TaskChip title={b.item.task.title || t('grid.noTitle')} color={calendars.get(b.item.task.calendarId)?.color ?? DEFAULT_TASK_COLOR} completed={b.item.task.completed} onToggle={() => {}} dense={phone} />
+                        <TaskChip title={b.item.task.title || t('grid.noTitle')} color={calendars.get(b.item.task.calendarId)?.color ?? DEFAULT_TASK_COLOR} completed={b.item.task.completed} onToggle={() => {}} dense={phone} preview />
                       ) : (
                         <BarChip
                           dense={phone}
@@ -936,7 +936,7 @@ export function TimeGridView({ days, peers = null }: { days: Date[]; peers?: { b
                             const task = box.item.task;
                             return (
                               <div key={taskItemKey(task)} className="absolute z-[1]" style={{ ...style, height: Math.min(style.height, 22) }}>
-                                <TaskChip title={task.title || t('grid.noTitle')} color={calendars.get(task.calendarId)?.color ?? DEFAULT_TASK_COLOR} completed={task.completed} onToggle={() => {}} dense={phone} />
+                                <TaskChip title={task.title || t('grid.noTitle')} color={calendars.get(task.calendarId)?.color ?? DEFAULT_TASK_COLOR} completed={task.completed} onToggle={() => {}} dense={phone} preview />
                               </div>
                             );
                           }

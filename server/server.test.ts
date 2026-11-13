@@ -519,6 +519,49 @@ describe('deployment kit', () => {
     expect(example).toMatch(/^CALENDAR_TRUST_PROXY=1$/m);
   });
 
+  describe('the Docker files that ship', () => {
+    const compose = read('docker/docker-compose.yml');
+    const example = read('docker/example.env');
+
+    it('lets the proxy reach Fastmail contacts as well as calendars', () => {
+      for (const text of [compose, example, read('docker-compose.yml')]) {
+        const line = text.split('\n').find((l) => /CALENDAR_PROXY_ALLOW[:=]/.test(l) && !/^\s*#/.test(l));
+        expect(line).toContain('caldav.fastmail.com');
+        expect(line).toContain('carddav.fastmail.com');
+      }
+    });
+
+    it('checks health on the port the server listens on, and can be told the trusted proxies', () => {
+      expect(compose).toContain('127.0.0.1:$${PORT:-8787}');
+      expect(compose).toMatch(/^\s+CALENDAR_TRUSTED_PROXIES: \$\{CALENDAR_TRUSTED_PROXIES:-\}$/m);
+      expect(example).toMatch(/^CALENDAR_TRUSTED_PROXIES=/m);
+      expect(compose).toMatch(/^\s+stop_grace_period: 15s$/m);
+    });
+
+    it('rolls back with the content type and cache control the publish script sets', () => {
+      const doc = read('docs/RELEASING.md');
+      expect(doc).toMatch(/r2 object put airwave-updates\/daybook\/latest\.json[^\n]*--content-type application\/json --cache-control no-cache/);
+      expect(read('scripts/daybook-publish.mjs')).toContain('--content-type application/json --cache-control no-cache');
+    });
+  });
+
+  describe('the release workflow', () => {
+    const workflow = read('.github/workflows/release.yml');
+
+    it('pins every action to a commit', () => {
+      const uses = [...workflow.matchAll(/^\s*(?:- )?uses: (\S+)/gm)].map((m) => m[1]);
+      expect(uses.length).toBeGreaterThan(0);
+      for (const action of uses) expect(action).toMatch(/^[\w.-]+\/[\w.-]+@[0-9a-f]{40}$/);
+    });
+
+    it('only writes packages in the image job, and only builds release tags', () => {
+      expect(workflow).toMatch(/^permissions:\n {2}contents: read$/m);
+      expect(workflow).toMatch(/^ {4}permissions:\n {6}contents: read\n {6}packages: write$/m);
+      expect(workflow).toContain("tags: ['v*.*.*']");
+      expect(workflow).toContain('persist-credentials: false');
+    });
+  });
+
   describe('the test workflow', () => {
     const workflow = read('.github/workflows/test.yml');
     /** The workflow without its comments, which may say what it does not do. */

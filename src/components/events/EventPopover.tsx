@@ -41,8 +41,10 @@ export function EventPopover() {
   const drag = useSheetDrag(sheet, close);
   // Daybook: on a phone the sheet takes the keyboard focus (its buttons are then a Tab away), and gives it back.
   usePanelFocus(sheet, close, { active: !!popover && (mobile || !!popover.viaKeyboard), blockShortcuts: false });
-  // Keep popover in sync with store revisions (e.g. after an edit).
-  const revision = useData((s) => s.revision);
+  // The body starts afresh when the event itself changed (an edit, a sync that brought another version), not on every revision
+  // (a feed refresh that changed nothing), which would close its open menu; it follows the store by itself otherwise.
+  const shown = useData((s) => (popover ? s.objects[popover.occurrence.calendarId]?.[popover.occurrence.objectUrl] : undefined));
+  const bodyKey = `${shown?.etag ?? ''}:${shown?.data.length ?? ''}`;
 
   const { refs, floatingStyles, isPositioned } = useFloating({
     open: !!popover,
@@ -111,7 +113,7 @@ export function EventPopover() {
             <div data-sheet-handle aria-hidden className="flex h-5 cursor-grab touch-none justify-center pt-2 active:cursor-grabbing" {...drag}>
               <div className="bg-border h-1 w-10 rounded-full" />
             </div>
-            <PopoverBody key={revision} onClose={close} />
+            <PopoverBody key={bodyKey} onClose={close} />
           </div>
         </div>
       </FloatingPortal>
@@ -130,7 +132,7 @@ export function EventPopover() {
         role="dialog"
         aria-label={titleWithYears(popover.occurrence)}
       >
-        <PopoverBody key={revision} onClose={close} />
+        <PopoverBody key={bodyKey} onClose={close} />
       </div>
     </FloatingPortal>
   );

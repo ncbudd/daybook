@@ -516,3 +516,65 @@ describe('the end of a series the editor writes', () => {
     expect(recurToString({ freq: 'DAILY', interval: 1, until: new Date(2026, 0, 26, 23, 59, 59) }, true)).toBe('FREQ=DAILY;UNTIL=20260126');
   });
 });
+
+describe('series edits at the edge of what the editor models (review findings)', () => {
+  /** A weekly series from 5 January 2026 (a Monday), 9:00 with no zone. */
+  const floating = (...lines: string[]) =>
+    parse(`BEGIN:VCALENDAR
+BEGIN:VEVENT
+UID:float
+DTSTART:20260105T090000
+DTEND:20260105T100000
+${lines.join('\n')}
+SUMMARY:Floating
+END:VEVENT
+END:VCALENDAR`);
+
+  it('"this and following" ends a floating series with a floating UNTIL, not a UTC one', () => {
+    const obj = floating('RRULE:FREQ=WEEKLY;COUNT=6');
+    const third = expandEvent(obj, ...Q1)[2];
+    const [old] = updateEvent(obj, third, { ...eventDataFor(obj, third), title: 'Later' }, 'future');
+    const rule = eventPart(written(old)).match(/^RRULE:(.*)$/m)![1];
+    expect(rule).toMatch(/UNTIL=20260119T085959(;|$)/);
+    expect(rule).not.toContain('Z');
+    // And still ends exactly before the third instance.
+    expect(days(written(old))).toEqual(['1/5', '1/12']);
+  });
+
+  it('writes the end the editor picks for a floating series without Z, and a fixed-zone series with Z', () => {
+    const rule = { freq: 'DAILY' as const, interval: 1, until: new Date(2026, 0, 10) };
+    const make = (timezone: string) =>
+      createEventIcs({ uid: 'u', title: 'T', description: '', location: '', start: new Date(2026, 0, 5, 9), end: new Date(2026, 0, 5, 10), allDay: false, timezone, alarms: [], busy: true, attendees: [], categories: [], rrule: rule } as EventData);
+    expect(make('floating')).toMatch(/^RRULE:FREQ=DAILY;UNTIL=20260110T235959\r?$/m);
+    expect(make('Europe/Berlin')).toMatch(/^RRULE:FREQ=DAILY;UNTIL=\d{8}T\d{6}Z\r?$/m);
+  });
+
+  it('"this and following" after the COUNT is used up does not start the full rule over', () => {
+    const obj = series('RRULE:FREQ=DAILY;COUNT=3', 'RDATE;TZID=Europe/Berlin:20260201T090000');
+    expect(days(obj)).toEqual(['1/5', '1/6', '1/7', '2/1']);
+    const extra = expandEvent(obj, ...Q1).find((o) => o.start.getMonth() === 1)!;
+    const [, fresh] = updateEvent(obj, extra, { ...eventDataFor(obj, extra), title: 'Later' }, 'future');
+    const next = parse((fresh as { data: string }).data, 'https://x.test/cal/b.ics');
+    expect(eventPart(next)).not.toMatch(/^RRULE/m);
+    expect(days(next)).toEqual(['2/1']);
+  });
+
+  it('"all events" of a two-day all-day series keeps both days over the change of the clocks', () => {
+    // 28-30 March 2026 is 47 hours in Europe/Berlin (the clocks go forward on the 29th).
+    const obj = parse(`BEGIN:VCALENDAR
+BEGIN:VEVENT
+UID:holiday
+DTSTART;VALUE=DATE:20260328
+DTEND;VALUE=DATE:20260330
+RRULE:FREQ=YEARLY
+SUMMARY:Trip
+END:VEVENT
+END:VCALENDAR`);
+    const [occ] = expandEvent(obj, new Date(2026, 2, 1), new Date(2026, 3, 30));
+    expect(occ.end.getTime() - occ.start.getTime()).toBe(47 * 3600_000);
+    const [op] = updateEvent(obj, occ, { ...eventDataFor(obj, occ), title: 'Trip!' }, 'all');
+    const text = eventPart(written(op));
+    expect(text).toMatch(/^DTSTART;VALUE=DATE:20260328$/m);
+    expect(text).toMatch(/^DTEND;VALUE=DATE:20260330$/m);
+  });
+});

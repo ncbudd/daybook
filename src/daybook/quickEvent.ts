@@ -142,6 +142,7 @@ export function parseQuickEvent(input: string, now = new Date(), defaultMinutes 
     const wraps = endMonth < month ? 1 : 0;
     let year = today.getFullYear();
     if (new Date(year + wraps, endMonth, b) < today) year += 1;
+    while (!realDay(year, month, a) || !realDay(year + wraps, endMonth, b)) year += 1; // "feb 28 - feb 29": the next leap year, not Mar 1
     date = new Date(year, month, a);
     endDate = new Date(year + wraps, endMonth, b);
     return true;

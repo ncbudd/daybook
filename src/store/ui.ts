@@ -217,6 +217,25 @@ let toastId = 0;
 const toastTimers = new Map<number, { ms: number; timer: ReturnType<typeof setTimeout> }>();
 let quickCreateId = 0;
 
+const MAX_TOASTS = 4;
+/**
+ * Keeps at most MAX_TOASTS, the newest last. A toast that offers an action
+ * (Undo) outlives the plain ones: a burst of notices must not evict it
+ * before its time is up.
+ */
+function capToasts(list: Toast[]): Toast[] {
+  const kept = [...list];
+  while (kept.length > MAX_TOASTS) {
+    const older = kept.slice(0, -1);
+    const at = Math.max(0, older.findIndex((x) => !x.action));
+    const [gone] = kept.splice(at, 1);
+    const running = toastTimers.get(gone.id);
+    if (running) clearTimeout(running.timer);
+    toastTimers.delete(gone.id);
+  }
+  return kept;
+}
+
 /** The tag of the toasts that report a change of the settings (lib/saveFeedback.ts). */
 export const SETTINGS_SAVE_TAG = 'settings-save';
 
@@ -334,7 +353,7 @@ export const useUi = create<UiState>()((set, get) => {
     setShortcutsOpen: (shortcutsOpen) => set({ shortcutsOpen }),
     toast: (message, kind = 'info', action, tag) => {
       const id = ++toastId;
-      set((s) => ({ toasts: [...s.toasts.slice(-3), { id, message, kind, action, ...(tag ? { tag } : {}) }] }));
+      set((s) => ({ toasts: capToasts([...s.toasts, { id, message, kind, action, ...(tag ? { tag } : {}) }]) }));
       const ms = toastDuration({ kind, action, tag });
       if (ms !== null) toastTimers.set(id, { ms, timer: setTimeout(() => get().dismissToast(id), ms) });
     },
@@ -357,6 +376,8 @@ export const useUi = create<UiState>()((set, get) => {
     dismissToasts: (tag) => set((s) => (s.toasts.some((t) => t.tag === tag) ? { toasts: s.toasts.filter((t) => t.tag !== tag) } : {})),
     askScope: (kind, allowFuture = true) =>
       new Promise((resolve) => {
+        // A question still open is answered with "none" (cancelled): its asker would wait for ever otherwise.
+        get().scopePrompt?.resolve(null);
         set({
           scopePrompt: {
             kind,

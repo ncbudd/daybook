@@ -5,6 +5,7 @@ import { useEffect, useMemo, useRef, useState } from 'react';
 import { Bell, CalendarClock, MapPin, Mic, Repeat, Sparkles } from 'lucide-react';
 import { Button } from '@/components/ui/Button';
 import { Modal } from '@/components/ui/Modal';
+import { useDiscardGuard } from '@/components/ui/discardGuard';
 import { defaultEventCalendarId, newEventDraft, saveEvent } from '@/lib/actions';
 import { defaultAlarmsFor } from '@/lib/calendarAlarms';
 import { calendarColor } from '@/lib/color';
@@ -108,33 +109,60 @@ function QuickAddEventDialog({ onClose }: { onClose: () => void }) {
   // While listening the words go into the line as they come (after what was typed), so the preview follows along.
   const [level, setLevel] = useState(0);
   const session = useRef<Listening | null>(null);
-  useEffect(() => () => session.current?.cancel(), []);
+  /** The mic was tapped and the recognizer is not up yet (a permission question can take long). */
+  const starting = useRef(false);
+  /** False once the dialog is gone: a session that comes up after that is dropped at once. */
+  const alive = useRef(true);
+  useEffect(() => {
+    alive.current = true;
+    return () => {
+      alive.current = false;
+      session.current?.cancel();
+    };
+  }, []);
   const speak = async () => {
     // A second tap: done talking.
     if (session.current) {
       session.current.stop();
       return;
     }
+    // A second tap before the first one has started: one recognizer is enough.
+    if (starting.current) return;
+    starting.current = true;
     setMicError('');
     const base = text.trim();
     const join = (words: string) => (base && words ? `${base} ${words}` : base || words);
     setListening(true);
     setLevel(0);
     try {
-      const s = await startListening({ partial: (words) => setText(join(words.trim())), level: setLevel }, 'Say the event');
+      const s = await startListening({ partial: (words) => alive.current && setText(join(words.trim())), level: (v) => alive.current && setLevel(v) }, 'Say the event');
+      // The dialog closed while it started: do not leave the microphone open.
+      if (!alive.current) {
+        s.cancel();
+        void s.done.catch(() => {});
+        return;
+      }
       session.current = s;
       const heard = await s.done;
-      setText(join(heard));
+      if (alive.current) setText(join(heard));
     } catch (err) {
-      setText(base);
-      setMicError(err instanceof Error ? err.message : "Couldn't hear that. Try again.");
+      if (alive.current) {
+        setText(base);
+        setMicError(err instanceof Error ? err.message : "Couldn't hear that. Try again.");
+      }
     } finally {
+      starting.current = false;
       session.current = null;
-      setListening(false);
-      setLevel(0);
-      document.getElementById('quick-add-event-input')?.focus();
+      if (alive.current) {
+        setListening(false);
+        setLevel(0);
+        document.getElementById('quick-add-event-input')?.focus();
+      }
     }
   };
+
+  // A sentence typed or dictated is asked about before it is thrown away (Escape, backdrop, Back); an empty line closes at once.
+  const dismiss = useDiscardGuard(text.trim() !== '', onClose);
 
   const more = () => {
     const draft = draftFor();
@@ -146,7 +174,7 @@ function QuickAddEventDialog({ onClose }: { onClose: () => void }) {
   return (
     <Modal
       open
-      onClose={onClose}
+      onClose={() => void dismiss()}
       title="Quick add event"
       size="md"
       initialFocus="#quick-add-event-input"

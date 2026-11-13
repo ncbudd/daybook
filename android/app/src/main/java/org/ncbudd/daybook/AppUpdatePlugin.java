@@ -36,6 +36,8 @@ import java.util.concurrent.ExecutorService;
 import java.util.concurrent.Executors;
 import java.util.concurrent.TimeUnit;
 
+import org.ncbudd.daybook.util.BoundedBody;
+
 import okhttp3.OkHttpClient;
 import okhttp3.Request;
 import okhttp3.Response;
@@ -123,6 +125,11 @@ public class AppUpdatePlugin extends Plugin {
         return deleted;
     }
 
+    /** The manifest's text; a body longer than {@link #MAX_MANIFEST} is refused, also one sent in chunks without a length. */
+    static String readManifest(ResponseBody body) throws java.io.IOException {
+        return BoundedBody.read(body, MAX_MANIFEST);
+    }
+
     /** Whether `url` is an APK in the update folder (no other host, no tricks with the path). */
     static boolean allowed(String url) {
         if (url == null || !url.startsWith(BASE) || !url.toLowerCase(Locale.ROOT).endsWith(".apk")) return false;
@@ -149,13 +156,10 @@ public class AppUpdatePlugin extends Plugin {
                         call.reject("The update server answered " + res.code());
                         return;
                     }
-                    ResponseBody body = res.body();
-                    if (body.contentLength() > MAX_MANIFEST) {
-                        call.reject("The update information is too large");
-                        return;
-                    }
-                    String text = body.string();
-                    if (text.length() > MAX_MANIFEST) {
+                    String text;
+                    try {
+                        text = readManifest(res.body());
+                    } catch (BoundedBody.TooLargeException e) {
                         call.reject("The update information is too large");
                         return;
                     }
@@ -177,10 +181,9 @@ public class AppUpdatePlugin extends Plugin {
                     boolean signed = signedByUs(signedText(latest, json.optString("versionName"), url, sha, json.optLong("size")), json.optString("signature"));
                     out.put("signed", signed);
                     out.put("available", latest > installed && allowed(url) && signed);
-                    if (signed) {
-                        verifiedUrl = url;
-                        verifiedSha = sha.toLowerCase(Locale.ROOT);
-                    }
+                    // What this check found, signed or not: an earlier check's download is not kept as verified.
+                    verifiedUrl = signed ? url : null;
+                    verifiedSha = signed ? sha.toLowerCase(Locale.ROOT) : null;
                     call.resolve(out);
                 }
             } catch (Exception e) {
@@ -196,8 +199,9 @@ public class AppUpdatePlugin extends Plugin {
     private static Set<String> signers(PackageInfo info) throws Exception {
         Signature[] sigs;
         if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.P) {
-            if (info.signingInfo == null) return new HashSet<>();
-            sigs = info.signingInfo.hasMultipleSigners() ? info.signingInfo.getApkContentsSigners() : info.signingInfo.getSigningCertificateHistory();
+            // An archive's signing info can come back empty: then the older field, filled by checkArchive, is what there is.
+            if (info.signingInfo == null) sigs = info.signatures;
+            else sigs = info.signingInfo.hasMultipleSigners() ? info.signingInfo.getApkContentsSigners() : info.signingInfo.getSigningCertificateHistory();
         } else {
             sigs = info.signatures;
         }
@@ -229,9 +233,10 @@ public class AppUpdatePlugin extends Plugin {
         PackageInfo archive = pm.getPackageArchiveInfo(apk.getPath(), signatureFlags());
         if (archive == null || !own.equals(archive.packageName)) throw new SecurityException("The download is not Daybook; nothing was installed");
         if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.P && archive.signingInfo == null) {
-            // Some versions only read the signature when the archive path is set on the application info.
-            archive.applicationInfo.sourceDir = apk.getPath();
-            archive.applicationInfo.publicSourceDir = apk.getPath();
+            // No signing info for the archive: ask for the older signatures field. Still empty: the check below refuses.
+            @SuppressWarnings("deprecation")
+            PackageInfo legacy = pm.getPackageArchiveInfo(apk.getPath(), PackageManager.GET_SIGNATURES);
+            if (legacy != null && own.equals(legacy.packageName)) archive.signatures = legacy.signatures;
         }
         Set<String> theirs = signers(archive);
         Set<String> ours = signers(pm.getPackageInfo(own, signatureFlags()));

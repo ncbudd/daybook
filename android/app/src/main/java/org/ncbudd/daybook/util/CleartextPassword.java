@@ -71,7 +71,7 @@ public final class CleartextPassword {
             Route route = connection == null ? null : connection.route();
             boolean direct = route != null && route.proxy().type() == Proxy.Type.DIRECT;
             InetSocketAddress socket = route == null ? null : route.socketAddress();
-            if (!mayCarryPassword(request.url(), direct && socket != null ? socket.getAddress() : null)) throw new IOException(REFUSED);
+            if (!mayCarryPassword(request.url(), direct && socket != null ? socket.getAddress() : null, !direct)) throw new IOException(REFUSED);
         }
         return chain.proceed(request);
     }
@@ -82,10 +82,19 @@ public final class CleartextPassword {
      * or the request goes through a proxy, which may take it anywhere).
      */
     public static boolean mayCarryPassword(HttpUrl url, InetAddress connected) {
+        return mayCarryPassword(url, connected, false);
+    }
+
+    /**
+     * As above; {@code viaProxy}: the request goes through a proxy, which resolves the name itself,
+     * so a local-looking name (a single label, {@code .lan}) proves nothing about where it ends up.
+     */
+    public static boolean mayCarryPassword(HttpUrl url, InetAddress connected, boolean viaProxy) {
         if (url.isHttps()) return true;
         String host = url.host().toLowerCase(Locale.ROOT);
         InetAddress literal = literal(host);
         if (literal != null) return isPrivate(literal);
+        if (viaProxy) return false;
         if (isLocalName(host)) return true;
         return connected != null && isPrivate(connected);
     }

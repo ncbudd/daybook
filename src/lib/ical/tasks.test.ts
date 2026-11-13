@@ -382,3 +382,40 @@ END:VALARM`);
     expect(saved).not.toContain('-PT15M');
   });
 });
+
+describe('dates a task edit leaves alone (review finding)', () => {
+  const todo = (...lines: string[]) =>
+    obj(`BEGIN:VCALENDAR
+BEGIN:VTODO
+UID:z1
+SUMMARY:Call
+${lines.join('\n')}
+STATUS:NEEDS-ACTION
+END:VTODO
+END:VCALENDAR`);
+  const lineOf = (data: string, name: string) => data.slice(data.indexOf('BEGIN:VTODO')).split(/\r?\n/).find((l) => l.startsWith(name));
+
+  it('keeps the zone of DUE and DTSTART when the task is completed (the device is in Europe/Berlin)', () => {
+    const done = setTaskCompleted(todo('DTSTART;TZID=America/New_York:20261105T090000', 'DUE;TZID=America/New_York:20261105T170000'), true);
+    expect(lineOf(done, 'DUE')).toBe('DUE;TZID=America/New_York:20261105T170000');
+    expect(lineOf(done, 'DTSTART')).toBe('DTSTART;TZID=America/New_York:20261105T090000');
+    expect(done).toContain('STATUS:COMPLETED');
+  });
+
+  it('keeps a floating DUE floating', () => {
+    const done = setTaskCompleted(todo('DUE:20261105T170000'), true);
+    expect(lineOf(done, 'DUE')).toBe('DUE:20261105T170000');
+  });
+
+  it('keeps a timed DTSTART beside a DATE due as it is', () => {
+    const done = setTaskCompleted(todo('DTSTART;TZID=Europe/Berlin:20261105T090000', 'DUE;VALUE=DATE:20261106'), true);
+    expect(lineOf(done, 'DTSTART')).toBe('DTSTART;TZID=Europe/Berlin:20261105T090000');
+    expect(lineOf(done, 'DUE')).toBe('DUE;VALUE=DATE:20261106');
+  });
+
+  it('still writes a date the user changed, in the device zone', () => {
+    const task = readTask(todo('DUE;TZID=America/New_York:20261105T170000'))!;
+    const edited = updateTaskIcs(todo('DUE;TZID=America/New_York:20261105T170000'), { ...task, due: new Date(2026, 10, 6, 12, 0) });
+    expect(lineOf(edited, 'DUE')).toBe('DUE;TZID=Europe/Berlin:20261106T120000');
+  });
+});

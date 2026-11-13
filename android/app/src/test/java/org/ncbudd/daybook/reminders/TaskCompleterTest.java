@@ -116,4 +116,23 @@ public class TaskCompleterTest {
     public void escapesTheUidInTheQuery() {
         assertEquals("a&amp;b&lt;", TaskCompleter.escapeXml("a&b<"));
     }
+
+    @Test
+    public void aColonInAQuotedParameterIsNotWhereTheValueStarts() {
+        assertEquals("20261012T070000", TaskCompleter.value("DUE;TZID=\"Custom:Zone\":20261012T070000"));
+        assertEquals("t1", TaskCompleter.value("UID:t1"));
+        assertEquals("", TaskCompleter.value("NOVALUE"));
+        String odd = TASK.replace("UID:t1", "UID;X-NOTE=\"a:b\":t1");
+        assertEquals("t1", TaskCompleter.uidOf(odd));
+    }
+
+    @Test
+    public void anEmptyEtagInALaterPropstatDoesNotEraseTheRealOne() throws Exception {
+        String xml = "<?xml version=\"1.0\"?><d:multistatus xmlns:d=\"DAV:\" xmlns:c=\"urn:ietf:params:xml:ns:caldav\"><d:response><d:href>/a.ics</d:href>"
+            + "<d:propstat><d:prop><d:getetag>\"abc\"</d:getetag><c:calendar-data>BEGIN:VCALENDAR\nEND:VCALENDAR</c:calendar-data></d:prop></d:propstat>"
+            + "<d:propstat><d:prop><d:getetag/></d:prop><d:status>HTTP/1.1 404 Not Found</d:status></d:propstat></d:response></d:multistatus>";
+        java.util.List<TaskCompleter.Found> found = TaskCompleter.parse(xml);
+        assertEquals(1, found.size());
+        assertEquals("\"abc\"", found.get(0).etag);
+    }
 }

@@ -15,6 +15,7 @@ import { snoozeChoices } from './taskSchedule';
 import { ScheduleTask } from './ScheduleTask';
 import { DEFAULT_TASK_COLOR, calendarColor } from '@/lib/color';
 import type { Task } from '@/lib/ical/types';
+import { BACK_DEPTH, useBackButtonLayer } from '@/components/onboarding/back';
 import { useBackdropDismiss } from '@/components/ui/backdrop';
 import { placedStyle, popIn } from '@/components/ui/floating';
 import { IconButton } from '@/components/ui/Button';
@@ -44,11 +45,16 @@ export function closeTaskCard(): void {
 
 export function TaskCardHost() {
   const { url, anchor, shownDue } = useTaskCard();
+  // With no card open nothing reads the tasks: the host stays mounted all the time.
+  return url ? <TaskCardLoader url={url} anchor={anchor} shownDue={shownDue} /> : null;
+}
+
+function TaskCardLoader({ url, anchor, shownDue }: { url: string } & Pick<CardState, 'anchor' | 'shownDue'>) {
   const tasks = useTasks({ includeHidden: true });
-  const task = useMemo(() => (url ? tasks.find((x) => x.objectUrl === url) : undefined), [tasks, url]);
+  const task = useMemo(() => tasks.find((x) => x.objectUrl === url), [tasks, url]);
   // Gone (deleted here or elsewhere): the card goes too.
   useEffect(() => {
-    if (url && !task) closeTaskCard();
+    if (!task) closeTaskCard();
   }, [url, task]);
   if (!task) return null;
   return <TaskCardView task={task} shownDue={shownDue} anchor={anchor} />;
@@ -58,6 +64,11 @@ function TaskCardView({ task, shownDue, anchor }: { task: Task; shownDue?: Date;
   const t = useT();
   const mobile = useIsMobile();
   const backdrop = useBackdropDismiss(closeTaskCard);
+  // Android Back (and the web Back) close the card before anything behind it moves.
+  useBackButtonLayer(BACK_DEPTH.sheet, () => {
+    closeTaskCard();
+    return true;
+  });
   const { refs, floatingStyles, isPositioned } = useFloating({
     open: true,
     placement: 'right-start',

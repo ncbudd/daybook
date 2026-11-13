@@ -52,12 +52,22 @@ public final class AgendaStore {
         public final String uid;
         /** Daybook: a task's due time follows the wall clock (it names no zone). */
         public final boolean floating;
+        /**
+         * Daybook: the time zone a floating task's due time was worked out in (the device's when it was
+         * written): Done must name that one, not the zone the device has when the check is tapped.
+         * Empty when the task is not floating.
+         */
+        public final String zone;
 
         public Item(String title, long start, long end, boolean allDay, boolean task, String color, String place, String calendar) {
             this(title, start, end, allDay, task, color, place, calendar, "", false);
         }
 
         public Item(String title, long start, long end, boolean allDay, boolean task, String color, String place, String calendar, String uid, boolean floating) {
+            this(title, start, end, allDay, task, color, place, calendar, uid, floating, null);
+        }
+
+        public Item(String title, long start, long end, boolean allDay, boolean task, String color, String place, String calendar, String uid, boolean floating, String zone) {
             this.title = title == null ? "" : Reminder.clip(title, Reminder.MAX_TITLE);
             this.start = start;
             this.end = Math.max(start, end);
@@ -68,6 +78,7 @@ public final class AgendaStore {
             this.calendar = calendar == null ? "" : calendar;
             this.uid = !task || uid == null || uid.length() > Reminder.MAX_KEY ? "" : uid;
             this.floating = task && floating;
+            this.zone = !this.floating ? "" : zone == null || zone.isEmpty() ? java.util.TimeZone.getDefault().getID() : zone;
         }
 
         /** Whether the widget can offer a check for it: a task that says which task it is. */
@@ -87,13 +98,14 @@ public final class AgendaStore {
             o.put("cal", calendar);
             if (!uid.isEmpty()) o.put("uid", uid);
             if (floating) o.put("floating", true);
+            if (!zone.isEmpty()) o.put("zone", zone);
             return o;
         }
 
         static Item fromJson(JSONObject o) {
             if (o == null || !o.has("start")) return null;
             long start = o.optLong("start");
-            return new Item(o.optString("title"), start, o.optLong("end", start), o.optBoolean("allDay"), o.optBoolean("task"), o.optString("color"), o.optString("place"), o.optString("cal"), o.optString("uid"), o.optBoolean("floating"));
+            return new Item(o.optString("title"), start, o.optLong("end", start), o.optBoolean("allDay"), o.optBoolean("task"), o.optString("color"), o.optString("place"), o.optString("cal"), o.optString("uid"), o.optBoolean("floating"), o.optString("zone"));
         }
     }
 

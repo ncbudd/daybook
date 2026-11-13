@@ -128,6 +128,29 @@ describe('a tap in the time grid', () => {
   });
 });
 
+describe('dragging an event to the edge of its day', () => {
+  it('up to the top lands on 00:00 of the same day, not on 23:45 of the day before', () => {
+    const host = grid();
+    const id = ids++;
+    pointer('pointerdown', chip(host, 'standup'), ON_STANDUP.x, ON_STANDUP.y, 'mouse', id);
+    pointer('pointermove', chip(host, 'standup'), ON_STANDUP.x, ON_STANDUP.y - 10, 'mouse', id);
+    pointer('pointermove', chip(host, 'standup'), ON_STANDUP.x, 0, 'mouse', id);
+    pointer('pointerup', chip(host, 'standup'), ON_STANDUP.x, 0, 'mouse', id);
+    expect(actions.moveOccurrence).toHaveBeenCalledWith(data.occurrences[0], new Date(2026, 9, 14, 0), new Date(2026, 9, 14, 1), false);
+  });
+
+  it('down to the bottom keeps the start inside the day', () => {
+    const host = grid();
+    const id = ids++;
+    pointer('pointerdown', chip(host, 'standup'), ON_STANDUP.x, ON_STANDUP.y, 'mouse', id);
+    pointer('pointermove', chip(host, 'standup'), ON_STANDUP.x, ON_STANDUP.y + 10, 'mouse', id);
+    pointer('pointermove', chip(host, 'standup'), ON_STANDUP.x, 24 * HOUR, 'mouse', id);
+    pointer('pointerup', chip(host, 'standup'), ON_STANDUP.x, 24 * HOUR, 'mouse', id);
+    const [, start] = actions.moveOccurrence.mock.calls[0] as unknown as [unknown, Date];
+    expect([start.getDate(), start.getHours()]).toEqual([14, 23]);
+  });
+});
+
 describe('a long press in the time grid', () => {
   it('picks the event up, and the finger moves it in steps of 15 minutes', () => {
     vi.useFakeTimers();

@@ -1,4 +1,4 @@
-import { useState } from 'react';
+import { useRef, useState } from 'react';
 import { useUi, errorMessage } from '@/store/ui';
 import { defaultAccountId, isGeneratedCalendar, useData } from '@/store/data';
 import { useT } from '@/i18n';
@@ -32,6 +32,7 @@ function CalendarForm({ calendarId, kind }: { calendarId?: string; kind: 'events
   const [type, setType] = useState<'events' | 'tasks' | 'both'>(kind);
   const [alarms, setAlarms] = useState<CalendarAlarms>(() => calendarAlarmsOf(calendarId));
   const [busy, setBusy] = useState(false);
+  const sending = useRef(false);
   const [error, setError] = useState<string | null>(null);
 
   // Default notifications are for calendars new events can go to.
@@ -40,6 +41,9 @@ function CalendarForm({ calendarId, kind }: { calendarId?: string; kind: 'events
 
   const submit = async () => {
     if (!name.trim()) return;
+    // Enter in a field submits the form again while the Save button is disabled: once is enough.
+    if (busy || sending.current) return;
+    sending.current = true;
     setBusy(true);
     setError(null);
     try {
@@ -62,6 +66,7 @@ function CalendarForm({ calendarId, kind }: { calendarId?: string; kind: 'events
     } catch (err) {
       setError(errorMessage(err));
     } finally {
+      sending.current = false;
       setBusy(false);
     }
   };

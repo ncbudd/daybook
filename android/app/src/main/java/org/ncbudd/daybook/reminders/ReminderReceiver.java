@@ -159,7 +159,7 @@ public class ReminderReceiver extends BroadcastReceiver {
         } catch (VaultException e) {
             return;
         }
-        if (record != null && ReminderStore.get(app).isEnabled()) ReminderNotifier.show(app, record.reminder, false, true);
+        if (record != null && ReminderStore.get(app).isEnabled()) ReminderNotifier.show(app, record.reminderNow(), false, true);
     }
 
     private static void snooze(Context app, String key) {

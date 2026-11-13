@@ -360,6 +360,17 @@ describe('conflicts', () => {
     expect(app.entries()).toEqual([]);
   });
 
+  it('keep both: when the server refuses the copy, this version stays as the conflict it was', async () => {
+    const app = await conflicted();
+    app.fake.before = (call) => {
+      if (call.startsWith('putObject')) throw new app.BackendError('forbidden', 'Read-only now');
+    };
+    await expect(app.state().resolveConflict(app.entries()[0].id, 'both')).rejects.toThrow('Read-only now');
+    expect(app.entries()).toMatchObject([{ state: 'conflict', kind: 'update' }]);
+    expect(title(app.entries()[0].data)).toBe('Dentist at 3');
+    expect(app.titles()).toEqual(['Dentist at 3']);
+  });
+
   it('keep the other after the server changed again shows the newest server version (audit BUG-5)', async () => {
     const app = await conflicted();
     // Changed once more on another device before the user picks; a regular sync runs meanwhile.
@@ -436,6 +447,33 @@ describe('refused changes', () => {
     await app.state().discardChange(app.entries()[0].id);
     expect(app.entries()).toEqual([]);
     expect(app.titles()).toEqual(['Server copy']);
+  });
+
+  it('an edit of a refused change is sent again with the next sync, not left failed', async () => {
+    const app = await ready();
+    const url = app.fake.seed('work', 'a', ics('a', 'Server copy'));
+    await app.sync();
+    app.offline();
+    await app.state().applyOps([{ type: 'update', url, etag: app.state().objects[app.cal().id][url].etag, data: ics('a', 'Refused edit') }]);
+    app.fake.before = (call) => {
+      if (call.startsWith('putObject')) throw new app.BackendError('forbidden', 'Read-only now');
+    };
+    await app.sync();
+    expect(app.entries()).toMatchObject([{ state: 'failed' }]);
+    // Writable again; the user edits the same item once more.
+    app.fake.before = undefined;
+    app.fake.before = () => {
+      throw new app.BackendError('network', 'No connection');
+    };
+    await app.state().applyOps([{ type: 'update', url, etag: '', data: ics('a', 'Second try') }]);
+    await vi.waitFor(() => expect(app.entries()).toMatchObject([{ state: 'pending', error: undefined }]));
+    expect(title(app.entries()[0].data)).toBe('Second try');
+    app.online();
+    await vi.waitFor(async () => {
+      await app.sync().catch(() => {});
+      expect(app.entries()).toEqual([]);
+    });
+    expect(app.onServer()).toEqual(['Second try']);
   });
 
   it('one refused as too large does not hold up the sync of the account (audit BUG-9)', async () => {

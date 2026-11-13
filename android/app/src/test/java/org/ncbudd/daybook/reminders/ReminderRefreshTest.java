@@ -85,6 +85,34 @@ public class ReminderRefreshTest {
     }
 
     @Test
+    public void theEventsQueryStartsAtTheStartOfTodayEvenInTheEvening() throws Exception {
+        TimeZone before = TimeZone.getDefault();
+        TimeZone.setDefault(TimeZone.getTimeZone("America/New_York"));
+        try {
+            long evening = now() + 3 * DAY + 2 * 3600000L; // Oct 4, 22:00 in New York
+            long[] from = {Long.MAX_VALUE};
+            ReminderSyncWorker.CalendarSource spy = new ReminderSyncWorker.CalendarSource() {
+                @Override
+                public List<String> events(String url, long f, long to) {
+                    from[0] = f;
+                    return Collections.emptyList();
+                }
+
+                @Override
+                public List<String> tasks(String url) {
+                    return Collections.emptyList();
+                }
+            };
+            ReminderSyncWorker.refreshCalDav(store, calendars("fine"), (user, password) -> spy,
+                evening, HORIZON, "", "Hidden event", "could not be refreshed", () -> false, errors, log);
+            assertEquals(ReminderSyncWorker.startOfDay(evening), from[0]);
+            assertTrue(from[0] < evening - 3600000L);
+        } finally {
+            TimeZone.setDefault(before);
+        }
+    }
+
+    @Test
     public void stopsBetweenCalendarsOnceTheRunIsStopped() throws Exception {
         boolean[] stopped = {false};
         int refreshed = ReminderSyncWorker.refreshCalDav(store, calendars("first", "second", "third"), (user, password) -> source(() -> stopped[0] = true),

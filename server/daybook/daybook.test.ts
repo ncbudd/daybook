@@ -1,9 +1,9 @@
 import { mkdtemp, readFile, rm, writeFile } from 'node:fs/promises';
-import { createServer, type IncomingMessage, type Server, type ServerResponse } from 'node:http';
+import { createServer, request as httpRequest, type IncomingMessage, type Server, type ServerResponse } from 'node:http';
 import type { AddressInfo } from 'node:net';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
-import { afterEach, beforeEach, describe, expect, it } from 'vitest';
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { createRequestHandler } from '../server.mjs';
 import {
   base32Decode,
@@ -541,6 +541,18 @@ describe('the proxy guard', () => {
     expect(seen).toEqual([]);
   });
 
+  it('says so, and logs a hint, when the saved Fastmail password does not open with the key', async () => {
+    await writeFile(join(dir, 'fastmail.json'), JSON.stringify({ username: 'me@example.com', box: seal(Buffer.alloc(32, 1), 'saved-app-password'), setAt: START }));
+    const logged = vi.spyOn(console, 'error').mockImplementation(() => {});
+    await start({}, { DAYBOOK_FASTMAIL_USERNAME: '', DAYBOOK_FASTMAIL_APP_PASSWORD: '', DAYBOOK_ENCRYPTION_KEY: Buffer.alloc(32, 2).toString('hex') });
+    const cookie = await signIn();
+    const res = await relay('https://caldav.fastmail.com/dav/', { cookie });
+    expect(res.status).toBe(503);
+    expect(res.json.code).toBe('daybook-fastmail');
+    expect(logged.mock.calls.flat().join(' ')).toContain('does not open with the configured key');
+    logged.mockRestore();
+  });
+
   it('says so when no Fastmail login is set', async () => {
     await start({}, { DAYBOOK_FASTMAIL_USERNAME: '', DAYBOOK_FASTMAIL_APP_PASSWORD: '' });
     const cookie = await signIn();
@@ -677,6 +689,20 @@ describe('address search for the Where field', () => {
     expect((await api('places?q=pa', { cookie })).json).toEqual({ places: [] });
   });
 
+  it('adds no location bias when the search sends no coordinates', async () => {
+    await writeAuth();
+    const asked: string[] = [];
+    await start({ fetchPlaces: async (url) => (asked.push(url), PANERA) });
+    const cookie = await signIn();
+    await api('places?q=tampa', { cookie });
+    await api('places?q=tampa%20fl&lat=&lon=', { cookie });
+    await api('places?q=tampa%20bay&lat=27.9&lon=0', { cookie });
+    expect(asked[0]).toBe('https://photon.komoot.io/api/?q=tampa&limit=6&lang=en');
+    expect(asked[1]).toBe('https://photon.komoot.io/api/?q=tampa%20fl&limit=6&lang=en');
+    // A real longitude of 0 is still a coordinate.
+    expect(asked[2]).toContain('&lat=27.90&lon=0.00');
+  });
+
   it('finds exact US addresses through the Census geocoder for searches with a house number', async () => {
     const { censusFrom } = await import('./daybook.mjs');
     const CENSUS = { result: { addressMatches: [{ matchedAddress: '4414 W AZEELE ST, TAMPA, FL, 33609', coordinates: { x: -82.51, y: 27.94 } }] } };
@@ -778,6 +804,21 @@ describe('hardening from the security pass', () => {
     const res = await fetch(`${base}/dav-proxy`, { method: 'PROPFIND', headers: { 'x-dav-target': 'https://caldav.fastmail.com/dav/', 'x-forwarded-host': 'evil.example' } });
     // 127.0.0.1 is an IP address, which is allowed; the guard reads the Host header the server got.
     expect([401, 421]).toContain(res.status);
+  });
+
+  it('answers 421 to a foreign Host header, before any sign-in check', async () => {
+    await writeAuth();
+    await start({ publicHosts: ['calendar.ncbudd.org'] });
+    const port = Number(new URL(base).port);
+    const status = await new Promise<number>((resolve, reject) => {
+      const req = httpRequest({ host: '127.0.0.1', port, path: '/dav-proxy', method: 'PROPFIND', headers: { host: 'evil.example', 'x-dav-target': 'https://caldav.fastmail.com/dav/' } }, (res) => {
+        res.resume();
+        resolve(res.statusCode ?? 0);
+      });
+      req.on('error', reject);
+      req.end();
+    });
+    expect(status).toBe(421);
   });
 
   it('lets Daybook pages connect only to their own server', async () => {

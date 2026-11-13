@@ -249,4 +249,28 @@ describe('cli key', () => {
     expect((await json('auth.json')).codeLock).toBeUndefined();
     expect((await cli(['status'], env)).stdout).toContain('sealed');
   });
+
+  it('does not create secret.key for help or status', async () => {
+    expect((await cli(['help'])).stdout).toContain('Commands:');
+    expect((await cli(['status'])).stdout).toContain('Set up:');
+    expect(existsSync(join(dir, 'secret.key'))).toBe(false);
+  });
+
+  it('does not count a session past the maximum lifetime as signed in', async () => {
+    const now = Date.now();
+    await writeFile(
+      join(dir, 'sessions.json'),
+      JSON.stringify([
+        { id: 'a', expires: now + 1e6, created: now - 100 * 86_400_000 },
+        { id: 'b', expires: now + 1e6, created: now - 1000 },
+      ]),
+    );
+    expect((await cli(['status'])).stdout).toContain('Signed in:       1 browser(s)');
+  });
+
+  it('fails instead of exiting quietly when stdin ends before the answers', async () => {
+    const child = cli(['setup']);
+    child.child.stdin?.end();
+    await expect(child).rejects.toMatchObject({ code: 1 });
+  });
 });

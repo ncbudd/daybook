@@ -434,6 +434,8 @@ public final class PhoneCalendarMirror {
         if (!context.getSharedPreferences(PREFS, Context.MODE_PRIVATE).getBoolean(KEY_PRESENT, true)) return;
         if (!hasPermission(context)) return;
         synchronized (MIRROR_LOCK) {
+            // The caller read the configuration earlier; the copy may have been turned on since.
+            if (!shouldRemoveWhenOff(context.getSharedPreferences(PREFS, Context.MODE_PRIVATE))) return;
             if (ownCalendars(context.getContentResolver()).isEmpty()) setPresent(context, false);
             else removeAll(context);
         }
@@ -452,6 +454,11 @@ public final class PhoneCalendarMirror {
      */
     public static void setEnabled(Context context, boolean enabled) {
         setDisabled(context.getSharedPreferences(PREFS, Context.MODE_PRIVATE), !enabled);
+    }
+
+    /** Whether a worker that read "copy off" from the configuration may still take the copy away: only while the app's own switch says off too. */
+    static boolean shouldRemoveWhenOff(SharedPreferences prefs) {
+        return isDisabled(prefs);
     }
 
     static boolean isDisabled(Context context) {

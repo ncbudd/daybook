@@ -16,6 +16,11 @@ export function publicHosts(env?: Record<string, string | undefined>): string[] 
 /** Whether a proxy request with this Host header is answered: `hosts`, IP addresses and local names; anything when `hosts` is null. */
 export function hostHeaderAllowed(header: string | undefined, hosts: string[] | null): boolean;
 
+/** For the tests: the request limiter (its `admit` rejects with the signal's reason when the request is already gone). */
+export function createLimiter(): any;
+/** For the tests: reads a request body, counting kept bytes with `hold`; rejects when `signal` aborts. */
+export function readBody(req: IncomingMessage, limit: number, signal: AbortSignal, hold: (bytes: number) => void): Promise<Buffer>;
+
 /** Each value falls back to its environment variable, then to the built-in default. */
 export interface DavProxyLimits {
   /** CALENDAR_PROXY_RATE: sustained requests per minute and client; 0 = unlimited. */

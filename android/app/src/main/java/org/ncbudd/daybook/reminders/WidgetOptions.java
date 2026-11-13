@@ -61,6 +61,20 @@ public final class WidgetOptions {
         return Math.max(1, Math.min(AgendaStore.DAYS, days == 14 ? 15 : days));
     }
 
+    /**
+     * The calendars a settings screen saves. {@code all}: the "all calendars" box is ticked. When the
+     * list of calendars has not been read (yet, or at all), there are no boxes to read: the choice
+     * the widget had is kept, not turned into "all". Null for all.
+     */
+    static Set<String> chosenCalendars(boolean all, boolean listed, java.util.List<String> ids, java.util.List<Boolean> ticked, Set<String> before) {
+        if (all) return null;
+        if (!listed) return before;
+        Set<String> chosen = new LinkedHashSet<>();
+        for (int i = 0; i < ids.size(); i++) if (ticked.get(i)) chosen.add(ids.get(i));
+        // Everything ticked is all of them, also those added later.
+        return chosen.size() == ids.size() ? null : chosen;
+    }
+
     public boolean shows(String calendar) {
         return calendars == null || calendars.contains(calendar);
     }

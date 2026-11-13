@@ -1,9 +1,12 @@
 import { createServer, request, type ClientRequest, type IncomingHttpHeaders, type IncomingMessage, type Server, type ServerResponse } from 'node:http';
 import { Socket, type AddressInfo } from 'node:net';
+import { PassThrough } from 'node:stream';
 import { afterAll, afterEach, beforeAll, describe, expect, it, vi } from 'vitest';
 import {
   clientAddress,
   createDavProxy,
+  createLimiter,
+  readBody,
   handleDavProxy,
   hostAllowed,
   isLocalName,
@@ -122,6 +125,18 @@ describe('isLocalName', () => {
     for (const host of ['caldav.fastmail.com', 'dav.mailbox.org', 'posteo.de', 'local.example.com', 'lan.example.org', 'dav.internal.example.com']) {
       expect(isLocalName(host), host).toBe(false);
     }
+  });
+});
+
+describe('proxyNotices and trusted proxies', () => {
+  const base = { VITE_APP_URL: 'https://calendar.example.com', CALENDAR_PROXY_ALLOW: 'caldav.fastmail.com', CALENDAR_PROXY_ALLOW_PRIVATE: 'true' };
+
+  it('warns when proxies are trusted but none is named, and not otherwise', () => {
+    expect(proxyNotices({ ...base, CALENDAR_TRUST_PROXY: '1' })).toEqual([expect.stringMatching(/CALENDAR_TRUST_PROXY is set but CALENDAR_TRUSTED_PROXIES is not/)]);
+    expect(proxyNotices({ ...base, CALENDAR_TRUST_PROXY: 'true', CALENDAR_TRUSTED_PROXIES: ' ' })).toHaveLength(1);
+    expect(proxyNotices({ ...base, CALENDAR_TRUST_PROXY: '1', CALENDAR_TRUSTED_PROXIES: '172.22.0.1/32' })).toEqual([]);
+    expect(proxyNotices({ ...base, CALENDAR_TRUST_PROXY: '0' })).toEqual([]);
+    expect(proxyNotices(base)).toEqual([]);
   });
 });
 
@@ -1008,5 +1023,43 @@ describe('handleDavProxy', () => {
       expect((await call({ headers: target() })).status).toBe(207);
       expect(logs).toHaveLength(0);
     });
+  });
+});
+
+describe('the limiter and the body reader after a request is gone', () => {
+  const limits = { ratePerMinute: 0, burst: 1, clientConcurrency: 1, concurrency: 1, maxWaitMs: 400, maxParked: 10, maxBodyBytes: 1000, authFailures: 0 };
+
+  it('turns a request that is already aborted away at once, without parking it', async () => {
+    const limiter = createLimiter();
+    const first = await limiter.admit('a', limits, new AbortController().signal);
+    const gone = new AbortController();
+    gone.abort(new Error('client gone'));
+    const outcome = await Promise.race([
+      limiter.admit('a', limits, gone.signal).then(
+        () => 'admitted',
+        (err: Error) => err.message,
+      ),
+      new Promise((resolve) => setTimeout(() => resolve('still waiting'), 150)),
+    ]);
+    expect(outcome).toBe('client gone');
+    limiter.release(first);
+    // Nothing is left parked: the next request is admitted when the slot is free.
+    const next = await limiter.admit('a', limits, new AbortController().signal);
+    limiter.release(next);
+  });
+
+  it('stops counting body bytes once the request was aborted', async () => {
+    const req = Object.assign(new PassThrough(), { headers: {} as Record<string, string> });
+    const held: number[] = [];
+    const abort = new AbortController();
+    const body = readBody(req as never, 10_000, abort.signal, (n) => held.push(n));
+    req.write('abc');
+    expect(held).toEqual([3]);
+    abort.abort();
+    await expect(body).rejects.toBeUndefined();
+    req.write('defgh');
+    req.end();
+    await new Promise((resolve) => setTimeout(resolve, 10));
+    expect(held).toEqual([3]);
   });
 });

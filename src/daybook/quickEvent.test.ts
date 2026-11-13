@@ -19,6 +19,12 @@ describe('quick event', () => {
     expect(e.location).toBe('2100 Henderson Mill Rd');
   });
 
+  it('moves a date range that names Feb 29 to the next leap year instead of rolling into March', () => {
+    // 2026 has no Feb 29: the range is Feb 28 - Feb 29 of 2028, an all-day event ending on the 29th (exclusive end Mar 1).
+    expect(p('Conference feb 28-29')).toMatchObject({ title: 'Conference', start: at(2028, 1, 28), end: at(2028, 2, 1), allDay: true });
+    expect(p('Conference feb 28 - feb 29')).toMatchObject({ start: at(2028, 1, 28), end: at(2028, 2, 1), allDay: true });
+  });
+
   it('makes all-day events from dates without a time, and date ranges', () => {
     expect(p('Trip to Florida nov 20-23')).toMatchObject({ title: 'Trip to Florida', start: at(2026, 10, 20), end: at(2026, 10, 24), allDay: true });
     expect(p('Mom birthday dec 3')).toMatchObject({ title: 'Mom birthday', start: at(2026, 11, 3), end: at(2026, 11, 4), allDay: true });

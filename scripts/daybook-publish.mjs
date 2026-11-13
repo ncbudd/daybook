@@ -15,8 +15,8 @@
 // The version is package.json's; bump it first (the versionCode follows from it).
 import { spawnSync } from 'node:child_process';
 import { createHash, createPrivateKey, sign } from 'node:crypto';
-import { copyFileSync, existsSync, mkdirSync, readFileSync, statSync, writeFileSync } from 'node:fs';
-import { join } from 'node:path';
+import { copyFileSync, existsSync, mkdirSync, readdirSync, readFileSync, renameSync, statSync, writeFileSync } from 'node:fs';
+import { basename, join } from 'node:path';
 
 const BUCKET = 'airwave-updates';
 const FOLDER = 'daybook';
@@ -71,6 +71,99 @@ function changeList(tag) {
     .map((s) => s.replace(/^Daybook(?: \d+\.\d+\.\d+)?: /, ''))
     .filter(Boolean)
     .map((s) => `- ${s.charAt(0).toUpperCase()}${s.slice(1)}`);
+}
+
+// --- The APK must be this package.json's version -------------------------------------------
+// --no-build ships whatever the last build left (possibly an older version), and a phone would
+// refuse it only after it was uploaded. So the version is read from the APK itself.
+
+/** The Android SDK folder: ANDROID_HOME, ANDROID_SDK_ROOT or sdk.dir of android/local.properties. */
+function sdkDir() {
+  for (const dir of [process.env.ANDROID_HOME, process.env.ANDROID_SDK_ROOT]) if (dir && existsSync(dir)) return dir;
+  const file = join('android', 'local.properties');
+  if (existsSync(file)) {
+    const line = readFileSync(file, 'utf8').split(/\r?\n/).find((l) => l.startsWith('sdk.dir='));
+    if (line) return line.slice('sdk.dir='.length).replace(/\\(.)/g, '$1').trim();
+  }
+  return null;
+}
+
+/** The newest build-tools aapt2, or null. */
+function findAapt2() {
+  const sdk = sdkDir();
+  const tools = sdk ? join(sdk, 'build-tools') : null;
+  if (!tools || !existsSync(tools)) return null;
+  const exe = process.platform === 'win32' ? 'aapt2.exe' : 'aapt2';
+  const newest = readdirSync(tools).sort((a, b) => b.localeCompare(a, undefined, { numeric: true }));
+  for (const dir of newest) if (existsSync(join(tools, dir, exe))) return join(tools, dir, exe);
+  return null;
+}
+
+/** versionCode and versionName from `aapt2 dump badging` output, or null. */
+function parseBadging(text) {
+  const m = /^package: .*\bversionCode='(\d+)'.* versionName='([^']*)'/m.exec(text);
+  return m ? { versionCode: Number(m[1]), versionName: m[2] } : null;
+}
+
+/** The version of the built APK: from the APK (aapt2), else from the build's output-metadata.json. Throws when neither can say. */
+function apkVersion(file, metadataFile) {
+  const aapt2 = findAapt2();
+  if (aapt2) {
+    const badging = capture(aapt2, ['dump', 'badging', file]).out;
+    const found = parseBadging(badging);
+    if (!found) throw new Error(`Could not read the version of ${file} (aapt2 dump badging).`);
+    return found;
+  }
+  if (metadataFile && existsSync(metadataFile)) {
+    const meta = JSON.parse(readFileSync(metadataFile, 'utf8'));
+    const element = (meta.elements ?? []).find((e) => e.outputFile === basename(file));
+    if (element && Number.isInteger(element.versionCode) && element.versionName) return { versionCode: element.versionCode, versionName: element.versionName };
+  }
+  throw new Error(`Cannot tell which version ${file} is: no aapt2 (Android SDK build-tools) and no matching output-metadata.json. Not publishing.`);
+}
+
+/** Fails closed unless the APK is the version package.json says. */
+function verifyApkVersion(file, metadataFile, expected) {
+  const found = apkVersion(file, metadataFile);
+  if (found.versionCode !== expected.versionCode || found.versionName !== expected.versionName) {
+    throw new Error(`${file} is version ${found.versionName} (${found.versionCode}), but package.json says ${expected.versionName} (${expected.versionCode}); build it again (run without --no-build).`);
+  }
+  console.log(`APK version verified: ${found.versionName} (${found.versionCode}).`);
+}
+
+// --- Local .env files must not shape the release -------------------------------------------
+// Vite reads VITE_* from the environment and from .env files in the repo folder (links, the proxy
+// address); a release build is the same for everyone, so both are kept away from it.
+const VITE_ENV_FILES = ['.env', '.env.local', '.env.production', '.env.production.local'];
+
+/** The environment without VITE_* variables. */
+function cleanBuildEnv(env) {
+  return Object.fromEntries(Object.entries(env).filter(([key]) => !key.startsWith('VITE_')));
+}
+
+/** Runs `build` with the .env files that Vite would load for a production build moved aside; always put back. */
+function withoutEnvFiles(build) {
+  const held = [];
+  const restore = () => {
+    while (held.length) {
+      const [from, to] = held.pop();
+      if (existsSync(to) && !existsSync(from)) renameSync(to, from);
+    }
+  };
+  process.once('exit', restore);
+  try {
+    for (const file of VITE_ENV_FILES) {
+      if (!existsSync(file)) continue;
+      const aside = `${file}.held-by-daybook-publish`;
+      if (existsSync(aside)) throw new Error(`${aside} is left over from an interrupted publish: move it back to ${file} (or delete it), then run again.`);
+      renameSync(file, aside);
+      held.push([file, aside]);
+      console.log(`Building without ${file} (put back afterwards).`);
+    }
+    return build();
+  } finally {
+    restore();
+  }
 }
 
 function releaseNotes(tag, ver, text, sha) {
@@ -132,6 +225,7 @@ if (args.includes('--github-only')) {
   const apkName = `Daybook-${version}.apk`;
   const file = join('out', apkName);
   if (!existsSync(file)) throw new Error(`${file} is missing; run the publish without --github-only`);
+  verifyApkVersion(file, null, { versionCode, versionName: version });
   publishGithub(`v${version}`, version, file, apkName, createHash('sha256').update(readFileSync(file)).digest('hex'));
   process.exit(0);
 }
@@ -148,13 +242,16 @@ if (!dry && spawnSync('node', ['scripts/third-party-notices.mjs', '--check'], { 
 }
 
 if (!noBuild) {
-  run('node scripts/android-sync.mjs');
+  // The web bundle is made with no VITE_* from the shell or from .env files; only the repo decides what ships.
+  withoutEnvFiles(() => run('node scripts/android-sync.mjs', process.cwd(), cleanBuildEnv(process.env)));
   const javaHome = process.env.JAVA_HOME || 'C:/Program Files/Eclipse Adoptium/jdk-21.0.12.101-hotspot';
   const gradlew = join(process.cwd(), 'android', process.platform === 'win32' ? 'gradlew.bat' : 'gradlew');
-  run(`"${gradlew}" :app:assembleRelease --no-daemon -q`, join(process.cwd(), 'android'), { ...process.env, JAVA_HOME: javaHome });
+  run(`"${gradlew}" :app:assembleRelease --no-daemon -q`, join(process.cwd(), 'android'), { ...cleanBuildEnv(process.env), JAVA_HOME: javaHome });
 }
 
 const built = 'android/app/build/outputs/apk/release/app-release.apk';
+// With --no-build this is whatever the last build left: it must be the version about to be announced.
+verifyApkVersion(built, 'android/app/build/outputs/apk/release/output-metadata.json', { versionCode, versionName: version });
 const name = `Daybook-${version}.apk`;
 mkdirSync('out', { recursive: true });
 const apk = join('out', name);

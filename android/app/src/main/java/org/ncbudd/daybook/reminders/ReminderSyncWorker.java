@@ -374,7 +374,7 @@ public class ReminderSyncWorker extends Worker {
                 boolean tasks = comps == null || comps.toString().contains("VTODO");
                 StandingFindings found = new StandingFindings();
                 if (events) {
-                    for (String ics : source.events(cal.optString("url"), now, to)) {
+                    for (String ics : source.events(cal.optString("url"), eventsQueryFrom(now), to)) {
                         if (!collectEvents(key, ics, now, now + horizon, untitled, hiddenTitle, self, leaveNow, reminders)) expanded = false;
                         if (items != null) collectAgendaEvents(key, color, ics, dayStart, agendaEnd, untitled, hiddenTitle, self, items);
                         noteStandingEvents(found, ics, self);
@@ -585,7 +585,8 @@ public class ReminderSyncWorker extends Worker {
         long dueMs = due.millis;
         boolean dueAllDay = due.allDay;
         long startMs = start != null ? start.millis : dueMs;
-        boolean floating = (start != null ? start : due).floating;
+        // The reminder follows the due time, as the app does (dueFloating), not DTSTART's zone.
+        boolean floating = due.floating;
         String title = todo.text("SUMMARY");
         if (title == null || title.isEmpty() || title.length() > MAX_REMINDER_TEXT) title = untitled;
         String uid = todo.text("UID");
@@ -607,6 +608,16 @@ public class ReminderSyncWorker extends Worker {
 
     // -------------------------------------------------------------------------
     // Daybook: the agenda (AgendaStore) of the widget and the morning summary
+
+    /**
+     * Where the events query starts: the start of today, not now. A server judges an all-day event
+     * by dates (in UTC or the calendar's zone), so in the evening a query from now can miss today's
+     * all-day events and the widget would lose them. What is over is dropped when collected
+     * (reminders from now, the agenda from the start of today) and by the widget.
+     */
+    static long eventsQueryFrom(long now) {
+        return Math.min(now, startOfDay(now));
+    }
 
     static long startOfDay(long millis) {
         java.util.Calendar c = java.util.Calendar.getInstance();
@@ -769,6 +780,19 @@ public class ReminderSyncWorker extends Worker {
         Long offset = IcsMini.parseDuration(trigger.value);
         if (offset == null) return null;
         long base = "END".equalsIgnoreCase(trigger.param("RELATED")) ? end : start;
-        return base + offset;
+        return shifted(base, offset);
+    }
+
+    /**
+     * {@code base} moved by {@code offset} as src/lib/reminders.ts triggerAt does: whole days by the
+     * device's calendar (a day is not 24 hours when the clocks change in between), the rest exactly.
+     */
+    static long shifted(long base, long offset) {
+        long days = offset / 86400000L;
+        if (days == 0) return base + offset;
+        java.util.Calendar c = java.util.Calendar.getInstance();
+        c.setTimeInMillis(base);
+        c.add(java.util.Calendar.DAY_OF_MONTH, (int) days);
+        return c.getTimeInMillis() + (offset - days * 86400000L);
     }
 }

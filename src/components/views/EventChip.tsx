@@ -139,6 +139,7 @@ export function TaskChip({
   onToggle,
   time,
   dense = false,
+  preview = false,
 }: {
   title: string;
   color: string;
@@ -146,15 +147,22 @@ export function TaskChip({
   onToggle: () => void;
   time?: string;
   dense?: boolean;
+  /** A drag preview or a ghost: not a stop for the keyboard. */
+  preview?: boolean;
 }) {
   const c = calendarColor(color, DEFAULT_TASK_COLOR);
+  const Title = preview ? 'span' : 'button';
+  const titleProps = preview ? {} : { type: 'button' as const };
   if (dense) {
     return (
       <div
         className={`bg-bg border-border-weak flex h-full items-center gap-1 overflow-hidden rounded-sm border pr-px pl-1 text-[0.6875rem] leading-tight font-medium tracking-[-0.01em] ${completed ? 'opacity-75' : ''}`}
       >
         <span data-task-ring aria-hidden className="h-2 w-2 shrink-0 rounded-full" style={{ boxShadow: `inset 0 0 0 1.5px ${c}`, background: completed ? c : 'transparent' }} />
-        <span className={`${CLIP_FADE} flex-1 ${completed ? 'line-through' : ''}`}>{title}</span>
+        {/* A button so the keyboard reaches the task; its click is the chip's, which opens the card. */}
+        <Title {...titleProps} className={`${CLIP_FADE} flex-1 text-left ${completed ? 'line-through' : ''}`}>
+          {title}
+        </Title>
       </div>
     );
   }
@@ -178,7 +186,9 @@ export function TaskChip({
         {completed && <Check size={9} strokeWidth={4} color={readableText(c)} />}
       </button>
       {time && <span className="text-text-weak shrink-0 tabular-nums">{time}</span>}
-      <span className={`truncate font-medium ${completed ? 'line-through' : ''}`}>{title}</span>
+      <Title {...titleProps} className={`min-w-0 truncate text-left font-medium ${completed ? 'line-through' : ''}`}>
+        {title}
+      </Title>
     </div>
   );
 }

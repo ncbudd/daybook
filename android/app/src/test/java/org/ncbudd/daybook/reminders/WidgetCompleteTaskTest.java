@@ -119,4 +119,23 @@ public class WidgetCompleteTaskTest {
         assertEquals(Arrays.asList(repeating, next), AgendaStore.withoutDone(all, undated));
         assertEquals(Collections.emptyList(), AgendaStore.withoutDone(Collections.emptyList(), pending));
     }
+
+    @Test
+    public void aFloatingTaskRemembersTheZoneItsDueTimeWasWorkedOutIn() throws Exception {
+        java.util.TimeZone before = java.util.TimeZone.getDefault();
+        try {
+            java.util.TimeZone.setDefault(java.util.TimeZone.getTimeZone("America/New_York"));
+            AgendaStore.Item floating = new AgendaStore.Item("Pay", DUE, DUE, false, true, "", "", "tasks", "uid-1", true);
+            assertEquals("America/New_York", floating.zone);
+            // Stored, and read back after the device has moved: the row still says the old zone.
+            java.util.TimeZone.setDefault(java.util.TimeZone.getTimeZone("Europe/Berlin"));
+            AgendaStore.Item back = AgendaStore.Item.fromJson(new JSONObject(floating.toJson().toString()));
+            assertEquals("America/New_York", back.zone);
+            assertEquals("America/New_York", AgendaWidgetService.Row.task("", "Pay", "", false, 0, back).zone);
+            // Not floating: no zone is kept.
+            assertEquals("", new AgendaStore.Item("Pay", DUE, DUE, false, true, "", "", "tasks", "uid-1", false).zone);
+        } finally {
+            java.util.TimeZone.setDefault(before);
+        }
+    }
 }

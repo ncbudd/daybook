@@ -20,7 +20,7 @@ function draw(element: ReactElement): HTMLElement {
 }
 
 const classes = (el: Element) => [...el.classList];
-const title = (chip: HTMLElement, text: string) => [...chip.querySelectorAll('span')].find((s) => s.textContent === text)!;
+const title = (chip: HTMLElement, text: string) => [...chip.querySelectorAll<HTMLElement>('span, button')].find((s) => s.textContent === text)!;
 
 describe('BarChip', () => {
   it("is the phone's chip when dense: 11 px medium text, cut with a fade, no ellipsis", () => {

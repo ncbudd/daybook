@@ -108,6 +108,24 @@ public class StandingItemTest {
     }
 
     @Test
+    public void aStandingNotificationPostedAgainReadsAFloatingDueInTodaysZone() throws Exception {
+        TimeZone.setDefault(NEW_YORK);
+        long nine = ReminderStore.sameWallClock(1791788400000L, TimeZone.getTimeZone("UTC"), NEW_YORK);
+        StandingStore s = standing();
+        Reminder floating = task("cal|t|" + nine + "|0", nine, nine, true, true);
+        s.put(floating, 1, null);
+        TimeZone.setDefault(BERLIN);
+        long nineHere = ReminderStore.sameWallClock(nine, NEW_YORK, BERLIN);
+        // What Done on the reposted notification carries is the time the server now reads, not the old zone's.
+        assertEquals(nineHere, s.find(floating.noticeId()).reminderNow().start);
+        assertEquals(floating.at, s.find(floating.noticeId()).reminderNow().at);
+        // A task with a zone of its own keeps its instant.
+        Reminder zoned = task("cal|z|" + nine + "|0", nine, nine, true, false);
+        s.put(zoned, 1, null);
+        assertEquals(nine, s.find(zoned.noticeId()).reminderNow().start);
+    }
+
+    @Test
     public void aFloatingDueTimeKeepsItsTokenAcrossAZoneChange() throws Exception {
         TimeZone.setDefault(NEW_YORK);
         long nine = ReminderStore.sameWallClock(1791788400000L, TimeZone.getTimeZone("UTC"), NEW_YORK);

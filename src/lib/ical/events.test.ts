@@ -731,3 +731,30 @@ END:VCALENDAR`);
     ]);
   });
 });
+
+describe('a malformed reminder (review finding)', () => {
+  it('costs the event its reminder, not its place in the calendar', () => {
+    const obj = parse(`BEGIN:VCALENDAR
+VERSION:2.0
+PRODID:test
+BEGIN:VEVENT
+UID:bad-alarm
+DTSTART;TZID=Europe/Berlin:20261005T090000
+DTEND;TZID=Europe/Berlin:20261005T100000
+SUMMARY:Dentist
+BEGIN:VALARM
+ACTION:DISPLAY
+TRIGGER:garbage
+END:VALARM
+BEGIN:VALARM
+ACTION:DISPLAY
+TRIGGER:-PT10M
+END:VALARM
+END:VEVENT
+END:VCALENDAR`);
+    const [occ] = expandEvent(obj, new Date(2026, 9, 1), new Date(2026, 9, 31));
+    expect(occ.title).toBe('Dentist');
+    expect(occ.alarms).toEqual([10]);
+    expect(eventDataFor(obj, occ).alarms).toEqual([10]);
+  });
+});

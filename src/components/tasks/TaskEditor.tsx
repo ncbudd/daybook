@@ -59,7 +59,9 @@ function TaskForm({ state }: { state: TaskEditorState }) {
   // Daybook: a task cannot start after it is due.
   const badStart = startAfterDue(data);
 
-  const subtasks = allTasks.filter((x) => x.calendarId === calendarId && x.parentUid === data.uid);
+  // The subtasks live in the list the task is stored in until Save moves it, not in the list picked in the form.
+  const storedIn = state.mode === 'edit' ? state.calendarId : calendarId;
+  const subtasks = allTasks.filter((x) => x.calendarId === storedIn && x.parentUid === data.uid);
   const parentCandidates = allTasks.filter((x) => x.calendarId === calendarId && x.uid !== data.uid && x.parentUid !== data.uid && !x.completed);
 
   const submit = async () => {
@@ -88,7 +90,7 @@ function TaskForm({ state }: { state: TaskEditorState }) {
     const child = emptyTask({ title, parentUid: data.uid });
     setSubtaskInput('');
     try {
-      await useData.getState().applyOps([{ type: 'create', calendarId, uid: child.uid, data: createTaskIcs(child) }]);
+      await useData.getState().applyOps([{ type: 'create', calendarId: storedIn, uid: child.uid, data: createTaskIcs(child) }]);
     } catch {
       setSubtaskInput(title);
     }

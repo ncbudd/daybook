@@ -248,6 +248,10 @@ export function ParticipantsRow({ data, set, calendarId, hint = false }: RowProp
   const suggestionsOpen = suggesting && input.trim().length > 0 && peopleItems.length > 0;
   const suggestionKeys = useSuggestionKeys(peopleItems, suggestionsOpen, pickPerson, () => setSuggesting(false));
 
+  // Text that is no address (yet) is not a participant and would be lost on Save: say so.
+  const [left, setLeft] = useState(false);
+  const unfinished = left && input.trim() !== '' && input.split(/[,;\s]+/).some((s) => s !== '' && !EMAIL.test(s));
+
   const add = () => {
     const emails = input
       .split(/[,;\s]+/)
@@ -281,11 +285,16 @@ export function ParticipantsRow({ data, set, calendarId, hint = false }: RowProp
           type="email"
           placeholder={data.attendees.length ? '' : t('editor.participants')}
           aria-label={t('editor.participants')}
+          aria-invalid={unfinished || undefined}
           onChange={(e) => {
             setInput(e.target.value);
             setSuggesting(true);
+            setLeft(false);
           }}
-          onBlur={add}
+          onBlur={() => {
+            add();
+            setLeft(true);
+          }}
           onFocus={() => void loadContacts(false, FIELD_REFRESH_MS)}
           autoComplete="off"
           {...suggestionKeys.inputProps}
@@ -322,6 +331,11 @@ export function ParticipantsRow({ data, set, calendarId, hint = false }: RowProp
           setActive={suggestionKeys.setActive}
         />
       </div>
+      {unfinished && (
+        <p role="status" className="text-warning mt-1 text-xs">
+          Not an email address yet, so it is not added.
+        </p>
+      )}
       {hint && <p className="text-text-hint mt-1 text-xs">{keys ? t('editor.participantsHint') : t('editor.participantsHintTouch')}</p>}
     </IconRow>
   );

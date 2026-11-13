@@ -360,6 +360,14 @@ export function proxyNotices(env = process.env) {
       );
     }
   }
+  // With no list every peer counts as the reverse proxy, so anything that reaches the port may name its own client address.
+  const trustedHops = envFlag('CALENDAR_TRUST_PROXY', env) ? 1 : Number((env.CALENDAR_TRUST_PROXY ?? '').trim());
+  if (trustedHops > 0 && !(env.CALENDAR_TRUSTED_PROXIES ?? '').trim()) {
+    notices.push(
+      'dav-proxy: CALENDAR_TRUST_PROXY is set but CALENDAR_TRUSTED_PROXIES is not, so X-Forwarded-For is believed from any peer that reaches the port; ' +
+        'keep the port reachable through the reverse proxy only (DAYBOOK_BIND=127.0.0.1), or list the proxy address in CALENDAR_TRUSTED_PROXIES',
+    );
+  }
   if (!envHosts('CALENDAR_PUBLIC_HOSTS', env).length && !(env.VITE_APP_URL ?? '').trim()) {
     const hosts = publicHosts(env);
     notices.push(
@@ -494,7 +502,8 @@ export function clientKey(address) {
  * without letting one busy client hold up the others) and are turned away
  * only when the wait would be longer than `maxWaitMs` or too many wait.
  */
-function createLimiter() {
+/** Exported for the tests. */
+export function createLimiter() {
   /**
    * key -> { tat, authTat, running, parked, inLine }; `tat` is the time the
    * bucket's next token is due (GCRA), `authTat` the same for the bucket of
@@ -570,6 +579,7 @@ function createLimiter() {
 
   /** Resolves once the request may run. */
   function takeSlot(client, limits, signal) {
+    if (signal.aborted) return Promise.reject(signal.reason);
     if (!client.inLine && hasSlot(client, limits)) return grant(client);
     park(client, limits);
     return new Promise((resolve, reject) => {
@@ -673,17 +683,19 @@ function createLimiter() {
  * size, before the first byte arrives; without one each chunk is counted as it
  * comes, and the copy that joins them once more.
  */
-function readBody(req, limit, signal, hold) {
+/** Exported for the tests. */
+export function readBody(req, limit, signal, hold) {
   return new Promise((resolve, reject) => {
     // The caller knows why it gave up; this only has to stop waiting.
     if (signal.aborted) return reject();
-    signal.addEventListener('abort', () => reject(), { once: true });
     let failed = false;
     const fail = (err) => {
       failed = true;
       reject(err);
       req.resume();
     };
+    // After an abort nothing more may count against the body budget: the caller has already given its share back.
+    signal.addEventListener('abort', () => fail(), { once: true });
     const declared = Number(req.headers['content-length']);
     const known = /^\d+$/.test(req.headers['content-length'] ?? '') && declared <= limit;
     let buffer = null;
@@ -719,7 +731,7 @@ function readBody(req, limit, signal, hold) {
       try {
         hold(size);
       } catch (err) {
-        return reject(err);
+        return fail(err);
       }
       resolve(Buffer.concat(chunks, size));
     });

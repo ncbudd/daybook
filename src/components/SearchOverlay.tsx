@@ -23,6 +23,15 @@ export function SearchOverlay() {
   return <SearchPanel />;
 }
 
+/** Whether `el`, or something between it and `root`, is not displayed. */
+function isHidden(el: HTMLElement, root: HTMLElement | null): boolean {
+  for (let node: HTMLElement | null = el; node; node = node.parentElement) {
+    if (getComputedStyle(node).display === 'none') return true;
+    if (node === root) break;
+  }
+  return false;
+}
+
 function SearchPanel() {
   const t = useT();
   const fmt = useFormat();
@@ -68,11 +77,13 @@ function SearchPanel() {
   }, [parsed, filters, calendars, objects, tasks, self]);
 
   const flat = [...results.events.map((e) => ({ kind: 'event' as const, e })), ...results.tasks.map((task) => ({ kind: 'task' as const, task }))];
+  // The cursor stays on a result when a sync or a filter leaves fewer of them.
+  const current = Math.max(0, Math.min(active, flat.length - 1));
 
   // The highlighted result stays in view as the arrows move it.
   useEffect(() => {
-    document.getElementById(optionId(active))?.scrollIntoView?.({ block: 'nearest' });
-  }, [active, results]); // eslint-disable-line react-hooks/exhaustive-deps
+    document.getElementById(optionId(current))?.scrollIntoView?.({ block: 'nearest' });
+  }, [current, results]); // eslint-disable-line react-hooks/exhaustive-deps
 
   const choose = (i: number) => {
     const item = flat[i];
@@ -101,7 +112,8 @@ function SearchPanel() {
         onKeyDown={(e) => {
           // Tab stays between the field and the close button; the results are reached with the arrows.
           if (e.key !== 'Tab') return;
-          const stops = [...(dialogRef.current?.querySelectorAll<HTMLElement>('input, select, button:not([role="option"])') ?? [])];
+          // Not the controls that are hidden (the filter bar on a tiny screen): focusing those does nothing.
+          const stops = [...(dialogRef.current?.querySelectorAll<HTMLElement>('input, select, button:not([role="option"])') ?? [])].filter((el) => !isHidden(el, dialogRef.current));
           if (!stops.length) return;
           const at = stops.indexOf(document.activeElement as HTMLElement);
           const next = e.shiftKey ? (at <= 0 ? stops.length - 1 : at - 1) : at === stops.length - 1 ? 0 : at + 1;
@@ -121,11 +133,11 @@ function SearchPanel() {
             onKeyDown={(e) => {
               if (e.key === 'ArrowDown') {
                 e.preventDefault();
-                setActive((a) => Math.min(flat.length - 1, a + 1));
+                setActive(Math.min(flat.length - 1, current + 1));
               } else if (e.key === 'ArrowUp') {
                 e.preventDefault();
-                setActive((a) => Math.max(0, a - 1));
-              } else if (e.key === 'Enter') choose(active);
+                setActive(Math.max(0, current - 1));
+              } else if (e.key === 'Enter' && !e.nativeEvent.isComposing) choose(current);
             }}
             placeholder={t('search.placeholder')}
             aria-label={t('search.placeholder')}
@@ -133,7 +145,7 @@ function SearchPanel() {
             aria-expanded={flat.length > 0}
             aria-controls={listId}
             aria-autocomplete="list"
-            aria-activedescendant={flat.length > 0 ? optionId(active) : undefined}
+            aria-activedescendant={flat.length > 0 ? optionId(current) : undefined}
             className="h-14 min-w-0 flex-1 bg-transparent text-base outline-none tiny:h-10"
           />
           <button type="button" aria-label={t('search.close')} className="text-text-weak hover:bg-bg-weak flex items-center justify-center rounded-lg p-1.5 pointer-coarse:min-h-11 pointer-coarse:min-w-11 tiny:min-h-8! tiny:min-w-8! tiny:p-1" onClick={close}>
@@ -168,11 +180,11 @@ function SearchPanel() {
                     id={optionId(i)}
                     type="button"
                     role="option"
-                    aria-selected={active === i}
+                    aria-selected={current === i}
                     tabIndex={-1}
                     onMouseEnter={() => setActive(i)}
                     onClick={() => choose(i)}
-                    className={`flex w-full items-start gap-3 rounded-lg px-3 py-2 text-left tiny:py-1 ${active === i ? 'bg-bg-weak' : ''}`}
+                    className={`flex w-full items-start gap-3 rounded-lg px-3 py-2 text-left tiny:py-1 ${current === i ? 'bg-bg-weak' : ''}`}
                   >
                     <span className="mt-1.5 h-2.5 w-2.5 shrink-0 rounded-full" style={{ background: color }} />
                     <span className="min-w-0 flex-1">
@@ -220,11 +232,11 @@ function SearchPanel() {
                     id={optionId(i)}
                     type="button"
                     role="option"
-                    aria-selected={active === i}
+                    aria-selected={current === i}
                     tabIndex={-1}
                     onMouseEnter={() => setActive(i)}
                     onClick={() => choose(i)}
-                    className={`flex w-full items-start gap-3 rounded-lg px-3 py-2 text-left tiny:py-1 ${active === i ? 'bg-bg-weak' : ''}`}
+                    className={`flex w-full items-start gap-3 rounded-lg px-3 py-2 text-left tiny:py-1 ${current === i ? 'bg-bg-weak' : ''}`}
                   >
                     <span className="mt-1 h-3.5 w-3.5 shrink-0 rounded-full border-2" style={{ borderColor: normalizeItemColor(calendarMap.get(task.calendarId)?.color) }} />
                     <span className="min-w-0 flex-1">

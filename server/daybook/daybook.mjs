@@ -646,7 +646,14 @@ export function createDaybook(options = {}) {
       let value = null;
       if (at) {
         const saved = await store.read('fastmail.json');
-        if (saved?.box && saved.username) value = { username: saved.username, password: open(await encryptionKey(), saved.box), setAt: saved.setAt, source: 'settings' };
+        if (saved?.box && saved.username) {
+          try {
+            value = { username: saved.username, password: open(await encryptionKey(), saved.box), setAt: saved.setAt, source: 'settings' };
+          } catch {
+            console.error('daybook: the saved Fastmail password does not open with the configured key; save it again in Settings, or put back the key it was sealed with');
+            return null;
+          }
+        }
       }
       fastmailCache = { at, value };
     }
@@ -790,8 +797,11 @@ export function createDaybook(options = {}) {
         if (placeCache.size > 300) placeCache.delete(placeCache.keys().next().value);
         return sendJson(res, 200, { places: found });
       }
-      const lat = Number(params.get('lat'));
-      const lon = Number(params.get('lon'));
+      // Number(null) is 0: a missing coordinate must not bias the search to 0,0.
+      const latText = (params.get('lat') ?? '').trim();
+      const lonText = (params.get('lon') ?? '').trim();
+      const lat = latText ? Number(latText) : NaN;
+      const lon = lonText ? Number(lonText) : NaN;
       const bias = Number.isFinite(lat) && Number.isFinite(lon) && Math.abs(lat) <= 90 && Math.abs(lon) <= 180 ? `&lat=${lat.toFixed(2)}&lon=${lon.toFixed(2)}` : '';
       const url = `${placesUrl}?q=${encodeURIComponent(q)}&limit=6&lang=en${bias}`;
       const cached = placeCache.get(url);

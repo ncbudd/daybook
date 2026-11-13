@@ -49,6 +49,8 @@ public class WidgetConfigActivity extends AppCompatActivity {
     private final List<CheckBox> calendarBoxes = new ArrayList<>();
     private final List<String> calendarIds = new ArrayList<>();
     private LinearLayout calendarList;
+    /** Whether the calendars' boxes have been filled (they are read off the main thread). */
+    private boolean calendarsListed;
 
     @Override
     protected void onCreate(Bundle saved) {
@@ -208,8 +210,9 @@ public class WidgetConfigActivity extends AppCompatActivity {
             calendarIds.add(c.id);
             calendarList.addView(box);
         }
+        calendarsListed = !cals.isEmpty();
         if (cals.isEmpty()) {
-            allCalendars.setChecked(true);
+            // Nothing to choose from (not read yet, or the vault could not be): the choice stays as it was.
             allCalendars.setEnabled(false);
             TextView hint = new TextView(this);
             hint.setText("Open Daybook once to choose calendars here.");
@@ -224,13 +227,9 @@ public class WidgetConfigActivity extends AppCompatActivity {
     }
 
     private void save() {
-        Set<String> chosen = null;
-        if (!allCalendars.isChecked()) {
-            chosen = new LinkedHashSet<>();
-            for (int i = 0; i < calendarBoxes.size(); i++) if (calendarBoxes.get(i).isChecked()) chosen.add(calendarIds.get(i));
-            // Everything ticked is all of them, also those added later.
-            if (chosen.size() == calendarBoxes.size()) chosen = null;
-        }
+        List<Boolean> ticked = new ArrayList<>();
+        for (CheckBox box : calendarBoxes) ticked.add(box.isChecked());
+        Set<String> chosen = WidgetOptions.chosenCalendars(allCalendars.isChecked(), calendarsListed, calendarIds, ticked, start.calendars);
         String[] looks = {WidgetOptions.LOOK_SYSTEM, WidgetOptions.LOOK_LIGHT, WidgetOptions.LOOK_DARK};
         String[] adds = {WidgetOptions.ADD_EVENT, WidgetOptions.ADD_TASK, WidgetOptions.ADD_NONE};
         WidgetOptions options = new WidgetOptions(WidgetOptions.DAY_CHOICES[checkedIndex(days)], tasks.isChecked(), places.isChecked(), chosen,

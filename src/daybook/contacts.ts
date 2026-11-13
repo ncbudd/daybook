@@ -12,7 +12,7 @@ import { daybookMode } from '@/daybook/mode';
 import { parseBday, type Birthday } from '@/daybook/bday';
 import { transportFor } from '@/lib/platform';
 import { loadValue, saveValue } from '@/lib/storage';
-import { useData, type Account } from '@/store/data';
+import { onAccountRemoved, useData, type Account } from '@/store/data';
 
 export interface Contact {
   name: string;
@@ -173,18 +173,25 @@ export async function fetchContacts(account: Account, origin = DEFAULT_CARDDAV):
   // Discovered, not built: Fastmail spells the login differently in its paths
   // (an underscore for the dot), and a guessed address gets a broken redirect.
   const root = `${origin}/dav/`;
+  // The login goes with every request: an address the server names must stay on the server it was asked of.
+  const rootOrigin = new URL(root).origin;
+  const onServer = (href: string, base: string): string => {
+    const url = new URL(href, base);
+    if (url.origin !== rootOrigin) throw new Error('Fastmail pointed the contacts at another server; not following it');
+    return url.toString();
+  };
   const principal = hrefIn(await propfind(root, '<d:current-user-principal/>', '0'), 'current-user-principal');
   if (!principal) throw new Error('Fastmail did not say where the contacts are');
-  const homeHref = hrefIn(await propfind(new URL(principal, root).toString(), '<card:addressbook-home-set/>', '0'), 'addressbook-home-set');
+  const homeHref = hrefIn(await propfind(onServer(principal, root), '<card:addressbook-home-set/>', '0'), 'addressbook-home-set');
   if (!homeHref) throw new Error('Fastmail did not say where the address books are');
-  const home = new URL(homeHref, root).toString();
+  const home = onServer(homeHref, root);
   const listing = await propfind(home, '<d:resourcetype/>', '1');
   const books: string[] = [];
   for (const block of listing.split(/<(?:\w+:)?response[\s>]/).slice(1)) {
     // An address book by its resource type, not by a word in its path.
     if (!/<(?:\w+:)?addressbook\s*\/>/i.test(block)) continue;
     const href = /<(?:\w+:)?href>([^<]+)<\/(?:\w+:)?href>/.exec(block)?.[1];
-    if (href) books.push(new URL(decodeXml(href), home).toString());
+    if (href) books.push(onServer(decodeXml(href), home));
   }
   const contacts: Contact[] = [];
   for (const book of books) {
@@ -194,11 +201,13 @@ export async function fetchContacts(account: Account, origin = DEFAULT_CARDDAV):
       headers: { Authorization: auth, Depth: '1', 'Content-Type': 'application/xml; charset=utf-8' },
       body: '<?xml version="1.0" encoding="utf-8"?><card:addressbook-query xmlns:d="DAV:" xmlns:card="urn:ietf:params:xml:ns:carddav"><d:prop><card:address-data/></d:prop></card:addressbook-query>',
     });
-    if (res.status >= 400) continue;
+    // Not "no contacts": the copy kept on the device must not be replaced by nothing because a server had a bad moment.
+    if (res.status < 200 || res.status >= 300) throw new Error(`Fastmail answered ${res.status} for the contacts`);
     for (const m of res.body.matchAll(/<(?:\w+:)?address-data[^>]*>([\s\S]*?)<\/(?:\w+:)?address-data>/g)) {
       contacts.push(...parseVCards(decodeXml(m[1])));
       if (contacts.length >= MAX_CONTACTS) break;
     }
+    if (contacts.length >= MAX_CONTACTS) break;
   }
   return contacts.slice(0, MAX_CONTACTS);
 }
@@ -239,6 +248,13 @@ export function loadContacts(force = false, maxAge = REFRESH_MS): Promise<void> 
   });
   return loading;
 }
+
+// Removing the Fastmail account takes its contacts (and with them the birthdays calendar's source) off the device too.
+onAccountRemoved(() => {
+  if (contactsAccount()) return;
+  useContacts.setState({ contacts: [], fetchedAt: 0 });
+  void saveValue(CACHE_KEY, { contacts: [], fetchedAt: 0, v: CACHE_VERSION }).catch(() => {});
+});
 
 // ---- Suggestions ----
 

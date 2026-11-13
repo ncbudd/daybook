@@ -213,7 +213,7 @@ public final class ReminderNotifier {
         } catch (VaultException e) {
             return;
         }
-        for (StandingStore.Record r : records) show(context, r.reminder, false, true);
+        for (StandingStore.Record r : records) show(context, r.reminderNow(), false, true);
     }
 
     /** Daybook: takes down the notifications of records that were removed. */

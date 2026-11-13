@@ -26,8 +26,8 @@ import org.ncbudd.daybook.vault.VaultException;
  * notification, the app finding the task done or the event gone
  * ({@code RemindersPlugin.clearStanding}), or the background refresh reading
  * that from the server ({@link ReminderSyncWorker}). Each record has a nonce,
- * which Done carries: the activity is exported, and only a Done that came from
- * our own notification may mark a task done.
+ * which only marks a notification as a persistent one (ReminderNotifier.show); Done does not carry
+ * it: its receiver is not exported and its intent is immutable, so only our own notification can ask.
  *
  * Titles name events, so the records live in the {@link SecretVault}.
  */
@@ -65,6 +65,14 @@ public final class StandingStore {
         /** The item's time as the device reads it now: a floating one moved to today's time zone. */
         public long currentStart() {
             return ReminderStore.inZone(reminder.start, reminder.floating, zone, TimeZone.getDefault());
+        }
+
+        /**
+         * The reminder with its item time read in today's time zone, for posting it again: Done on
+         * the notification carries that time, and the task's floating DUE reads as it now does.
+         */
+        public Reminder reminderNow() {
+            return reminder.moved(reminder.at, currentStart());
         }
 
         /** As standingToken() in src/lib/persistent.ts: an event by its UID, a task by UID and due time. */

@@ -133,7 +133,7 @@ describe('the tasks panel lists', () => {
     const sort = document.querySelector<HTMLButtonElement>('button[aria-label^="Sort"]')!;
     expect(sort.getAttribute('aria-label')).toBe('Sort: Date');
     flushSync(() => useSettings.setState({ tasksSort: 'title' }));
-    const order = [...document.querySelectorAll('[role=button]')].map((e) => e.textContent ?? '');
+    const order = [...document.querySelectorAll('button')].map((e) => e.textContent ?? '');
     expect(order.findIndex((x) => x.includes('Apple'))).toBeLessThan(order.findIndex((x) => x.includes('Mango')));
     expect(order.findIndex((x) => x.includes('Mango'))).toBeLessThan(order.findIndex((x) => x.includes('Zebra')));
     expect(document.querySelector('button[aria-label^="Sort"]')!.getAttribute('aria-label')).toBe('Sort: Title');

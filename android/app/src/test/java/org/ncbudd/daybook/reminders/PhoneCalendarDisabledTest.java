@@ -35,6 +35,16 @@ public class PhoneCalendarDisabledTest {
     }
 
     @Test
+    public void aStaleWorkerMayNotRemoveACopyTurnedOnSince() {
+        SharedPreferences p = prefs();
+        PhoneCalendarMirror.setDisabled(p, true);
+        assertTrue(PhoneCalendarMirror.shouldRemoveWhenOff(p));
+        // The app turns the copy on while the worker still holds the old configuration.
+        PhoneCalendarMirror.setDisabled(p, false);
+        assertFalse(PhoneCalendarMirror.shouldRemoveWhenOff(p));
+    }
+
+    @Test
     public void isOnUntilTurnedOffAndOnAgainWhenTurnedOn() {
         SharedPreferences p = prefs();
         assertFalse(PhoneCalendarMirror.isDisabled(p));

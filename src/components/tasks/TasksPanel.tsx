@@ -18,6 +18,7 @@ import { TOUCH_AREA } from '@/components/ui/touch';
 import { TaskItem } from './TaskItem';
 import { SegmentedControl } from '@/components/ui/Controls';
 import { useFormat } from '@/hooks/useFormat';
+import { useNow } from '@/hooks/useNow';
 import { isSameDay } from '@/lib/date';
 import { addDays } from 'date-fns';
 import { SMART_LISTS, TASK_SORTS, buildGroups, listCounts, smartListOf, smartListOr, sortBy, taskSortOr, type SmartList, type TaskGroup } from '@/daybook/taskLists';
@@ -63,6 +64,8 @@ function PanelContent() {
   const taskLists = useMemo(() => calendarsFor('VTODO', calendars), [calendars]);
   const update = useSettings((s) => s.update);
   const fmt = useFormat();
+  // The groups and counts follow the clock (the header's badge does): at midnight Today becomes Overdue.
+  const now = useNow();
   const smartList = smartListOr(useSettings((s) => s.tasksSmartList));
   const sort = taskSortOr(useSettings((s) => s.tasksSort));
   const [listFilter, setListFilter] = useState<string>('all');
@@ -74,14 +77,13 @@ function PanelContent() {
 
   // A subtask nests under its parent when it is in the same list; one that is not (due today under a parent with no date) is a task of its own there.
   const { groups, childrenOf, counts } = useMemo(() => {
-    const now = new Date();
     const counts = listCounts(filtered, now);
     const inList = filtered.filter((x) => smartListOf(x, now) === smartList);
     if (smartList === 'done') return { groups: buildGroups(inList, smartList, now, sort), childrenOf: new Map<string, Task[]>(), counts };
     // Cycle-safe: a task naming itself or a cycle of tasks is shown as a root.
     const { roots, childrenOf } = taskTree(sortBy(inList, sort, now));
     return { groups: buildGroups(roots, smartList, now, sort), childrenOf, counts };
-  }, [filtered, smartList, sort]);
+  }, [filtered, smartList, sort, now]);
 
   const targetList = listFilter !== 'all' ? listFilter : defaultTaskListId();
   const writableTarget = targetList && !calendarMap.get(targetList)?.readOnly;
@@ -115,7 +117,6 @@ function PanelContent() {
   const openCount = counts.today + counts.upcoming + counts.anytime;
   const groupTitle = (g: TaskGroup): string => {
     if (g.kind !== 'doneDay') return t(`tasks.group.${g.kind}` as 'tasks.group.today');
-    const now = new Date();
     if (isSameDay(g.day!, now)) return t('tasks.group.today');
     if (isSameDay(g.day!, addDays(now, -1))) return t('tasks.group.yesterday');
     return fmt.date(g.day!, { weekday: 'long', month: 'short', day: 'numeric', ...(g.day!.getFullYear() === now.getFullYear() ? {} : { year: 'numeric' }) });

@@ -79,16 +79,10 @@ export function TaskItem({
 
   return (
     <div
-      role="button"
-      tabIndex={0}
       onClick={() => openEditTask(task)}
       draggable={draggable || undefined}
       onDragStart={draggable ? (e) => startTaskDrag(e, task) : undefined}
       title={draggable ? 'Drag onto the calendar to schedule' : undefined}
-      onKeyDown={(e) => {
-        // Not for Enter on the checkbox or the buttons inside the row.
-        if (e.key === 'Enter' && e.target === e.currentTarget) openEditTask(task);
-      }}
       className="group hover:bg-bg-weak flex cursor-pointer items-start gap-3 rounded-lg px-3 py-2 transition-colors"
       style={{ paddingLeft: 12 + depth * 24 }}
     >
@@ -96,7 +90,10 @@ export function TaskItem({
         <TaskCheckbox task={task} color={color} />
       </div>
       <div className="min-w-0 flex-1">
-        <div className={`break-words ${task.completed ? 'text-text-hint line-through' : ''}`}>{task.title || t('grid.noTitle')}</div>
+        {/* The title is the row's button for the keyboard (Enter and Space); the checkbox beside it is a control of its own. */}
+        <button type="button" className={`block w-full text-left break-words ${task.completed ? 'text-text-hint line-through' : ''}`}>
+          {task.title || t('grid.noTitle')}
+        </button>
         {(dueLabel || startsLabel || showList || task.isRecurring || subtaskCount > 0 || task.description || task.percent > 0) && (
           <div className="text-text-weak mt-0.5 flex flex-wrap items-center gap-x-3 gap-y-0.5 text-[0.75rem]">
             {dueLabel && (

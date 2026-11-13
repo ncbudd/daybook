@@ -9,6 +9,7 @@ import { isModalOpen } from '@/components/ui/Modal';
 import { isPanelOpen } from '@/components/ui/panelFocus';
 import { openQuickAddEvent } from '@/daybook/QuickAddEvent';
 import { openCommandPalette } from '@/components/CommandPalette';
+import { isPaletteOpen } from '@/components/paletteState';
 import { openDatePicker } from '@/lib/commands';
 import { undoLast } from '@/lib/undoStack';
 
@@ -42,6 +43,8 @@ function anyOverlayOpen() {
     ui.holidaysDialog ||
     // Dialogs without a slice in the ui store.
     isModalOpen() ||
+    // The command palette: a layer of its own, not a Modal.
+    isPaletteOpen() ||
     // Daybook: the drawer or tasks panel over the page on a phone.
     isPanelOpen()
   );
@@ -108,7 +111,7 @@ export function useShortcuts() {
       else if (k === '?') ui.setShortcutsOpen(true);
       else if (k === 'Escape') {
         ui.openPopover(null);
-        ui.openQuickCreate(null);
+        // The quick-create form closes itself on Escape, asking first when something was typed.
       }
     };
     window.addEventListener('keydown', onKey);

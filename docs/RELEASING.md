@@ -72,7 +72,7 @@ If the image build fails, fix the cause and run the workflow again from the Acti
 
 ## Roll back
 
-- **Android:** a phone only installs a version newer than its own. To stop a bad release, publish a fixed one with a higher version. To pull it at once, upload the previous `latest.json` and APK to R2 again (`npx wrangler@4 r2 object put airwave-updates/daybook/latest.json --file <old latest.json> --remote`). Phones that already updated keep the bad version until the fix is out.
+- **Android:** a phone only installs a version newer than its own. To stop a bad release, publish a fixed one with a higher version. To pull it at once, upload the previous `latest.json` and APK to R2 again (`npx wrangler@4 r2 object put airwave-updates/daybook/latest.json --file <old latest.json> --content-type application/json --cache-control no-cache --remote`; the APK takes `--content-type application/vnd.android.package-archive`). Phones that already updated keep the bad version until the fix is out.
 - **Docker:** users go back with `DAYBOOK_VERSION=vX.Y.Z` in `.env`, then `docker compose pull && docker compose up -d`. To move `release` and `latest` back, re-run the `Release image` workflow for the older tag. Run it last, because the newest run owns those two tags.
 - **GitHub Release:** mark a bad one as a pre-release or delete it with `gh release delete vX.Y.Z`. Delete the tag only if nobody pulled it: `git push origin :refs/tags/vX.Y.Z` and `git tag -d vX.Y.Z`.
 

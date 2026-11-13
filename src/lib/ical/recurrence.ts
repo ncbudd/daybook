@@ -137,7 +137,7 @@ export function recurFromIcal(recur: ICAL.Recur): RecurrenceRule | undefined {
  * picks the last day, so a timed series ends at the end of that day (local
  * time): UNTIL at its midnight would leave out the instance on it.
  */
-export function recurToIcal(rule: RecurrenceRule, untilAllDay: boolean): ICAL.Recur {
+export function recurToIcal(rule: RecurrenceRule, untilAllDay: boolean, floating = false): ICAL.Recur {
   const data: Record<string, unknown> = { freq: rule.freq, interval: rule.interval > 1 ? rule.interval : undefined };
   if (rule.byDay?.length) data.byday = rule.byDay;
   if (rule.byMonthDay?.length) data.bymonthday = rule.byMonthDay;
@@ -147,7 +147,9 @@ export function recurToIcal(rule: RecurrenceRule, untilAllDay: boolean): ICAL.Re
     const u = rule.until;
     data.until = untilAllDay
       ? ICAL.Time.fromData({ year: u.getFullYear(), month: u.getMonth() + 1, day: u.getDate(), isDate: true })
-      : ICAL.Time.fromJSDate(endOfDayLocal(u), true);
+      : floating
+        ? floatingTime(endOfDayLocal(u))
+        : ICAL.Time.fromJSDate(endOfDayLocal(u), true);
   }
   return ICAL.Recur.fromData(data as never);
 }
@@ -403,12 +405,22 @@ export function keepsRule(comp: ICAL.Component, rule: RecurrenceRule | undefined
   return !until || until.isDate === allDay;
 }
 
-/** `until` as a DATE for an all-day series, otherwise as a UTC DATE-TIME at the end of that day. */
-function untilAs(until: ICAL.Time, allDay: boolean): ICAL.Time {
+/**
+ * A floating time (no zone, no Z) for the clock of `d`. RFC 5545 3.3.10: UNTIL
+ * of a series with a floating DTSTART is floating too.
+ */
+export function floatingTime(d: Date): ICAL.Time {
+  return ICAL.Time.fromData({ year: d.getFullYear(), month: d.getMonth() + 1, day: d.getDate(), hour: d.getHours(), minute: d.getMinutes(), second: d.getSeconds(), isDate: false });
+}
+
+/** `until` as a DATE for an all-day series, otherwise as a UTC (floating: zoneless) DATE-TIME at the end of that day. */
+function untilAs(until: ICAL.Time, allDay: boolean, floating = false): ICAL.Time {
   const d = until.toJSDate();
   return allDay
     ? ICAL.Time.fromData({ year: d.getFullYear(), month: d.getMonth() + 1, day: d.getDate(), isDate: true })
-    : ICAL.Time.fromJSDate(endOfDayLocal(d), true);
+    : floating
+      ? floatingTime(endOfDayLocal(d))
+      : ICAL.Time.fromJSDate(endOfDayLocal(d), true);
 }
 
 /** The last second of the local day of `d`: the end of a series that ends on that day. */
@@ -423,7 +435,7 @@ export function endOfDayLocal(d: Date): Date {
  * other choice replaces RRULE, RDATE and EXRULE; "does not repeat" also drops
  * the EXDATEs, which then exclude nothing.
  */
-export function applyRecurrence(comp: ICAL.Component, data: { rrule?: RecurrenceRule; ruleAsWritten?: RuleAsWritten }, allDay: boolean) {
+export function applyRecurrence(comp: ICAL.Component, data: { rrule?: RecurrenceRule; ruleAsWritten?: RuleAsWritten }, allDay: boolean, floating = false) {
   if (!data.rrule && data.ruleAsWritten) {
     // As written, except for the form of UNTIL, which has to follow DTSTART
     // when the event moves between all-day and timed.
@@ -431,7 +443,7 @@ export function applyRecurrence(comp: ICAL.Component, data: { rrule?: Recurrence
       const recur = prop.getFirstValue();
       if (!(recur instanceof ICAL.Recur) || !recur.until || recur.until.isDate === allDay) continue;
       const fixed = recur.clone();
-      fixed.until = untilAs(recur.until, allDay);
+      fixed.until = untilAs(recur.until, allDay, floating);
       prop.setValue(fixed);
     }
     return;
@@ -440,7 +452,7 @@ export function applyRecurrence(comp: ICAL.Component, data: { rrule?: Recurrence
   comp.removeAllProperties('rrule');
   comp.removeAllProperties('rdate');
   comp.removeAllProperties('exrule');
-  if (data.rrule) comp.addPropertyWithValue('rrule', recurToIcal(data.rrule, allDay));
+  if (data.rrule) comp.addPropertyWithValue('rrule', recurToIcal(data.rrule, allDay, floating));
   else comp.removeAllProperties('exdate');
 }
 

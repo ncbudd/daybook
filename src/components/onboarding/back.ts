@@ -45,4 +45,4 @@ export function handleBackButton(): boolean {
  * through the views and dates it showed (store/ui.ts navBack): asked only
  * when nothing in the shell is left to close.
  */
-export const BACK_DEPTH = { history: -1, shell: 0, onboarding: 1, palette: 2 } as const;
+export const BACK_DEPTH = { history: -1, shell: 0, sheet: 0.5, onboarding: 1, palette: 2 } as const;

@@ -1522,10 +1522,11 @@ export const useData = create<DataState>()(
           }
           if (choice === 'both' && server && entry.data !== undefined) {
             // The server's version stays where it is; this one becomes an item of its own.
-            await replaceEntry(entry.id, null);
-            showServerVersion(entry.calendarId, entry.url, server);
+            // The copy is made first: if the server refuses it, the change stays here as the conflict it was.
             const uid = crypto.randomUUID();
             await get().applyOps([{ type: 'create', calendarId: entry.calendarId, uid, data: withNewUid(entry.data, uid) }]);
+            await replaceEntry(entry.id, null);
+            showServerVersion(entry.calendarId, entry.url, server);
             return;
           }
           // Mine (or both, where there is only one version to keep).

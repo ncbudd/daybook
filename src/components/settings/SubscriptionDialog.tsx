@@ -1,4 +1,4 @@
-import { useState } from 'react';
+import { useRef, useState } from 'react';
 import { AlertCircle } from 'lucide-react';
 import { useUi, errorMessage } from '@/store/ui';
 import { useData } from '@/store/data';
@@ -25,10 +25,14 @@ function SubscriptionForm() {
   const [name, setName] = useState('');
   const [color, setColor] = useState(randomCalendarColor);
   const [busy, setBusy] = useState(false);
+  const sending = useRef(false);
   const [error, setError] = useState<string | null>(null);
 
   const submit = async () => {
     if (!url.trim()) return;
+    // Enter in a field submits the form again while the Save button is disabled: once is enough.
+    if (busy || sending.current) return;
+    sending.current = true;
     setBusy(true);
     setError(null);
     try {
@@ -45,6 +49,7 @@ function SubscriptionForm() {
     } catch (err) {
       setError(errorMessage(err));
     } finally {
+      sending.current = false;
       setBusy(false);
     }
   };
