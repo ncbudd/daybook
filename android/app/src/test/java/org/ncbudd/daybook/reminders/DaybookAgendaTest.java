@@ -72,6 +72,28 @@ public class DaybookAgendaTest {
     }
 
     @Test
+    public void summarySplitsOutTheTasksThatCanBeMarkedDone() {
+        long day = thursday();
+        List<AgendaStore.Item> items = new ArrayList<>(Arrays.asList(
+            new AgendaStore.Item("Weight", day - DAY, day - DAY, true, true, "", "", "tasks", "w-1", false),
+            allDay("GC pet sitting", day),
+            event("Open house", day + 13 * HOUR, day + 15 * HOUR),
+            new AgendaStore.Item("Zeus heartworm", day + 9 * HOUR, day + 9 * HOUR, false, true, "", "", "tasks", "z-1", false),
+            task("Old task", day, true)));
+        AgendaStore.sort(items);
+        MorningSummary.Content c = MorningSummary.build(items, day, day + DAY, HOURS);
+        assertEquals("Today: 2 events, 3 tasks", c.title);
+        assertEquals(2, c.tasks.size());
+        assertEquals("Weight", c.tasks.get(0).item.title);
+        assertEquals("Overdue", c.tasks.get(0).when);
+        assertEquals("Zeus heartworm", c.tasks.get(1).item.title);
+        assertEquals("Due 9:00", c.tasks.get(1).when);
+        // The events stay together, with the task that names no UID (an earlier version's row).
+        assertEquals(Arrays.asList("All day · GC pet sitting", "13:00 · Open house", "Task · Old task"), c.rest);
+        assertEquals(5, c.lines.size());
+    }
+
+    @Test
     public void summaryOfAnEmptyDaySaysSo() {
         long day = thursday();
         MorningSummary.Content c = MorningSummary.build(Collections.singletonList(event("Next week", day + 7 * DAY, day + 7 * DAY + HOUR)), day, day + DAY, HOURS);

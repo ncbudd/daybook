@@ -7,6 +7,7 @@ import android.app.PendingIntent;
 import android.content.Context;
 import android.content.Intent;
 import android.os.Build;
+import android.service.notification.StatusBarNotification;
 
 import androidx.core.app.NotificationCompat;
 import androidx.core.app.NotificationManagerCompat;
@@ -25,7 +26,9 @@ import org.ncbudd.daybook.R;
 /**
  * Daybook: the morning summary. One notification a day, at the time set in the
  * app (7:00 unless changed): today's events and the tasks due today or
- * overdue, from the agenda (AgendaStore).
+ * overdue, from the agenda (AgendaStore). Each task that can be marked done
+ * gets a notification of its own with Done, grouped under the summary; the
+ * events share one.
  *
  * It rides on the reminder engine: each day's summary is a reminder in the set
  * {@link #SET}, keyed by its date and tied to the wall clock, which the app
@@ -78,16 +81,38 @@ public final class MorningSummary {
         return out;
     }
 
-    /** What the notification says. */
+    /**
+     * What the notification says. {@code lines} is the whole day; {@code tasks} are the tasks that
+     * get a notification of their own, with Done, and {@code rest} the lines left for the grouped
+     * one (the events, and any task that cannot be marked done from a notification).
+     */
     static final class Content {
         final String title;
         final List<String> lines;
+        final List<String> rest;
+        final List<TaskNote> tasks;
 
-        Content(String title, List<String> lines) {
+        Content(String title, List<String> lines, List<String> rest, List<TaskNote> tasks) {
             this.title = title;
             this.lines = lines;
+            this.rest = rest;
+            this.tasks = tasks;
         }
     }
+
+    /** A task of the day shown on its own: the task, and when it was due ("Overdue", "Due today", "Due 15:00"). */
+    static final class TaskNote {
+        final AgendaStore.Item item;
+        final String when;
+
+        TaskNote(AgendaStore.Item item, String when) {
+            this.item = item;
+            this.when = when;
+        }
+    }
+
+    /** The notifications of one morning share this group: the summary heads it. */
+    static final String GROUP = "org.ncbudd.daybook.SUMMARY";
 
     interface TimeText {
         String time(long millis);
@@ -101,6 +126,8 @@ public final class MorningSummary {
         List<String> allDay = new ArrayList<>();
         List<String> timed = new ArrayList<>();
         List<String> tasks = new ArrayList<>();
+        List<String> unsplit = new ArrayList<>();
+        List<TaskNote> split = new ArrayList<>();
         int events = 0;
         int taskCount = 0;
         for (AgendaStore.Item item : items) {
@@ -108,8 +135,10 @@ public final class MorningSummary {
             if (item.task) {
                 if (item.start >= dayEnd) continue;
                 taskCount++;
-                if (item.start < dayStart) tasks.add("Overdue · " + title);
-                else tasks.add((item.allDay ? "Task · " : fmt.time(item.start) + " · ") + title);
+                String line = item.start < dayStart ? "Overdue · " + title : (item.allDay ? "Task · " : fmt.time(item.start) + " · ") + title;
+                tasks.add(line);
+                if (item.completable()) split.add(new TaskNote(item, item.start < dayStart ? "Overdue" : item.allDay ? "Due today" : "Due " + fmt.time(item.start)));
+                else unsplit.add(line);
                 continue;
             }
             boolean overlaps = item.start < dayEnd && (item.end > dayStart || item.start >= dayStart);
@@ -120,12 +149,14 @@ public final class MorningSummary {
         }
         List<String> lines = new ArrayList<>(allDay);
         lines.addAll(timed);
+        List<String> rest = new ArrayList<>(lines);
+        rest.addAll(unsplit);
         lines.addAll(tasks);
         List<String> counts = new ArrayList<>();
         if (events > 0) counts.add(count(events, "event"));
         if (taskCount > 0) counts.add(count(taskCount, "task"));
         String title = counts.isEmpty() ? "Nothing on the calendar today" : "Today: " + String.join(", ", counts);
-        return new Content(title, lines);
+        return new Content(title, lines, rest, split);
     }
 
     private static String count(int n, String noun) {
@@ -175,41 +206,130 @@ public final class MorningSummary {
 
         Intent open = new Intent(context, MainActivity.class)
             .setFlags(Intent.FLAG_ACTIVITY_NEW_TASK | Intent.FLAG_ACTIVITY_CLEAR_TOP | Intent.FLAG_ACTIVITY_SINGLE_TOP);
-        PendingIntent contentIntent = PendingIntent.getActivity(context, CHANNEL_ID.hashCode(), open, PendingIntent.FLAG_IMMUTABLE | PendingIntent.FLAG_UPDATE_CURRENT);
+        PendingIntent contentIntent = PendingIntent.getActivity(context, SUMMARY_ID, open, PendingIntent.FLAG_IMMUTABLE | PendingIntent.FLAG_UPDATE_CURRENT);
         String day = new SimpleDateFormat("EEEE, MMMM d", Locale.getDefault()).format(new Date(dayStart));
+        // Daybook: each task the notification can mark done gets one of its own, with Done; the
+        // events stay together in one. The summary heads the group, and only it makes a sound.
+        boolean grouped = !content.tasks.isEmpty();
 
-        NotificationCompat.InboxStyle style = new NotificationCompat.InboxStyle().setBigContentTitle(content.title);
-        for (int i = 0; i < content.lines.size() && i < MAX_LINES; i++) style.addLine(content.lines.get(i));
-        if (content.lines.size() > MAX_LINES) style.setSummaryText("+" + (content.lines.size() - MAX_LINES) + " more");
-        else style.setSummaryText(day);
+        String first = content.lines.isEmpty() ? "Enjoy the open day." : String.join(" · ", content.lines.subList(0, Math.min(2, content.lines.size())));
+        NotificationCompat.Builder b = base(context, r.at, contentIntent, "Your day", day)
+            .setContentTitle(content.title)
+            .setContentText(first)
+            .setStyle(content.lines.isEmpty() ? new NotificationCompat.BigTextStyle().bigText(first) : inbox(content.title, content.lines, day))
+            .setAutoCancel(true);
+        if (grouped) b.setGroup(GROUP).setGroupSummary(true).setGroupAlertBehavior(NotificationCompat.GROUP_ALERT_SUMMARY);
+        try {
+            // One morning at a time: today's replaces yesterday's, tasks and all, if they are still there.
+            clearGroup(context, -1);
+            if (grouped) {
+                int order = 0;
+                if (!content.rest.isEmpty()) {
+                    String restFirst = String.join(" · ", content.rest.subList(0, Math.min(2, content.rest.size())));
+                    nm.notify(EVENTS_ID, child(context, r.at, contentIntent, order++)
+                        .setContentTitle("On the calendar today")
+                        .setContentText(restFirst)
+                        .setStyle(inbox("On the calendar today", content.rest, day))
+                        .setAutoCancel(true)
+                        .build());
+                }
+                for (TaskNote t : content.tasks) {
+                    AgendaStore.Item item = t.item;
+                    String key = WidgetActions.doneKey(item.calendar, item.uid, item.start);
+                    int id = Reminder.noticeIdFor(key);
+                    Intent done = new Intent(context, ReminderReceiver.class)
+                        .setAction(ReminderNotifier.ACTION_DONE)
+                        .setData(android.net.Uri.parse("calendar://summary-done/" + id))
+                        .putExtra("key", key)
+                        .putExtra(DoneRequest.EXTRA_CAL, item.calendar)
+                        .putExtra(DoneRequest.EXTRA_UID, item.uid)
+                        .putExtra(DoneRequest.EXTRA_DUE, item.start)
+                        .putExtra(DoneRequest.EXTRA_FLOATING, item.floating)
+                        .putExtra(DoneRequest.EXTRA_ZONE, item.zone);
+                    PendingIntent donePi = PendingIntent.getBroadcast(context, id, done, PendingIntent.FLAG_IMMUTABLE | PendingIntent.FLAG_UPDATE_CURRENT);
+                    nm.notify(id, child(context, r.at, contentIntent, order++)
+                        .setContentTitle(item.title.isEmpty() ? "(No title)" : item.title)
+                        .setContentText(t.when)
+                        // Stays until Done or a swipe: opening the app does not do the task.
+                        .setAutoCancel(false)
+                        .addAction(0, context.getString(R.string.reminder_done), donePi)
+                        .build());
+                }
+            }
+            nm.notify(SUMMARY_ID, b.build());
+            return true;
+        } catch (SecurityException e) {
+            return false;
+        }
+    }
 
+    static final int SUMMARY_ID = CHANNEL_ID.hashCode();
+    static final int EVENTS_ID = (CHANNEL_ID + "|events").hashCode();
+
+    private static NotificationCompat.Builder base(Context context, long at, PendingIntent contentIntent, String publicTitle, String publicText) {
         Notification redacted = new NotificationCompat.Builder(context, CHANNEL_ID)
             .setSmallIcon(R.drawable.ic_stat_calendar)
             .setColor(ACCENT)
-            .setContentTitle("Your day")
-            .setContentText(day)
+            .setContentTitle(publicTitle)
+            .setContentText(publicText)
             .build();
-        String first = content.lines.isEmpty() ? "Enjoy the open day." : String.join(" · ", content.lines.subList(0, Math.min(2, content.lines.size())));
-        NotificationCompat.Builder b = new NotificationCompat.Builder(context, CHANNEL_ID)
+        return new NotificationCompat.Builder(context, CHANNEL_ID)
             .setSmallIcon(R.drawable.ic_stat_calendar)
             .setColor(ACCENT)
-            .setContentTitle(content.title)
-            .setContentText(first)
-            .setStyle(content.lines.isEmpty() ? new NotificationCompat.BigTextStyle().bigText(first) : style)
             .setCategory(NotificationCompat.CATEGORY_REMINDER)
             .setPriority(NotificationCompat.PRIORITY_DEFAULT)
             .setVisibility(NotificationCompat.VISIBILITY_PRIVATE)
             .setPublicVersion(redacted)
-            .setWhen(r.at)
+            .setWhen(at)
             .setShowWhen(true)
-            .setAutoCancel(true)
             .setContentIntent(contentIntent);
+    }
+
+    /** A notification under the summary: silent (the summary has sounded), kept in the order of the day. */
+    private static NotificationCompat.Builder child(Context context, long at, PendingIntent contentIntent, int order) {
+        return base(context, at, contentIntent, "Your day", "Daybook")
+            .setGroup(GROUP)
+            .setGroupAlertBehavior(NotificationCompat.GROUP_ALERT_SUMMARY)
+            .setSortKey(String.format(Locale.ROOT, "%04d", order));
+    }
+
+    private static NotificationCompat.InboxStyle inbox(String title, List<String> lines, String day) {
+        NotificationCompat.InboxStyle style = new NotificationCompat.InboxStyle().setBigContentTitle(title);
+        for (int i = 0; i < lines.size() && i < MAX_LINES; i++) style.addLine(lines.get(i));
+        if (lines.size() > MAX_LINES) style.setSummaryText("+" + (lines.size() - MAX_LINES) + " more");
+        else style.setSummaryText(day);
+        return style;
+    }
+
+    /** Takes down the notifications of the morning's group, all but {@code keep}. */
+    private static void clearGroup(Context context, int keep) {
+        NotificationManager nm = context.getSystemService(NotificationManager.class);
+        if (nm == null) return;
         try {
-            // One summary at a time: today's replaces yesterday's if it is still there.
-            nm.notify(CHANNEL_ID.hashCode(), b.build());
-            return true;
-        } catch (SecurityException e) {
-            return false;
+            for (StatusBarNotification s : nm.getActiveNotifications()) {
+                if (s.getId() != keep && GROUP.equals(s.getNotification().getGroup())) nm.cancel(s.getTag(), s.getId());
+            }
+        } catch (RuntimeException ignored) {
+            // Some devices fail this call; today's notifications replace what they can.
+        }
+    }
+
+    /**
+     * Daybook: after a task of the morning was marked done ({@code gone}, already cancelled): when
+     * nothing is left under the summary, the summary goes too, rather than heading an empty group.
+     */
+    static void tidy(Context context, int gone) {
+        NotificationManager nm = context.getSystemService(NotificationManager.class);
+        if (nm == null) return;
+        try {
+            boolean summary = false;
+            for (StatusBarNotification s : nm.getActiveNotifications()) {
+                if (!GROUP.equals(s.getNotification().getGroup()) || s.getId() == gone) continue;
+                if (s.getId() == SUMMARY_ID && s.getTag() == null) summary = true;
+                else return;
+            }
+            if (summary) nm.cancel(SUMMARY_ID);
+        } catch (RuntimeException ignored) {
         }
     }
 }

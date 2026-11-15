@@ -143,7 +143,19 @@ public class ReminderReceiver extends BroadcastReceiver {
             ReminderStore.get(app).markItemFired(key, request.uid, request.calendar, request.due, System.currentTimeMillis());
         } catch (VaultException | RuntimeException ignored) {
         }
-        androidx.core.app.NotificationManagerCompat.from(app).cancel(notice);
+        androidx.core.app.NotificationManagerCompat nm = androidx.core.app.NotificationManagerCompat.from(app);
+        nm.cancel(notice);
+        // Daybook: the same task can be on screen more than once (its own reminder, the morning
+        // summary's notification of it): Done on any of them, or the widget's check, takes all down.
+        int summaryNote = Reminder.noticeIdFor(WidgetActions.doneKey(request.calendar, request.uid, request.due));
+        nm.cancel(summaryNote);
+        try {
+            ReminderNotifier.cancelStanding(app, StandingStore.get(app).removeWhere(r ->
+                request.uid.equals(r.reminder.uid) && request.calendar.equals(r.reminder.calendar)
+                    && (request.due == Reminder.NO_START || r.reminder.start == request.due)));
+        } catch (VaultException | RuntimeException ignored) {
+        }
+        MorningSummary.tidy(app, summaryNote);
         try {
             AgendaStore.removeTask(app, request.calendar, request.uid, request.due);
         } catch (RuntimeException ignored) {
