@@ -92,7 +92,7 @@ export function YearView() {
                       key={d.toISOString()}
                       disabled={!inMonth}
                       aria-label={inMonth ? `${fmt.date(d, { weekday: 'long', month: 'long', day: 'numeric' })}${isToday ? `, ${t('nav.today')}` : ''}` : undefined}
-                      aria-current={isToday ? 'date' : undefined}
+                      aria-current={isToday && inMonth ? 'date' : undefined}
                       onClick={() => goTo(d, 'day')}
                       className={`relative mx-auto flex flex-col items-center justify-center rounded-full transition-colors ${phone ? 'h-[1.375rem] w-[1.375rem]' : 'h-8 w-8'} ${
                         !inMonth ? 'invisible' : isToday ? 'bg-primary text-primary-contrast font-semibold' : 'hover:bg-bg-weak'

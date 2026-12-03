@@ -6,6 +6,7 @@ import type { RecurrenceFreq, RecurrenceRule, RuleAsWritten } from '@/lib/ical/t
 import { describeAsWritten, ordinal, weekdayName } from '@/lib/describe';
 import { useSettings } from '@/store/settings';
 import { DateField } from '@/components/ui/DateTimeFields';
+import { IntField } from '@/components/ui/IntField';
 
 const ORDER = ['SU', 'MO', 'TU', 'WE', 'TH', 'FR', 'SA'];
 /** One weekday of the month at a position the editor names, as its model holds it (see editorModel). */
@@ -148,12 +149,11 @@ function CustomRule({ rule, start, onChange }: { rule: RecurrenceRule; start: Da
     <div className="bg-bg-weak flex flex-col gap-4 rounded-xl p-4">
       <div className="flex flex-wrap items-center gap-2">
         <span>{t('repeat.every')}</span>
-        <input
-          type="number"
+        <IntField
           min={1}
           max={999}
           value={rule.interval}
-          onChange={(e) => onChange({ ...rule, interval: Math.max(1, Number(e.target.value) || 1) })}
+          onChange={(n) => onChange({ ...rule, interval: n })}
           className="field w-20"
           aria-label={t('repeat.every')}
         />
@@ -238,12 +238,11 @@ function CustomRule({ rule, start, onChange }: { rule: RecurrenceRule; start: Da
           <label className="flex flex-wrap items-center gap-3">
             <input type="radio" name="ends" checked={ends === 'count'} onChange={() => onChange({ ...rule, count: rule.count ?? 10, until: undefined })} className="h-4 w-4 accent-[var(--primary)]" />
             {t('repeat.after')}
-            <input
-              type="number"
+            <IntField
               min={1}
               value={rule.count ?? 10}
               disabled={ends !== 'count'}
-              onChange={(e) => onChange({ ...rule, count: Math.max(1, Number(e.target.value) || 1), until: undefined })}
+              onChange={(n) => onChange({ ...rule, count: n, until: undefined })}
               className="field w-20 disabled:opacity-50"
             />
             {t('repeat.occurrences')}

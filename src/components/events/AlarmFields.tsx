@@ -6,6 +6,7 @@ import { describeAlarm } from '@/lib/describe';
 import { MAX_ALARMS_PER_ITEM } from '@/lib/reminders';
 import { TOUCH_MIN, TOUCH_MIN_H } from '@/components/ui/touch';
 import { Toggle } from '@/components/ui/Controls';
+import { IntField } from '@/components/ui/IntField';
 
 type Unit = 'minutes' | 'hours' | 'days' | 'weeks';
 const FACTOR: Record<Unit, number> = { minutes: 1, hours: 60, days: 1440, weeks: 10080 };
@@ -89,7 +90,7 @@ export function AlarmFields({
               </select>
             ) : (
               <div className="flex flex-1 items-center gap-2">
-                <input type="number" min={0} value={n} className="field w-20" onFocus={() => setCustom(i)} onChange={(e) => update(i, Math.max(0, Number(e.target.value) || 0) * FACTOR[unit], true)} aria-label={fieldLabel} />
+                <IntField min={0} value={n} className="field w-20" onFocus={() => setCustom(i)} onChange={(v) => update(i, v * FACTOR[unit], true)} aria-label={fieldLabel} />
                 <select className="field" aria-label={t('alarm.unitLabel')} value={unit} onFocus={() => setCustom(i)} onChange={(e) => update(i, n * FACTOR[e.target.value as Unit], true)}>
                   {(Object.keys(FACTOR) as Unit[]).map((u) => (
                     <option key={u} value={u}>
