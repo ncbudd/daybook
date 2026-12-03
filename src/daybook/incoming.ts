@@ -9,7 +9,7 @@
 // handlers), or from a ?webcal= start URL.
 import { create } from 'zustand';
 import { useUi } from '@/store/ui';
-import { openNewTask, startNewEvent, toggleTask } from '@/lib/actions';
+import { openNewTask, openPrefilledEvent, startNewEvent, toggleTask, type EventPrefill } from '@/lib/actions';
 import { useData } from '@/store/data';
 import { parseObject } from '@/lib/ical/parse';
 import { readTask } from '@/lib/ical/tasks';
@@ -20,8 +20,10 @@ export type Incoming =
   | { kind: 'ics'; text: string; name?: string }
   | { kind: 'webcal'; url: string }
   | { kind: 'action'; action: 'new-event' | 'new-task' }
-  /** A day tapped in the widget (its local midnight, ms). */
-  | { kind: 'action'; action: 'open-day'; day: number };
+  /** A day tapped in the widget (its local midnight, ms), or content://com.android.calendar/time/<ms>. */
+  | { kind: 'action'; action: 'open-day'; day: number }
+  /** Another app's new calendar event ("Add to calendar" on a date in a message): the editor, filled in. */
+  | ({ kind: 'new-event' } & EventPrefill);
 
 /** The open task `uid` of calendar `cal`, as the app has it now. */
 function findTask(cal: string, uid: string): Task | undefined {
@@ -129,6 +131,10 @@ export function handleIncoming(item: Incoming): void {
     if (item.action === 'new-event') startNewEvent();
     else if (item.action === 'new-task') openNewTask();
     else if (item.action === 'open-day' && typeof item.day === 'number' && Number.isFinite(item.day)) openDay(new Date(item.day));
+    return;
+  }
+  if (item.kind === 'new-event') {
+    openPrefilledEvent(item);
     return;
   }
   if (item.kind === 'ics') {

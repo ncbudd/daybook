@@ -46,6 +46,32 @@
                 <data android:mimeType="text/calendar" />
                 <data android:mimeType="application/ics" />
             </intent-filter>
+            <!-- Daybook: "Add to calendar" for a date tapped in a message or an email, and any app's new
+                 or edited calendar event (IncomingPlugin fills in a new event; nothing is saved without
+                 the user). The text-selection action sends INSERT on Events.CONTENT_URI, which the system
+                 resolves to the dir type, so both types are needed. -->
+            <intent-filter>
+                <action android:name="android.intent.action.INSERT" />
+                <action android:name="android.intent.action.EDIT" />
+                <category android:name="android.intent.category.DEFAULT" />
+                <data android:mimeType="vnd.android.cursor.item/event" />
+                <data android:mimeType="vnd.android.cursor.dir/event" />
+            </intent-filter>
+            <!-- Daybook: content://com.android.calendar/time/<ms> opens that day. The calendar provider
+                 gives such an address the type time/epoch, which an untyped filter never matches; the
+                 untyped one is for a phone without that provider. -->
+            <intent-filter>
+                <action android:name="android.intent.action.VIEW" />
+                <category android:name="android.intent.category.DEFAULT" />
+                <category android:name="android.intent.category.BROWSABLE" />
+                <data android:scheme="content" android:host="com.android.calendar" />
+            </intent-filter>
+            <intent-filter>
+                <action android:name="android.intent.action.VIEW" />
+                <category android:name="android.intent.category.DEFAULT" />
+                <category android:name="android.intent.category.BROWSABLE" />
+                <data android:scheme="content" android:host="com.android.calendar" android:mimeType="time/epoch" />
+            </intent-filter>
         </activity>
 
         <!-- The launcher icon or a pinned shortcut that an installed build placed names the component

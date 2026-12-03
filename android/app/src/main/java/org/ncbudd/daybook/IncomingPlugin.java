@@ -3,6 +3,8 @@ package org.ncbudd.daybook;
 import android.content.Intent;
 import android.database.Cursor;
 import android.net.Uri;
+import android.os.Bundle;
+import android.provider.CalendarContract;
 import android.provider.OpenableColumns;
 
 import com.getcapacitor.JSObject;
@@ -24,6 +26,9 @@ import java.util.Locale;
  * webcal:// links. The page asks with {@code take()} at start and on the
  * {@code incoming} event, and gets each one once: {@code {kind: "ics", text,
  * name}} or {@code {kind: "webcal", url}} (src/daybook/useIncomingLinks.ts).
+ * Also Android's calendar intents (CalendarIntents): INSERT/EDIT of an event
+ * gives {@code {kind: "new-event", ...}} for the editor to fill in, and VIEW
+ * content://com.android.calendar/time/&lt;ms&gt; opens that day.
  * Files are read here, through the content resolver, as the page cannot read
  * another app's content:// address; anything over 10 MB is left alone.
  */
@@ -76,6 +81,23 @@ public class IncomingPlugin extends Plugin {
                 item.put("day", intent.getLongExtra(AgendaWidgetProvider.EXTRA_DAY, 0));
                 intent.removeExtra(AgendaWidgetProvider.EXTRA_ACTION);
                 intent.removeExtra(AgendaWidgetProvider.EXTRA_DAY);
+            } else if (Intent.ACTION_INSERT.equals(action) || Intent.ACTION_EDIT.equals(action)) {
+                // Daybook: "Add to calendar" for a date tapped in a message or an email (and any app's
+                // INSERT/EDIT of a calendar event): a new event filled in from the extras, which the
+                // user checks and saves. An EDIT of another calendar app's event cannot reach that
+                // event, so it is a new event too, as in Google Calendar without the event's id.
+                item = newEventFrom(intent);
+            } else if (Intent.ACTION_VIEW.equals(action) && intent.getData() != null
+                    && CalendarIntents.CALENDAR_AUTHORITY.equals(intent.getData().getAuthority())) {
+                // Daybook: content://com.android.calendar/time/<ms>: that day in the day view. Never read
+                // as a file. Other paths (an event of Android's calendar) just open the app.
+                long ms = CalendarIntents.timeFromPath(intent.getData().getPath());
+                if (ms != -1) {
+                    item = new JSObject();
+                    item.put("kind", "action");
+                    item.put("action", AgendaWidgetProvider.ACTION_OPEN_DAY);
+                    item.put("day", ms);
+                }
             } else if (Intent.ACTION_VIEW.equals(action) && intent.getData() != null) {
                 Uri uri = intent.getData();
                 String scheme = uri.getScheme() == null ? "" : uri.getScheme().toLowerCase(Locale.ROOT);
@@ -123,6 +145,36 @@ public class IncomingPlugin extends Plugin {
             pending = item;
         }
         return true;
+    }
+
+    /**
+     * A new event from CalendarContract's extras, each one only when present and
+     * sensible: {@code {kind: "new-event", begin?, end?, allDay?, title?,
+     * description?, location?}}. Times are epoch ms; an all-day begin is, by
+     * Android's convention, midnight UTC of the day (the page reads it so).
+     */
+    private static JSObject newEventFrom(Intent intent) {
+        JSObject item = new JSObject();
+        item.put("kind", "new-event");
+        long begin = intent.getLongExtra(CalendarContract.EXTRA_EVENT_BEGIN_TIME, Long.MIN_VALUE);
+        long end = intent.getLongExtra(CalendarContract.EXTRA_EVENT_END_TIME, Long.MIN_VALUE);
+        if (CalendarIntents.plausibleTime(begin)) {
+            item.put("begin", begin);
+            if (CalendarIntents.plausibleTime(end) && end >= begin) item.put("end", end);
+        }
+        if (intent.hasExtra(CalendarContract.EXTRA_EVENT_ALL_DAY)) {
+            item.put("allDay", intent.getBooleanExtra(CalendarContract.EXTRA_EVENT_ALL_DAY, false));
+        }
+        putText(item, "title", intent.getExtras(), CalendarContract.Events.TITLE, CalendarIntents.MAX_TITLE);
+        putText(item, "description", intent.getExtras(), CalendarContract.Events.DESCRIPTION, CalendarIntents.MAX_DESCRIPTION);
+        putText(item, "location", intent.getExtras(), CalendarContract.Events.EVENT_LOCATION, CalendarIntents.MAX_LOCATION);
+        return item;
+    }
+
+    private static void putText(JSObject item, String key, Bundle extras, String extra, int max) {
+        if (extras == null) return;
+        String text = CalendarIntents.clean(extras.getCharSequence(extra), max);
+        if (text != null) item.put(key, text);
     }
 
     /**

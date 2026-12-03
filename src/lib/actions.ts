@@ -113,6 +113,56 @@ export function openNewEvent(start: Date, end?: Date, allDay = false) {
   if (draft) useUi.getState().openEventEditor(draft);
 }
 
+/** What another app hands over for a new event (Android's calendar INSERT; src/daybook/incoming.ts). */
+export interface EventPrefill {
+  /** Epoch ms. For an all-day event, by Android's convention, midnight UTC of the day. */
+  begin?: number;
+  end?: number;
+  allDay?: boolean;
+  title?: string;
+  description?: string;
+  location?: string;
+}
+
+const DAY_MS = 86_400_000;
+
+/** The local day that an all-day time from Android names: its UTC date when it is midnight UTC, else its local date. */
+function allDayDate(ms: number): Date {
+  const d = new Date(ms);
+  return ms % DAY_MS === 0 ? new Date(d.getUTCFullYear(), d.getUTCMonth(), d.getUTCDate()) : new Date(d.getFullYear(), d.getMonth(), d.getDate());
+}
+
+/**
+ * Daybook: the full editor with a new event filled in from another app ("Add to
+ * calendar" on a date in a message). Only fills in a draft: nothing is saved
+ * until the user saves it. Without a start, the next half hour today.
+ */
+export function openPrefilledEvent(p: EventPrefill) {
+  const ok = (n: unknown): n is number => typeof n === 'number' && Number.isFinite(n);
+  const allDay = p.allDay === true;
+  let start: Date;
+  let end: Date | undefined;
+  if (allDay) {
+    const now = new Date();
+    start = ok(p.begin) ? allDayDate(p.begin) : new Date(now.getFullYear(), now.getMonth(), now.getDate());
+    if (ok(p.begin) && ok(p.end)) {
+      const last = allDayDate(p.end);
+      // Android's all-day end is the next day's midnight; an end on the start day means one day.
+      if (last > start) end = last;
+    }
+  } else {
+    start = ok(p.begin) ? new Date(p.begin) : nextSlot();
+    if (ok(p.begin) && ok(p.end) && p.end > p.begin) end = new Date(p.end);
+  }
+  const draft = newEventDraft(start, end, allDay);
+  if (!draft) return;
+  const text = (s: unknown, max: number) => (typeof s === 'string' ? s.trim().slice(0, max) : '');
+  draft.data.title = text(p.title, 500);
+  draft.data.description = text(p.description, 10_000);
+  draft.data.location = text(p.location, 500);
+  useUi.getState().openEventEditor(draft);
+}
+
 /**
  * Starts a new event in place: a placeholder appears in the grid
  * at the next half hour, with the quick-create popover beside it. Phones get
