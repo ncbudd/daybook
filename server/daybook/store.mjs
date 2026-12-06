@@ -4,8 +4,11 @@
 //                  totpBox, with the same key and scheme as fastmail.json), recovery
 //                  code hashes, the last one-time code step used, the count
 //                  and lock for wrong codes typed with the right password
-//                  (codeLock), addresses that signed in before (knownKeys)
-//   sessions.json  signed-in browsers (hashes of their tokens, never the tokens)
+//                  (codeLock), addresses that signed in before (knownKeys),
+//                  and an integrity check over all of it (mac, keyed from the
+//                  sealing key: see withAuthMac in crypto.mjs)
+//   sessions.json  signed-in browsers (hashes of their tokens, never the tokens),
+//                  each with its own integrity check (mac) like auth.json's
 //   fastmail.json  the Fastmail app password set from the settings page, sealed
 //   secret.key     the 32-byte key that seals both (legacy: DAYBOOK_ENCRYPTION_KEY or
 //                  DAYBOOK_ENCRYPTION_KEY_FILE keep the key out of this folder, and
@@ -17,7 +20,7 @@
 import { randomBytes } from 'node:crypto';
 import { chmod, mkdir, readFile, rename, rm, stat, writeFile } from 'node:fs/promises';
 import { join } from 'node:path';
-import { open, seal, sealAuthSecret } from './crypto.mjs';
+import { checkAuthMac, checkSessionMac, open, seal, sealAuthSecret, withAuthMac, withSessionMac } from './crypto.mjs';
 
 /** What changedAt compares: a rename onto a new file changes the inode even when the timestamp cannot. */
 const stampOf = (st) => `${st.ino}:${st.mtimeMs}:${st.size}`;
@@ -137,11 +140,30 @@ export function createStore(dir) {
         if (box) writes.push(['fastmail.json', { ...fastmail, box }]);
       }
       const auth = await read('auth.json');
+      let next = auth;
       if (auth?.totpBox) {
         const box = reseal(auth.totpBox, 'authenticator secret');
-        if (box) writes.push(['auth.json', { ...auth, totpBox: box }]);
+        if (box) next = { ...auth, totpBox: box };
       } else if (auth?.totpSecret) {
-        writes.push(['auth.json', sealAuthSecret(newKey, auth)]);
+        next = sealAuthSecret(newKey, auth);
+      }
+      if (auth && auth.mac !== undefined) {
+        // The integrity check follows the key; a file whose check holds under neither key is not blessed by the move.
+        const underNew = checkAuthMac(newKey, auth) === 'ok';
+        if (!underNew && checkAuthMac(oldKey, auth) !== 'ok') throw new Error('auth.json fails its integrity check under both the configured key and secret.key');
+        if (next !== auth || !underNew) writes.push(['auth.json', withAuthMac(newKey, next)]);
+      } else if (next !== auth) {
+        writes.push(['auth.json', next]);
+      }
+      // Signed-in browsers stay signed in: their checks move to the new key too (one that holds under neither is dropped).
+      // (A damaged list is left for the server to report; it holds no secret.)
+      const sessions = await read('sessions.json', []).catch(() => null);
+      if (Array.isArray(sessions) && sessions.some((s) => s?.mac !== undefined && checkSessionMac(newKey, s) !== 'ok')) {
+        const moved = sessions.flatMap((s) => {
+          if (s?.mac === undefined || checkSessionMac(newKey, s) === 'ok') return [s];
+          return checkSessionMac(oldKey, s) === 'ok' ? [withSessionMac(newKey, s)] : [];
+        });
+        writes.push(['sessions.json', moved]);
       }
       for (const [name, value] of writes) await write(name, value);
       await rm(path('secret.key'));

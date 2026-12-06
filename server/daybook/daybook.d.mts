@@ -49,6 +49,8 @@ export interface DaybookOptions {
   trustedProxies?: string;
   /** Overrides CALENDAR_CLIENT_IP_HEADER (e.g. cf-connecting-ip). */
   clientIpHeader?: string;
+  /** Overrides DAYBOOK_AUTH_INTEGRITY: "required" refuses an auth.json or session without its integrity check. */
+  authIntegrity?: string;
   publicUrl?: string;
 }
 
@@ -61,7 +63,10 @@ export interface Daybook {
   fastmailCredentials(): Promise<FastmailCredentials | null>;
   /** With DAYBOOK_TUNNEL_ONLY: sends a request that did not come through the reverse proxy to the public address. True when handled. */
   redirectDirect(req: IncomingMessage, res: ServerResponse): boolean;
-  /** Settles the sealing key and moves secrets over from secret.key; rejects with a clear message when that cannot be done safely. */
+  /**
+   * Settles the sealing key and moves secrets over from secret.key; rejects with a clear message when that cannot be done safely.
+   * Then gives auth.json and the sessions of an older version their integrity checks (a refused file is reported per request).
+   */
   ready(): Promise<void>;
   davOrigin: string;
   carddavOrigin: string;

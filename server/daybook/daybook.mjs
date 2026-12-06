@@ -29,6 +29,12 @@
 //                                  legacy secret.key in the data folder, made on
 //                                  first start. A key from the variable or file
 //                                  takes over from secret.key at the next start.
+//   DAYBOOK_AUTH_INTEGRITY         auth.json and each saved session carry an
+//                                  integrity check keyed from that key, so the
+//                                  data folder cannot be edited into a login.
+//                                  Files from Daybook 1.0.28 or older have none
+//                                  and get it at the first start; "required"
+//                                  refuses them instead (cli.mjs migrate adds it).
 //   DAYBOOK_FEED_HOSTS             Extra hosts the proxy may fetch calendar
 //                                  feeds from, without any credentials (comma
 //                                  separated). Default: none; Fastmail only.
@@ -66,7 +72,7 @@
 // Accounts are set up with the command line: `node server/daybook/cli.mjs setup`.
 import { request as httpsRequest } from 'node:https';
 import { clientAddress, clientKey, fromLoopback, fromTrustedProxy, hostAllowed, hostHeaderAllowed, PROXY_ERROR_HEADER, PROXY_PATH, publicHosts, TARGET_HEADER } from '../davProxy.mjs';
-import { authTotpSecret, normaliseRecoveryCode, open, randomToken, safeEqual, seal, sealAuthSecret, sha256, verifyPassword, verifyTotp } from './crypto.mjs';
+import { authTotpSecret, checkAuthMac, checkSessionMac, normaliseRecoveryCode, open, randomToken, safeEqual, seal, sealAuthSecret, sha256, verifyPassword, verifyTotp, withAuthMac, withSessionMac } from './crypto.mjs';
 import { createStore } from './store.mjs';
 
 export const API_PREFIX = '/api/daybook/';
@@ -379,25 +385,46 @@ export function createDaybook(options = {}) {
 
   // ---- auth.json (written by the command line, read fresh when it changes) ----
 
-  let authCache = { at: -1, value: null };
+  /** DAYBOOK_AUTH_INTEGRITY=required: an auth.json without its integrity check is refused, not given one. */
+  const authCheckRequired = /^required$/i.test(String(options.authIntegrity ?? env.DAYBOOK_AUTH_INTEGRITY ?? '').trim());
+  const authRefused = new HttpError(503, 'auth-integrity', 'Daybook’s login file failed its check on the server. See the server log.');
+  let authCache = { at: -1, value: null, refused: false };
   async function readAuth() {
     // The key is settled (and moved, when it now comes from the environment) before auth.json is trusted.
     const key = await encryptionKey();
     const at = await store.changedAt('auth.json');
     if (at !== authCache.at) {
-      let value = at ? await store.read('auth.json') : null;
-      // An authenticator secret written in the clear (older versions, or the command line of one) is sealed now.
-      const sealed = sealAuthSecret(key, value);
-      if (sealed) {
-        authCache = { at: await store.write('auth.json', sealed), value: sealed };
-        return sealed;
+      const value = at ? await store.read('auth.json') : null;
+      const check = value ? checkAuthMac(key, value) : 'ok';
+      if (check === 'ok') {
+        authCache = { at, value, refused: false };
+      } else if (check === 'bad' || authCheckRequired) {
+        // Said once per version of the file; every request gets the same 503 until it is fixed.
+        authCache = { at, value: null, refused: true };
+        console.error(
+          check === 'bad'
+            ? 'daybook: auth.json fails its integrity check: it was changed outside Daybook, or made with another key. Sign-in is refused. ' +
+                'If the key changed, put back the one it was made with; otherwise find out who can write the data folder, and start over with cli.mjs setup --force.'
+            : 'daybook: auth.json has no integrity check (written by Daybook 1.0.28 or older) and DAYBOOK_AUTH_INTEGRITY=required, so sign-in is refused. ' +
+                'If you just upgraded, run cli.mjs migrate once.',
+        );
+      } else {
+        // Written by an older version: given its integrity check now (and a secret kept in the clear is sealed).
+        const next = withAuthMac(key, sealAuthSecret(key, value) ?? value);
+        authCache = { at: await store.write('auth.json', next), value: next, refused: false };
+        // The expected line after an upgrade, so not a warning; it is in the log either way.
+        console.log(
+          'daybook: auth.json had no integrity check (written by Daybook 1.0.28 or older); one was added. If you did not just upgrade, check who can write the data folder. ' +
+            'Set DAYBOOK_AUTH_INTEGRITY=required to refuse such a file from now on.',
+        );
       }
-      authCache = { at, value };
     }
+    if (authCache.refused) throw authRefused;
     return authCache.value;
   }
   async function writeAuth(value) {
-    authCache = { at: await store.write('auth.json', value), value };
+    const next = withAuthMac(await encryptionKey(), value);
+    authCache = { at: await store.write('auth.json', next), value: next, refused: false };
   }
 
   // ---- sessions.json ----
@@ -407,15 +434,33 @@ export function createDaybook(options = {}) {
   async function loadSessions() {
     const at = await store.changedAt('sessions.json');
     if (sessions && at === sessionsAt) return sessions;
+    const key = await encryptionKey();
     const list = at ? await store.read('sessions.json', []) : [];
-    sessions = Array.isArray(list) ? list.filter((s) => s && typeof s.tokenHash === 'string') : [];
+    let unchecked = 0;
+    let refused = 0;
+    // Each entry carries its own integrity check: one added or changed outside Daybook is not a session.
+    sessions = (Array.isArray(list) ? list : []).flatMap((entry) => {
+      if (!entry || typeof entry.tokenHash !== 'string') return [];
+      const check = checkSessionMac(key, entry);
+      if (check === 'bad' || (check === 'missing' && authCheckRequired)) {
+        refused += 1;
+        return [];
+      }
+      if (check === 'missing') unchecked += 1;
+      const { mac, ...session } = entry;
+      return [session];
+    });
     sessionsAt = at;
+    if (refused) console.error(`daybook: ${refused} entr${refused === 1 ? 'y' : 'ies'} of sessions.json failed the integrity check (changed outside Daybook, made with another key, or saved by an older version while DAYBOOK_AUTH_INTEGRITY=required) and ${refused === 1 ? 'is' : 'are'} not signed in`);
+    // Saved by Daybook 1.0.28 or older: given their checks now, so nobody is signed out when DAYBOOK_AUTH_INTEGRITY=required is set later.
+    if (unchecked) await saveSessions().catch((err) => console.warn('daybook: could not save sessions', err));
     return sessions;
   }
   async function saveSessions() {
+    const key = await encryptionKey();
     const t = now();
     sessions = sessions.filter((s) => s.expires > t && endOf(s) > t);
-    sessionsAt = await store.write('sessions.json', sessions);
+    sessionsAt = await store.write('sessions.json', sessions.map((s) => withSessionMac(key, s)));
   }
 
   function cookieFor(req, token, session) {
@@ -962,6 +1007,8 @@ export function createDaybook(options = {}) {
         }
       }
     } catch (err) {
+      // auth.json refused (its integrity check): already logged, and said plainly to the app.
+      if (err instanceof HttpError) return refuse(err.status, `daybook-${err.code}`, err.message);
       console.error('daybook:', err);
       return refuse(500, 'server', 'Something went wrong on the server.');
     }
@@ -988,5 +1035,16 @@ export function createDaybook(options = {}) {
     return true;
   }
 
-  return { handleApi, guardProxy, authenticate, fastmailCredentials, redirectDirect, ready: async () => void (await encryptionKey()), davOrigin, carddavOrigin, store };
+  /**
+   * Settles the key (a failure stops the start), then reads auth.json and the
+   * sessions once, so files from an older version get their integrity checks
+   * at the start. A file refused here is refused (and logged) per request too.
+   */
+  async function ready() {
+    await encryptionKey();
+    await readAuth().catch(() => {});
+    await loadSessions().catch(() => {});
+  }
+
+  return { handleApi, guardProxy, authenticate, fastmailCredentials, redirectDirect, ready, davOrigin, carddavOrigin, store };
 }

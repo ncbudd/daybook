@@ -9,7 +9,7 @@ import { join } from 'node:path';
 import { promisify } from 'node:util';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { createRequestHandler } from '../server.mjs';
-import { authTotpSecret, hashPassword, open, seal, totpAt, totpStep } from './crypto.mjs';
+import { authTotpSecret, checkAuthMac, checkSessionMac, hashPassword, open, seal, sha256, totpAt, totpStep, withAuthMac } from './crypto.mjs';
 import { createDaybook } from './daybook.mjs';
 
 const run = promisify(execFile);
@@ -217,6 +217,200 @@ describe('the authenticator secret at rest', () => {
     await writeAuth({ totpBox: seal(randomBytes(32), SECRET) });
     vi.spyOn(console, 'error').mockImplementation(() => {});
     expect(await login(make({ DAYBOOK_ENCRYPTION_KEY: randomBytes(32).toString('hex') }))).toBe(401);
+  });
+});
+
+/** Signs in over HTTP with these fields (the current code by default); the server of an earlier call is closed first. */
+async function signInWith(daybook: ReturnType<typeof make>, body: Record<string, unknown> = {}) {
+  if (server) await new Promise<void>((resolve) => server!.close(() => resolve()));
+  server = createServer(createRequestHandler({ root: dir, proxy: async () => false, daybook }));
+  await new Promise<void>((resolve) => server!.listen(0, '127.0.0.1', resolve));
+  clock += 60_000;
+  const res = await fetch(`http://127.0.0.1:${(server.address() as AddressInfo).port}/api/daybook/login`, {
+    method: 'POST',
+    headers: { 'x-daybook-request': '1', 'content-type': 'application/json', 'x-forwarded-for': '203.0.113.5' },
+    body: JSON.stringify({ username: 'anna', password: PASSWORD, code: totpAt(SECRET, totpStep(clock)), trusted: true, ...body }),
+  });
+  const answer = await res.json();
+  const token = /^daybook=([^;]+)/.exec(res.headers.get('set-cookie') ?? '')?.[1];
+  return { status: res.status, code: answer.code as string | undefined, token };
+}
+
+const runCli = (args: string[], env: Record<string, string> = {}) =>
+  run(process.execPath, [CLI, ...args], { env: { ...process.env, DAYBOOK_DATA_DIR: dir, DAYBOOK_ENCRYPTION_KEY: '', DAYBOOK_ENCRYPTION_KEY_FILE: '', DAYBOOK_AUTH_INTEGRITY: '', ...env } });
+
+/** Whether the server takes this session token (no HTTP needed). */
+const signedIn = async (daybook: ReturnType<typeof make>, token: string) => Boolean(await daybook.authenticate({ headers: { cookie: `daybook=${token}` } } as never));
+
+describe('the integrity check of auth.json and the saved sessions', () => {
+  const OTHER_SECRET = 'KRUGS4ZANFZSA5DIMUQGC5DUMFRWWZLS';
+
+  it('is added to the files of an older version at the first start; sign-in, codes and sessions keep working', async () => {
+    const key = randomBytes(32);
+    const env = { DAYBOOK_ENCRYPTION_KEY: key.toString('hex') };
+    await writeAuth({ totpBox: seal(key, SECRET), recoveryCodes: [sha256('AAAABBBBCCCC')] });
+    // A session saved by 1.0.28: no check of its own.
+    const oldToken = 'o'.repeat(43);
+    await writeFile(join(dir, 'sessions.json'), JSON.stringify([{ id: 'old', tokenHash: sha256(oldToken), created: clock, lastSeen: clock, expires: clock + 86_400_000, trusted: true, agent: 'x', address: '203.0.113.5' }]));
+    const log = vi.spyOn(console, 'log').mockImplementation(() => {});
+    const daybook = make(env);
+    expect(await signedIn(daybook, oldToken)).toBe(true);
+    expect((await signInWith(daybook)).status).toBe(200);
+    expect(log.mock.calls.flat().join(' ')).toContain('auth.json had no integrity check');
+    expect(checkAuthMac(key, await json('auth.json'))).toBe('ok');
+    const saved = await json('sessions.json');
+    expect(saved.map((s: { id: string }) => s.id)).toContain('old');
+    for (const s of saved) expect(checkSessionMac(key, s)).toBe('ok');
+    // A recovery code still works, and the old session after a restart.
+    expect((await signInWith(make(env), { code: 'AAAA-BBBB-CCCC' })).status).toBe(200);
+    expect(await signedIn(make(env), oldToken)).toBe(true);
+  });
+
+  it('is added at the start itself, before any request; a refused file does not stop the start', async () => {
+    const key = randomBytes(32);
+    await writeAuth({ totpBox: seal(key, SECRET) });
+    vi.spyOn(console, 'log').mockImplementation(() => {});
+    await make({ DAYBOOK_ENCRYPTION_KEY: key.toString('hex') }).ready();
+    expect(checkAuthMac(key, await json('auth.json'))).toBe('ok');
+    await writeAuth({ totpBox: seal(key, SECRET) });
+    vi.spyOn(console, 'error').mockImplementation(() => {});
+    await expect(make({ DAYBOOK_ENCRYPTION_KEY: key.toString('hex'), DAYBOOK_AUTH_INTEGRITY: 'required' }).ready()).resolves.toBeUndefined();
+    expect(checkAuthMac(key, await json('auth.json'))).toBe('missing');
+  });
+
+  it('refuses an auth.json changed outside Daybook: a password hash, recovery codes or an authenticator secret of somebody else', async () => {
+    const key = randomBytes(32);
+    const env = { DAYBOOK_ENCRYPTION_KEY: key.toString('hex') };
+    await writeAuth({ totpBox: seal(key, SECRET) });
+    vi.spyOn(console, 'log').mockImplementation(() => {});
+    const error = vi.spyOn(console, 'error').mockImplementation(() => {});
+    expect((await signInWith(make(env))).status).toBe(200);
+    const good = await json('auth.json');
+    const ATTACKER = 'somebody else entirely';
+    const { totpBox, ...withoutBox } = good;
+    expect(totpBox).toBeTruthy();
+    const tampered = [
+      { file: { ...good, passwordHash: await hashPassword(ATTACKER, FAST) }, body: { password: ATTACKER } },
+      { file: { ...good, passwordHash: await hashPassword(ATTACKER, FAST), recoveryCodes: [sha256('ZZZZYYYYXXXX')] }, body: { password: ATTACKER, code: 'ZZZZ-YYYY-XXXX' } },
+      // The review's case: the sealed secret dropped for one in the clear that the attacker knows.
+      { file: { ...withoutBox, passwordHash: await hashPassword(ATTACKER, FAST), totpSecret: OTHER_SECRET }, body: { password: ATTACKER, code: totpAt(OTHER_SECRET, totpStep(clock + 60_000)) } },
+    ];
+    for (const { file, body } of tampered) {
+      await writeFile(join(dir, 'auth.json'), JSON.stringify(file));
+      error.mockClear();
+      const daybook = make(env);
+      const res = await signInWith(daybook, body);
+      expect(res).toMatchObject({ status: 503, code: 'auth-integrity' });
+      // The owner is refused too (nothing on disk can be trusted), and the log says why, once.
+      expect((await signInWith(daybook)).status).toBe(503);
+      expect(error).toHaveBeenCalledTimes(1);
+      expect(String(error.mock.calls[0][0])).toContain('fails its integrity check');
+      // Nothing was written over the evidence.
+      expect(await json('auth.json')).toEqual(JSON.parse(JSON.stringify(file)));
+    }
+    // The good file back: sign-in works again.
+    await writeFile(join(dir, 'auth.json'), JSON.stringify(good));
+    expect((await signInWith(make(env))).status).toBe(200);
+  });
+
+  it('with DAYBOOK_AUTH_INTEGRITY=required refuses a file without the check, until cli.mjs migrate adds it', async () => {
+    const key = randomBytes(32);
+    const env = { DAYBOOK_ENCRYPTION_KEY: key.toString('hex'), DAYBOOK_AUTH_INTEGRITY: 'required' };
+    await writeAuth({ totpSecret: SECRET });
+    const error = vi.spyOn(console, 'error').mockImplementation(() => {});
+    expect(await signInWith(make(env))).toMatchObject({ status: 503, code: 'auth-integrity' });
+    expect(String(error.mock.calls[0][0])).toContain('cli.mjs migrate');
+    expect(checkAuthMac(key, await json('auth.json'))).toBe('missing');
+    expect((await runCli(['migrate'], env)).stdout).toContain('now carry their integrity checks');
+    const migrated = await json('auth.json');
+    expect(checkAuthMac(key, migrated)).toBe('ok');
+    expect(migrated.totpSecret).toBeUndefined();
+    expect(authTotpSecret(key, migrated)).toBe(SECRET);
+    expect((await signInWith(make(env))).status).toBe(200);
+    expect((await runCli(['migrate'], env)).stdout).toContain('already carry');
+    // Stripping the check again (and putting in a secret of one's own) does not get past it.
+    const { mac, totpBox, ...stripped } = await json('auth.json');
+    expect(mac && totpBox).toBeTruthy();
+    await writeFile(join(dir, 'auth.json'), JSON.stringify({ ...stripped, totpSecret: OTHER_SECRET }));
+    expect((await signInWith(make(env), { code: totpAt(OTHER_SECRET, totpStep(clock + 60_000)) })).status).toBe(503);
+  });
+
+  it('does not take a session added to or changed in sessions.json', async () => {
+    const key = randomBytes(32);
+    const env = { DAYBOOK_ENCRYPTION_KEY: key.toString('hex') };
+    await writeAuth({ totpBox: seal(key, SECRET) });
+    vi.spyOn(console, 'log').mockImplementation(() => {});
+    const error = vi.spyOn(console, 'error').mockImplementation(() => {});
+    const { token } = await signInWith(make(env));
+    expect(token).toBeTruthy();
+    const [real] = await json('sessions.json');
+    const forgedToken = 'f'.repeat(43);
+    const forged = { ...real, id: 'forged', tokenHash: sha256(forgedToken) };
+    // With the real one's check, with a made-up check, and the real one made to last a year.
+    for (const list of [[real, forged], [real, { ...forged, mac: 'x'.repeat(43) }], [{ ...real, expires: clock + 365 * 86_400_000 }]]) {
+      await writeFile(join(dir, 'sessions.json'), JSON.stringify(list));
+      const daybook = make(env);
+      expect(await signedIn(daybook, forgedToken)).toBe(false);
+      if (list.length === 1) expect(await signedIn(daybook, token!)).toBe(false);
+      else expect(await signedIn(daybook, token!)).toBe(true);
+    }
+    expect(error.mock.calls.flat().join(' ')).toContain('sessions.json failed the integrity check');
+    // With DAYBOOK_AUTH_INTEGRITY=required, an entry with no check at all is refused too.
+    const { mac, ...unchecked } = forged;
+    expect(mac).toBe(real.mac);
+    await writeFile(join(dir, 'sessions.json'), JSON.stringify([real, unchecked]));
+    const strict = make({ ...env, DAYBOOK_AUTH_INTEGRITY: 'required' });
+    expect(await signedIn(strict, forgedToken)).toBe(false);
+    expect(await signedIn(strict, token!)).toBe(true);
+  });
+
+  it('moves with the key: auth.json and the sessions are checked under the new key, and nobody is signed out', async () => {
+    const oldKey = randomBytes(32);
+    const newKey = randomBytes(32);
+    await writeFile(join(dir, 'secret.key'), oldKey);
+    await writeAuth({ totpBox: seal(oldKey, SECRET) });
+    vi.spyOn(console, 'log').mockImplementation(() => {});
+    vi.spyOn(console, 'warn').mockImplementation(() => {});
+    const { token } = await signInWith(make());
+    expect(checkAuthMac(oldKey, await json('auth.json'))).toBe('ok');
+    const daybook = make({ DAYBOOK_ENCRYPTION_KEY: newKey.toString('hex') });
+    await daybook.ready();
+    expect(existsSync(join(dir, 'secret.key'))).toBe(false);
+    expect(checkAuthMac(newKey, await json('auth.json'))).toBe('ok');
+    for (const s of await json('sessions.json')) expect(checkSessionMac(newKey, s)).toBe('ok');
+    expect(await signedIn(daybook, token!)).toBe(true);
+    expect((await signInWith(daybook)).status).toBe(200);
+  });
+
+  it('refuses to move the key past an auth.json that fails its check under both keys', async () => {
+    const oldKey = randomBytes(32);
+    await writeFile(join(dir, 'secret.key'), oldKey);
+    await writeAuth({ totpBox: seal(oldKey, SECRET) });
+    const checked = withAuthMac(oldKey, await json('auth.json'));
+    await writeFile(join(dir, 'auth.json'), JSON.stringify({ ...checked, passwordHash: await hashPassword('another one entirely', FAST) }));
+    await expect(make({ DAYBOOK_ENCRYPTION_KEY: randomBytes(32).toString('hex') }).ready()).rejects.toThrow(/integrity check.*secret\.key is kept/);
+    expect(await readFile(join(dir, 'secret.key'))).toEqual(oldKey);
+  });
+
+  it('is kept by the command line, which builds on no file that fails it', async () => {
+    const key = randomBytes(32);
+    const env = { DAYBOOK_ENCRYPTION_KEY: key.toString('hex') };
+    await writeAuth({ totpBox: seal(key, SECRET) });
+    await writeFile(join(dir, 'auth.json'), JSON.stringify(withAuthMac(key, { ...(await json('auth.json')), codeLock: { count: 5, lastAt: 1, until: Date.now() + 1e6 } })));
+    expect((await runCli(['status'], env)).stdout).toContain('Integrity check: checked, and it holds');
+    expect((await runCli(['unlock'], env)).stdout).toContain('work again');
+    expect((await runCli(['recovery-codes'], env)).stdout).toContain('no longer work');
+    const after = await json('auth.json');
+    expect(after.codeLock).toBeUndefined();
+    expect(checkAuthMac(key, after)).toBe('ok');
+    vi.spyOn(console, 'log').mockImplementation(() => {});
+    expect((await signInWith(make(env))).status).toBe(200);
+    // Changed outside Daybook: status says so, and unlock, migrate and recovery-codes refuse to bless it.
+    await writeFile(join(dir, 'auth.json'), JSON.stringify({ ...(await json('auth.json')), passwordHash: await hashPassword('another one entirely', FAST) }));
+    expect((await runCli(['status'], env)).stdout).toContain('Integrity check: FAILS');
+    for (const command of ['unlock', 'migrate', 'recovery-codes']) {
+      await expect(runCli([command], env), command).rejects.toMatchObject({ code: 1, stderr: expect.stringContaining('fails its integrity check') });
+    }
   });
 });
 

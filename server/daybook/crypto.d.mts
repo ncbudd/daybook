@@ -17,3 +17,11 @@ export function seal(key: Uint8Array, plaintext: string): string;
 export function open(key: Uint8Array, box: string): string;
 export function sealAuthSecret<T extends { totpSecret?: string }>(key: Uint8Array, auth: T): (Omit<T, 'totpSecret'> & { totpBox: string }) | null;
 export function authTotpSecret(key: Uint8Array, auth: { totpBox?: string; totpSecret?: string } | null | undefined): string | undefined;
+/** `auth` with a fresh integrity check (`mac`: HMAC-SHA256 over every other field, keyed from the sealing key). */
+export function withAuthMac<T extends object>(key: Uint8Array, auth: T): Omit<T, 'mac'> & { mac: string };
+/** "ok", "missing" (no check yet: written by Daybook 1.0.28 or older) or "bad" (changed outside Daybook, or another key). */
+export function checkAuthMac(key: Uint8Array, auth: unknown): 'ok' | 'missing' | 'bad';
+/** A sessions.json entry with a fresh integrity check (`mac`). */
+export function withSessionMac<T extends object>(key: Uint8Array, session: T): Omit<T, 'mac'> & { mac: string };
+/** The same answers as checkAuthMac, for one sessions.json entry. */
+export function checkSessionMac(key: Uint8Array, session: unknown): 'ok' | 'missing' | 'bad';

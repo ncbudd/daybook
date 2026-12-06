@@ -8,6 +8,8 @@ import { createRequestHandler } from '../server.mjs';
 import {
   base32Decode,
   base32Encode,
+  checkAuthMac,
+  checkSessionMac,
   hashPassword,
   newRecoveryCodes,
   normaliseRecoveryCode,
@@ -18,6 +20,8 @@ import {
   totpStep,
   verifyPassword,
   verifyTotp,
+  withAuthMac,
+  withSessionMac,
 } from './crypto.mjs';
 import { createDaybook, type DaybookOptions } from './daybook.mjs';
 import { createStore } from './store.mjs';
@@ -89,6 +93,31 @@ describe('crypto', () => {
     // The box as written still opens, and an empty plaintext too.
     expect(open(key, [version, iv, tag, data].join('.'))).toBe('app-password');
     expect(open(key, seal(key, ''))).toBe('');
+  });
+
+  it('gives auth.json and sessions an integrity check that any change, another key or the other kind breaks', () => {
+    const key = Buffer.alloc(32, 7);
+    const auth = { username: 'anna', passwordHash: 'scrypt$1$2$3$a$b', totpBox: 'v1.a.b.c', lastTotpStep: 5, recoveryCodes: ['x', 'y'], codeLock: { count: 1, lastAt: 2, until: 0 } };
+    const checked = withAuthMac(key, auth);
+    expect(checkAuthMac(key, checked)).toBe('ok');
+    // The order of the keys in the file does not matter; the values do.
+    expect(checkAuthMac(key, JSON.parse(JSON.stringify({ mac: checked.mac, ...auth, username: 'anna' })))).toBe('ok');
+    expect(checkAuthMac(key, { ...checked, passwordHash: 'scrypt$1$2$3$a$c' })).toBe('bad');
+    expect(checkAuthMac(key, { ...checked, recoveryCodes: ['x', 'y', 'z'] })).toBe('bad');
+    expect(checkAuthMac(key, { ...checked, codeLock: { count: 0, lastAt: 2, until: 0 } })).toBe('bad');
+    expect(checkAuthMac(key, { ...checked, totpSecret: SECRET })).toBe('bad');
+    expect(checkAuthMac(key, { ...checked, mac: 42 })).toBe('bad');
+    expect(checkAuthMac(Buffer.alloc(32, 8), checked)).toBe('bad');
+    // Written by an older version: no check at all.
+    expect(checkAuthMac(key, auth)).toBe('missing');
+    expect(checkAuthMac(key, null)).toBe('missing');
+    // The same key gives each kind of record its own check: one cannot stand in for the other.
+    const session = { id: 's', tokenHash: 'h', created: 1, lastSeen: 1, expires: 9, trusted: true, agent: '', address: '' };
+    expect(checkSessionMac(key, withSessionMac(key, session))).toBe('ok');
+    expect(checkSessionMac(key, { ...withSessionMac(key, session), expires: 99 })).toBe('bad');
+    expect(checkSessionMac(key, { ...session, mac: withAuthMac(key, session).mac })).toBe('bad');
+    // The check reveals nothing of the key.
+    expect(checked.mac).not.toContain(key.toString('base64url'));
   });
 
   it('makes readable recovery codes', () => {

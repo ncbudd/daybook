@@ -7,6 +7,8 @@
 //   node server/daybook/cli.mjs recovery-codes   ten new recovery codes (the old ones stop working)
 //   node server/daybook/cli.mjs revoke-sessions  sign every browser out
 //   node server/daybook/cli.mjs unlock           end the lock on one-time codes after repeated wrong codes
+//   node server/daybook/cli.mjs migrate          add the integrity checks to auth.json and sessions from Daybook 1.0.28 or older
+//                                                (needed before the first start with DAYBOOK_AUTH_INTEGRITY=required)
 //   node server/daybook/cli.mjs status           what is set up (shows no secrets)
 //   node server/daybook/cli.mjs key              show the key that seals the saved passwords, to move it out of the data folder
 //   node server/daybook/cli.mjs key --new        print a fresh random key (changes nothing)
@@ -15,7 +17,7 @@
 // DAYBOOK_ENCRYPTION_KEY, else the file DAYBOOK_ENCRYPTION_KEY_FILE, else secret.key there.
 import { createInterface } from 'node:readline';
 import { randomBytes } from 'node:crypto';
-import { hashPassword, newRecoveryCodes, newTotpSecret, normaliseRecoveryCode, seal, sha256, totpUri, verifyTotp } from './crypto.mjs';
+import { checkAuthMac, checkSessionMac, hashPassword, newRecoveryCodes, newTotpSecret, normaliseRecoveryCode, seal, sealAuthSecret, sha256, totpUri, verifyTotp, withAuthMac, withSessionMac } from './crypto.mjs';
 import { createStore } from './store.mjs';
 
 const MIN_PASSWORD = 12;
@@ -119,11 +121,20 @@ async function main() {
   const store = createStore(process.env.DAYBOOK_DATA_DIR ?? '/data');
   if (command === 'key') return keyCommand(store, args);
   // The same key the server uses; a key from the environment or a file takes over from secret.key here too.
-  // Only the commands that seal something need it; help and status must not create secret.key.
-  const needsKey = ['setup', 'reset-2fa'].includes(command);
+  // Only the commands that seal or write auth.json need it (its integrity check is keyed from it);
+  // help and status must not create secret.key.
+  const needsKey = ['setup', 'set-password', 'reset-2fa', 'recovery-codes', 'unlock', 'migrate'].includes(command);
   const key = needsKey ? await store.encryptionKey(process.env.DAYBOOK_ENCRYPTION_KEY, process.env.DAYBOOK_ENCRYPTION_KEY_FILE, (line) => console.warn(line)) : null;
   const sealTotp = (secret) => seal(key, secret);
   const auth = await store.read('auth.json');
+  /** auth.json with a fresh integrity check, as the server expects it. */
+  const saveAuth = (value) => store.write('auth.json', withAuthMac(key, value));
+  /** A file that fails its check was changed outside Daybook (or made with another key): never built upon. A file without one (1.0.28 or older) is fine. */
+  const requireIntact = () => {
+    if (auth && checkAuthMac(key, auth) === 'bad') {
+      throw new Error('auth.json fails its integrity check: it was changed outside Daybook, or made with another key. Put back the key it was made with, or start over with setup --force.');
+    }
+  };
   const io = prompter();
   try {
     switch (command) {
@@ -137,7 +148,7 @@ async function main() {
         const passwordHash = await hashPassword(await askPassword(io));
         const { secret, step } = await enrollAuthenticator(io, username);
         const codes = newRecoveryCodes();
-        await store.write('auth.json', {
+        await saveAuth({
           username,
           passwordHash,
           totpBox: sealTotp(secret),
@@ -152,23 +163,25 @@ async function main() {
       }
       case 'set-password': {
         if (!auth) throw new Error('Run setup first.');
+        requireIntact();
         const passwordHash = await hashPassword(await askPassword(io));
         // A new password ends any lock on codes (it was there because the old password was known).
         const rest = { ...auth };
         delete rest.codeLock;
-        await store.write('auth.json', { ...rest, passwordHash });
+        await saveAuth({ ...rest, passwordHash });
         await store.write('sessions.json', []);
         console.log('Password changed. Every browser has been signed out.');
         return;
       }
       case 'reset-2fa': {
         if (!auth) throw new Error('Run setup first.');
+        requireIntact();
         const { secret, step } = await enrollAuthenticator(io, auth.username);
         const codes = newRecoveryCodes();
         const rest = { ...auth };
         delete rest.codeLock;
         delete rest.totpSecret;
-        await store.write('auth.json', { ...rest, totpBox: sealTotp(secret), lastTotpStep: step, recoveryCodes: codes.map((c) => sha256(normaliseRecoveryCode(c))) });
+        await saveAuth({ ...rest, totpBox: sealTotp(secret), lastTotpStep: step, recoveryCodes: codes.map((c) => sha256(normaliseRecoveryCode(c))) });
         await store.write('sessions.json', []);
         printRecoveryCodes(codes);
         console.log('New authenticator set. Remove the old Daybook entry from the app. Every browser has been signed out.');
@@ -176,8 +189,9 @@ async function main() {
       }
       case 'recovery-codes': {
         if (!auth) throw new Error('Run setup first.');
+        requireIntact();
         const codes = newRecoveryCodes();
-        await store.write('auth.json', { ...auth, recoveryCodes: codes.map((c) => sha256(normaliseRecoveryCode(c))) });
+        await saveAuth({ ...auth, recoveryCodes: codes.map((c) => sha256(normaliseRecoveryCode(c))) });
         printRecoveryCodes(codes);
         console.log('The old recovery codes no longer work.');
         return;
@@ -189,10 +203,28 @@ async function main() {
       }
       case 'unlock': {
         if (!auth) throw new Error('Run setup first.');
+        requireIntact();
         const rest = { ...auth };
         delete rest.codeLock;
-        await store.write('auth.json', rest);
+        await saveAuth(rest);
         console.log('One-time codes work again. If you did not type the wrong codes yourself, change the password (set-password).');
+        return;
+      }
+      case 'migrate': {
+        if (!auth) throw new Error('Run setup first.');
+        requireIntact();
+        // The owner at the console vouches for the files as they are: a secret kept in the clear is sealed,
+        // auth.json and the saved sessions get their integrity checks.
+        const authDone = checkAuthMac(key, auth) === 'ok';
+        if (!authDone) await saveAuth(sealAuthSecret(key, auth) ?? auth);
+        const sessions = await store.read('sessions.json', []);
+        const unchecked = Array.isArray(sessions) ? sessions.filter((s) => s && checkSessionMac(key, s) === 'missing').length : 0;
+        if (unchecked) await store.write('sessions.json', sessions.map((s) => (s && checkSessionMac(key, s) === 'missing' ? withSessionMac(key, s) : s)));
+        console.log(
+          authDone && !unchecked
+            ? 'auth.json and the saved sessions already carry their integrity checks.'
+            : 'auth.json and the saved sessions now carry their integrity checks. With DAYBOOK_AUTH_INTEGRITY=required the server refuses files without them.',
+        );
         return;
       }
       case 'status': {
@@ -207,12 +239,23 @@ async function main() {
         else if (auth?.codeLock?.count) console.log(`Wrong codes:     ${auth.codeLock.count} recently, typed with the right password`);
         console.log(`Signed in:       ${sessions.length} browser(s)`);
         if (auth) console.log(`Authenticator:   ${auth.totpBox ? 'sealed with the key' : 'in the clear (sealed at the next server start)'}`);
+        if (auth) {
+          // Checked with the key in use, if there is one yet; status makes no key.
+          const current = await store.currentKey(process.env.DAYBOOK_ENCRYPTION_KEY, process.env.DAYBOOK_ENCRYPTION_KEY_FILE).catch(() => null);
+          const check = current ? checkAuthMac(current.key, auth) : null;
+          const integrity = {
+            ok: 'checked, and it holds',
+            missing: 'none yet (added at the next server start, or by migrate)',
+            bad: 'FAILS: auth.json was changed outside Daybook, or made with another key',
+          }[check] ?? 'not checked (no key yet)';
+          console.log(`Integrity check: ${integrity}`);
+        }
         const envSet = Boolean(process.env.DAYBOOK_FASTMAIL_USERNAME && process.env.DAYBOOK_FASTMAIL_APP_PASSWORD);
         console.log(`Fastmail login:  ${fastmail?.box ? `set in Settings (${fastmail.username})` : envSet ? `from the environment (${process.env.DAYBOOK_FASTMAIL_USERNAME})` : 'not set'}`);
         return;
       }
       default:
-        console.log('Commands: setup, set-password, reset-2fa, recovery-codes, revoke-sessions, unlock, status, key');
+        console.log('Commands: setup, set-password, reset-2fa, recovery-codes, revoke-sessions, unlock, migrate, status, key');
     }
   } finally {
     io.close();

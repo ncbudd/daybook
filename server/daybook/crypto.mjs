@@ -4,7 +4,7 @@
 // dependencies: scrypt for the password, RFC 6238 one-time codes (the ones an
 // authenticator app shows), random tokens for sessions and recovery codes,
 // and AES-256-GCM for the Fastmail app password kept on disk.
-import { createCipheriv, createDecipheriv, createHash, createHmac, randomBytes, scrypt as scryptCb, timingSafeEqual } from 'node:crypto';
+import { createCipheriv, createDecipheriv, createHash, createHmac, hkdfSync, randomBytes, scrypt as scryptCb, timingSafeEqual } from 'node:crypto';
 
 /** scrypt cost: 2^15 rounds, about 50 ms and 32 MiB per check on a home server. */
 const SCRYPT = { N: 32768, r: 8, p: 1, keyLength: 32 };
@@ -205,3 +205,57 @@ export function authTotpSecret(key, auth) {
   if (auth?.totpBox) return open(key, auth.totpBox);
   return auth?.totpSecret;
 }
+
+// ---- The integrity check of auth.json and of each session ----
+//
+// The sealing key keeps the secrets in the data folder unreadable; this keeps
+// the rest of auth.json (user name, password hash, recovery codes, ...) and
+// the list of signed-in browsers from being changed or added to by someone who
+// can write the folder but has not got the key. `mac` is an HMAC-SHA256 over
+// every other field, with a key derived from the sealing key (HKDF) for each
+// kind of record, so the sealing key itself is never used for two things.
+
+/** JSON with the keys of every object sorted: the same record gives the same text however it was laid out. */
+function canonicalJson(value) {
+  if (Array.isArray(value)) return `[${value.map(canonicalJson).join(',')}]`;
+  if (value && typeof value === 'object') {
+    return `{${Object.keys(value)
+      .sort()
+      .map((k) => `${JSON.stringify(k)}:${canonicalJson(value[k])}`)
+      .join(',')}}`;
+  }
+  return JSON.stringify(value);
+}
+
+function recordMac(key, kind, record) {
+  const { mac, ...rest } = record;
+  const macKey = Buffer.from(hkdfSync('sha256', key, Buffer.alloc(0), `daybook ${kind} integrity v1`, 32));
+  // Through JSON first: what is checked is exactly what the file holds.
+  return createHmac('sha256', macKey).update(canonicalJson(JSON.parse(JSON.stringify(rest)))).digest('base64url');
+}
+
+function withMac(key, kind, record) {
+  const { mac, ...rest } = record;
+  return { ...rest, mac: recordMac(key, kind, rest) };
+}
+
+function checkMac(key, kind, record) {
+  if (!record || typeof record !== 'object' || Array.isArray(record) || record.mac === undefined) return 'missing';
+  return typeof record.mac === 'string' && safeEqual(record.mac, recordMac(key, kind, record)) ? 'ok' : 'bad';
+}
+
+/** `auth` with a fresh integrity check (`mac`), ready to be written. */
+export const withAuthMac = (key, auth) => withMac(key, 'auth.json', auth);
+
+/**
+ * "ok" when auth.json's integrity check matches under `key`; "missing" when it
+ * has none (written by Daybook 1.0.28 or older); "bad" when it does not match:
+ * changed outside Daybook, or made with another key.
+ */
+export const checkAuthMac = (key, auth) => checkMac(key, 'auth.json', auth);
+
+/** A session record with a fresh integrity check, as sessions.json keeps it. */
+export const withSessionMac = (key, session) => withMac(key, 'session', session);
+
+/** The same three answers as checkAuthMac, for one entry of sessions.json. */
+export const checkSessionMac = (key, session) => checkMac(key, 'session', session);
