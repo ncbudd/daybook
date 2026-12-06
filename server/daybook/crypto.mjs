@@ -157,20 +157,32 @@ export function normaliseRecoveryCode(code) {
 
 // ---- Secret box (AES-256-GCM) ----
 
+/** The IV and tag sizes `seal` writes; `open` takes no other. */
+const GCM_IV_BYTES = 12;
+const GCM_TAG_BYTES = 16;
+
 /** `v1.iv.tag.ciphertext`, base64url. `key` is 32 bytes. */
 export function seal(key, plaintext) {
-  const iv = randomBytes(12);
-  const cipher = createCipheriv('aes-256-gcm', key, iv);
+  const iv = randomBytes(GCM_IV_BYTES);
+  const cipher = createCipheriv('aes-256-gcm', key, iv, { authTagLength: GCM_TAG_BYTES });
   const data = Buffer.concat([cipher.update(String(plaintext), 'utf8'), cipher.final()]);
   return ['v1', iv.toString('base64url'), cipher.getAuthTag().toString('base64url'), data.toString('base64url')].join('.');
 }
 
-/** The plaintext of a `seal` result; throws if the box was changed or the key is another. */
+/**
+ * The plaintext of a `seal` result; throws if the box was changed or the key
+ * is another. Only a 12-byte IV and the full 16-byte tag are taken: GCM would
+ * also check a tag cut short (down to 4 bytes), which is far easier to forge.
+ */
 export function open(key, box) {
-  const [version, iv, tag, data] = String(box).split('.');
-  if (version !== 'v1' || !iv || !tag || data === undefined) throw new Error('Not a sealed value');
-  const decipher = createDecipheriv('aes-256-gcm', key, Buffer.from(iv, 'base64url'));
-  decipher.setAuthTag(Buffer.from(tag, 'base64url'));
+  const parts = String(box).split('.');
+  const [version, iv, tag, data] = parts;
+  if (parts.length !== 4 || version !== 'v1' || !iv || !tag) throw new Error('Not a sealed value');
+  const ivBytes = Buffer.from(iv, 'base64url');
+  const tagBytes = Buffer.from(tag, 'base64url');
+  if (ivBytes.length !== GCM_IV_BYTES || tagBytes.length !== GCM_TAG_BYTES) throw new Error('Not a sealed value');
+  const decipher = createDecipheriv('aes-256-gcm', key, ivBytes, { authTagLength: GCM_TAG_BYTES });
+  decipher.setAuthTag(tagBytes);
   return Buffer.concat([decipher.update(Buffer.from(data, 'base64url')), decipher.final()]).toString('utf8');
 }
 

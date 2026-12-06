@@ -71,6 +71,25 @@ describe('crypto', () => {
     expect(() => open(key, parts.join('.'))).toThrow();
   });
 
+  it('refuses a box whose tag was cut short, or whose IV is not 12 bytes', () => {
+    const key = Buffer.alloc(32, 7);
+    const [version, iv, tag, data] = seal(key, 'app-password').split('.');
+    const tagBytes = Buffer.from(tag, 'base64url');
+    expect(tagBytes).toHaveLength(16);
+    // GCM checks a shortened tag against the start of the real one: it must not be accepted.
+    for (const length of [4, 8, 12, 15]) {
+      expect(() => open(key, [version, iv, tagBytes.subarray(0, length).toString('base64url'), data].join('.')), `${length}-byte tag`).toThrow(/Not a sealed value/);
+    }
+    // A longer tag, another IV length, an extra part: none is what seal writes.
+    expect(() => open(key, [version, iv, Buffer.concat([tagBytes, Buffer.alloc(1)]).toString('base64url'), data].join('.'))).toThrow(/Not a sealed value/);
+    expect(() => open(key, [version, Buffer.alloc(16, 1).toString('base64url'), tag, data].join('.'))).toThrow(/Not a sealed value/);
+    expect(() => open(key, [version, Buffer.from(iv, 'base64url').subarray(0, 8).toString('base64url'), tag, data].join('.'))).toThrow(/Not a sealed value/);
+    expect(() => open(key, [version, iv, tag, data, 'x'].join('.'))).toThrow(/Not a sealed value/);
+    // The box as written still opens, and an empty plaintext too.
+    expect(open(key, [version, iv, tag, data].join('.'))).toBe('app-password');
+    expect(open(key, seal(key, ''))).toBe('');
+  });
+
   it('makes readable recovery codes', () => {
     const codes = newRecoveryCodes();
     expect(codes).toHaveLength(10);
