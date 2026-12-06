@@ -5,7 +5,7 @@ One command publishes a release. It does four things:
 1. Builds the signed Android APK on the maintainer's PC and uploads it, with a signed `latest.json`, to `https://updates.ncbudd.org/daybook/`. The app's updater reads that.
 2. Tags the commit `vX.Y.Z` and pushes the tag.
 3. Creates the GitHub Release with the APK, `SHA256SUMS.txt` and notes.
-4. The pushed tag starts the `Release image` workflow, which builds and pushes `ghcr.io/ncbudd/daybook`.
+4. The pushed tag starts the `Release image` workflow, which builds and pushes `ghcr.io/ncbudd/daybook`. It publishes only a `vX.Y.Z` tag on a commit of `main`, and moves `release`, `latest` and `X.Y` only when the tag is the newest release (so push `main` before the tag, as below).
 
 The signing keys stay on the maintainer's PC. They are never in the repository or in CI.
 
@@ -68,15 +68,16 @@ Every step can be run again.
 - Check the APK against the sums file: `sha256sum -c SHA256SUMS.txt` in the download folder.
 - Open an older install of the app and run the in-app update.
 
-If the image build fails, fix the cause and run the workflow again from the Actions tab (`Run workflow`, with the tag, for example `v1.0.22`). It builds the code at that tag. If the fix needs a code change, make a new release.
+If the image build fails, fix the cause and run the workflow again from the Actions tab (`Run workflow`, with the tag, for example `v1.0.22`). It builds the code at that tag. If the fix needs a code change, make a new release. A run for an older tag rebuilds `vX.Y.Z` only: `release` and `latest` stay on the newest release.
 
 ## Roll back
 
 - **Android:** a phone only installs a version newer than its own. To stop a bad release, publish a fixed one with a higher version. To pull it at once, upload the previous `latest.json` and APK to R2 again (`npx wrangler@4 r2 object put airwave-updates/daybook/latest.json --file <old latest.json> --content-type application/json --cache-control no-cache --remote`; the APK takes `--content-type application/vnd.android.package-archive`). Phones that already updated keep the bad version until the fix is out.
-- **Docker:** users go back with `DAYBOOK_VERSION=vX.Y.Z` in `.env`, then `docker compose pull && docker compose up -d`. To move `release` and `latest` back, re-run the `Release image` workflow for the older tag. Run it last, because the newest run owns those two tags.
+- **Docker:** users go back with `DAYBOOK_VERSION=vX.Y.Z` in `.env`, then `docker compose pull && docker compose up -d`. The better fix is a new release with the bad change reverted. To move `release` and `latest` back at once, run the `Release image` workflow for the older tag with **rollback** ticked; without it a rebuild of an older tag leaves them alone. They return to the newest release with its next run or the next release.
 - **GitHub Release:** mark a bad one as a pre-release or delete it with `gh release delete vX.Y.Z`. Delete the tag only if nobody pulled it: `git push origin :refs/tags/vX.Y.Z` and `git tag -d vX.Y.Z`.
 
 ## Going public
 
 - In the repository's package settings, set the `daybook` package to public once. After that, `docker pull` needs no login.
 - Turn on private vulnerability reporting (Settings, Code security), which `SECURITY.md` points to.
+- Add a tag ruleset (Settings, Rules, Rulesets) for `refs/tags/v*` that lets only you create, move or delete those tags. The workflow already refuses a tag that is not on `main`; the ruleset stops a leaked token from making one at all.

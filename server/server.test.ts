@@ -560,6 +560,40 @@ describe('deployment kit', () => {
       expect(workflow).toContain("tags: ['v*.*.*']");
       expect(workflow).toContain('persist-credentials: false');
     });
+
+    /** The workflow without its comments, which may name what it does not do. */
+    const steps = workflow
+      .split('\n')
+      .filter((line) => !/^\s*#/.test(line))
+      .join('\n');
+
+    it('checks the tag pattern before anything is checked out, and publishes only tags on main', () => {
+      const pattern = steps.indexOf("grep -Eq '^v[0-9]+\\.[0-9]+\\.[0-9]+$'");
+      const checkout = steps.indexOf('uses: actions/checkout@');
+      expect(pattern).toBeGreaterThan(0);
+      expect(pattern).toBeLessThan(checkout);
+      // The whole history, so the tag can be compared with main and with the other tags.
+      expect(steps.slice(checkout)).toMatch(/^\s+fetch-depth: 0$/m);
+      expect(steps).toContain('git merge-base --is-ancestor "refs/tags/$TAG" refs/remotes/origin/main');
+    });
+
+    it('moves release, latest and X.Y only to the newest release, unless a rollback is asked for', () => {
+      const tags = [...steps.matchAll(/^\s+type=(.+)$/gm)].map((m) => m[1]);
+      expect(tags).toHaveLength(4);
+      // Only vX.Y.Z itself is set on every run.
+      expect(tags.filter((t) => !t.includes(',enable='))).toEqual(['semver,pattern=v{{version}},value=${{ env.TAG }}']);
+      expect(steps).toContain("type=raw,value=release,enable=${{ steps.tag.outputs.floating == 'true' }}");
+      expect(steps).toContain("type=raw,value=latest,enable=${{ steps.tag.outputs.floating == 'true' }}");
+      expect(steps).toContain("type=semver,pattern={{major}}.{{minor}},value=${{ env.TAG }},enable=${{ steps.tag.outputs.line == 'true' }}");
+      // metadata-action would otherwise add "latest" by itself for any pushed semver tag.
+      expect(steps).toMatch(/flavor: \|\n\s+latest=false\n/);
+      // The newest vX.Y.Z tag on main decides (a stray higher tag elsewhere must not freeze them);
+      // a rollback is a box to tick on a manual run, off by default.
+      expect(steps).toContain("git tag --list \"$1\" --merged refs/remotes/origin/main | grep -E '^v[0-9]+\\.[0-9]+\\.[0-9]+$' | sort -V | tail -n 1");
+      expect(steps).toContain('if [ "$TAG" = "$newest" ] || [ "$ROLLBACK" = true ]; then floating=true; fi');
+      expect(steps).toContain("ROLLBACK: ${{ github.event_name == 'workflow_dispatch' && inputs.rollback }}");
+      expect(steps).toMatch(/rollback:\n(\s+\w+: .+\n)*?\s+type: boolean\n\s+default: false/);
+    });
   });
 
   describe('the test workflow', () => {
