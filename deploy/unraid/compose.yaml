@@ -30,11 +30,17 @@ services:
       CALENDAR_PROXY_ALLOW: caldav.fastmail.com,carddav.fastmail.com
       # cloudflared sits in front for the public hostname; it adds the visitor's address.
       CALENDAR_TRUST_PROXY: "1"
+      # Cloudflare also writes the visitor's address into CF-Connecting-IP itself; take it from
+      # there (only from the addresses below), so the hop count above no longer matters.
+      CALENDAR_CLIENT_IP_HEADER: cf-connecting-ip
       # ...and connects from Docker's networks (container Unraid-Cloudflared-Tunnel, bridge).
       # Only those may name the visitor's address; a LAN device that opens the port cannot.
-      # Recommended, tighter: this range also trusts every other container on Tower and Docker's
-      # gateway (connections to the published port from the host itself, hairpin traffic and IPv6
-      # via docker-proxy appear from there), and each of those could pick a fresh lockout address.
+      # Narrower: when cloudflared goes to <server-ip>:8797, its connections arrive from the
+      # gateway of this project's network; list just that (docker network inspect daybook_default,
+      # "Gateway"), e.g. CALENDAR_TRUSTED_PROXIES: 172.22.0.1/32.
+      # Recommended, tighter still: a range or that gateway also trusts every other container on
+      # Tower that opens the published port, and the host itself (hairpin traffic and IPv6 via
+      # docker-proxy appear from there), and each of those could pick a fresh lockout address.
       # Pin it to cloudflared alone: put both containers on one network with a fixed subnet, e.g.
       #   daybook:  networks: [tunnel]   and   CALENDAR_TRUSTED_PROXIES: 172.31.250.2
       #   networks:

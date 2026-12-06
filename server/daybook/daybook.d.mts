@@ -45,6 +45,8 @@ export interface DaybookOptions {
   fetchPlaces?: (url: string) => Promise<unknown>;
   tunnelOnly?: boolean;
   trustedProxies?: string;
+  /** Overrides CALENDAR_CLIENT_IP_HEADER (e.g. cf-connecting-ip). */
+  clientIpHeader?: string;
   publicUrl?: string;
 }
 

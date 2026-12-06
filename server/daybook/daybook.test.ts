@@ -427,6 +427,33 @@ describe('the sign-in line', () => {
   });
 });
 
+describe('the address a sign-in counts against', () => {
+  const wrong = (headers: Record<string, string>, ip: string) => api('login', { method: 'POST', body: { username: 'anna', password: 'nope', code: '000000' }, headers, ip });
+  const right = (headers: Record<string, string>, ip: string) => api('login', { method: 'POST', body: { username: 'anna', password: PASSWORD, code: code() }, headers, ip });
+
+  it('ignores X-Forwarded-For from a peer that is not a listed proxy, so a fresh forged address per try gets past nothing', async () => {
+    await writeAuth();
+    // The test client (127.0.0.1) is not the listed proxy.
+    await start({ trustedProxies: '192.0.2.1' });
+    for (let i = 1; i <= 5; i++) expect((await wrong({}, `198.51.100.${i}`)).status).toBe(401);
+    const sixth = await right({}, '198.51.100.99');
+    expect(sixth.status).toBe(429);
+    const { knownKeys } = await readAuthFile();
+    expect(knownKeys).toBeUndefined();
+  });
+
+  it('takes the visitor from CF-Connecting-IP of a listed proxy: a forged X-Forwarded-For cannot lock the owner out', async () => {
+    await writeAuth();
+    await start({ trustedProxies: '127.0.0.1', clientIpHeader: 'cf-connecting-ip' });
+    // The attacker names the owner's address in X-Forwarded-For; Cloudflare's header says who it really is.
+    for (let i = 0; i < 5; i++) expect((await wrong({ 'cf-connecting-ip': '198.51.100.7' }, '203.0.113.5')).status).toBe(401);
+    expect((await wrong({ 'cf-connecting-ip': '198.51.100.7' }, '203.0.113.5')).status).toBe(429);
+    const owner = await right({ 'cf-connecting-ip': '203.0.113.5' }, '198.51.100.7');
+    expect(owner.status).toBe(200);
+    expect((await readAuthFile()).knownKeys).toEqual(['203.0.113.5']);
+  });
+});
+
 describe('the longest a session lasts (DAYBOOK_SESSION_MAX_DAYS)', () => {
   const DAY = 24 * 60 * MIN;
 

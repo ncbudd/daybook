@@ -71,8 +71,16 @@ export type DavProxyHandler = (req: IncomingMessage, res: ServerResponse, option
 /** A proxy with request budgets of its own; `defaults` apply to every request. */
 export function createDavProxy(defaults?: DavProxyOptions): DavProxyHandler;
 export const handleDavProxy: DavProxyHandler;
-/** The peer address, or the X-Forwarded-For entry `trustedHops` places from the right. */
-export function clientAddress(req: IncomingMessage, trustedHops?: number): string;
+export interface ClientAddressOptions {
+  /** Overrides CALENDAR_TRUSTED_PROXIES. */
+  trustedProxies?: string;
+  /** Overrides CALENDAR_CLIENT_IP_HEADER: a header with the visitor's one address (e.g. cf-connecting-ip), believed only from a listed proxy. */
+  header?: string;
+  /** Without a list of proxies, X-Forwarded-For counts only from a peer on a private network or loopback. */
+  strict?: boolean;
+}
+/** The address in the client-IP header from a listed proxy, else the X-Forwarded-For entry `trustedHops` places from the right, else the peer address. */
+export function clientAddress(req: IncomingMessage, trustedHops?: number, options?: ClientAddressOptions): string;
 /** Daybook: whether the request comes straight from a reverse proxy listed in CALENDAR_TRUSTED_PROXIES (any peer without a list, unless `required`). */
 export function fromTrustedProxy(req: IncomingMessage, spec?: string, required?: boolean): boolean;
 export function fromLoopback(req: IncomingMessage): boolean;

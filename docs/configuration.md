@@ -72,15 +72,21 @@ Only the reverse proxy on the host talks to the server.
 | Setting | What it does |
 | --- | --- |
 | `CALENDAR_TRUST_PROXY` | The number of reverse proxies that each add an address to `X-Forwarded-For` between the browser and this server. Only then is the client address taken from that header. The DAV proxy's request budgets are per client address: too low a number puts every visitor into one budget, too high a number lets a client pick its own address and with it a fresh budget. Set it only when the port is reachable through the proxy alone, and not higher than the real number. Default `0`. |
-| `CALENDAR_TRUSTED_PROXIES` | The addresses the reverse proxy connects from (IPs or CIDR ranges). When set, `X-Forwarded-For` is believed only from these, so a device that opens the port directly cannot choose its own address (and with it a fresh sign-in budget). Name the proxy as narrowly as you can: a whole range such as `172.16.0.0/12` also trusts every other container and Docker's gateway (where connections to a published port from the host and over IPv6 can appear from). Best: put the proxy on its own Docker network with a fixed address and list that one address. **With `CALENDAR_TRUST_PROXY` above 0 and no list, any peer that reaches the port counts as the proxy** (the server warns at start): keep `DAYBOOK_BIND` at `127.0.0.1`, or set this when you open the port to your network. The Docker compose file passes it through from `.env`. |
+| `CALENDAR_TRUSTED_PROXIES` | The addresses the reverse proxy connects from (IPs or CIDR ranges). When set, `X-Forwarded-For` is believed only from these, so a device that opens the port directly cannot choose its own address (and with it a fresh sign-in budget). Name the proxy as narrowly as you can: a whole range such as `172.16.0.0/12` also trusts every other container and Docker's gateway (where connections to a published port from the host and over IPv6 can appear from). Best: put the proxy on its own Docker network with a fixed address and list that one address. **With `CALENDAR_TRUST_PROXY` above 0 and no list, any peer that reaches the port counts as the proxy** (the server warns at start): keep `DAYBOOK_BIND` at `127.0.0.1`, or set this when you open the port to your network. Without a list a sign-in is a little stricter: it believes `X-Forwarded-For` only from a peer on a private network or loopback, never from one on the internet. The Docker compose file passes it through from `.env`. |
+| `CALENDAR_CLIENT_IP_HEADER` | A header holding the visitor's one address that the reverse proxy writes itself, such as `cf-connecting-ip` behind Cloudflare (a tunnel or the orange cloud). It is believed only from an address in `CALENDAR_TRUSTED_PROXIES` and ignored without that list (the server warns at start). When present it takes the place of `X-Forwarded-For`, so the hop count no longer matters for those requests. |
 
 Examples for `CALENDAR_TRUST_PROXY`:
 
 ```
 browser -> CDN -> nginx/Caddy on this host -> server   = 2
 browser -> nginx/Caddy on this host -> server          = 1
+browser -> Cloudflare Tunnel (cloudflared) -> server    = 1
 browser -> server                                      = 0
 ```
+
+If the number is higher than the proxies that really add to the header, the
+server logs once that `X-Forwarded-For` has fewer entries than
+`CALENDAR_TRUST_PROXY`.
 
 ## The DAV proxy
 

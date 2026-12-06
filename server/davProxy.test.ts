@@ -240,6 +240,67 @@ describe('clientAddress', () => {
     expect(clientAddress(from('10.0.0.1', 'x\r\ny=1'), 1)).toBe('10.0.0.1');
     expect(clientAddress(from('10.0.0.1'), 1)).toBe('10.0.0.1');
   });
+
+  const withHeaders = (remoteAddress: string, headers: Record<string, string>) => ({ socket: { remoteAddress }, headers }) as unknown as IncomingMessage;
+  const cf = { trustedProxies: '172.22.0.1/32', header: 'CF-Connecting-IP' };
+
+  it('takes the client-IP header (cf-connecting-ip) from a listed proxy only', () => {
+    // The tunnel arrives from the listed gateway: the header wins over a forged X-Forwarded-For.
+    expect(clientAddress(withHeaders('172.22.0.1', { 'cf-connecting-ip': '203.0.113.9', 'x-forwarded-for': '198.51.100.1' }), 1, cf)).toBe('203.0.113.9');
+    expect(clientAddress(withHeaders('::ffff:172.22.0.1', { 'cf-connecting-ip': '2001:DB8::9' }), 0, cf)).toBe('2001:db8::9');
+    // Another container or a LAN device that is not listed: neither header counts.
+    expect(clientAddress(withHeaders('172.22.0.5', { 'cf-connecting-ip': '203.0.113.9', 'x-forwarded-for': '203.0.113.9' }), 1, cf)).toBe('172.22.0.5');
+    expect(clientAddress(withHeaders('192.168.1.40', { 'cf-connecting-ip': '203.0.113.9' }), 1, cf)).toBe('192.168.1.40');
+  });
+
+  it('ignores the client-IP header without a list of proxies, and when it holds more than one address', () => {
+    // No list: the header is never believed, whoever sends it (X-Forwarded-For keeps its old rule).
+    expect(clientAddress(withHeaders('10.0.0.1', { 'cf-connecting-ip': '203.0.113.9' }), 1, { trustedProxies: '', header: 'cf-connecting-ip' })).toBe('10.0.0.1');
+    expect(clientAddress(withHeaders('10.0.0.1', { 'cf-connecting-ip': '203.0.113.9', 'x-forwarded-for': '198.51.100.2' }), 1, { trustedProxies: '', header: 'cf-connecting-ip' })).toBe('198.51.100.2');
+    // A list, or garbage, is not what the proxy writes: X-Forwarded-For from the listed proxy instead.
+    expect(clientAddress(withHeaders('172.22.0.1', { 'cf-connecting-ip': '198.51.100.1, 203.0.113.9', 'x-forwarded-for': '203.0.113.7' }), 1, cf)).toBe('203.0.113.7');
+    expect(clientAddress(withHeaders('172.22.0.1', { 'cf-connecting-ip': 'unknown' }), 1, cf)).toBe('172.22.0.1');
+  });
+
+  it('in strict mode (sign-in) believes X-Forwarded-For without a list only from a private or loopback peer', () => {
+    const strict = { trustedProxies: '', header: '', strict: true };
+    // A reverse proxy on the same host or Docker network.
+    expect(clientAddress(from('127.0.0.1', '203.0.113.9'), 1, strict)).toBe('203.0.113.9');
+    expect(clientAddress(from('172.22.0.1', '203.0.113.9'), 1, strict)).toBe('203.0.113.9');
+    expect(clientAddress(from('fd00::5', '203.0.113.9'), 1, strict)).toBe('203.0.113.9');
+    // A peer on the internet (the port open to it) cannot name somebody else's address.
+    expect(clientAddress(from('8.8.4.4', '203.0.113.9'), 1, strict)).toBe('8.8.4.4');
+    expect(clientAddress(from('2606:4700::1111', '203.0.113.9'), 1, strict)).toBe('2606:4700::1111');
+    expect(clientAddress(from(undefined, '203.0.113.9'), 1, strict)).toBe('unknown');
+    // Not strict: the old rule for the proxy's budgets.
+    expect(clientAddress(from('8.8.4.4', '203.0.113.9'), 1, { trustedProxies: '' })).toBe('203.0.113.9');
+    // With a list the list decides, strict or not.
+    expect(clientAddress(from('127.0.0.1', '203.0.113.9'), 1, { trustedProxies: '172.22.0.1/32', strict: true })).toBe('127.0.0.1');
+    expect(clientAddress(from('172.22.0.1', '203.0.113.9'), 1, { trustedProxies: '172.22.0.1/32', strict: true })).toBe('203.0.113.9');
+  });
+
+  it('says once when X-Forwarded-For is shorter than the trusted hops', async () => {
+    vi.resetModules();
+    const fresh = await import('./davProxy.mjs');
+    const warn = vi.spyOn(console, 'warn').mockImplementation(() => {});
+    try {
+      expect(fresh.clientAddress(from('10.0.0.1', '203.0.113.9'), 2, { trustedProxies: '' })).toBe('203.0.113.9');
+      expect(fresh.clientAddress(from('10.0.0.1', '203.0.113.8'), 2, { trustedProxies: '' })).toBe('203.0.113.8');
+      expect(fresh.clientAddress(from('10.0.0.1', '1.2.3.4, 203.0.113.9'), 2, { trustedProxies: '' })).toBe('1.2.3.4');
+      expect(warn).toHaveBeenCalledTimes(1);
+      expect(String(warn.mock.calls[0][0])).toMatch(/fewer entries \(1\) than CALENDAR_TRUST_PROXY \(2\)/);
+    } finally {
+      warn.mockRestore();
+    }
+  });
+});
+
+describe('proxyNotices for the client-IP header', () => {
+  it('says the header is ignored without a list of proxies', () => {
+    const base = { VITE_APP_URL: 'https://calendar.example.com', CALENDAR_PROXY_ALLOW: 'caldav.fastmail.com', CALENDAR_PROXY_ALLOW_PRIVATE: 'true' };
+    expect(proxyNotices({ ...base, CALENDAR_CLIENT_IP_HEADER: 'cf-connecting-ip' })).toEqual([expect.stringMatching(/CALENDAR_CLIENT_IP_HEADER is set but CALENDAR_TRUSTED_PROXIES is not, so the header is ignored/)]);
+    expect(proxyNotices({ ...base, CALENDAR_CLIENT_IP_HEADER: 'cf-connecting-ip', CALENDAR_TRUST_PROXY: '1', CALENDAR_TRUSTED_PROXIES: '172.22.0.1/32' })).toEqual([]);
+  });
 });
 
 describe('handleDavProxy', () => {

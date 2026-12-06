@@ -323,6 +323,14 @@ export function createDaybook(options = {}) {
   const hosts = options.publicHosts !== undefined ? options.publicHosts : publicHosts(env);
   const tunnelOnly = options.tunnelOnly ?? envFlag(env, 'DAYBOOK_TUNNEL_ONLY', false);
   const trustedProxies = options.trustedProxies ?? env.CALENDAR_TRUSTED_PROXIES ?? '';
+  const clientIpHeader = options.clientIpHeader ?? env.CALENDAR_CLIENT_IP_HEADER ?? '';
+  /**
+   * The address a sign-in counts against (lockout, lanes, known addresses).
+   * Stricter than the proxy's: without CALENDAR_TRUSTED_PROXIES a forwarded
+   * address counts only from a peer on a private network, so a server whose
+   * port is open to the internet cannot be handed somebody else's address.
+   */
+  const signInAddress = (req) => clientAddress(req, trustProxy, { trustedProxies, header: clientIpHeader, strict: true });
   const publicUrl = (() => {
     try {
       const url = new URL(options.publicUrl ?? env.VITE_APP_URL ?? '');
@@ -449,7 +457,7 @@ export function createDaybook(options = {}) {
       expires: t + Math.min(trusted ? trustedMs : untrustedMs, maxSessionMs),
       trusted: Boolean(trusted),
       agent: String(req.headers['user-agent'] ?? '').slice(0, 160),
-      address: clientAddress(req, trustProxy),
+      address: signInAddress(req),
     };
     list.push(session);
     // Oldest first out when somebody signs in more often than they sign out.
@@ -578,7 +586,7 @@ export function createDaybook(options = {}) {
    * the password was right.
    */
   async function checkCredentials(req, { username, password, code }, { needUsername = true } = {}) {
-    const key = clientKey(clientAddress(req, trustProxy));
+    const key = clientKey(signInAddress(req));
     const locked = lockedFor(key);
     if (locked) throw new HttpError(429, 'locked', 'Too many failed sign-ins from this address. Try again later.', locked);
     const knownKeys = (await readAuth())?.knownKeys;

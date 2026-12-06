@@ -34,11 +34,14 @@ services:
       DAYBOOK_COOKIE_SECURE: ${DAYBOOK_COOKIE_SECURE:-true}
       # The CalDAV hosts the proxy may contact (comma separated).
       CALENDAR_PROXY_ALLOW: ${CALENDAR_PROXY_ALLOW:-caldav.fastmail.com,carddav.fastmail.com}
-      # Number of reverse proxies in front of the container (0 = none).
+      # Number of reverse proxies that add to X-Forwarded-For in front of the container (0 = none).
       CALENDAR_TRUST_PROXY: ${CALENDAR_TRUST_PROXY:-1}
       # The address(es) the reverse proxy connects from (IPs or CIDR ranges). Set it
       # when DAYBOOK_BIND opens the port to your network, so only the proxy can name a client address.
       CALENDAR_TRUSTED_PROXIES: ${CALENDAR_TRUSTED_PROXIES:-}
+      # Behind Cloudflare: cf-connecting-ip, the visitor's address as Cloudflare saw it.
+      # Counts only from CALENDAR_TRUSTED_PROXIES, so set that too.
+      CALENDAR_CLIENT_IP_HEADER: ${CALENDAR_CLIENT_IP_HEADER:-}
     volumes:
       # Daybook's login, sessions and sealed Fastmail app password. A named
       # volume by default; DAYBOOK_DATA can be a folder owned by user 1000.

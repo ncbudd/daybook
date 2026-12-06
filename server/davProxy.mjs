@@ -51,6 +51,13 @@
 //                                  only from those, so a device that reaches
 //                                  the port directly cannot pick its own
 //                                  address. Loopback is never a proxy.
+//   CALENDAR_CLIENT_IP_HEADER     Daybook: a header holding the visitor's one
+//                                  address that the reverse proxy sets itself,
+//                                  e.g. "cf-connecting-ip" behind Cloudflare.
+//                                  Believed only from an address listed in
+//                                  CALENDAR_TRUSTED_PROXIES (ignored without
+//                                  that list); takes the place of
+//                                  X-Forwarded-For when present.
 //   CALENDAR_PROXY_RATE           Requests per minute one client may make in
 //                                  the long run. Default 600, 0 = unlimited.
 //   CALENDAR_PROXY_BURST          Requests a client may make at once before the
@@ -362,11 +369,15 @@ export function proxyNotices(env = process.env) {
   }
   // With no list every peer counts as the reverse proxy, so anything that reaches the port may name its own client address.
   const trustedHops = envFlag('CALENDAR_TRUST_PROXY', env) ? 1 : Number((env.CALENDAR_TRUST_PROXY ?? '').trim());
-  if (trustedHops > 0 && !(env.CALENDAR_TRUSTED_PROXIES ?? '').trim()) {
+  const listed = Boolean((env.CALENDAR_TRUSTED_PROXIES ?? '').trim());
+  if (trustedHops > 0 && !listed) {
     notices.push(
-      'dav-proxy: CALENDAR_TRUST_PROXY is set but CALENDAR_TRUSTED_PROXIES is not, so X-Forwarded-For is believed from any peer that reaches the port; ' +
+      'dav-proxy: CALENDAR_TRUST_PROXY is set but CALENDAR_TRUSTED_PROXIES is not, so X-Forwarded-For is believed from any peer that reaches the port (for sign-in: any peer on a private network); ' +
         'keep the port reachable through the reverse proxy only (DAYBOOK_BIND=127.0.0.1), or list the proxy address in CALENDAR_TRUSTED_PROXIES',
     );
+  }
+  if ((env.CALENDAR_CLIENT_IP_HEADER ?? '').trim() && !listed) {
+    notices.push('dav-proxy: CALENDAR_CLIENT_IP_HEADER is set but CALENDAR_TRUSTED_PROXIES is not, so the header is ignored; list the address the reverse proxy connects from');
   }
   if (!envHosts('CALENDAR_PUBLIC_HOSTS', env).length && !(env.VITE_APP_URL ?? '').trim()) {
     const hosts = publicHosts(env);
@@ -481,11 +492,38 @@ export function fromLoopback(req) {
   return !!peer && (peer === '::1' || peer.startsWith('127.'));
 }
 
-export function clientAddress(req, trustedHops = 0) {
+/** Said once per process: the hop count is likely higher than the real chain. */
+let warnedShortChain = false;
+
+/**
+ * Options (Daybook): `trustedProxies` (default CALENDAR_TRUSTED_PROXIES);
+ * `header` (default CALENDAR_CLIENT_IP_HEADER), a header with the visitor's
+ * one address that the proxy sets itself, believed only from a listed proxy;
+ * `strict`: without a list, X-Forwarded-For counts only from a peer on a
+ * private network or loopback (where a reverse proxy on the same host or
+ * network connects from), never from one on the internet.
+ */
+export function clientAddress(req, trustedHops = 0, options = {}) {
+  const spec = options.trustedProxies ?? process.env.CALENDAR_TRUSTED_PROXIES ?? '';
+  const header = String(options.header ?? process.env.CALENDAR_CLIENT_IP_HEADER ?? '').trim().toLowerCase();
   const peer = normaliseAddress(req.socket?.remoteAddress ?? '') ?? 'unknown';
+  if (header && fromTrustedProxy(req, spec, true)) {
+    const value = req.headers[header];
+    // One address only: a list (or the header sent twice) is not what the proxy writes.
+    const address = typeof value === 'string' ? normaliseAddress(value) : null;
+    if (address) return address;
+  }
   const forwarded = req.headers['x-forwarded-for'];
-  if (!(trustedHops > 0) || typeof forwarded !== 'string' || !fromTrustedProxy(req)) return peer;
+  if (!(trustedHops > 0) || typeof forwarded !== 'string') return peer;
+  if (spec.trim() ? !fromTrustedProxy(req, spec) : options.strict && (peer === 'unknown' || !isPrivateAddress(peer))) return peer;
   const chain = forwarded.split(',');
+  if (chain.length < trustedHops && !warnedShortChain) {
+    warnedShortChain = true;
+    console.warn(
+      `dav-proxy: X-Forwarded-For has fewer entries (${chain.length}) than CALENDAR_TRUST_PROXY (${trustedHops}), so its leftmost entry is taken as the client; ` +
+        'if every request looks like this, CALENDAR_TRUST_PROXY is higher than the number of proxies that add to the header (Cloudflare Tunnel straight to the server is 1)',
+    );
+  }
   return normaliseAddress(chain[Math.max(0, chain.length - trustedHops)]) ?? peer;
 }
 
