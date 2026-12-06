@@ -1,4 +1,4 @@
-import { mkdtemp, readFile, rm, writeFile } from 'node:fs/promises';
+import { mkdtemp, readFile, rm, stat, utimes, writeFile } from 'node:fs/promises';
 import { createServer, request as httpRequest, type IncomingMessage, type Server, type ServerResponse } from 'node:http';
 import type { AddressInfo } from 'node:net';
 import { tmpdir } from 'node:os';
@@ -20,6 +20,7 @@ import {
   verifyTotp,
 } from './crypto.mjs';
 import { createDaybook, type DaybookOptions } from './daybook.mjs';
+import { createStore } from './store.mjs';
 
 const FAST = { N: 1024, r: 8, p: 1, keyLength: 32 };
 const SECRET = 'JBSWY3DPEHPK3PXPJBSWY3DPEHPK3PXP';
@@ -446,6 +447,41 @@ describe('the sign-in line', () => {
     expect(knownKeys).toHaveLength(10);
     expect(knownKeys[0]).toBe('198.51.100.12');
     expect(knownKeys).not.toContain('198.51.100.1');
+  });
+});
+
+describe('changes made by the command line', () => {
+  it('are seen even when the file keeps the same modification time (a disk with coarse timestamps)', async () => {
+    await writeAuth();
+    await start();
+    const cookie = await signIn();
+    const file = join(dir, 'sessions.json');
+    // Both writes land in one timestamp tick: give the server's file a whole second...
+    const tick = Math.floor(Date.now() / 1000) - 60;
+    await utimes(file, tick, tick);
+    expect((await api('session', { cookie })).json.authenticated).toBe(true);
+    // ...then `cli.mjs revoke-sessions` (a new file renamed over it) in the same second.
+    await createStore(dir).write('sessions.json', []);
+    await utimes(file, tick, tick);
+    expect((await stat(file)).mtimeMs).toBe(tick * 1000);
+    expect((await api('session', { cookie })).json.authenticated).toBe(false);
+    // The server's next save does not bring the revoked session back.
+    await signIn(true, '198.51.100.20');
+    const saved = JSON.parse(await readFile(file, 'utf8'));
+    expect(saved).toHaveLength(1);
+    expect((await api('session', { cookie })).json.authenticated).toBe(false);
+  });
+
+  it('get a stamp from the store that changes with every write, and is the one write() returns', async () => {
+    const store = createStore(dir);
+    expect(await store.changedAt('sessions.json')).toBe(0);
+    const first = await store.write('sessions.json', [1]);
+    expect(await store.changedAt('sessions.json')).toBe(first);
+    const st = await stat(join(dir, 'sessions.json'));
+    const second = await store.write('sessions.json', [2]);
+    await utimes(join(dir, 'sessions.json'), st.atime, st.mtime);
+    expect(second).not.toBe(first);
+    expect(await store.changedAt('sessions.json')).not.toBe(first);
   });
 });
 

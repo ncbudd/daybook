@@ -19,6 +19,9 @@ import { chmod, mkdir, readFile, rename, rm, stat, writeFile } from 'node:fs/pro
 import { join } from 'node:path';
 import { open, seal, sealAuthSecret } from './crypto.mjs';
 
+/** What changedAt compares: a rename onto a new file changes the inode even when the timestamp cannot. */
+const stampOf = (st) => `${st.ino}:${st.mtimeMs}:${st.size}`;
+
 export function createStore(dir) {
   const path = (name) => join(dir, name);
   let ready;
@@ -45,13 +48,17 @@ export function createStore(dir) {
   }
 
   // Writes of one file are put in line, so two quick changes cannot interleave.
+  // Each resolves to the stamp (see changedAt) of the file it wrote, taken before
+  // the rename: a write by another process just after it cannot be mistaken for it.
   const queues = new Map();
   function write(name, value) {
     const run = async () => {
       await ensureDir();
       const tmp = path(`${name}.${process.pid}.${randomBytes(4).toString('hex')}.tmp`);
       await writeFile(tmp, `${JSON.stringify(value, null, 2)}\n`, { mode: 0o600 });
+      const written = stampOf(await stat(tmp));
       await rename(tmp, path(name));
+      return written;
     };
     const next = (queues.get(name) ?? Promise.resolve()).then(run, run);
     queues.set(name, next.catch(() => {}));
@@ -184,10 +191,15 @@ export function createStore(dir) {
     return legacy ? { key: legacy, source: 'data-folder' } : null;
   }
 
-  /** When the file last changed (ms), or 0 when it does not exist. */
+  /**
+   * A stamp that changes whenever the file is written: inode, change time and
+   * size, or 0 when it does not exist. Every write is a rename onto a new file,
+   * so even on a disk with coarse timestamps (some FUSE, NFS and SMB mounts) a
+   * change by the command line in the same tick as the server's own is seen.
+   */
   async function changedAt(name) {
     try {
-      return (await stat(path(name))).mtimeMs;
+      return stampOf(await stat(path(name)));
     } catch (err) {
       if (err?.code === 'ENOENT') return 0;
       throw err;

@@ -389,8 +389,7 @@ export function createDaybook(options = {}) {
       // An authenticator secret written in the clear (older versions, or the command line of one) is sealed now.
       const sealed = sealAuthSecret(key, value);
       if (sealed) {
-        await store.write('auth.json', sealed);
-        authCache = { at: await store.changedAt('auth.json'), value: sealed };
+        authCache = { at: await store.write('auth.json', sealed), value: sealed };
         return sealed;
       }
       authCache = { at, value };
@@ -398,8 +397,7 @@ export function createDaybook(options = {}) {
     return authCache.value;
   }
   async function writeAuth(value) {
-    await store.write('auth.json', value);
-    authCache = { at: await store.changedAt('auth.json'), value };
+    authCache = { at: await store.write('auth.json', value), value };
   }
 
   // ---- sessions.json ----
@@ -417,8 +415,7 @@ export function createDaybook(options = {}) {
   async function saveSessions() {
     const t = now();
     sessions = sessions.filter((s) => s.expires > t && endOf(s) > t);
-    await store.write('sessions.json', sessions);
-    sessionsAt = await store.changedAt('sessions.json');
+    sessionsAt = await store.write('sessions.json', sessions);
   }
 
   function cookieFor(req, token, session) {
