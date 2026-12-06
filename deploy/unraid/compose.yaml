@@ -6,6 +6,7 @@
 # (Appdata Backup covers it). Reached at https://calendar.example.com through a
 # Cloudflare tunnel, from the LAN too: http://<server-ip>:8797 sends a browser
 # there (DAYBOOK_TUNNEL_ONLY), so every device gets the same HTTPS, cookie and lockout.
+# In Cloudflare, add the sign-in rate limit from docs/configuration.md ("Behind Cloudflare").
 #
 # First run, in the container's console (Docker tab -> daybook -> Console):
 #   node server/daybook/cli.mjs setup

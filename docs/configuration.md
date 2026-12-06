@@ -90,6 +90,27 @@ If the number is higher than the proxies that really add to the header, the
 server logs once that `X-Forwarded-For` has fewer entries than
 `CALENDAR_TRUST_PROXY`.
 
+### Behind Cloudflare: limit sign-ins at the edge
+
+Addresses that signed in before get their own lane. Every other address waits
+in one shared line of 20, one place per IPv4 address or IPv6 /48. Somebody with
+about 20 addresses (Tor exits, a few IPv6 ranges) can keep that line full. While
+they do, a sign-in from a network you have not used before (travelling, mobile
+data) gets "Too many sign-ins at once". They still cannot guess the password and
+code. If Cloudflare is in front, stop this before it reaches the server. In
+the dashboard, under Security, then WAF:
+
+- **Rate limiting rule.** When the incoming request matches
+  `http.request.method eq "POST" and http.request.uri.path eq "/api/daybook/login"`,
+  count per IP and block, for example 5 requests in 10 seconds, for as long as
+  your plan allows. Use Block, not a challenge: the app signs in with `fetch`,
+  which cannot show a challenge page.
+- **Custom rule, optional.** Block or challenge `ip.src.country eq "T1"` (Tor)
+  for the same path, or Managed Challenge for the whole host so a browser can
+  pass it before it signs in.
+
+Neither needs a change in Daybook.
+
 ## The DAV proxy
 
 The app relays CalDAV for browsers, so it sees the passwords of those accounts
