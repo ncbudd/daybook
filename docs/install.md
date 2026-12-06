@@ -51,11 +51,13 @@ Other settings are explained in [configuration.md](configuration.md).
 
 ### Update
 
+Read what changed on the [releases page](https://github.com/ncbudd/daybook/releases), put the new tag in `.env` (`DAYBOOK_VERSION=v1.0.29`, say), then:
+
 ```
 docker compose pull && docker compose up -d
 ```
 
-Your data is in the `/data` volume and stays. To stay on one version, set `DAYBOOK_VERSION=v1.0.22` in `.env`. What changed in each version is on the [releases page](https://github.com/ncbudd/daybook/releases).
+Your data is in the `/data` volume and stays. Nothing is updated until you change `DAYBOOK_VERSION`. `DAYBOOK_VERSION=release` follows every new release instead, but then an image you never looked at arrives with the next pull.
 
 ### Back up
 

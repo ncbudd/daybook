@@ -19,7 +19,7 @@ The signing keys stay on the maintainer's PC. They are never in the repository o
 
 ## Steps
 
-1. Bump the version in `package.json` and in `package-lock.json` (two places: the top `version` and `packages[""].version`). The Android version code follows from it.
+1. Bump the version in `package.json` and in `package-lock.json` (two places: the top `version` and `packages[""].version`), and `DAYBOOK_VERSION` in `docker/example.env` (a test checks they match). The Android version code follows from it.
 2. Regenerate the third-party notices, which carry the version (CI checks them): `npm run licenses`.
 3. Commit it all, and push `main`:
 

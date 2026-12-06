@@ -10,8 +10,9 @@ name: daybook
 services:
   daybook:
     container_name: daybook
-    # "release" follows the newest release. Pin one with DAYBOOK_VERSION=v1.0.22.
-    image: ghcr.io/ncbudd/daybook:${DAYBOOK_VERSION:-release}
+    # The release to run, from DAYBOOK_VERSION in .env (e.g. v1.0.28): a new image is
+    # pulled only when you change it. "release" would follow every new release unseen.
+    image: ghcr.io/ncbudd/daybook:${DAYBOOK_VERSION:?set DAYBOOK_VERSION in .env to a release tag, e.g. v1.0.28}
     ports:
       # Plain HTTP for a TLS reverse proxy on the same host. Set
       # DAYBOOK_BIND=0.0.0.0 only to open the port to your network.
@@ -20,9 +21,13 @@ services:
       # The public address of the app, e.g. https://calendar.example.com.
       VITE_APP_URL: ${VITE_APP_URL:-http://localhost:8787}
       # The Fastmail login the server adds to requests for Fastmail. Browsers
-      # never see it. A password saved in Settings takes priority.
+      # never see it. A password saved in Settings takes priority, and is kept sealed:
+      # the best place for it. One set here can be read with `docker inspect`; to keep
+      # it out of the container's environment, use a Docker secret instead (the _FILE
+      # line, and "secrets" below and at the bottom) and leave this one empty.
       DAYBOOK_FASTMAIL_USERNAME: ${DAYBOOK_FASTMAIL_USERNAME:-}
       DAYBOOK_FASTMAIL_APP_PASSWORD: ${DAYBOOK_FASTMAIL_APP_PASSWORD:-}
+      # DAYBOOK_FASTMAIL_APP_PASSWORD_FILE: /run/secrets/fastmail_app_password
       # Optional, recommended: the key that seals the saved Fastmail password and the
       # authenticator secret, kept OUTSIDE the data volume so a backup of the volume
       # alone cannot open them. 64 hex characters in a Docker secret (see "secrets"
@@ -48,8 +53,10 @@ services:
       - ${DAYBOOK_DATA:-daybook-data}:/data
     # For the key above: uncomment this and the "secrets:" block at the bottom, and put the key
     # (`node server/daybook/cli.mjs key --new`) in ./daybook_key.txt, outside the backed-up data.
+    # The app password likewise, in ./fastmail_app_password.txt. Both files readable by user 1000.
     # secrets:
     #   - daybook_key
+    #   - fastmail_app_password
     healthcheck:
       test: ["CMD-SHELL", "wget -qO /dev/null http://127.0.0.1:$${PORT:-8787}/ || exit 1"]
       interval: 30s
@@ -74,6 +81,8 @@ services:
 # secrets:
 #   daybook_key:
 #     file: ./daybook_key.txt
+#   fastmail_app_password:
+#     file: ./fastmail_app_password.txt
 
 volumes:
   daybook-data:

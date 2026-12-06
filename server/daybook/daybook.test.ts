@@ -696,6 +696,25 @@ describe('the proxy guard', () => {
     logged.mockRestore();
   });
 
+  it('reads the app password from DAYBOOK_FASTMAIL_APP_PASSWORD_FILE (a Docker secret), the variable first', async () => {
+    const file = join(dir, 'fastmail-secret.txt');
+    await writeFile(file, 'file-app-password\n');
+    const fromFile = createDaybook({ dataDir: dir, env: { DAYBOOK_FASTMAIL_USERNAME: 'me@example.com', DAYBOOK_FASTMAIL_APP_PASSWORD_FILE: file } });
+    expect(await fromFile.fastmailCredentials()).toEqual({ username: 'me@example.com', password: 'file-app-password', setAt: null, source: 'environment' });
+    const both = createDaybook({ dataDir: dir, env: { DAYBOOK_FASTMAIL_USERNAME: 'me@example.com', DAYBOOK_FASTMAIL_APP_PASSWORD: 'env-app-password', DAYBOOK_FASTMAIL_APP_PASSWORD_FILE: file } });
+    expect((await both.fastmailCredentials())?.password).toBe('env-app-password');
+    // Through the proxy, as the login it adds.
+    await start({}, { DAYBOOK_FASTMAIL_APP_PASSWORD: '', DAYBOOK_FASTMAIL_APP_PASSWORD_FILE: file });
+    const cookie = await signIn();
+    await relay('https://caldav.fastmail.com/dav/', { cookie });
+    expect(seen.at(-1)?.authorization).toBe(`Basic ${Buffer.from('me@example.com:file-app-password').toString('base64')}`);
+    expect((await api('fastmail', { cookie })).json).toMatchObject({ source: 'environment', environment: true });
+  });
+
+  it('stops the start when DAYBOOK_FASTMAIL_APP_PASSWORD_FILE cannot be read', () => {
+    expect(() => createDaybook({ dataDir: dir, env: { DAYBOOK_FASTMAIL_USERNAME: 'me@example.com', DAYBOOK_FASTMAIL_APP_PASSWORD_FILE: join(dir, 'missing.txt') } })).toThrow(/DAYBOOK_FASTMAIL_APP_PASSWORD_FILE is set but .* cannot be read/);
+  });
+
   it('says so when no Fastmail login is set', async () => {
     await start({}, { DAYBOOK_FASTMAIL_USERNAME: '', DAYBOOK_FASTMAIL_APP_PASSWORD: '' });
     const cookie = await signIn();

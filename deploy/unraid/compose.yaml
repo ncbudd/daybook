@@ -57,7 +57,9 @@ services:
       DAYBOOK_COOKIE_SECURE: "true"
       DAYBOOK_DATA_DIR: /data
       # The Fastmail login can also come from here; Daybook's Settings page is
-      # the easier place and takes priority. Leave empty to use Settings.
+      # the easier place, takes priority and keeps it sealed. Leave empty to use Settings.
+      # (A password here shows in the Docker tab and `docker inspect`; a file instead:
+      # DAYBOOK_FASTMAIL_APP_PASSWORD_FILE pointing at a file only 99:100 can read.)
       DAYBOOK_FASTMAIL_USERNAME: ""
       DAYBOOK_FASTMAIL_APP_PASSWORD: ""
     volumes:

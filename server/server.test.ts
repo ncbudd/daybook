@@ -538,6 +538,20 @@ describe('deployment kit', () => {
       expect(compose).toMatch(/^\s+stop_grace_period: 15s$/m);
     });
 
+    it('runs the release named in .env, the current one in the example, and never a floating tag by default', () => {
+      const image = compose.split('\n').find((l) => /^\s+image: /.test(l));
+      // ${VAR:?message}: compose refuses to start without it, rather than falling back to "release".
+      expect(image).toMatch(/^\s+image: ghcr\.io\/ncbudd\/daybook:\$\{DAYBOOK_VERSION:\?[^}]+\}$/);
+      const { version } = JSON.parse(read('package.json')) as { version: string };
+      expect(example).toMatch(new RegExp(`^DAYBOOK_VERSION=v${version.replace(/\./g, '\\.')}$`, 'm'));
+    });
+
+    it('can take the Fastmail app password from a Docker secret instead of the environment', () => {
+      expect(compose).toMatch(/^\s+# DAYBOOK_FASTMAIL_APP_PASSWORD_FILE: \/run\/secrets\/fastmail_app_password$/m);
+      expect(compose).toMatch(/^# {3}fastmail_app_password:\n# {5}file: \.\/fastmail_app_password\.txt$/m);
+      expect(compose).toMatch(/^\s+# {3}- fastmail_app_password$/m);
+    });
+
     it('rolls back with the content type and cache control the publish script sets', () => {
       const doc = read('docs/RELEASING.md');
       expect(doc).toMatch(/r2 object put airwave-updates\/daybook\/latest\.json[^\n]*--content-type application\/json --cache-control no-cache/);

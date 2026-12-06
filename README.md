@@ -130,12 +130,14 @@ Daybook's key. The [install guide](docs/install.md#android) has the details, inc
 
 ## Updating
 
+Put the new tag from the [releases page](https://github.com/ncbudd/daybook/releases) in `.env`
+(`DAYBOOK_VERSION=v1.0.29`, say), then:
+
 ```sh
 docker compose pull && docker compose up -d
 ```
 
-Your data lives in the `/data` volume and stays. To stay on one version, set `DAYBOOK_VERSION=v1.0.22` in `.env`.
-What changed in each version is on the [releases page](https://github.com/ncbudd/daybook/releases).
+Your data lives in the `/data` volume and stays. Nothing is updated until you change `DAYBOOK_VERSION`.
 
 ## Configuration
 

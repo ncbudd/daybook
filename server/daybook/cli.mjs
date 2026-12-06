@@ -250,7 +250,7 @@ async function main() {
           }[check] ?? 'not checked (no key yet)';
           console.log(`Integrity check: ${integrity}`);
         }
-        const envSet = Boolean(process.env.DAYBOOK_FASTMAIL_USERNAME && process.env.DAYBOOK_FASTMAIL_APP_PASSWORD);
+        const envSet = Boolean(process.env.DAYBOOK_FASTMAIL_USERNAME && (process.env.DAYBOOK_FASTMAIL_APP_PASSWORD || process.env.DAYBOOK_FASTMAIL_APP_PASSWORD_FILE));
         console.log(`Fastmail login:  ${fastmail?.box ? `set in Settings (${fastmail.username})` : envSet ? `from the environment (${process.env.DAYBOOK_FASTMAIL_USERNAME})` : 'not set'}`);
         return;
       }

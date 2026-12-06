@@ -34,7 +34,8 @@ only. Browsers never see it.
 | Setting | What it does |
 | --- | --- |
 | `DAYBOOK_DATA_DIR` | Where the login, sessions and sealed Fastmail app password are kept. The image uses `/data`. |
-| `DAYBOOK_FASTMAIL_USERNAME`, `DAYBOOK_FASTMAIL_APP_PASSWORD` | The Fastmail login, as above. |
+| `DAYBOOK_FASTMAIL_USERNAME`, `DAYBOOK_FASTMAIL_APP_PASSWORD` | The Fastmail login, as above. A password set here is in the container's environment, where `docker inspect` shows it; one saved in Settings is sealed. |
+| `DAYBOOK_FASTMAIL_APP_PASSWORD_FILE` | Path of a file holding the app password (a Docker secret such as `/run/secrets/fastmail_app_password`), so it is not in the environment. Used when `DAYBOOK_FASTMAIL_APP_PASSWORD` is not set; a final line break is ignored. A set file that cannot be read stops the start. |
 | `DAYBOOK_DAV_ORIGIN` | The CalDAV server. Default `https://caldav.fastmail.com`. |
 | `DAYBOOK_CARDDAV_ORIGIN` | The CardDAV server. Default `https://carddav.fastmail.com`. |
 | `DAYBOOK_FEED_HOSTS` | Hosts calendar feeds may come from, without credentials. Empty means Fastmail only. `*` allows calendar subscriptions from any public host, read only; set `CALENDAR_PROXY_OPEN=true` too. |

@@ -20,6 +20,12 @@
 //   DAYBOOK_FASTMAIL_APP_PASSWORD  an app password with calendar + contacts
 //                                  access. Used until one is set from the
 //                                  settings page, which then takes priority.
+//   DAYBOOK_FASTMAIL_APP_PASSWORD_FILE
+//                                  Path of a file holding that app password (a
+//                                  Docker secret), so it is not in the container's
+//                                  environment; used when the variable above is
+//                                  not set. A set file that cannot be read stops
+//                                  the start.
 //   DAYBOOK_ENCRYPTION_KEY         32-byte key (64 hex or base64) that seals the
 //                                  settings-page password and the authenticator
 //                                  secret. Best kept outside the data folder.
@@ -70,6 +76,7 @@
 //                                  renewed. Default 2.
 //
 // Accounts are set up with the command line: `node server/daybook/cli.mjs setup`.
+import { readFileSync } from 'node:fs';
 import { request as httpsRequest } from 'node:https';
 import { clientAddress, clientKey, fromLoopback, fromTrustedProxy, hostAllowed, hostHeaderAllowed, PROXY_ERROR_HEADER, PROXY_PATH, publicHosts, TARGET_HEADER } from '../davProxy.mjs';
 import { authTotpSecret, checkAuthMac, checkSessionMac, normaliseRecoveryCode, open, randomToken, safeEqual, seal, sealAuthSecret, sha256, verifyPassword, verifyTotp, withAuthMac, withSessionMac } from './crypto.mjs';
@@ -699,6 +706,22 @@ export function createDaybook(options = {}) {
   /** The sealing key. The first call settles where it lives and moves secrets over from secret.key if need be. */
   const encryptionKey = () => (keyPromise ??= store.encryptionKey(env.DAYBOOK_ENCRYPTION_KEY, env.DAYBOOK_ENCRYPTION_KEY_FILE, (line) => console.warn(line)));
   let fastmailCache = { at: -1, value: null };
+  /**
+   * The app password from the server's settings: DAYBOOK_FASTMAIL_APP_PASSWORD,
+   * else the file DAYBOOK_FASTMAIL_APP_PASSWORD_FILE names (a Docker secret,
+   * which `docker inspect` does not show). Read once, at the start.
+   */
+  const environmentPassword = (() => {
+    if (env.DAYBOOK_FASTMAIL_APP_PASSWORD) return env.DAYBOOK_FASTMAIL_APP_PASSWORD;
+    const file = (env.DAYBOOK_FASTMAIL_APP_PASSWORD_FILE ?? '').trim();
+    if (!file) return '';
+    try {
+      // The file's last line break is not part of the password.
+      return readFileSync(file, 'utf8').replace(/\r?\n$/, '');
+    } catch {
+      throw new Error(`DAYBOOK_FASTMAIL_APP_PASSWORD_FILE is set but ${file} cannot be read`);
+    }
+  })();
 
   /** The stored login (settings page) or the one from the environment; null when neither is set. */
   async function fastmailCredentials() {
@@ -721,13 +744,13 @@ export function createDaybook(options = {}) {
     }
     if (fastmailCache.value) return fastmailCache.value;
     const username = (env.DAYBOOK_FASTMAIL_USERNAME ?? '').trim();
-    const password = env.DAYBOOK_FASTMAIL_APP_PASSWORD ?? '';
+    const password = environmentPassword;
     return username && password ? { username, password, setAt: null, source: 'environment' } : null;
   }
 
   /** Whether the server's settings (environment) hold a Fastmail login to fall back on. */
   function environmentLogin() {
-    return !!((env.DAYBOOK_FASTMAIL_USERNAME ?? '').trim() && (env.DAYBOOK_FASTMAIL_APP_PASSWORD ?? ''));
+    return !!((env.DAYBOOK_FASTMAIL_USERNAME ?? '').trim() && environmentPassword);
   }
 
   // ---- HTTP: /api/daybook/... ----
@@ -993,7 +1016,7 @@ export function createDaybook(options = {}) {
         const hostname = url.hostname.replace(/^\[|\]$/g, '').toLowerCase();
         if (url.origin === davOrigin || url.origin === carddavOrigin) {
           const creds = await fastmailCredentials();
-          if (!creds) return refuse(503, 'daybook-fastmail', 'No Fastmail app password is set on the server. Add one in Settings or in the server’s environment (DAYBOOK_FASTMAIL_APP_PASSWORD).');
+          if (!creds) return refuse(503, 'daybook-fastmail', 'No Fastmail app password is set on the server. Add one in Settings or in the server’s environment (DAYBOOK_FASTMAIL_APP_PASSWORD or DAYBOOK_FASTMAIL_APP_PASSWORD_FILE).');
           req.headers.authorization = `Basic ${Buffer.from(`${creds.username}:${creds.password}`).toString('base64')}`;
         } else if (hostname === davHost || hostname === carddavHost) {
           return refuse(403, 'daybook-origin', `Only ${davOrigin} and ${carddavOrigin} are used for Fastmail.`);
