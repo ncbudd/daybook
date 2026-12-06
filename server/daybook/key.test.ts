@@ -231,7 +231,7 @@ async function signInWith(daybook: ReturnType<typeof make>, body: Record<string,
     headers: { 'x-daybook-request': '1', 'content-type': 'application/json', 'x-forwarded-for': '203.0.113.5' },
     body: JSON.stringify({ username: 'anna', password: PASSWORD, code: totpAt(SECRET, totpStep(clock)), trusted: true, ...body }),
   });
-  const answer = await res.json();
+  const answer = (await res.json()) as { code?: string };
   const token = /^daybook=([^;]+)/.exec(res.headers.get('set-cookie') ?? '')?.[1];
   return { status: res.status, code: answer.code as string | undefined, token };
 }
