@@ -104,6 +104,12 @@ const CODE_FAILURES_BEFORE_LOCK = 5;
 const KNOWN_KEYS = 10;
 /** Sign-ins from strangers waiting at once; each address (IPv6: each /48) may have one. */
 const MAX_IN_LINE = 20;
+/**
+ * A failed check takes at least this long (real time, from its start), so a
+ * wrong code with the right password (which writes the account's code count)
+ * answers no later than a wrong password (which writes nothing).
+ */
+const FAILED_CHECK_MS = 500;
 
 const envFlag = (env, name, fallback) => {
   const value = (env[name] ?? '').trim();
@@ -369,6 +375,7 @@ export function createDaybook(options = {}) {
   const placeBudget = new Map();
   const busyGapMs = options.busyGapMs ?? BUSY_ATTEMPT_GAP_MS;
   const maxInLine = options.maxInLine ?? MAX_IN_LINE;
+  const failedCheckMs = options.failedCheckMs ?? FAILED_CHECK_MS;
 
   // ---- auth.json (written by the command line, read fresh when it changes) ----
 
@@ -595,6 +602,10 @@ export function createDaybook(options = {}) {
       key,
       req,
       async () => {
+        // Real time, not `now()`: what an attacker could measure. The wait stays in line, so
+        // the next attempt cannot start sooner after a failure that wrote nothing either.
+        const started = Date.now();
+        const padFailure = () => new Promise((r) => setTimeout(r, Math.max(0, failedCheckMs - (Date.now() - started))));
         const auth = await readAuth();
         if (!auth) throw new HttpError(503, 'setup', 'Daybook is not set up yet. Run the setup command on the server.');
         const nameOk = !needUsername || safeEqual(String(username ?? '').trim().toLowerCase(), String(auth.username).toLowerCase());
@@ -624,6 +635,7 @@ export function createDaybook(options = {}) {
           noteFailure(key);
           // Only a guess at the code with the right password counts for the account; a wrong password never does.
           if (nameOk && passwordOk && checked) await noteCodeFailure(auth);
+          await padFailure();
           throw new HttpError(401, 'credentials', 'Wrong user name, password or code.');
         }
         failures.delete(key);

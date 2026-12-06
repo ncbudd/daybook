@@ -47,7 +47,7 @@ async function writeAuth(extra: Record<string, unknown>) {
 }
 
 function make(env: Record<string, string> = {}) {
-  return createDaybook({ dataDir: dir, env, now: () => clock, publicHosts: null, secureCookies: false, attemptGapMs: 0, busyGapMs: 0, trustProxy: 1 });
+  return createDaybook({ dataDir: dir, env, now: () => clock, publicHosts: null, secureCookies: false, attemptGapMs: 0, busyGapMs: 0, failedCheckMs: 0, trustProxy: 1 });
 }
 
 /** Signs in over HTTP with the current time's code; each call moves the clock on, since a code works once. */

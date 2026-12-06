@@ -118,6 +118,8 @@ async function start(options: DaybookOptions = {}, env: Record<string, string> =
     secureCookies: false,
     attemptGapMs: 0,
     busyGapMs: 0,
+    // Padding of failed checks has its own test; the others need not wait for it.
+    failedCheckMs: 0,
     trustProxy: 1,
     testCredentials: async () => accepted,
     ...options,
@@ -132,6 +134,7 @@ async function start(options: DaybookOptions = {}, env: Record<string, string> =
   server = createServer(createRequestHandler({ root: dir, proxy, daybook }));
   await new Promise<void>((resolve) => server.listen(0, '127.0.0.1', resolve));
   base = `http://127.0.0.1:${(server.address() as AddressInfo).port}`;
+  return daybook;
 }
 
 const code = (offset = 0) => totpAt(SECRET, totpStep(clock) + offset);
@@ -424,6 +427,35 @@ describe('the sign-in line', () => {
     expect(knownKeys).toHaveLength(10);
     expect(knownKeys[0]).toBe('198.51.100.12');
     expect(knownKeys).not.toContain('198.51.100.1');
+  });
+});
+
+describe('the time a failed sign-in takes', () => {
+  it('is the same whether or not the password was right, though only the right one writes the code count', async () => {
+    await writeAuth();
+    const daybook = await start({ failedCheckMs: 400 });
+    // auth.json is read (and its secret sealed) before anything is timed.
+    expect((await api('session')).json.setup).toBe(true);
+    // A slow disk: the write that only a right password causes takes 150 ms.
+    const store = (daybook as unknown as { store: { write: (name: string, value: unknown) => Promise<void> } }).store;
+    const write = store.write;
+    store.write = async (name, value) => {
+      if (name === 'auth.json') await new Promise((r) => setTimeout(r, 150));
+      return write(name, value);
+    };
+    const timed = async (password: string, ip: string) => {
+      const t = performance.now();
+      const res = await api('login', { method: 'POST', body: { username: 'anna', password, code: '000000' }, ip });
+      return { status: res.status, ms: performance.now() - t };
+    };
+    const wrongPassword = await timed('nope', '198.51.100.1');
+    const wrongCode = await timed(PASSWORD, '198.51.100.2');
+    expect([wrongPassword.status, wrongCode.status]).toEqual([401, 401]);
+    expect((await readAuthFile()).codeLock.count).toBe(1);
+    // Both padded to the same 400 ms from the start of the check, not 400 ms on top of the write.
+    expect(wrongPassword.ms).toBeGreaterThanOrEqual(390);
+    expect(wrongCode.ms).toBeGreaterThanOrEqual(390);
+    expect(Math.abs(wrongCode.ms - wrongPassword.ms)).toBeLessThan(120);
   });
 });
 
