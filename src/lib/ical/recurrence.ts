@@ -1,5 +1,6 @@
 // RRULE <-> RecurrenceRule conversion, and a bound on the work of expanding one.
 import ICAL from 'ical.js';
+import { zoneOf } from './time';
 import { zonedParts } from './timezone';
 import type { RecurrenceFreq, RecurrenceRule, RuleAsWritten, WrittenFreq, WrittenRule } from './types';
 
@@ -392,7 +393,7 @@ export function readRecurrence(comp: ICAL.Component): { rrule?: RecurrenceRule; 
  * editor's rule stays only while it still has that rule's dates from there
  * (a yearly rule naming 5 January is replaced when the start moves to May).
  */
-export function keepsRule(comp: ICAL.Component, rule: RecurrenceRule | undefined, allDay: boolean): boolean {
+export function keepsRule(comp: ICAL.Component, rule: RecurrenceRule | undefined, allDay: boolean, floating = false): boolean {
   let model: RecurrenceRule | undefined;
   try {
     model = readRecurrence(comp).rrule;
@@ -400,9 +401,9 @@ export function keepsRule(comp: ICAL.Component, rule: RecurrenceRule | undefined
     return false; // unreadable: replaced
   }
   if (!model || !sameRule(model, rule)) return false;
-  // UNTIL has to be a DATE exactly when DTSTART is one.
+  // UNTIL has to be a DATE exactly when DTSTART is one, and floating exactly when DTSTART is floating.
   const until = (comp.getFirstPropertyValue('rrule') as ICAL.Recur).until;
-  return !until || until.isDate === allDay;
+  return !until || (until.isDate === allDay && (allDay || (zoneOf(until) === 'floating') === floating));
 }
 
 /**
@@ -438,17 +439,18 @@ export function endOfDayLocal(d: Date): Date {
 export function applyRecurrence(comp: ICAL.Component, data: { rrule?: RecurrenceRule; ruleAsWritten?: RuleAsWritten }, allDay: boolean, floating = false) {
   if (!data.rrule && data.ruleAsWritten) {
     // As written, except for the form of UNTIL, which has to follow DTSTART
-    // when the event moves between all-day and timed.
+    // when the event moves between all-day and timed, or between floating and zoned.
     for (const prop of comp.getAllProperties('rrule')) {
       const recur = prop.getFirstValue();
-      if (!(recur instanceof ICAL.Recur) || !recur.until || recur.until.isDate === allDay) continue;
+      if (!(recur instanceof ICAL.Recur) || !recur.until) continue;
+      if (recur.until.isDate === allDay && (allDay || (zoneOf(recur.until) === 'floating') === floating)) continue;
       const fixed = recur.clone();
       fixed.until = untilAs(recur.until, allDay, floating);
       prop.setValue(fixed);
     }
     return;
   }
-  if (keepsRule(comp, data.rrule, allDay)) return;
+  if (keepsRule(comp, data.rrule, allDay, floating)) return;
   comp.removeAllProperties('rrule');
   comp.removeAllProperties('rdate');
   comp.removeAllProperties('exrule');

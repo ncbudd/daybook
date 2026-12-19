@@ -83,7 +83,7 @@ export function taskDoneOutcome(cal: string, uid: string, due?: number, wait = D
       clearTimeout(timer);
       // A change that fails is tried again on the next start, never left waiting forever.
       void toggleTask(task).then(
-        () => resolve('done'),
+        (ok) => resolve(ok ? 'done' : 'failed'),
         () => resolve('failed'),
       );
     };

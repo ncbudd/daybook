@@ -8,15 +8,15 @@ const p = (s: string) => parseQuickEvent(s, NOW);
 
 describe('quick event', () => {
   it('reads a weekday, a time and a place', () => {
-    expect(p('Lunch with Ola fri 12:30 at Panera')).toEqual({ title: 'Lunch with Ola', start: at(2026, 10, 6, 12, 30), end: at(2026, 10, 6, 13, 30), allDay: false, location: 'Panera', understood: true });
+    expect(p('Lunch with Alex fri 12:30 at Panera')).toEqual({ title: 'Lunch with Alex', start: at(2026, 10, 6, 12, 30), end: at(2026, 10, 6, 13, 30), allDay: false, location: 'Panera', understood: true });
   });
 
   it('reads a range with am/pm on the end only, and an @ place', () => {
-    const e = p('Dentist tomorrow 3-4:15pm @ 2100 Henderson Mill Rd');
+    const e = p('Dentist tomorrow 3-4:15pm @ 456 Oak Ave');
     expect(e.title).toBe('Dentist');
     expect(e.start).toEqual(at(2026, 10, 5, 15, 0));
     expect(e.end).toEqual(at(2026, 10, 5, 16, 15));
-    expect(e.location).toBe('2100 Henderson Mill Rd');
+    expect(e.location).toBe('456 Oak Ave');
   });
 
   it('moves a date range that names Feb 29 to the next leap year instead of rolling into March', () => {
@@ -64,7 +64,7 @@ describe('quick event', () => {
     expect(p('Dentist the 23rd at 1pm at 5th Street Dental')).toMatchObject({ title: 'Dentist', start: at(2026, 10, 23, 13, 0), location: '5th Street Dental' });
     expect(p('Lunch at 5th Street Cafe at noon')).toMatchObject({ title: 'Lunch', start: at(2026, 10, 4, 12, 0), location: '5th Street Cafe' });
     expect(p('Coffee tomorrow 9am at 21 Main St')).toMatchObject({ title: 'Coffee', start: at(2026, 10, 5, 9, 0), location: '21 Main St' });
-    expect(p('Dinner fri 7pm at 2100 Henderson Mill Rd')).toMatchObject({ title: 'Dinner', start: at(2026, 10, 6, 19, 0), location: '2100 Henderson Mill Rd' });
+    expect(p('Dinner fri 7pm at 456 Oak Ave')).toMatchObject({ title: 'Dinner', start: at(2026, 10, 6, 19, 0), location: '456 Oak Ave' });
     expect(p('Brunch at Sun Valley Diner sat 11am')).toMatchObject({ title: 'Brunch', start: at(2026, 10, 7, 11, 0), location: 'Sun Valley Diner' });
     expect(p('Party the 23rd at The 23rd Street Diner')).toMatchObject({ start: at(2026, 10, 23), allDay: true, location: 'The 23rd Street Diner' });
     expect(p('Shopping on the 23rd at 5 May Plaza')).toMatchObject({ title: 'Shopping', start: at(2026, 10, 23), location: '5 May Plaza' });

@@ -16,6 +16,8 @@
 // While a tab is in the middle of such a change, the mark says so. A tab
 // that loads during it reads a state that is half old and half new, and
 // writes nothing until the change is over (and then loads again).
+import { isEphemeral } from '@/daybook/device';
+
 const KEY = 'calendar.accountGen';
 const BUSY = /^busy:(\d+):/;
 /** A change that has not ended after this long was cut off (the tab was closed): its mark holds nobody up any more. */
@@ -61,6 +63,7 @@ let whenOutdated = (): void => {
 };
 
 function setMark(mark: string): void {
+  if (isEphemeral()) return;
   try {
     store?.setItem(KEY, mark);
   } catch {

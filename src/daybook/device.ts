@@ -29,7 +29,16 @@ function safeLocal(): Storage | null {
   }
 }
 
-const ephemeralAtLoad = typeof window !== 'undefined' && safeSession()?.getItem(EPHEMERAL_KEY) === '1';
+function readEphemeral(): boolean {
+  if (typeof window === 'undefined') return false;
+  try {
+    return safeSession()?.getItem(EPHEMERAL_KEY) === '1';
+  } catch {
+    return false;
+  }
+}
+
+const ephemeralAtLoad = readEphemeral();
 
 /** True when signed in with "not my device": nothing of the calendar may be written to disk. */
 export function isEphemeral(): boolean {

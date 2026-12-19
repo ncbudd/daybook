@@ -187,7 +187,7 @@ describe('event editor with a repeat rule it cannot show', () => {
     change(repeatSelect(), 'custom');
     const numbers = [...document.querySelectorAll<HTMLInputElement>('input[type="number"]')];
     expect(numbers.map((n) => n.value)).toEqual(['1', '5']);
-    expect(document.querySelector<HTMLSelectElement>('select:not([aria-label])')?.value).toBe('MONTHLY');
+    expect(document.querySelector<HTMLSelectElement>('select[aria-label="Repeat unit"]')?.value).toBe('MONTHLY');
     expect(await saveForAll()).toMatch(/^RRULE:FREQ=MONTHLY;COUNT=5;BYMONTHDAY=30$/m);
   });
 
@@ -212,7 +212,7 @@ async function moveStart(date: Date) {
 }
 
 /** The custom rule editor's choice between a day and a weekday of the month. */
-const monthlySelect = () => [...document.querySelectorAll<HTMLSelectElement>('select:not([aria-label])')].find((s) => [...s.options].some((o) => o.value === 'weekday'))!;
+const monthlySelect = () => [...document.querySelectorAll<HTMLSelectElement>('select')].find((s) => [...s.options].some((o) => o.value === 'weekday'))!;
 
 describe('event editor with a rule in another form of a preset', () => {
   it('shows a yearly rule with INTERVAL=1, the month, the day and WKST as "Every year on …" and keeps it as written on a title edit', async () => {

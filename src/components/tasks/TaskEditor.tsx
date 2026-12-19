@@ -1,12 +1,12 @@
-import { useEffect, useMemo, useState } from 'react';
+import { useEffect, useMemo, useRef, useState } from 'react';
 import { CalendarClock, CalendarPlus, Check, Flag, AlignLeft, ListTodo, Repeat, Bell, ListTree, X, Gauge, Plus } from 'lucide-react';
-import { useUi, type TaskEditorState } from '@/store/ui';
+import { errorMessage, useUi, type TaskEditorState } from '@/store/ui';
 import { calendarsFor, canDeleteItems, useData } from '@/store/data';
 import { useT } from '@/i18n';
 import { useTasks } from '@/hooks/useCalendarData';
-import { deleteTask, saveTask } from '@/lib/actions';
+import { deleteTask, openEditTask, saveTask } from '@/lib/actions';
 import { minutesOfDay, setMinutesOfDay } from '@/lib/date';
-import type { TaskData } from '@/lib/ical/types';
+import type { Task, TaskData } from '@/lib/ical/types';
 import { createTaskIcs, emptyTask } from '@/lib/ical/tasks';
 import { DEFAULT_TASK_COLOR, normalizeItemColor, readableText } from '@/lib/color';
 import { Modal } from '@/components/ui/Modal';
@@ -50,12 +50,23 @@ function TaskForm({ state }: { state: TaskEditorState }) {
   const [data, setData] = useState<TaskData>(state.data);
   const [calendarId, setCalendarId] = useState(state.calendarId);
   const [saving, setSaving] = useState(false);
+  const savingRef = useRef(false);
   const [subtaskInput, setSubtaskInput] = useState('');
   const set = (patch: Partial<TaskData>) => setData((d) => ({ ...d, ...patch }));
   const list = calendars.find((c) => c.id === calendarId);
   // Daybook: closing with changes asks first.
   const dirty = JSON.stringify(data) !== JSON.stringify(state.data) || calendarId !== state.calendarId || subtaskInput.trim() !== '';
   const requestClose = useDiscardGuard(dirty, close);
+  const pendingSubtask = useRef<Task | null>(null);
+  const confirmOpenSubtask = useDiscardGuard(dirty, () => {
+    const next = pendingSubtask.current;
+    pendingSubtask.current = null;
+    if (next) openEditTask(next);
+  });
+  const openSubtask = (sub: Task) => {
+    pendingSubtask.current = sub;
+    void confirmOpenSubtask();
+  };
   // Daybook: a task cannot start after it is due.
   const badStart = startAfterDue(data);
 
@@ -66,11 +77,16 @@ function TaskForm({ state }: { state: TaskEditorState }) {
 
   const submit = async () => {
     // Enter and Ctrl+Enter bypass the disabled button.
-    if (saving || !data.title.trim() || list?.readOnly || badStart) return;
+    if (savingRef.current || !data.title.trim() || list?.readOnly || badStart || useUi.getState().confirmPrompt) return;
+    savingRef.current = true;
     setSaving(true);
-    const ok = await saveTask(state, { ...data, title: data.title.trim() }, calendarId);
-    setSaving(false);
-    if (ok) close();
+    try {
+      const ok = await saveTask(state, { ...data, title: data.title.trim() }, calendarId);
+      if (ok) close();
+    } finally {
+      savingRef.current = false;
+      setSaving(false);
+    }
   };
 
   useEffect(() => {
@@ -86,13 +102,14 @@ function TaskForm({ state }: { state: TaskEditorState }) {
 
   const addSubtask = async () => {
     const title = subtaskInput.trim();
-    if (!title) return;
+    if (!title || list?.readOnly) return;
     const child = emptyTask({ title, parentUid: data.uid });
     setSubtaskInput('');
     try {
       await useData.getState().applyOps([{ type: 'create', calendarId: storedIn, uid: child.uid, data: createTaskIcs(child) }]);
-    } catch {
+    } catch (err) {
       setSubtaskInput(title);
+      useUi.getState().toast(errorMessage(err), 'error');
     }
   };
 
@@ -330,25 +347,27 @@ function TaskForm({ state }: { state: TaskEditorState }) {
                 <div className="text-text-weak mb-1 text-xs font-semibold">{t('tasks.subtasks')}</div>
                 <div className="-mx-3">
                   {subtasks.map((s) => (
-                    <TaskItem key={s.objectUrl} task={s} calendar={list} showList={false} />
+                    <TaskItem key={s.objectUrl} task={s} calendar={list} showList={false} onOpen={openSubtask} />
                   ))}
                 </div>
-                <div className="field mt-1 flex items-center gap-2 py-1">
-                  <Plus size={16} className="text-primary shrink-0" />
-                  <input
-                    className="field-plain py-0.5"
-                    value={subtaskInput}
-                    onChange={(e) => setSubtaskInput(e.target.value)}
-                    onKeyDown={(e) => {
-                      if (e.key === 'Enter') {
-                        e.preventDefault();
-                        void addSubtask();
-                      }
-                    }}
-                    placeholder={t('tasks.addSubtask')}
-                    aria-label={t('tasks.addSubtask')}
-                  />
-                </div>
+                {!list?.readOnly && (
+                  <div className="field mt-1 flex items-center gap-2 py-1">
+                    <Plus size={16} className="text-primary shrink-0" />
+                    <input
+                      className="field-plain py-0.5"
+                      value={subtaskInput}
+                      onChange={(e) => setSubtaskInput(e.target.value)}
+                      onKeyDown={(e) => {
+                        if (e.key === 'Enter') {
+                          e.preventDefault();
+                          void addSubtask();
+                        }
+                      }}
+                      placeholder={t('tasks.addSubtask')}
+                      aria-label={t('tasks.addSubtask')}
+                    />
+                  </div>
+                )}
               </div>
             )}
           </div>

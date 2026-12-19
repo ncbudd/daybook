@@ -59,7 +59,9 @@ function TemplateRow({ tpl }: { tpl: EventTemplate }) {
               commit();
             } else if (e.key === 'Escape') {
               // The name as it was; Settings stays open.
+              e.preventDefault();
               e.stopPropagation();
+              e.nativeEvent.stopPropagation();
               setName(tpl.name);
             }
           }}

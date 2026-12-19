@@ -17,6 +17,7 @@ import { Button, IconButton } from '@/components/ui/Button';
 import { BACK_DEPTH, useBackButtonLayer } from '@/components/onboarding/back';
 import { useBackdropDismiss } from '@/components/ui/backdrop';
 import { useDiscardGuard } from '@/components/ui/discardGuard';
+import { usePanelFocus } from '@/components/ui/panelFocus';
 import { keepInViewport, placedStyle, popIn } from '@/components/ui/floating';
 import { TOUCH_AREA } from '@/components/ui/touch';
 import { CalendarRow, DateTimeRow, DescriptionRow, LocationRow, MilestoneRow, ParticipantsRow, RepeatButton, TitleRow } from './EventFields';
@@ -47,6 +48,7 @@ function QuickCreateForm({ qc }: { qc: QuickCreateState }) {
   const [calendarId, setCalendarId] = useState(draft?.calendarId ?? '');
   const [repeat, setRepeat] = useState<RepeatPreset>('none');
   const [saving, setSaving] = useState(false);
+  const savingRef = useRef(false);
   const calendarColor = calendars.find((c) => c.id === calendarId)?.color;
   const dialog = useRef<HTMLDivElement>(null);
   // Anything typed or changed is asked about before it is thrown away, as in the full editor.
@@ -55,6 +57,7 @@ function QuickCreateForm({ qc }: { qc: QuickCreateState }) {
   const dismissRef = useRef(dismiss);
   dismissRef.current = dismiss;
   const backdrop = useBackdropDismiss(() => void dismiss());
+  usePanelFocus(dialog, () => void dismissRef.current(), { active: mobile });
   // Android Back (and the web Back) close the form, through the same question.
   useBackButtonLayer(BACK_DEPTH.sheet, () => {
     void dismissRef.current();
@@ -99,8 +102,12 @@ function QuickCreateForm({ qc }: { qc: QuickCreateState }) {
 
   useEffect(() => {
     const onKey = (e: KeyboardEvent) => {
-      if ((e.ctrlKey || e.metaKey) && e.key === 'Enter') return void saveRef.current();
-      if (e.key !== 'Escape') return;
+      if ((e.ctrlKey || e.metaKey) && e.key === 'Enter') {
+        e.preventDefault();
+        if (!useUi.getState().confirmPrompt) void saveRef.current();
+        return;
+      }
+      if (e.key !== 'Escape' || e.defaultPrevented) return;
       // An open dropdown or picker closes first.
       const target = e.target as HTMLElement;
       const layer = target.closest?.('[role="dialog"],[role="menu"],[role="listbox"]');
@@ -180,11 +187,16 @@ function QuickCreateForm({ qc }: { qc: QuickCreateState }) {
   const event = (): EventData => ({ ...data, rrule: repeat === 'none' || repeat === 'custom' ? undefined : presetRule(repeat, data.start) });
 
   const save = async () => {
-    if (saving || invalid) return;
+    if (savingRef.current || invalid || useUi.getState().confirmPrompt) return;
+    savingRef.current = true;
     setSaving(true);
-    const ok = await saveEvent(draft, event(), calendarId);
-    setSaving(false);
-    if (ok) close();
+    try {
+      const ok = await saveEvent(draft, event(), calendarId);
+      if (ok) close();
+    } finally {
+      savingRef.current = false;
+      setSaving(false);
+    }
   };
   saveRef.current = save;
   const more = (customRepeat = false) => {
@@ -225,6 +237,7 @@ function QuickCreateForm({ qc }: { qc: QuickCreateState }) {
           <div
             ref={dialog}
             role="dialog"
+            aria-modal="true"
             aria-label={t('editor.create')}
             data-form-layer
             className={`animate-slide-up bg-bg-elevated pb-safe absolute inset-x-0 bottom-0 max-h-[92%] overflow-y-auto rounded-t-2xl ${TOUCH_AREA}`}

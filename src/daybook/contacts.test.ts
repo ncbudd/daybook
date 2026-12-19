@@ -17,8 +17,8 @@ const CARDS = [
   'BEGIN:VCARD',
   'VERSION:4.0',
   'N:Smith;Dr Jane;;;',
-  'ORG:Henderson Dental',
-  'ADR:;;2100 Henderson Mill Rd;Atlanta;GA;30345;',
+  'ORG:Oakwood Dental',
+  'ADR:;;456 Oak Ave;Riverdale;NY;10471;',
   'END:VCARD',
   'BEGIN:VCARD',
   'VERSION:4.0',
@@ -37,7 +37,7 @@ describe('vCards', () => {
     const contacts = parseVCards(CARDS);
     expect(contacts).toEqual([
       { name: 'Ola Nordmann', emails: ['ola@example.org', 'ola.work@example.com'], addresses: ['123 Peachtree St NE, Apt 4, Atlanta, GA 30303, USA'] },
-      { name: 'Dr Jane Smith', emails: [], addresses: ['2100 Henderson Mill Rd, Atlanta, GA 30345'], org: 'Henderson Dental' },
+      { name: 'Dr Jane Smith', emails: [], addresses: ['456 Oak Ave, Riverdale, NY 10471'], org: 'Oakwood Dental' },
     ]);
   });
 
@@ -56,7 +56,7 @@ describe('suggestions', () => {
   const contacts: Contact[] = [
     { name: 'Ola Nordmann', emails: ['ola@example.org'], addresses: ['123 Peachtree St, Atlanta'] },
     { name: 'Anna Olsen', emails: ['anna@example.org', 'anna.o@work.com'], addresses: [] },
-    { name: 'Henderson Dental', emails: [], addresses: ['2100 Henderson Mill Rd, Atlanta, GA 30345'] },
+    { name: 'Oakwood Dental', emails: [], addresses: ['456 Oak Ave, Riverdale, NY 10471'] },
   ];
 
   it('ranks the start of a word over the middle', () => {
@@ -75,57 +75,57 @@ describe('suggestions', () => {
   });
 
   it('suggests places used before, then contacts\' addresses', () => {
-    const history = [{ value: 'Panera Bread, 2100 Henderson Mill Rd', count: 3 }];
-    const found = suggestLocalPlaces('hend', contacts, history);
+    const history = [{ value: 'Panera Bread, 456 Oak Ave', count: 3 }];
+    const found = suggestLocalPlaces('oak', contacts, history);
     expect(found.map((f) => f.source)).toEqual(['history', 'contact']);
-    expect(found[1]).toEqual({ value: '2100 Henderson Mill Rd, Atlanta, GA 30345', title: 'Henderson Dental', detail: '2100 Henderson Mill Rd, Atlanta, GA 30345', source: 'contact' });
-    expect(suggestLocalPlaces('h', contacts, history)).toEqual([]);
+    expect(found[1]).toEqual({ value: '456 Oak Ave, Riverdale, NY 10471', title: 'Oakwood Dental', detail: '456 Oak Ave, Riverdale, NY 10471', source: 'contact' });
+    expect(suggestLocalPlaces('o', contacts, history)).toEqual([]);
   });
 
   it('reads OpenStreetMap results the way the server does', () => {
-    const places = photonPlaces({ features: [{ properties: { name: 'Panera Bread', housenumber: '2100', street: 'Henderson Mill Road', city: 'Tucker', state: 'Georgia', postcode: '30345' } }] });
-    expect(toSuggestions(places)).toEqual([{ value: 'Panera Bread, 2100 Henderson Mill Road, Tucker, Georgia 30345', title: 'Panera Bread', detail: '2100 Henderson Mill Road, Tucker, Georgia 30345', source: 'search' }]);
+    const places = photonPlaces({ features: [{ properties: { name: 'Panera Bread', housenumber: '456', street: 'Oak Avenue', city: 'Riverdale', state: 'New York', postcode: '10471' } }] });
+    expect(toSuggestions(places)).toEqual([{ value: 'Panera Bread, 456 Oak Avenue, Riverdale, New York 10471', title: 'Panera Bread', detail: '456 Oak Avenue, Riverdale, New York 10471', source: 'search' }]);
   });
 });
 
 describe('exact addresses and house numbers', () => {
   it('reads the Census geocoder: title case, state code and ZIP kept', async () => {
     const { censusPlaces } = await import('./places');
-    const answer = { result: { addressMatches: [{ matchedAddress: '4414 W AZEELE ST, TAMPA, FL, 33609' }, { matchedAddress: 'broken' }] } };
-    expect(censusPlaces(answer)).toEqual([{ name: '', address: '4414 W Azeele St, Tampa, FL 33609', label: '4414 W Azeele St, Tampa, FL 33609', exact: true }]);
+    const answer = { result: { addressMatches: [{ matchedAddress: '123 MAIN ST, SPRINGFIELD, IL, 62701' }, { matchedAddress: 'broken' }] } };
+    expect(censusPlaces(answer)).toEqual([{ name: '', address: '123 Main St, Springfield, IL 62701', label: '123 Main St, Springfield, IL 62701', exact: true }]);
     expect(censusPlaces(null)).toEqual([]);
   });
 
   it('shows an exact address as street over town', async () => {
     const { censusPlaces } = await import('./places');
-    const [s] = toSuggestions(censusPlaces({ result: { addressMatches: [{ matchedAddress: '4414 W AZEELE ST, TAMPA, FL, 33609' }] } }));
-    expect(s).toEqual({ value: '4414 W Azeele St, Tampa, FL 33609', title: '4414 W Azeele St', detail: 'Tampa, FL 33609', source: 'search' });
+    const [s] = toSuggestions(censusPlaces({ result: { addressMatches: [{ matchedAddress: '123 MAIN ST, SPRINGFIELD, IL, 62701' }] } }));
+    expect(s).toEqual({ value: '123 Main St, Springfield, IL 62701', title: '123 Main St', detail: 'Springfield, IL 62701', source: 'search' });
   });
 
   it('keeps the typed house number on a street without one, and one of each address', async () => {
     const { withHouseNumber, looksLikeStreetAddress } = await import('./places');
-    const street = { name: '', address: 'West Azeele Street, Tampa, Florida 33609', label: 'West Azeele Street, Tampa, Florida 33609' };
-    const shop = { name: 'Azeele Deli', address: 'West Azeele Street, Tampa', label: 'Azeele Deli, West Azeele Street, Tampa' };
-    expect(withHouseNumber([street, street, shop], '4414 west azeele').map((p) => p.label)).toEqual(['4414 West Azeele Street, Tampa, Florida 33609', 'Azeele Deli, West Azeele Street, Tampa']);
-    expect(withHouseNumber([street], 'azeele').map((p) => p.label)).toEqual(['West Azeele Street, Tampa, Florida 33609']);
-    expect(looksLikeStreetAddress('4414 w azeele')).toBe(true);
+    const street = { name: '', address: 'Main Street, Springfield, Illinois 62701', label: 'Main Street, Springfield, Illinois 62701' };
+    const shop = { name: 'Main St Deli', address: 'Main Street, Springfield', label: 'Main St Deli, Main Street, Springfield' };
+    expect(withHouseNumber([street, street, shop], '123 main street').map((p) => p.label)).toEqual(['123 Main Street, Springfield, Illinois 62701', 'Main St Deli, Main Street, Springfield']);
+    expect(withHouseNumber([street], 'main').map((p) => p.label)).toEqual(['Main Street, Springfield, Illinois 62701']);
+    expect(looksLikeStreetAddress('123 main st')).toBe(true);
     expect(looksLikeStreetAddress('panera')).toBe(false);
   });
 
   it('does not suggest what is typed back as a past place', () => {
-    const history = [{ value: '4414 w azeele', count: 1, last: 1 }];
-    expect(suggestLocalPlaces('4414 w azeele', [], history as never)).toEqual([]);
+    const history = [{ value: '123 main st', count: 1, last: 1 }];
+    expect(suggestLocalPlaces('123 main st', [], history as never)).toEqual([]);
   });
 });
 
 describe('map links', () => {
   it('opens the phone maps app in the app, and the chosen map site in a browser', async () => {
     const { mapLink } = await import('./maps');
-    const a = '4414 W Azeele St, Tampa, FL 33609';
-    expect(mapLink(a, true)).toBe('geo:0,0?q=4414%20W%20Azeele%20St%2C%20Tampa%2C%20FL%2033609');
-    expect(mapLink(a, false)).toBe('https://www.google.com/maps/search/?api=1&query=4414%20W%20Azeele%20St%2C%20Tampa%2C%20FL%2033609');
-    expect(mapLink(a, false, 'apple')).toMatch(/^https:\/\/maps\.apple\.com\/\?q=4414/);
-    expect(mapLink(a, false, 'osm')).toMatch(/^https:\/\/www\.openstreetmap\.org\/search\?query=4414/);
+    const a = '123 Main St, Springfield, IL 62701';
+    expect(mapLink(a, true)).toBe('geo:0,0?q=123%20Main%20St%2C%20Springfield%2C%20IL%2062701');
+    expect(mapLink(a, false)).toBe('https://www.google.com/maps/search/?api=1&query=123%20Main%20St%2C%20Springfield%2C%20IL%2062701');
+    expect(mapLink(a, false, 'apple')).toMatch(/^https:\/\/maps\.apple\.com\/\?q=123/);
+    expect(mapLink(a, false, 'osm')).toMatch(/^https:\/\/www\.openstreetmap\.org\/search\?query=123/);
   });
 });
 

@@ -140,6 +140,7 @@ export function TaskChip({
   time,
   dense = false,
   preview = false,
+  readOnly = false,
 }: {
   title: string;
   color: string;
@@ -149,6 +150,7 @@ export function TaskChip({
   dense?: boolean;
   /** A drag preview or a ghost: not a stop for the keyboard. */
   preview?: boolean;
+  readOnly?: boolean;
 }) {
   const c = calendarColor(color, DEFAULT_TASK_COLOR);
   const Title = preview ? 'span' : 'button';
@@ -175,12 +177,13 @@ export function TaskChip({
         role="checkbox"
         aria-checked={completed}
         aria-label={title}
+        disabled={readOnly}
         onPointerDown={(e) => e.stopPropagation()}
         onClick={(e) => {
           e.stopPropagation();
-          onToggle();
+          if (!readOnly) onToggle();
         }}
-        className="flex h-3.5 w-3.5 shrink-0 items-center justify-center rounded-full border-[1.5px]"
+        className="flex h-3.5 w-3.5 shrink-0 items-center justify-center rounded-full border-[1.5px] disabled:cursor-default disabled:opacity-50"
         style={{ borderColor: c, background: completed ? c : 'transparent' }}
       >
         {completed && <Check size={9} strokeWidth={4} color={readableText(c)} />}

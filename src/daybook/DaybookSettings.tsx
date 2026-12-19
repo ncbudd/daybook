@@ -3,7 +3,7 @@
 // Who is signed in and how, the browsers that are signed in (each can be
 // signed out), and the Fastmail login the server keeps, which a trusted
 // session can replace after typing the password and a code again.
-import { useCallback, useEffect, useId, useState, type FormEvent } from 'react';
+import { useCallback, useEffect, useId, useRef, useState, type FormEvent } from 'react';
 import { LogOut, MonitorSmartphone, RefreshCw, ShieldCheck } from 'lucide-react';
 import { Alert } from '@/components/ui/Alert';
 import { Button } from '@/components/ui/Button';
@@ -66,6 +66,7 @@ function DaybookPanel() {
   const [fastmail, setFastmail] = useState<FastmailStatus | null>(null);
   const [error, setError] = useState('');
   const [busy, setBusy] = useState(false);
+  const busyRef = useRef(false);
 
   const load = useCallback(async () => {
     setError('');
@@ -80,6 +81,8 @@ function DaybookPanel() {
   useEffect(() => void load(), [load]);
 
   const revoke = async (id: string) => {
+    if (busyRef.current) return;
+    busyRef.current = true;
     setBusy(true);
     try {
       await daybookApi.revokeSession(id);
@@ -87,25 +90,29 @@ function DaybookPanel() {
     } catch (err) {
       setError(message(err));
     } finally {
+      busyRef.current = false;
       setBusy(false);
     }
   };
 
   const revokeOthers = async () => {
-    const ok = await useUi.getState().confirm({
-      title: 'Sign out everywhere else?',
-      message: 'Every other browser will need to sign in again.',
-      confirmLabel: 'Sign out',
-      danger: true,
-    });
-    if (!ok) return;
-    setBusy(true);
+    if (busyRef.current) return;
+    busyRef.current = true;
     try {
+      const ok = await useUi.getState().confirm({
+        title: 'Sign out everywhere else?',
+        message: 'Every other browser will need to sign in again.',
+        confirmLabel: 'Sign out',
+        danger: true,
+      });
+      if (!ok) return;
+      setBusy(true);
       await daybookApi.revokeOthers();
       await load();
     } catch (err) {
       setError(message(err));
     } finally {
+      busyRef.current = false;
       setBusy(false);
     }
   };
@@ -194,6 +201,7 @@ function FastmailConnection({ status, trusted, onChanged }: { status: FastmailSt
   const [password, setPassword] = useState('');
   const [code, setCode] = useState('');
   const [busy, setBusy] = useState(false);
+  const busyRef = useRef(false);
   const [error, setError] = useState('');
   const [done, setDone] = useState('');
 
@@ -216,11 +224,13 @@ function FastmailConnection({ status, trusted, onChanged }: { status: FastmailSt
 
   const save = async (e: FormEvent) => {
     e.preventDefault();
+    if (busyRef.current || !username.trim() || !appPassword.trim() || !password || !code) return;
+    busyRef.current = true;
     setBusy(true);
     setError('');
     setDone('');
     try {
-      await daybookApi.setFastmail({ username, appPassword, password, code });
+      await daybookApi.setFastmail({ username: username.trim(), appPassword: appPassword.trim(), password, code });
       reset();
       setOpen(false);
       setDone('Saved. Fastmail accepted the new app password; you can delete the old one in Fastmail now.');
@@ -238,11 +248,14 @@ function FastmailConnection({ status, trusted, onChanged }: { status: FastmailSt
       setError(message(err));
       setCode('');
     } finally {
+      busyRef.current = false;
       setBusy(false);
     }
   };
 
   const switchToServerSetting = async () => {
+    if (busyRef.current || !password || !code) return;
+    busyRef.current = true;
     setBusy(true);
     setError('');
     setDone('');
@@ -257,6 +270,7 @@ function FastmailConnection({ status, trusted, onChanged }: { status: FastmailSt
       setError(message(err));
       setCode('');
     } finally {
+      busyRef.current = false;
       setBusy(false);
     }
   };
@@ -305,9 +319,9 @@ function FastmailConnection({ status, trusted, onChanged }: { status: FastmailSt
                 {error}
               </p>
             )}
-            {(!username || !appPassword || !password || !code) && <p className="text-text-weak mb-3 text-xs">Fill in all four fields to test and save.</p>}
+            {(!username.trim() || !appPassword.trim() || !password || !code) && <p className="text-text-weak mb-3 text-xs">Fill in all four fields to test and save.</p>}
             <div className="flex flex-wrap gap-2">
-              <Button type="submit" size="sm" variant="primary" loading={busy} disabled={!username || !appPassword || !password || !code}>
+              <Button type="submit" size="sm" variant="primary" loading={busy} disabled={!username.trim() || !appPassword.trim() || !password || !code}>
                 Test and save
               </Button>
               <Button type="button" size="sm" variant="ghost" disabled={busy} onClick={() => { reset(); setError(''); setOpen(false); }}>

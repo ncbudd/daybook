@@ -137,4 +137,16 @@ describe('tabs of one browser', () => {
     window.dispatchEvent(new StorageEvent('storage', { key: null }));
     expect(c.reloads()).toBe(1);
   });
+
+  it('never writes calendar.accountGen to localStorage in ephemeral mode (W1.5)', async () => {
+    const storage = memoryStorage();
+    sessionStorage.setItem('daybook.ephemeral', '1');
+    try {
+      const a = await openTab(storage);
+      await a.changeAccounts(async () => {});
+      expect(storage.getItem(KEY)).toBeNull();
+    } finally {
+      sessionStorage.removeItem('daybook.ephemeral');
+    }
+  });
 });

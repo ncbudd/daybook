@@ -382,12 +382,20 @@ export async function saveTask(state: TaskEditorState, data: TaskData, calendarI
   }
 }
 
-export async function toggleTask(task: Task) {
+export async function toggleTask(task: Task): Promise<boolean> {
   // A later date of a repeating task is not due yet: ticking it would complete
   // the date before it, so the task opens instead.
-  if (task.upcomingOf) return openEditTask(task);
+  if (task.upcomingOf) {
+    openEditTask(task);
+    return false;
+  }
   const obj = getParsedObject(task.objectUrl);
-  if (!obj) return;
+  if (!obj) return false;
+  const cal = useData.getState().calendars.find((c) => c.id === task.calendarId);
+  if (cal?.readOnly) {
+    toast(t('event.readOnly'), 'error');
+    return false;
+  }
   try {
     const ics = setTaskCompleted(obj, !task.completed);
     const ops: WriteOp[] = [{ type: 'update', url: obj.url, etag: obj.etag, data: ics }];
@@ -399,8 +407,10 @@ export async function toggleTask(task: Task) {
       ops.push({ type: 'create', calendarId: task.calendarId, uid: done.uid, data: createTaskIcs(done) });
     }
     await applyWithUndo(ops, task.completed ? t('toast.taskReopened') : t('toast.taskCompleted'));
+    return true;
   } catch (err) {
     toast(errorMessage(err), 'error');
+    return false;
   }
 }
 

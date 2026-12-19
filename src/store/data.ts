@@ -606,9 +606,31 @@ const QUEUE_CODES: BackendErrorCode[] = ['network', 'auth', 'locked', 'rate-limi
 /** Daybook: the browser knows it has no connection; trying would only wait for a timeout. */
 const knownOffline = () => typeof navigator !== 'undefined' && navigator.onLine === false;
 
+const TOP_COMPONENTS = new Set(['VEVENT', 'VTODO', 'VJOURNAL']);
+
 /** Daybook: the same item with a UID of its own, for "keep both" (unfolded lines are fine for servers). */
 export function withNewUid(data: string, uid: string): string {
-  return data.replace(/\r?\n[ \t]/g, '').replace(/^UID:.*$/gm, `UID:${uid}`);
+  const eol = data.includes('\r\n') ? '\r\n' : '\n';
+  const unfolded = data.replace(/\r?\n[ \t]/g, '');
+  const stack: string[] = [];
+  return unfolded
+    .split(/\r?\n/)
+    .map((line) => {
+      const upper = line.toUpperCase();
+      if (upper.startsWith('BEGIN:')) {
+        stack.push(upper.slice(6).trim());
+        return line;
+      }
+      if (upper.startsWith('END:')) {
+        stack.pop();
+        return line;
+      }
+      const top = stack[stack.length - 1];
+      const inTop = !!top && TOP_COMPONENTS.has(top) && (stack.length === 1 || (stack.length === 2 && stack[0] === 'VCALENDAR'));
+      if (inTop && /^UID(?:;[^:]*)?:/i.test(line)) return `UID:${uid}`;
+      return line;
+    })
+    .join(eol);
 }
 
 export const useData = create<DataState>()(
@@ -929,11 +951,28 @@ export const useData = create<DataState>()(
           return queueWrite(cal, url, change, previous);
         }
         hold(writing, url);
+        let released = false;
+        const releaseWriting = () => {
+          if (released) return;
+          released = true;
+          release(writing, url);
+        };
         try {
           let saved: RemoteObject | null = null;
           if (change.type === 'delete') await backend.deleteObject(url, change.etag || undefined);
           else saved = await backend.putObject(cal, url, change.data, change.type, change.type === 'update' ? change.etag || undefined : undefined);
-          show(saved ? { url, etag: saved.etag, calendarId: cal.id, data: saved.data } : undefined);
+          const queued = entryForUrl(url);
+          if (queued) {
+            // A newer change of this item queued while the direct write was on its way:
+            // keep its optimistic state and rebase the queued entry on what just landed.
+            if (change.type === 'delete') {
+              await replaceEntry(queued.id, queued.kind === 'delete' ? null : { ...queued, kind: 'create', etag: '' });
+            } else {
+              await replaceEntry(queued.id, { ...queued, kind: queued.kind === 'delete' ? 'delete' : 'update', etag: saved?.etag ?? '' });
+            }
+          } else {
+            show(saved ? { url, etag: saved.etag, calendarId: cal.id, data: saved.data } : undefined);
+          }
           if (backend.remote) {
             cacheObjects(cal.id);
             notifyServerWrite(cal.id);
@@ -948,16 +987,30 @@ export const useData = create<DataState>()(
           if (change.type !== 'delete' && !saved) void get().syncAccount(cal.accountId).catch(() => {});
         } catch (err) {
           // Daybook: out of reach, not refused: kept to send later.
+          const queued = entryForUrl(url);
           if (queueable && isBackendError(err, ...QUEUE_CODES)) {
-            release(writing, url);
+            releaseWriting();
+            if (queued) {
+              // A newer change of this item is already queued behind this direct write.
+              // Keep the newer change's data instead of folding the older write over it.
+              if (change.type === 'create') {
+                await replaceEntry(queued.id, queued.kind === 'delete' ? null : { ...queued, kind: 'create', etag: '', stalled: true });
+              } else {
+                await replaceEntry(queued.id, { ...queued, etag: previous?.etag ?? '', stalled: true });
+              }
+              cacheObjects(cal.id);
+              return { calendarId: cal.id, url, type: change.type, previous };
+            }
             return queueWrite(cal, url, change, previous, false);
           }
-          show(previous);
-          cacheObjects(cal.id);
+          if (!queued) {
+            show(previous);
+            cacheObjects(cal.id);
+          }
           if (isBackendError(err, 'conflict')) void get().syncAccount(cal.accountId).catch(() => {});
           throw err;
         } finally {
-          release(writing, url);
+          releaseWriting();
         }
         return { calendarId: cal.id, url, type: change.type, previous };
       };
@@ -1110,23 +1163,31 @@ export const useData = create<DataState>()(
             const gone = isBackendError(err, 'not-found');
             if (isBackendError(err, 'conflict') || gone) {
               if (sent.kind === 'delete' && gone) {
-                await replaceEntry(sent.id, null);
+                const now = outboxEntries().find((e) => e.id === sent.id);
+                if (now && now.kind !== 'delete') await replaceEntry(sent.id, { ...now, kind: 'create', etag: '' });
+                else await replaceEntry(sent.id, null);
                 continue;
               }
               // What the server has now. A failure to ask is out of reach too.
               const got = cal.remoteId ? await backend.getObjects(cal.remoteId, [sent.url]) : [];
               const server = got[0] ? { etag: got[0].etag, data: got[0].data } : null;
+              const now = outboxEntries().find((e) => e.id === sent.id);
               if (sent.kind === 'delete' && !server) {
-                await replaceEntry(sent.id, null);
+                if (now && now.kind !== 'delete') await replaceEntry(sent.id, { ...now, kind: 'create', etag: '' });
+                else await replaceEntry(sent.id, null);
                 continue;
               }
               // The same as here: an earlier send arrived and only its answer was lost.
               if (server && sent.data !== undefined && server.data === sent.data) {
-                await replaceEntry(sent.id, null);
-                showServerVersion(cal.id, sent.url, server);
+                if (now && now.kind === sent.kind && now.data === sent.data) {
+                  await replaceEntry(sent.id, null);
+                  showServerVersion(cal.id, sent.url, server);
+                } else if (now) {
+                  await replaceEntry(sent.id, { ...now, kind: now.kind === 'delete' ? 'delete' : 'update', etag: server.etag });
+                }
                 continue;
               }
-              await replaceEntry(sent.id, { ...sent, ...(outboxEntries().find((e) => e.id === sent.id) ?? {}), state: 'conflict', server });
+              await replaceEntry(sent.id, { ...sent, ...(now ?? {}), state: 'conflict', server });
             } else {
               await replaceEntry(sent.id, { ...sent, ...(outboxEntries().find((e) => e.id === sent.id) ?? {}), state: 'failed', error: clip(errorText(err), MAX_ERROR) });
             }

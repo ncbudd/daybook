@@ -3,6 +3,7 @@ import { addDays, addMonths, isSameMonth, startOfDay, startOfMonth, startOfWeek 
 import { ChevronLeft, ChevronRight } from 'lucide-react';
 import { useFormat } from '@/hooks/useFormat';
 import { useOccurrences } from '@/hooks/useCalendarData';
+import { useNow } from '@/hooks/useNow';
 import { isSameDay, weekNumber, type Range } from '@/lib/date';
 import { useSettings } from '@/store/settings';
 import { useT } from '@/i18n';
@@ -45,7 +46,7 @@ export function MiniCalendar({ selected, highlight, onSelect, tone = 'frame', mi
     return set;
   }, [occurrences]);
 
-  const today = new Date();
+  const today = useNow();
   const earliest = min && startOfDay(min);
   const frame = tone === 'frame';
   const weak = frame ? 'text-frame-weak' : 'text-text-weak';

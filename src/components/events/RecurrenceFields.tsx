@@ -160,6 +160,7 @@ function CustomRule({ rule, start, onChange }: { rule: RecurrenceRule; start: Da
         <select
           className="field w-auto"
           value={rule.freq}
+          aria-label="Repeat unit"
           onChange={(e) => {
             const freq = e.target.value as RecurrenceFreq;
             onChange({
@@ -191,6 +192,7 @@ function CustomRule({ rule, start, onChange }: { rule: RecurrenceRule; start: Da
                   key={d}
                   type="button"
                   aria-pressed={on}
+                  aria-label={weekdayName(fmt, d)}
                   title={weekdayName(fmt, d)}
                   onClick={() => {
                     const set = new Set(rule.byDay ?? []);
@@ -215,6 +217,7 @@ function CustomRule({ rule, start, onChange }: { rule: RecurrenceRule; start: Da
         <select
           className="field"
           value={monthlyMode}
+          aria-label={t('repeat.summary.monthly')}
           onChange={(e) =>
             onChange(
               e.target.value === 'day'
@@ -244,6 +247,7 @@ function CustomRule({ rule, start, onChange }: { rule: RecurrenceRule; start: Da
               disabled={ends !== 'count'}
               onChange={(n) => onChange({ ...rule, count: n, until: undefined })}
               className="field w-20 disabled:opacity-50"
+              aria-label={t('repeat.occurrences')}
             />
             {t('repeat.occurrences')}
           </label>
@@ -256,7 +260,7 @@ function CustomRule({ rule, start, onChange }: { rule: RecurrenceRule; start: Da
               className="h-4 w-4 accent-[var(--primary)]"
             />
             {t('repeat.on')}
-            <span className={ends === 'until' ? '' : 'pointer-events-none opacity-50'}>
+            <span className={ends === 'until' ? '' : 'pointer-events-none opacity-50'} inert={ends !== 'until'}>
               <DateField
                 label={t('repeat.on')}
                 className="w-auto"

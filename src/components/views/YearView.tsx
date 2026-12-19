@@ -3,6 +3,7 @@ import { addDays, addMonths, differenceInCalendarDays, endOfMonth, isSameMonth, 
 import { useCalendarMap, useOccurrences } from '@/hooks/useCalendarData';
 import { useFormat } from '@/hooks/useFormat';
 import { useIsMobile } from '@/hooks/useMediaQuery';
+import { useNow } from '@/hooks/useNow';
 import { usePeriodTransition } from '@/hooks/usePeriodTransition';
 import { isSameDay } from '@/lib/date';
 import { useSettings } from '@/store/settings';
@@ -53,7 +54,7 @@ export function YearView() {
     return map;
   }, [occurrences, calendars]);
 
-  const today = new Date();
+  const today = useNow();
   const months = Array.from({ length: 12 }, (_, i) => addMonths(year, i));
 
   return (

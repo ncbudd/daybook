@@ -319,13 +319,13 @@ describe('starting offline (audit SEC-6)', () => {
 });
 
 describe('the outbox notice and dialog', () => {
-  const ICS = (title: string) => `BEGIN:VCALENDAR\r\nBEGIN:VEVENT\r\nUID:x\r\nSUMMARY:${title}\r\nDTSTART:20261112T150000\r\nLOCATION:2100 Henderson Mill Rd\, Atlanta\r\nEND:VEVENT\r\nEND:VCALENDAR`;
+  const ICS = (title: string) => `BEGIN:VCALENDAR\r\nBEGIN:VEVENT\r\nUID:x\r\nSUMMARY:${title}\r\nDTSTART:20261112T150000\r\nLOCATION:456 Oak Ave\\, Riverdale\\, NY 10471\r\nEND:VEVENT\r\nEND:VCALENDAR`;
 
   it('describes an item from its text', async () => {
     const { describeItem } = await import('./OutboxUi');
     const item = describeItem(ICS('Dentist'));
     expect(item.title).toBe('Dentist');
-    expect(item.where).toBe('2100 Henderson Mill Rd, Atlanta');
+    expect(item.where).toBe('456 Oak Ave, Riverdale, NY 10471');
     expect(item.when).toMatch(/2026/);
     expect(describeItem(undefined).title).toBe('(deleted)');
   });

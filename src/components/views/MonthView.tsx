@@ -192,11 +192,19 @@ const MonthGrid = memo(function MonthGrid({ month, height, peer }: { month: Date
         void moveOccurrence(d.occ, addDays(d.occ.start, delta), addDays(d.occ.end, delta));
       }
     };
+    const onKey = (e: KeyboardEvent) => {
+      if (e.key === 'Escape') {
+        e.preventDefault();
+        setDragging(null);
+      }
+    };
     window.addEventListener('pointermove', onMove);
     window.addEventListener('pointerup', onUp, { once: true });
+    window.addEventListener('keydown', onKey);
     return () => {
       window.removeEventListener('pointermove', onMove);
       window.removeEventListener('pointerup', onUp);
+      window.removeEventListener('keydown', onKey);
     };
   }, [dragging !== null]); // eslint-disable-line react-hooks/exhaustive-deps
 
@@ -218,11 +226,19 @@ const MonthGrid = memo(function MonthGrid({ month, height, peer }: { month: Date
       const r = document.querySelector(`[data-day="${s.current.getTime()}"]`)?.getBoundingClientRect();
       if (r) openQuickCreate({ start: first, end: addDays(last, 1), allDay: true, anchor: { x: r.left, y: r.top, width: r.width, height: r.height } });
     };
+    const onKey = (e: KeyboardEvent) => {
+      if (e.key === 'Escape') {
+        e.preventDefault();
+        setSelection(null);
+      }
+    };
     window.addEventListener('pointermove', onMove);
     window.addEventListener('pointerup', onUp, { once: true });
+    window.addEventListener('keydown', onKey);
     return () => {
       window.removeEventListener('pointermove', onMove);
       window.removeEventListener('pointerup', onUp);
+      window.removeEventListener('keydown', onKey);
     };
   }, [selection !== null]); // eslint-disable-line react-hooks/exhaustive-deps
 
@@ -253,14 +269,15 @@ const MonthGrid = memo(function MonthGrid({ month, height, peer }: { month: Date
     }
     if (b.item.kind === 'task') {
       const task = b.item.task;
+      const readOnly = !!calendars.get(task.calendarId)?.readOnly;
       return (
         <div
           data-item
           className="h-full cursor-pointer"
           onClick={(e) => openTaskCard(task, e.currentTarget)}
-          {...(mobile || task.upcomingOf || calendars.get(task.calendarId)?.readOnly ? {} : { draggable: true, onDragStart: (e: ReactDragEvent) => startTaskDrag(e, task), onDragEnd: () => setTaskOver(null) })}
+          {...(mobile || task.upcomingOf || readOnly ? {} : { draggable: true, onDragStart: (e: ReactDragEvent) => startTaskDrag(e, task), onDragEnd: () => setTaskOver(null) })}
         >
-          <TaskChip title={task.title || t('grid.noTitle')} color={calendars.get(task.calendarId)?.color ?? DEFAULT_TASK_COLOR} completed={task.completed} onToggle={() => void toggleTask(task)} dense={compact} />
+          <TaskChip title={task.title || t('grid.noTitle')} color={calendars.get(task.calendarId)?.color ?? DEFAULT_TASK_COLOR} completed={task.completed} readOnly={readOnly} onToggle={() => { if (!readOnly) void toggleTask(task); }} dense={compact} />
         </div>
       );
     }

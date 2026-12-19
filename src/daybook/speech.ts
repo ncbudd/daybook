@@ -133,25 +133,46 @@ function webListening(on: ListenEvents): Listening {
   rec.maxAlternatives = 1;
   let text = '';
   let cancelled = false;
-  const done = new Promise<string>((resolve, reject) => {
-    rec.onresult = (e) => {
-      text = Array.from(e.results, (r) => r[0]?.transcript ?? '').join('');
-      on.partial?.(text);
-    };
-    rec.onerror = (e) => {
-      if (e.error === 'no-speech' || e.error === 'aborted') resolve(cancelled ? '' : text.trim());
-      else reject(errorFor(e.error));
-    };
-    rec.onend = () => resolve(cancelled ? '' : text.trim());
-  });
+  let finished = false;
+  let settle!: { resolve: (t: string) => void; reject: (e: Error) => void };
+  const done = new Promise<string>((resolve, reject) => (settle = { resolve, reject }));
+  const finish = (fn: () => void) => {
+    if (finished) return;
+    finished = true;
+    rec.onresult = null;
+    rec.onerror = null;
+    rec.onend = null;
+    fn();
+  };
+  rec.onresult = (e) => {
+    if (cancelled) return;
+    text = Array.from(e.results, (r) => r[0]?.transcript ?? '').join('');
+    on.partial?.(text);
+  };
+  rec.onerror = (e) => {
+    if (e.error === 'no-speech' || e.error === 'aborted') finish(() => settle.resolve(cancelled ? '' : text.trim()));
+    else finish(() => settle.reject(errorFor(e.error)));
+  };
+  rec.onend = () => finish(() => settle.resolve(cancelled ? '' : text.trim()));
   rec.start();
   return {
     screen: false,
     done,
-    stop: () => rec.stop(),
+    stop: () => {
+      try {
+        rec.stop();
+      } catch {
+        /* already stopped */
+      }
+    },
     cancel: () => {
       cancelled = true;
-      rec.abort();
+      finish(() => settle.resolve(''));
+      try {
+        rec.abort();
+      } catch {
+        /* already stopped */
+      }
     },
   };
 }

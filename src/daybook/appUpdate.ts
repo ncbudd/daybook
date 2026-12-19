@@ -1,5 +1,6 @@
 // Daybook (Android): updates from updates.ncbudd.org/daybook (AppUpdatePlugin).
 import { registerPlugin } from '@capacitor/core';
+import { deviceStorage } from '@/daybook/device';
 import { isNative } from '@/lib/platform';
 
 export interface UpdateInfo {
@@ -30,7 +31,7 @@ export const CHECK_EVERY_MS = 6 * 60 * 60 * 1000;
 /** Whether the start-up check is due (once per CHECK_EVERY_MS). */
 export function checkDue(now = Date.now()): boolean {
   try {
-    const last = Number(localStorage.getItem(LAST_CHECK_KEY) ?? 0);
+    const last = Number(deviceStorage().getItem(LAST_CHECK_KEY) ?? 0);
     return !(last > 0 && now - last < CHECK_EVERY_MS);
   } catch {
     return true;
@@ -39,7 +40,7 @@ export function checkDue(now = Date.now()): boolean {
 
 export function noteChecked(now = Date.now()): void {
   try {
-    localStorage.setItem(LAST_CHECK_KEY, String(now));
+    deviceStorage().setItem(LAST_CHECK_KEY, String(now));
   } catch {
     /* checked again next start */
   }

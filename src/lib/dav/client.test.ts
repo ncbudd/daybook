@@ -409,4 +409,31 @@ describe('messages', () => {
     const names = (await answering(207, listing).listCalendars('https://dav.example.com/cal/')).map((c) => c.displayName);
     expect(names).toEqual(['Holidays PL', 'bad%E0%A4%A', 'work']);
   });
+
+  it('rethrows network, 429 and 5xx (except 501) errors from multiget instead of falling back to GETs (W1.8)', async () => {
+    const { DavNetworkError } = await import('./transport');
+    for (const status of [429, 500, 503]) {
+      const { transport, log } = mockTransport([() => ({ status })]);
+      const client = new CalDavClient(transport, { username: 'a', password: 'b' });
+      await expect(client.multiget('https://dav.example.com/cal/', ['https://dav.example.com/cal/1.ics', 'https://dav.example.com/cal/2.ics'])).rejects.toMatchObject({ status });
+      expect(log).toHaveLength(1);
+    }
+    const netLog: unknown[] = [];
+    const netClient = new CalDavClient(
+      async (req) => {
+        netLog.push(req);
+        throw new DavNetworkError('offline');
+      },
+      { username: 'a', password: 'b' },
+    );
+    await expect(netClient.multiget('https://dav.example.com/cal/', ['https://dav.example.com/cal/1.ics'])).rejects.toThrow('offline');
+    expect(netLog).toHaveLength(1);
+    // 501 still falls back to GETs.
+    const { transport, log } = mockTransport([
+      (req) => (req.method === 'REPORT' ? { status: 501 } : { status: 200, headers: { etag: '"1"' }, body: 'BEGIN:VCALENDAR' }),
+    ]);
+    const fallback = new CalDavClient(transport, { username: 'a', password: 'b' });
+    expect(await fallback.multiget('https://dav.example.com/cal/', ['https://dav.example.com/cal/1.ics'])).toHaveLength(1);
+    expect(log.map((r) => r.method)).toEqual(['REPORT', 'GET']);
+  });
 });

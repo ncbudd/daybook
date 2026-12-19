@@ -49,6 +49,7 @@ export function QuickAddEventHost() {
 function QuickAddEventDialog({ onClose }: { onClose: () => void }) {
   const [text, setText] = useState('');
   const [busy, setBusy] = useState(false);
+  const busyRef = useRef(false);
   const minutes = useSettings((s) => s.defaultEventDuration);
   const fmt = useFormat();
   const t = useT();
@@ -75,11 +76,16 @@ function QuickAddEventDialog({ onClose }: { onClose: () => void }) {
 
   const add = async () => {
     const draft = draftFor();
-    if (!draft || busy) return;
+    if (!draft || busyRef.current) return;
+    busyRef.current = true;
     setBusy(true);
-    const ok = await saveEvent(draft, draft.data, draft.calendarId);
-    setBusy(false);
-    if (ok) onClose();
+    try {
+      const ok = await saveEvent(draft, draft.data, draft.calendarId);
+      if (ok) onClose();
+    } finally {
+      busyRef.current = false;
+      setBusy(false);
+    }
   };
 
   // What a screen reader hears of the preview: a short line, said once typing pauses (not on every key).
@@ -272,7 +278,7 @@ function QuickAddEventDialog({ onClose }: { onClose: () => void }) {
         ) : (
           <p className="text-text-weak flex items-start gap-1.5">
             <Sparkles size={14} className="mt-0.5 shrink-0" aria-hidden />
-            Type it the way you’d say it: a day (fri, tomorrow, nov 12, 11/12), a time (3pm, 3-4:30pm, noon), a length (for 2h) and a place (at Panera, @ 2100 Henderson Mill Rd). {t('quick.tokensHint')}
+            Type it the way you’d say it: a day (fri, tomorrow, nov 12, 11/12), a time (3pm, 3-4:30pm, noon), a length (for 2h) and a place (at Panera, @ 123 Main St). {t('quick.tokensHint')}
           </p>
         )}
       </div>

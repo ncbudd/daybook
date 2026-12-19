@@ -203,17 +203,20 @@ function ImportSection() {
   const writable = calendars.filter((c) => !c.readOnly);
   const [target, setTarget] = useState(writable[0]?.id ?? '');
   const [exportId, setExportId] = useState(calendars[0]?.id ?? '');
+  const effectiveTarget = writable.some((c) => c.id === target) ? target : (writable[0]?.id ?? '');
+  const effectiveExportId = calendars.some((c) => c.id === exportId) ? exportId : (calendars[0]?.id ?? '');
   const [busy, setBusy] = useState(false);
   const fileRef = useRef<HTMLInputElement>(null);
   const ui = useUi();
 
   const onFile = async (file: File) => {
+    if (!effectiveTarget) return;
     setBusy(true);
     try {
       const items = splitIcsFile(await file.text());
-      const cal = calendars.find((c) => c.id === target);
+      const cal = calendars.find((c) => c.id === effectiveTarget);
       const accepted = items.filter((i) => cal?.components.includes(i.kind === 'task' ? 'VTODO' : 'VEVENT'));
-      const n = await useData.getState().importObjects(target, accepted);
+      const n = await useData.getState().importObjects(effectiveTarget, accepted);
       ui.toast(t('toast.imported', { n }), 'success');
     } catch (err) {
       ui.toast(errorMessage(err), 'error');
@@ -224,7 +227,7 @@ function ImportSection() {
   };
 
   const exportCal = () => {
-    const cal = calendars.find((c) => c.id === exportId);
+    const cal = calendars.find((c) => c.id === effectiveExportId);
     if (!cal) return;
     const ics = mergeObjects(Object.values(objects[cal.id] ?? {}), cal.name);
     downloadText(`${cal.name.replace(/[^\w\- ]+/g, '').trim() || 'calendar'}.ics`, ics);
@@ -235,7 +238,7 @@ function ImportSection() {
       <SettingRow label={t('settings.import')} hint={t('settings.importHint')}>
         {/* The whole width, so that on a phone both selects fill it alike, their buttons under them. */}
         <div className="flex w-full flex-wrap items-center gap-2">
-          <select className={SELECT} value={target} onChange={(e) => setTarget(e.target.value)} aria-label={t('settings.importInto')}>
+          <select className={SELECT} value={effectiveTarget} onChange={(e) => setTarget(e.target.value)} aria-label={t('settings.importInto')}>
             {writable.map((c) => (
               <option key={c.id} value={c.id}>
                 {c.name}
@@ -243,21 +246,21 @@ function ImportSection() {
             ))}
           </select>
           <input ref={fileRef} type="file" accept=".ics,text/calendar" hidden onChange={(e) => e.target.files?.[0] && void onFile(e.target.files[0])} />
-          <Button icon={<FileUp size={16} />} loading={busy} onClick={() => fileRef.current?.click()} disabled={!target}>
+          <Button icon={<FileUp size={16} />} loading={busy} onClick={() => fileRef.current?.click()} disabled={!effectiveTarget}>
             {t('settings.chooseFile')}
           </Button>
         </div>
       </SettingRow>
       <SettingRow label={t('settings.export')} hint={t('settings.exportHint')}>
         <div className="flex w-full flex-wrap items-center gap-2">
-          <select className={SELECT} value={exportId} onChange={(e) => setExportId(e.target.value)} aria-label={t('settings.export')}>
+          <select className={SELECT} value={effectiveExportId} onChange={(e) => setExportId(e.target.value)} aria-label={t('settings.export')}>
             {calendars.map((c) => (
               <option key={c.id} value={c.id}>
                 {c.name}
               </option>
             ))}
           </select>
-          <Button onClick={exportCal}>{t('settings.download')}</Button>
+          <Button onClick={exportCal} disabled={!effectiveExportId}>{t('settings.download')}</Button>
         </div>
       </SettingRow>
     </>

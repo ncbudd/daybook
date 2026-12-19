@@ -48,6 +48,7 @@ interface OutboxStore {
 export const useOutbox = create<OutboxStore>(() => ({ entries: [], loaded: false }));
 
 let writeChain: Promise<unknown> = Promise.resolve();
+let loadPromise: Promise<void> | null = null;
 
 /**
  * The copy on disk could not be read at start. Unreadable is not empty: it
@@ -91,6 +92,10 @@ async function readUnreadable(): Promise<boolean> {
 
 function persist(entries: OutboxEntry[]): Promise<void> {
   const next = writeChain.then(async () => {
+    if (loadPromise) {
+      await loadPromise.catch(() => {});
+      entries = useOutbox.getState().entries;
+    }
     if (unreadable) {
       // Still unreadable: the list stays in memory only, the copy on disk as it was.
       if (!(await readUnreadable())) return;
@@ -131,16 +136,29 @@ export function setOutbox(entries: OutboxEntry[]): Promise<void> {
 
 /** Reads the list from disk; what was queued before a restart waits again. */
 export async function loadOutbox(): Promise<void> {
-  const stored = await loadQueue<OutboxEntry>();
-  if (stored === null) {
-    unreadable = true;
-    useOutbox.setState({ loaded: true });
-    return;
+  let hadInMemory = false;
+  const p = (async () => {
+    const stored = await loadQueue<OutboxEntry>();
+    if (stored === null) {
+      unreadable = true;
+      useOutbox.setState({ loaded: true });
+      return;
+    }
+    unreadable = false;
+    const valid = validEntries(stored);
+    // Anything queued while loading is folded into what was on disk.
+    useOutbox.setState((s) => {
+      hadInMemory = s.entries.length > 0;
+      return { entries: mergeStored(valid, s.entries), loaded: true };
+    });
+  })();
+  loadPromise = p;
+  try {
+    await p;
+  } finally {
+    if (loadPromise === p) loadPromise = null;
   }
-  unreadable = false;
-  const valid = validEntries(stored);
-  // Anything queued while loading comes after what was there.
-  useOutbox.setState((s) => ({ entries: [...valid, ...s.entries.filter((e) => !valid.some((v) => v.id === e.id))], loaded: true }));
+  if (hadInMemory) await persist(useOutbox.getState().entries).catch(() => {});
 }
 
 /** Changes of an account that the next sync sends. */

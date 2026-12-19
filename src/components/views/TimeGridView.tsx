@@ -454,18 +454,19 @@ export function TimeGridView({ days, peers = null }: { days: Date[]; peers?: { b
     });
   };
 
-  // Cancel a drag with Escape.
+  // Cancel a drag or all-day strip selection with Escape.
   useEffect(() => {
-    if (!drag) return;
+    if (!drag && !stripSel) return;
     const onKey = (e: KeyboardEvent) => {
       if (e.key === 'Escape') {
         pending.current = null;
         setDrag(null);
+        setStripSel(null);
       }
     };
     window.addEventListener('keydown', onKey);
     return () => window.removeEventListener('keydown', onKey);
-  }, [drag]);
+  }, [drag, stripSel]);
 
   // ---------------------------------------------------------------------------
   // Rendering helpers
@@ -625,9 +626,10 @@ export function TimeGridView({ days, peers = null }: { days: Date[]; peers?: { b
                 const style = allDayBox(b, days.length);
                 if (b.item.kind === 'task') {
                   const task = b.item.task;
+                  const readOnly = !!calendars.get(task.calendarId)?.readOnly;
                   return (
                     <div key={taskItemKey(task)} data-task className="absolute cursor-pointer" style={style} onClick={(e) => openTaskCard(task, e.currentTarget)} {...taskDragProps(task)}>
-                      <TaskChip title={task.title || t('grid.noTitle')} color={calendars.get(task.calendarId)?.color ?? DEFAULT_TASK_COLOR} completed={task.completed} onToggle={() => void toggleTask(task)} dense={phone} />
+                      <TaskChip title={task.title || t('grid.noTitle')} color={calendars.get(task.calendarId)?.color ?? DEFAULT_TASK_COLOR} completed={task.completed} readOnly={readOnly} onToggle={() => { if (!readOnly) void toggleTask(task); }} dense={phone} />
                     </div>
                   );
                 }
@@ -793,10 +795,11 @@ export function TimeGridView({ days, peers = null }: { days: Date[]; peers?: { b
                       const height = style.height;
                       if (box.item.kind === 'task') {
                         const task = box.item.task;
+                        const readOnly = !!calendars.get(task.calendarId)?.readOnly;
                         return (
                           <div key={taskItemKey(task)} data-task className={`absolute z-[1] cursor-pointer ${cascade ? STACKED : ''}`} style={{ ...style, height: Math.min(height, 22) }} onClick={(e) => (cascade ? useUi.getState().goTo(task.due!, 'day') : openTaskCard(task, e.currentTarget))} {...taskDragProps(task)}>
                             {cascade && box.col === box.cols - 1 && <StackCount n={box.cols - 1} />}
-                            <TaskChip title={task.title || t('grid.noTitle')} color={calendars.get(task.calendarId)?.color ?? DEFAULT_TASK_COLOR} completed={task.completed} onToggle={() => void toggleTask(task)} dense={phone} />
+                            <TaskChip title={task.title || t('grid.noTitle')} color={calendars.get(task.calendarId)?.color ?? DEFAULT_TASK_COLOR} completed={task.completed} readOnly={readOnly} onToggle={() => { if (!readOnly) void toggleTask(task); }} dense={phone} />
                           </div>
                         );
                       }
@@ -873,19 +876,22 @@ export function TimeGridView({ days, peers = null }: { days: Date[]; peers?: { b
                         {fmt.time(setMinutesOfDay(day, taskDrop.min))}
                       </div>
                     )}
-                    {drag?.kind === 'move' && drag.day === i && (
-                      <div className="pointer-events-none absolute right-1.5 left-px z-[3]" style={{ top: drag.min * pxPerMin + 1, height: Math.max(18, drag.duration * pxPerMin - 2) }}>
-                        <TimedChipContent
-                          title={shownTitle(drag.occ, t)}
-                          time={fmt.timeRange(setMinutesOfDay(day, drag.min), setMinutesOfDay(day, drag.min + drag.duration))}
-                          color={colorOf(drag.occ)}
-                          eventStyle={settings.eventStyle}
-                          heightPx={drag.duration * pxPerMin}
-                          dragging
-                          phone={phone}
-                        />
-                      </div>
-                    )}
+                    {drag?.kind === 'move' && drag.day === i && (() => {
+                      const previewStart = setMinutesOfDay(day, drag.min);
+                      return (
+                        <div className="pointer-events-none absolute right-1.5 left-px z-[3]" style={{ top: drag.min * pxPerMin + 1, height: Math.max(18, drag.duration * pxPerMin - 2) }}>
+                          <TimedChipContent
+                            title={shownTitle(drag.occ, t)}
+                            time={fmt.timeRange(previewStart, addMinutes(previewStart, drag.duration))}
+                            color={colorOf(drag.occ)}
+                            eventStyle={settings.eventStyle}
+                            heightPx={drag.duration * pxPerMin}
+                            dragging
+                            phone={phone}
+                          />
+                        </div>
+                      );
+                    })()}
                     {drag?.kind === 'resize' && drag.day === i && (
                       <div
                         className="pointer-events-none absolute right-1.5 left-px z-[3]"

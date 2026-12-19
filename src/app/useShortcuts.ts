@@ -7,7 +7,9 @@ import { refreshNow } from '@/lib/autoSync';
 import { t } from '@/i18n';
 import { isModalOpen } from '@/components/ui/Modal';
 import { isPanelOpen } from '@/components/ui/panelFocus';
+import { isFabMenuOpen } from '@/components/layout/Fab';
 import { openQuickAddEvent } from '@/daybook/QuickAddEvent';
+import { isTaskCardOpen } from '@/daybook/TaskCard';
 import { openCommandPalette } from '@/components/CommandPalette';
 import { isPaletteOpen } from '@/components/paletteState';
 import { openDatePicker } from '@/lib/commands';
@@ -46,7 +48,9 @@ function anyOverlayOpen() {
     // The command palette: a layer of its own, not a Modal.
     isPaletteOpen() ||
     // Daybook: the drawer or tasks panel over the page on a phone.
-    isPanelOpen()
+    isPanelOpen() ||
+    isTaskCardOpen() ||
+    isFabMenuOpen()
   );
 }
 

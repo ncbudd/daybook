@@ -14,9 +14,14 @@ export function useNow(intervalMs = 60000): Date {
       intervalMs - (Date.now() % intervalMs),
     );
     let timer: ReturnType<typeof setInterval> | undefined;
+    const onVisible = () => {
+      if (document.visibilityState === 'visible') tick();
+    };
+    document.addEventListener('visibilitychange', onVisible);
     return () => {
       clearTimeout(first);
       if (timer) clearInterval(timer);
+      document.removeEventListener('visibilitychange', onVisible);
     };
   }, [intervalMs]);
   return now;

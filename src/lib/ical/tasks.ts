@@ -119,7 +119,7 @@ export function readTask(obj: ParsedObject): Task | undefined {
   return { ...data, objectUrl: obj.url, calendarId: obj.calendarId, etag: obj.etag, isRecurring: !!(data.rrule || data.ruleAsWritten), dueFloating, zone, ...(excluded?.length ? { excluded } : {}) };
 }
 
-function applyTaskData(comp: ICAL.Component, data: TaskData) {
+function applyTaskData(comp: ICAL.Component, data: TaskData, tz = localTimezone()) {
   // Read before the dates change: what the editor showed is what it replaces.
   let shownAlarms: Set<ICAL.Component>;
   try {
@@ -129,7 +129,6 @@ function applyTaskData(comp: ICAL.Component, data: TaskData) {
   }
   setTextProp(comp, 'summary', data.title.trim());
   setTextProp(comp, 'description', data.description);
-  const tz = localTimezone();
 
   // A date the user did not change stays as written (its zone, floating, a timed start beside a DATE due):
   // writing it back in the device's zone would turn another client's task into this device's.
@@ -169,7 +168,7 @@ function applyTaskData(comp: ICAL.Component, data: TaskData) {
 
   // An unchanged rule, or one the editor could only show, stays as written
   // (see applyRecurrence); without a date to repeat from there is none.
-  applyRecurrence(comp, data.due || data.start ? data : {}, data.dueAllDay);
+  applyRecurrence(comp, data.due || data.start ? data : {}, data.dueAllDay, !data.dueAllDay && tz === 'floating');
 
   const parentProps = comp
     .getAllProperties('related-to')
@@ -280,7 +279,7 @@ export function setTaskCompleted(obj: ParsedObject, completed: boolean): string 
         start: data.start ? nextDate : undefined,
         due: data.due ? (data.start ? keepDistance(nextDate, data.start, data.due) : nextDate) : undefined,
       };
-      applyTaskData(comp, shifted);
+      applyTaskData(comp, shifted, anchor.isDate ? localTimezone() : zoneOf(anchor));
       const rule = comp.getFirstProperty('rrule');
       const kept = rule?.getFirstValue();
       if (recur.count && kept instanceof ICAL.Recur) {

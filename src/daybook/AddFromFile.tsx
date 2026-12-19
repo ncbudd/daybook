@@ -6,7 +6,7 @@
 //
 // Opening an invitation here adds it without answering the organizer: that
 // is done by accepting it in Fastmail, which then puts it in the calendar.
-import { useMemo, useState } from 'react';
+import { useMemo, useRef, useState } from 'react';
 import { CalendarPlus, Check, Copy, ExternalLink, ListTodo, MapPin } from 'lucide-react';
 import { isNative } from '@/lib/platform';
 import { Button } from '@/components/ui/Button';
@@ -105,8 +105,11 @@ function AddFromFile({ text, name }: { text: string; name?: string }) {
   const [eventCal, setEventCal] = useState(() => (eventCals.find((c) => c.visible) ?? eventCals[0])?.id ?? '');
   const [taskList, setTaskList] = useState(() => (taskLists.find((c) => c.visible) ?? taskLists[0])?.id ?? '');
   const [busy, setBusy] = useState(false);
+  const busyRef = useRef(false);
 
   const add = async () => {
+    if (busyRef.current) return;
+    busyRef.current = true;
     setBusy(true);
     try {
       let n = 0;
@@ -117,6 +120,7 @@ function AddFromFile({ text, name }: { text: string; name?: string }) {
     } catch (err) {
       useUi.getState().toast(errorMessage(err), 'error');
     } finally {
+      busyRef.current = false;
       setBusy(false);
     }
   };

@@ -1,7 +1,7 @@
 // Daybook: address search for the Where field, from two sources:
 //   - the US Census geocoder, for searches that start with a house number: the
-//     exact address with its ZIP code ("4414 w azeele" → 4414 W Azeele St,
-//     Tampa, FL 33609), in about a third of a second;
+//     exact address with its ZIP code ("123 main st" → 123 Main St,
+//     Springfield, IL 62701), in about a third of a second;
 //   - OpenStreetMap (Photon), for names and everything else, in a few seconds.
 //     It often knows a street but not its house numbers, so the number typed
 //     is kept on a street it returns.
@@ -36,13 +36,13 @@ export function photonPlaces(answer: unknown): Place[] {
     const region = [str(p.state), str(p.postcode)].filter(Boolean).join(' ');
     const address = [street, town, region].filter(Boolean).join(', ');
     const name = str(p.name);
-    const label = name && name !== street ? `${name}, ${address}` : address || name;
+    const label = name && name !== street ? (address ? `${name}, ${address}` : name) : address || name;
     if (label) out.push({ name: name && name !== street ? name : '', address, label });
   }
   return out;
 }
 
-/** "W AZEELE ST" → "W Azeele St" (as server/daybook/daybook.mjs titleCaseAddress). */
+/** "W MAIN ST" → "W Main St" (as server/daybook/daybook.mjs titleCaseAddress). */
 export function titleCaseAddress(text: string): string {
   return text
     .toLowerCase()
@@ -66,14 +66,14 @@ export function censusPlaces(answer: unknown): Place[] {
   return out;
 }
 
-/** A search that starts with a house number: "4414 w azeele", "12b main". */
+/** A search that starts with a house number: "123 main st", "12b oak". */
 export function looksLikeStreetAddress(q: string): boolean {
   return /^\d{1,6}[a-z]?\s+[a-z]/i.test(q.trim());
 }
 
 /**
  * Puts the house number typed on the streets OpenStreetMap returned without
- * one ("West Azeele Street, Tampa" → "4414 West Azeele Street, Tampa"), and
+ * one ("Main Street, Springfield" → "123 Main Street, Springfield"), and
  * keeps one of each address (a long street comes back once per stretch).
  */
 export function withHouseNumber(places: Place[], query: string): Place[] {
@@ -97,7 +97,7 @@ export function withHouseNumber(places: Place[], query: string): Place[] {
 export function toSuggestions(places: Place[]): PlaceSuggestion[] {
   return places.map((p) => {
     if (p.exact) {
-      // "4414 W Azeele St" over "Tampa, FL 33609".
+      // "123 Main St" over "Springfield, IL 62701".
       const at = p.address.indexOf(', ');
       return { value: p.label, title: at > 0 ? p.address.slice(0, at) : p.address, detail: at > 0 ? p.address.slice(at + 2) : undefined, source: 'search' as const };
     }
@@ -124,6 +124,7 @@ async function census(q: string, signal?: AbortSignal): Promise<Place[]> {
 
 async function photon(q: string, signal?: AbortSignal): Promise<Place[]> {
   if (daybookMode().enabled && !daybookMode().offline) return viaServer(q, 'photon', signal);
+  if (!isNative) return [];
   const res = await fetch(`${PHOTON}?q=${encodeURIComponent(q)}&limit=6&lang=en`, { credentials: 'omit', signal });
   if (!res.ok) return [];
   return photonPlaces(await res.json());

@@ -1,4 +1,4 @@
-import { useEffect, useMemo, useState } from 'react';
+import { useEffect, useMemo, useRef, useState } from 'react';
 import { Repeat, Bell, Eye, Globe, Link2, Tag } from 'lucide-react';
 import { useUi, type EventEditorState } from '@/store/ui';
 import { calendarsFor, canDeleteItems, useData } from '@/store/data';
@@ -42,6 +42,7 @@ function EditorForm({ state }: { state: EventEditorState }) {
   const [data, setData] = useState<EventData>(state.data);
   const [calendarId, setCalendarId] = useState(state.calendarId);
   const [saving, setSaving] = useState(false);
+  const savingRef = useRef(false);
   // Bumped when a birth date makes the event yearly: the repeat control then starts again from the rule.
   const [repeatSet, setRepeatSet] = useState(0);
   const [showTz, setShowTz] = useState(!state.data.allDay && state.data.timezone !== localTimezone() && state.data.timezone !== 'floating');
@@ -86,11 +87,16 @@ function EditorForm({ state }: { state: EventEditorState }) {
 
   const submit = async () => {
     // Enter and Ctrl+Enter bypass the disabled button; a prompt may be open.
-    if (invalid || saving || useUi.getState().scopePrompt || useUi.getState().confirmPrompt) return;
+    if (invalid || calendar?.readOnly || savingRef.current || useUi.getState().scopePrompt || useUi.getState().confirmPrompt) return;
+    savingRef.current = true;
     setSaving(true);
-    const ok = await saveEvent(state, data, calendarId);
-    setSaving(false);
-    if (ok) close();
+    try {
+      const ok = await saveEvent(state, data, calendarId);
+      if (ok) close();
+    } finally {
+      savingRef.current = false;
+      setSaving(false);
+    }
   };
 
   useEffect(() => {

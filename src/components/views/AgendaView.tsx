@@ -124,6 +124,7 @@ export function AgendaView() {
                   if (row.kind === 'task') {
                     // A task reads like an event: a ring where an event has its dot (ticked off when done), the time, the title.
                     const task = row.task;
+                    const readOnly = !!calendars.get(task.calendarId)?.readOnly;
                     const c = calendarColor(calendars.get(task.calendarId)?.color ?? DEFAULT_TASK_COLOR, DEFAULT_TASK_COLOR);
                     return (
                       <li key={taskItemKey(task)} data-agenda-task className="@container hover:bg-bg-weak flex items-start gap-3 rounded-lg px-2 py-2">
@@ -133,8 +134,9 @@ export function AgendaView() {
                           role="checkbox"
                           aria-checked={task.completed}
                           aria-label={task.title || t('grid.noTitle')}
-                          onClick={() => void toggleTask(task)}
-                          className="relative mt-1.5 flex h-2.5 w-2.5 shrink-0 items-center justify-center rounded-full after:absolute after:-inset-2 pointer-coarse:after:-inset-[17px]"
+                          disabled={readOnly}
+                          onClick={() => { if (!readOnly) void toggleTask(task); }}
+                          className="relative mt-1.5 flex h-2.5 w-2.5 shrink-0 items-center justify-center rounded-full after:absolute after:-inset-2 disabled:cursor-default disabled:opacity-50 pointer-coarse:after:-inset-[17px]"
                           style={{ boxShadow: `inset 0 0 0 1.5px ${c}`, background: task.completed ? c : 'transparent' }}
                         >
                           {task.completed && <Check size={7} strokeWidth={4} color={readableText(c)} />}

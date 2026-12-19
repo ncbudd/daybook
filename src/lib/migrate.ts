@@ -9,6 +9,7 @@
 // already there, unless the item changed since it was copied" that makes a
 // second run continue the first instead of duplicating it.
 import { t } from '@/i18n';
+import { deviceStorage } from '@/daybook/device';
 import { carryCalendarAlarms } from '@/lib/calendarAlarms';
 import { isGeneratedCalendar, isUnreadable, onAccountRemoved, staleCalendars, uidOf, useData, type Calendar } from '@/store/data';
 import { useSettings } from '@/store/settings';
@@ -121,7 +122,7 @@ let fallback: MigrationJournal | null = null;
 function readJournal(): MigrationJournal | null {
   let raw: string | null;
   try {
-    raw = localStorage.getItem(JOURNAL_KEY);
+    raw = deviceStorage().getItem(JOURNAL_KEY);
   } catch {
     return fallback;
   }
@@ -150,8 +151,8 @@ function fingerprint(text: string): string {
 
 function writeJournal(journal: MigrationJournal | null) {
   try {
-    if (journal) localStorage.setItem(JOURNAL_KEY, JSON.stringify(journal));
-    else localStorage.removeItem(JOURNAL_KEY);
+    if (journal) deviceStorage().setItem(JOURNAL_KEY, JSON.stringify(journal));
+    else deviceStorage().removeItem(JOURNAL_KEY);
     fallback = null;
   } catch {
     fallback = journal;

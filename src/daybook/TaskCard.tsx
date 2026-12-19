@@ -17,6 +17,7 @@ import { DEFAULT_TASK_COLOR, calendarColor } from '@/lib/color';
 import type { Task } from '@/lib/ical/types';
 import { BACK_DEPTH, useBackButtonLayer } from '@/components/onboarding/back';
 import { useBackdropDismiss } from '@/components/ui/backdrop';
+import { usePanelFocus } from '@/components/ui/panelFocus';
 import { placedStyle, popIn } from '@/components/ui/floating';
 import { IconButton } from '@/components/ui/Button';
 import { TOUCH_AREA } from '@/components/ui/touch';
@@ -41,6 +42,10 @@ export function openTaskCard(task: Task, from?: Element | null): void {
 
 export function closeTaskCard(): void {
   useTaskCard.setState({ url: null, anchor: null, shownDue: undefined });
+}
+
+export function isTaskCardOpen(): boolean {
+  return !!useTaskCard.getState().url;
 }
 
 export function TaskCardHost() {
@@ -82,17 +87,15 @@ function TaskCardView({ task, shownDue, anchor }: { task: Task; shownDue?: Date;
   }, [anchor, refs]);
 
   const card = useRef<HTMLDivElement | null>(null);
+  usePanelFocus(card, closeTaskCard);
   useEffect(() => {
-    const onKey = (e: KeyboardEvent) => e.key === 'Escape' && closeTaskCard();
     const onDown = (e: PointerEvent) => {
       const target = e.target as HTMLElement;
       if (mobile || !card.current || card.current.contains(target) || target.closest('[role="dialog"],[role="menu"],[data-task]')) return;
       closeTaskCard();
     };
-    window.addEventListener('keydown', onKey);
     window.addEventListener('pointerdown', onDown, true);
     return () => {
-      window.removeEventListener('keydown', onKey);
       window.removeEventListener('pointerdown', onDown, true);
     };
   }, [mobile]);
@@ -105,6 +108,7 @@ function TaskCardView({ task, shownDue, anchor }: { task: Task; shownDue?: Date;
           <div
             ref={card}
             role="dialog"
+            aria-modal="true"
             aria-label={task.title || t('grid.noTitle')}
             className={`animate-slide-up bg-bg-elevated pb-safe absolute inset-x-0 bottom-0 max-h-[85%] overflow-y-auto rounded-t-2xl ${TOUCH_AREA}`}
             onClick={(e) => e.stopPropagation()}
@@ -141,6 +145,7 @@ function CardBody({ task, shownDue }: { task: Task; shownDue?: Date }) {
   const fmt = useFormat();
   const calendars = useCalendarMap();
   const list = calendars.get(task.calendarId);
+  const readOnly = !!list?.readOnly;
   const color = calendarColor(list?.color, DEFAULT_TASK_COLOR);
   const due = shownDue ?? task.due;
   const upcoming = !!shownDue;
@@ -149,23 +154,27 @@ function CardBody({ task, shownDue }: { task: Task; shownDue?: Date }) {
   return (
     <div className="px-4 pt-2 pb-4 sm:pt-3">
       <div className="flex justify-end gap-0.5">
-        <IconButton
-          label={t('event.edit')}
-          onClick={() => {
-            closeTaskCard();
-            openEditTask(task);
-          }}
-        >
-          <Pencil size={18} />
-        </IconButton>
-        <IconButton
-          label={t('editor.delete')}
-          onClick={() => {
-            void deleteTask(task).then((gone) => gone && closeTaskCard());
-          }}
-        >
-          <Trash2 size={18} />
-        </IconButton>
+        {!readOnly && (
+          <IconButton
+            label={t('event.edit')}
+            onClick={() => {
+              closeTaskCard();
+              openEditTask(task);
+            }}
+          >
+            <Pencil size={18} />
+          </IconButton>
+        )}
+        {!readOnly && (
+          <IconButton
+            label={t('editor.delete')}
+            onClick={() => {
+              void deleteTask(task).then((gone) => gone && closeTaskCard());
+            }}
+          >
+            <Trash2 size={18} />
+          </IconButton>
+        )}
         <IconButton label={t('common.close')} onClick={closeTaskCard}>
           <X size={18} />
         </IconButton>
@@ -204,8 +213,8 @@ function CardBody({ task, shownDue }: { task: Task; shownDue?: Date }) {
           {list.name}
         </div>
       )}
-      {!task.completed && !upcoming && <SnoozeRow task={task} />}
-      {!task.completed && !upcoming && !list?.readOnly && (
+      {!task.completed && !upcoming && !readOnly && <SnoozeRow task={task} />}
+      {!task.completed && !upcoming && !readOnly && (
         <ScheduleTask
           className="mt-3"
           onPick={(start, label) => {
@@ -217,6 +226,8 @@ function CardBody({ task, shownDue }: { task: Task; shownDue?: Date }) {
       <div className="mt-4 flex justify-end">
         {upcoming ? (
           <span className="text-text-hint text-[0.8125rem]">A later date of a repeating task: it can be completed when it is due.</span>
+        ) : readOnly ? (
+          <span className="text-text-weak text-[0.8125rem]">{t('event.readOnly')}</span>
         ) : (
           <button
             type="button"

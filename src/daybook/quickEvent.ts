@@ -1,6 +1,6 @@
 // Daybook: an event from one line, Fantastical-style.
-//   "Lunch with Ola fri 12:30 at Panera"      → Fri 12:30–13:30, where: Panera
-//   "Dentist tomorrow 3-4:15pm @ 2100 Henderson Mill Rd"
+//   "Lunch with Alex fri 12:30 at Panera"     → Fri 12:30–13:30, where: Panera
+//   "Dentist tomorrow 3-4:15pm @ 456 Oak Ave"
 //   "Trip to Florida nov 20-23"               → all day, Nov 20–23
 //   "Standup 9am for 15m"                      → today (or tomorrow if past), 9:00–9:15
 // English, with US-style dates (month first: 11/12 is November 12th). Whatever
@@ -109,8 +109,11 @@ export function parseQuickEvent(input: string, now = new Date(), defaultMinutes 
         g.lastIndex = m.index + 1;
         continue;
       }
-      if (use(m)) text = `${text.slice(0, m.index)} ${text.slice(m.index + m[0].length)}`.replace(/\s+/g, ' ');
-      return;
+      if (use(m)) {
+        text = `${text.slice(0, m.index)} ${text.slice(m.index + m[0].length)}`.replace(/\s+/g, ' ');
+        return;
+      }
+      g.lastIndex = m.index + 1;
     }
   };
 
@@ -126,8 +129,10 @@ export function parseQuickEvent(input: string, now = new Date(), defaultMinutes 
   // Length: "for 2h", "for 90 min", "for 1.5 hours".
   take(/\sfor\s(\d+(?:\.\d+)?)\s?(h|hr|hrs|hour|hours|m|min|mins|minute|minutes)\b/i, (m) => {
     const n = Number(m[1]);
-    minutes = Math.round(/^h/i.test(m[2]) ? n * 60 : n);
-    return minutes > 0 && minutes <= 14 * 24 * 60;
+    const mins = Math.round(/^h/i.test(m[2]) ? n * 60 : n);
+    if (mins <= 0 || mins > 14 * 24 * 60) return false;
+    minutes = mins;
+    return true;
   });
 
   // Date range first: "nov 20-23" is days, not 20:00–23:00.
@@ -267,7 +272,7 @@ export function parseQuickEvent(input: string, now = new Date(), defaultMinutes 
   if (!date) take(/\snext\sweek(?=\s)/i, () => ((date = addDays(today, ((8 - today.getDay()) % 7) || 7)), true), true);
 
   // A place written as a trailing "at …" that was not a time.
-  // A number may start it ("at 2100 Henderson Mill Rd", "at 5th Street Dental"); a bare time or number does not.
+  // A number may start it ("at 456 Oak Ave", "at 5th Street Dental"); a bare time or number does not.
   if (!location)
     take(/\sat\s([^@]+?)\s*$/i, (m) => {
       const v = m[1].trim();

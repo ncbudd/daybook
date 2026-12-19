@@ -41,12 +41,16 @@ export function TasksPanel() {
 
 /** The panel over the page on a phone or a narrow window: keyboard focus stays in it while it is open. */
 function TasksSheet({ backdrop, onClose }: { backdrop: ReturnType<typeof useBackdropDismiss>; onClose: () => void }) {
+  const t = useT();
   const panel = useRef<HTMLElement>(null);
   usePanelFocus(panel, onClose);
   return (
       <div className="animate-fade fixed inset-0 z-40" style={{ background: 'var(--backdrop)' }} {...backdrop}>
         <aside
           ref={panel}
+          role="dialog"
+          aria-modal="true"
+          aria-label={t('tasks.title')}
           className={`${TOUCH_AREA} animate-slide-right bg-bg text-text pt-safe pb-safe absolute inset-y-0 right-0 flex w-[min(400px,100vw)] flex-col shadow-2xl`}
           onClick={(e) => e.stopPropagation()}
         >

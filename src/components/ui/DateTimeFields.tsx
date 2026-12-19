@@ -212,7 +212,7 @@ export function TimeField({
                 role="option"
                 aria-selected={m === current}
                 // Keeps the focus in the field, so picking does not count as leaving it.
-                onMouseDown={(e) => e.preventDefault()}
+                onPointerDown={(e) => e.preventDefault()}
                 onMouseEnter={() => setActive(i)}
                 onClick={() => choose(m)}
                 className={`flex cursor-pointer items-baseline gap-2 px-3 py-1.5 whitespace-nowrap tabular-nums ${i === active ? 'bg-bg-weak' : ''} ${m === current ? 'text-primary font-semibold' : ''}`}

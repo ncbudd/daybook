@@ -11,6 +11,13 @@ import { BookmarkCheck } from 'lucide-react';
 import { openTemplatePicker } from '@/daybook/eventActions';
 import { templatesOf } from '@/daybook/templates';
 
+let fabMenuOpen = false;
+
+/** Whether the mobile FAB action menu is open. */
+export function isFabMenuOpen(): boolean {
+  return fabMenuOpen;
+}
+
 /**
  * The round "new" button over the calendar on phones, where the sidebar's
  * button is out of sight. It sits above the bar of views (ViewBar, 3.5rem
@@ -60,6 +67,12 @@ export function Fab() {
     const next = e.key === 'Home' ? 0 : e.key === 'End' ? items.length - 1 : e.key === 'ArrowDown' ? (at + 1) % items.length : (at <= 0 ? items.length : at) - 1;
     items[next].focus();
   };
+  useEffect(() => {
+    fabMenuOpen = mobile && open;
+    return () => {
+      fabMenuOpen = false;
+    };
+  }, [mobile, open]);
   useEffect(() => {
     if (!open) return;
     const onKey = (e: KeyboardEvent) => e.key === 'Escape' && setOpen(false);

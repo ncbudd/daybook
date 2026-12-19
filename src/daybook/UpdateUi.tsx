@@ -1,7 +1,7 @@
 // Daybook (Android): the update prompt, the signs that an update is waiting
 // (a dot on the menu button, a menu item, a card in the sidebar), and the
 // "Check for updates" row.
-import { useEffect, useState } from 'react';
+import { useEffect, useRef, useState } from 'react';
 import { create } from 'zustand';
 import { Download, RefreshCw } from 'lucide-react';
 import { Button } from '@/components/ui/Button';
@@ -86,6 +86,7 @@ export function useUpdateMenuItems() {
 export function UpdateCard() {
   const info = useAvailableUpdate((s) => s.info);
   const [busy, setBusy] = useState(false);
+  const busyRef = useRef(false);
   if (!info) return null;
   return (
     <div className="border-frame-border mx-3 mb-2 flex items-center gap-3 rounded-xl border px-3 py-2.5">
@@ -102,8 +103,13 @@ export function UpdateCard() {
         variant="primary"
         loading={busy}
         onClick={() => {
+          if (busyRef.current) return;
+          busyRef.current = true;
           setBusy(true);
-          void install(info).finally(() => setBusy(false));
+          void install(info).finally(() => {
+            busyRef.current = false;
+            setBusy(false);
+          });
         }}
       >
         Update
@@ -115,12 +121,15 @@ export function UpdateCard() {
 /** Settings → About: the version on the phone and a button to look for a newer one. */
 export function UpdateRow() {
   const [busy, setBusy] = useState(false);
+  const busyRef = useRef(false);
   const waiting = useAvailableUpdate((s) => s.info);
   const [checked, setChecked] = useState<UpdateInfo | null>(null);
   const [error, setError] = useState('');
   const info = checked ?? waiting;
   if (!updatesAvailable) return null;
   const check = async () => {
+    if (busyRef.current) return;
+    busyRef.current = true;
     setBusy(true);
     setError('');
     try {
@@ -132,6 +141,7 @@ export function UpdateRow() {
       console.warn('Update check failed', err);
       setError('Couldn’t check for updates. Check your connection.');
     } finally {
+      busyRef.current = false;
       setBusy(false);
     }
   };

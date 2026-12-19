@@ -12,6 +12,7 @@
 // the first-run request is made again when the app is back in front.
 import { create } from 'zustand';
 import { App as CapApp } from '@capacitor/app';
+import { deviceStorage } from '@/daybook/device';
 import { isNative } from '@/lib/platform';
 import { NativeReminders } from '@/lib/nativeReminders';
 import { notificationPermission, requestNotificationPermission, type PermissionState } from '@/lib/reminders';
@@ -41,7 +42,7 @@ interface AccessState {
 
 function read(key: string): string | null {
   try {
-    return localStorage.getItem(key);
+    return deviceStorage().getItem(key);
   } catch {
     return null;
   }
@@ -49,7 +50,7 @@ function read(key: string): string | null {
 
 function write(key: string, value: string): void {
   try {
-    localStorage.setItem(key, value);
+    deviceStorage().setItem(key, value);
   } catch {
     // Asked or shown again then; nothing else depends on it.
   }

@@ -16,6 +16,7 @@ import { create } from 'zustand';
 import { App as CapApp } from '@capacitor/app';
 import { hardwareKeyboard } from '@/lib/display';
 import { isNative } from '@/lib/platform';
+import { deviceStorage } from '@/daybook/device';
 
 /** Set once a key press showed a keyboard on this device. */
 const STORAGE_KEY = 'calendar.keys';
@@ -33,7 +34,7 @@ interface KeyboardUiState {
 
 function readTyped(): boolean {
   try {
-    return typeof localStorage !== 'undefined' && localStorage.getItem(STORAGE_KEY) === '1';
+    return typeof window !== 'undefined' && deviceStorage().getItem(STORAGE_KEY) === '1';
   } catch {
     return false;
   }
@@ -81,7 +82,7 @@ export function noteKeyboard(): void {
   if (useKeyboardUiState.getState().typed) return;
   useKeyboardUiState.setState({ typed: true });
   try {
-    localStorage.setItem(STORAGE_KEY, '1');
+    deviceStorage().setItem(STORAGE_KEY, '1');
   } catch {
     // Known for this session.
   }

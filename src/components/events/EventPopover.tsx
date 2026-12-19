@@ -105,6 +105,7 @@ export function EventPopover() {
           <div
             ref={sheet}
             role="dialog"
+            aria-modal="true"
             aria-label={titleWithYears(popover.occurrence)}
             className={`animate-slide-up bg-bg-elevated pb-safe absolute inset-x-0 bottom-0 max-h-[85%] overflow-y-auto rounded-t-2xl ${TOUCH_AREA}`}
             onClick={(e) => e.stopPropagation()}

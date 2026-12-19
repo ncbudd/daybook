@@ -376,6 +376,7 @@ export function expandEvent(obj: ParsedObject, rangeStart: Date, rangeEnd: Date,
   if (!master) {
     // Orphaned overrides (we were invited to single instances only).
     for (const c of vevents) {
+      if (!c.getFirstPropertyValue('dtstart')) continue;
       const ev = new ICAL.Event(c);
       const occ = toOccurrence(obj, c, ev.startDate, ev.endDate, c.getFirstPropertyValue('recurrence-id') as ICAL.Time, true, self);
       if (overlaps(occ.start, occ.end, occ.allDay)) out.push(occ);
@@ -461,7 +462,7 @@ function seriesOccurrences(obj: ParsedObject, master: ICAL.Component, vevents: I
   for (const c of vevents) {
     if (c === master) continue;
     const rid = c.getFirstPropertyValue('recurrence-id') as ICAL.Time | null;
-    if (!rid) continue;
+    if (!rid || !c.getFirstPropertyValue('dtstart')) continue;
     const ev = new ICAL.Event(c);
     const occ = toOccurrence(obj, c, ev.startDate, ev.endDate, rid, true, self, master);
     if (!seen.has(idOf(rid)) && !seen.has(dayOf(rid)) && occ.status !== 'CANCELLED' && overlaps(occ.start, occ.end, occ.allDay)) {
@@ -1071,7 +1072,7 @@ export function updateEvent(
   // the recurrence as written (with its later dates and overrides) when the
   // user left it as it was. A COUNT goes on with the instances the old series
   // did not use.
-  const unchanged = !!data.rrule && keepsRule(master, data.rrule, data.allDay);
+  const unchanged = !!data.rrule && keepsRule(master, data.rrule, data.allDay, !data.allDay && data.timezone === 'floating');
   let model: RecurrenceRule | undefined;
   try {
     model = readRecurrence(master).rrule;

@@ -126,6 +126,11 @@ function basicAuth(username: string, password: string): string {
   return `Basic ${btoa(bin)}`;
 }
 
+const decodeCodePoint = (raw: string, radix: number, fallback: string) => {
+  const cp = parseInt(raw, radix);
+  return Number.isInteger(cp) && cp >= 0 && cp <= 0x10ffff ? String.fromCodePoint(cp) : fallback;
+};
+
 const decodeXml = (s: string) =>
   s
     .replace(/&lt;/g, '<')
@@ -134,7 +139,8 @@ const decodeXml = (s: string) =>
     .replace(/&apos;/g, "'")
     .replace(/&#13;/g, '\r')
     .replace(/&#10;/g, '\n')
-    .replace(/&#(\d+);/g, (_, d) => String.fromCodePoint(Number(d)))
+    .replace(/&#x([0-9a-fA-F]+);/g, (m, hex) => decodeCodePoint(hex, 16, m))
+    .replace(/&#(\d+);/g, (m, d) => decodeCodePoint(d, 10, m))
     .replace(/&amp;/g, '&');
 
 /** The account the contacts come with: the Fastmail one (server-managed in the browser, the phone's own on Android). */
@@ -189,7 +195,7 @@ export async function fetchContacts(account: Account, origin = DEFAULT_CARDDAV):
   const books: string[] = [];
   for (const block of listing.split(/<(?:\w+:)?response[\s>]/).slice(1)) {
     // An address book by its resource type, not by a word in its path.
-    if (!/<(?:\w+:)?addressbook\s*\/>/i.test(block)) continue;
+    if (!/<(?:\w+:)?addressbook(?:\s[^>]*)?\/?>/i.test(block)) continue;
     const href = /<(?:\w+:)?href>([^<]+)<\/(?:\w+:)?href>/.exec(block)?.[1];
     if (href) books.push(onServer(decodeXml(href), home));
   }
@@ -213,10 +219,16 @@ export async function fetchContacts(account: Account, origin = DEFAULT_CARDDAV):
 }
 
 let loading: Promise<void> | null = null;
+let loadingForced = false;
 
 /** Reads the cached copy, then refreshes it when it is older than `maxAge` (6 hours) or `force`. Never rejects. */
 export function loadContacts(force = false, maxAge = REFRESH_MS): Promise<void> {
-  loading ??= (async () => {
+  if (loading) {
+    if (force && !loadingForced) return loading.then(() => loadContacts(true, maxAge));
+    return loading;
+  }
+  loadingForced = force;
+  loading = (async () => {
     try {
       if (!useContacts.getState().loaded) {
         const cached = await loadValue<{ contacts: Contact[]; fetchedAt: number; v?: number }>(CACHE_KEY);
@@ -245,6 +257,7 @@ export function loadContacts(force = false, maxAge = REFRESH_MS): Promise<void> 
     }
   })().finally(() => {
     loading = null;
+    loadingForced = false;
   });
   return loading;
 }

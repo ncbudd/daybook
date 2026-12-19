@@ -48,12 +48,16 @@ export function Sidebar() {
 
 /** The drawer on a phone or a narrow window: keyboard focus stays in it while it is open. */
 function SidebarDrawer({ backdrop, onClose }: { backdrop: ReturnType<typeof useBackdropDismiss>; onClose: () => void }) {
+  const t = useT();
   const panel = useRef<HTMLElement>(null);
   usePanelFocus(panel, onClose);
   return (
       <div className="animate-fade fixed inset-0 z-40" style={{ background: 'var(--backdrop)' }} {...backdrop}>
         <aside
           ref={panel}
+          role="dialog"
+          aria-modal="true"
+          aria-label={t('nav.menu')}
           // Wider on a touch screen, so that the days of the mini calendar are 44 px targets on most phones.
           className="animate-slide-left bg-frame text-frame-text pt-safe pb-safe flex h-full w-[min(var(--sidebar-width),86vw)] flex-col shadow-2xl pointer-coarse:w-[min(21rem,86vw)] short:overflow-y-auto"
           onClick={(e) => e.stopPropagation()}
@@ -168,7 +172,14 @@ function NewButton() {
             },
           },
           // Daybook: an event from a saved template (src/daybook/templates.ts).
-          { label: t('template.newFrom'), icon: <BookmarkCheck size={16} />, onSelect: openTemplatePicker },
+          {
+            label: t('template.newFrom'),
+            icon: <BookmarkCheck size={16} />,
+            onSelect: () => {
+              useUi.getState().setSidebarOpen(false);
+              openTemplatePicker();
+            },
+          },
         ]}
       />
     </div>

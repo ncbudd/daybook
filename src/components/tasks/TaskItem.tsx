@@ -5,6 +5,7 @@ import { deleteTask, openEditTask, toggleTask } from '@/lib/actions';
 import type { Task } from '@/lib/ical/types';
 import { canDeleteItems, type Calendar } from '@/store/data';
 import { useFormat } from '@/hooks/useFormat';
+import { useNow } from '@/hooks/useNow';
 import { useT } from '@/i18n';
 import { useIsMobile } from '@/hooks/useMediaQuery';
 import { startTaskDrag } from '@/daybook/taskSchedule';
@@ -16,25 +17,26 @@ function priorityColor(p: number): string | undefined {
   return 'var(--primary)';
 }
 
-function TaskCheckbox({ task, color, size = 20 }: { task: Task; color: string; size?: number }) {
+function TaskCheckbox({ task, color, size = 20, readOnly = false }: { task: Task; color: string; size?: number; readOnly?: boolean }) {
   return (
     <button
       type="button"
       role="checkbox"
       aria-checked={task.completed}
       aria-label={task.title}
+      disabled={readOnly}
       onClick={(e) => {
         e.stopPropagation();
-        void toggleTask(task);
+        if (!readOnly) void toggleTask(task);
       }}
-      className="group/check pointer-coarse:after:absolute pointer-coarse:after:-inset-3 relative flex shrink-0 items-center justify-center rounded-full border-2 transition-colors"
+      className="group/check pointer-coarse:after:absolute pointer-coarse:after:-inset-3 relative flex shrink-0 items-center justify-center rounded-full border-2 transition-colors disabled:cursor-default disabled:opacity-50"
       style={{ width: size, height: size, borderColor: color, background: task.completed ? color : 'transparent' }}
     >
       <Check
         size={size * 0.6}
         strokeWidth={3.5}
         color={task.completed ? readableText(color) : color}
-        className={task.completed ? '' : 'opacity-0 group-hover/check:opacity-60'}
+        className={task.completed ? '' : readOnly ? 'opacity-0' : 'opacity-0 group-hover/check:opacity-60'}
       />
     </button>
   );
@@ -46,17 +48,19 @@ export function TaskItem({
   showList,
   subtaskCount = 0,
   depth = 0,
+  onOpen,
 }: {
   task: Task;
   calendar?: Calendar;
   showList: boolean;
   subtaskCount?: number;
   depth?: number;
+  onOpen?: (task: Task) => void;
 }) {
   const t = useT();
   const fmt = useFormat();
   const color = calendarColor(calendar?.color, DEFAULT_TASK_COLOR);
-  const now = new Date();
+  const now = useNow();
   const overdue = !task.completed && task.due && (task.dueAllDay ? task.due < new Date(now.getFullYear(), now.getMonth(), now.getDate()) : task.due < now);
   const pColor = priorityColor(task.priority);
   // Daybook: with a mouse, a task is dragged from the list onto a day or an hour of the calendar.
@@ -79,7 +83,7 @@ export function TaskItem({
 
   return (
     <div
-      onClick={() => openEditTask(task)}
+      onClick={() => (onOpen ? onOpen(task) : openEditTask(task))}
       draggable={draggable || undefined}
       onDragStart={draggable ? (e) => startTaskDrag(e, task) : undefined}
       title={draggable ? 'Drag onto the calendar to schedule' : undefined}
@@ -87,7 +91,7 @@ export function TaskItem({
       style={{ paddingLeft: 12 + depth * 24 }}
     >
       <div className="pt-0.5">
-        <TaskCheckbox task={task} color={color} />
+        <TaskCheckbox task={task} color={color} readOnly={calendar?.readOnly} />
       </div>
       <div className="min-w-0 flex-1">
         {/* The title is the row's button for the keyboard (Enter and Space); the checkbox beside it is a control of its own. */}

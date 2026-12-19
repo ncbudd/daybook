@@ -32,6 +32,22 @@ function isHidden(el: HTMLElement, root: HTMLElement | null): boolean {
   return false;
 }
 
+/**
+ * Makes the page behind the overlay inert (pointer, keyboard, assistive
+ * technology): `aria-modal` alone is not enforced. Only what was not inert
+ * already, and not painted above the dialogs (toasts), and only until the
+ * overlay goes.
+ */
+function inertBehind(dialog: HTMLElement): () => void {
+  const made: HTMLElement[] = [];
+  for (const child of document.body.children) {
+    if (!(child instanceof HTMLElement) || child.contains(dialog) || child.hasAttribute('inert') || Number(getComputedStyle(child).zIndex) > 50) continue;
+    child.setAttribute('inert', '');
+    made.push(child);
+  }
+  return () => made.forEach((el) => el.removeAttribute('inert'));
+}
+
 function SearchPanel() {
   const t = useT();
   const fmt = useFormat();
@@ -53,15 +69,20 @@ function SearchPanel() {
   const close = () => setSearch(false);
   const visible = useVisibleHeight();
 
+  // Taken while rendering, once: a strict-mode double run of the effect would otherwise find the input itself focused.
+  const openerRef = useRef<HTMLElement | null>(document.activeElement as HTMLElement | null);
   useEffect(() => {
-    const opener = document.activeElement as HTMLElement | null;
+    const opener = openerRef.current;
+    const release = dialogRef.current ? inertBehind(dialogRef.current) : () => {};
     inputRef.current?.focus();
     const onKey = (e: KeyboardEvent) => {
-      if (e.key === 'Escape') close();
+      if (e.key === 'Escape' && !e.defaultPrevented) close();
     };
     window.addEventListener('keydown', onKey);
     return () => {
       window.removeEventListener('keydown', onKey);
+      // Before the focus goes back: an inert element cannot take it.
+      release();
       // The focus goes back to where it was (not to the page's body).
       if (opener?.isConnected && (!document.activeElement || document.activeElement === document.body || dialogRef.current?.contains(document.activeElement))) opener.focus({ preventScroll: true });
     };

@@ -372,7 +372,8 @@ export class CalDavClient {
           if (data && url) out.push({ url, etag: etag ?? '', data });
         }
       } catch (err) {
-        if ((err instanceof DavHttpError && err.status === 401) || err instanceof DavAddressRefused) throw err;
+        if (err instanceof DavNetworkError) throw err;
+        if (err instanceof DavHttpError && (err.status === 401 || err.status === 429 || (err.status >= 500 && err.status !== 501))) throw err;
         // Some servers lack multiget - fall back to plain GETs.
         for (const u of batch) {
           const obj = await this.getObject(u);

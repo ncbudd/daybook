@@ -4,6 +4,7 @@ import { useUi } from '@/store/ui';
 import { useT } from '@/i18n';
 import { useTasks } from '@/hooks/useCalendarData';
 import { useKeyboardUi } from '@/hooks/useKeyboardUi';
+import { useNow } from '@/hooks/useNow';
 import { IconButton } from '@/components/ui/Button';
 
 /** Thin vertical bar on the right. */
@@ -13,7 +14,8 @@ export function AppRail() {
   const update = useSettings((s) => s.update);
   const tasks = useTasks();
   const keys = useKeyboardUi();
-  const today = new Date();
+  const now = useNow();
+  const today = new Date(now);
   today.setHours(23, 59, 59, 999);
   const dueCount = tasks.filter((x) => !x.completed && x.due && x.due <= today).length;
 

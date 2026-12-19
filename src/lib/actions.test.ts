@@ -85,4 +85,33 @@ describe('completing a repeating task (Daybook)', () => {
       useData.setState({ objects: {}, applyOps: original });
     }
   });
+
+  it('refuses read-only task lists and returns false on error, true on success (W1.4)', async () => {
+    const data = emptyTask({ uid: 't1', title: 'Task 1' });
+    const url = 'local://tasks/t1.ics';
+    const ics = createTaskIcs(data);
+    const applyOps = vi.fn(() => Promise.resolve([url]));
+    const original = useData.getState().applyOps;
+    const task = readTask(parseObject({ url, etag: '"1"', calendarId: 'cal|ro', data: ics })!)!;
+    useData.setState({
+      calendars: [{ id: 'cal|ro', accountId: 'cal', name: 'Shared', color: '#000', components: ['VTODO'], readOnly: true, visible: true, order: 0 }],
+      objects: { 'cal|ro': { [url]: { url, etag: '"1"', calendarId: 'cal|ro', data: ics } } },
+      applyOps,
+    });
+    try {
+      expect(await toggleTask(task)).toBe(false);
+      expect(applyOps).not.toHaveBeenCalled();
+      expect(useUi.getState().toasts.at(-1)?.kind).toBe('error');
+
+      useData.setState({
+        calendars: [{ id: 'cal|ro', accountId: 'cal', name: 'Shared', color: '#000', components: ['VTODO'], readOnly: false, visible: true, order: 0 }],
+      });
+      expect(await toggleTask(task)).toBe(true);
+
+      applyOps.mockRejectedValueOnce(new Error('boom'));
+      expect(await toggleTask(task)).toBe(false);
+    } finally {
+      useData.setState({ calendars: [], objects: {}, applyOps: original });
+    }
+  });
 });
