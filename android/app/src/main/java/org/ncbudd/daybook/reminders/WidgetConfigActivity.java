@@ -22,6 +22,11 @@ import android.widget.TextView;
 
 import androidx.appcompat.app.AppCompatActivity;
 import androidx.appcompat.widget.SwitchCompat;
+import androidx.core.graphics.Insets;
+import androidx.core.view.ViewCompat;
+import androidx.core.view.WindowCompat;
+import androidx.core.view.WindowInsetsCompat;
+import androidx.core.view.WindowInsetsControllerCompat;
 
 import java.util.ArrayList;
 import java.util.LinkedHashSet;
@@ -65,6 +70,10 @@ public class WidgetConfigActivity extends AppCompatActivity {
         }
         start = WidgetOptions.load(this, widgetId);
         setContentView(build());
+        WindowInsetsControllerCompat bars = WindowCompat.getInsetsController(getWindow(), getWindow().getDecorView());
+        boolean lightBars = getResources().getBoolean(R.bool.widget_light_bars);
+        bars.setAppearanceLightStatusBars(lightBars);
+        bars.setAppearanceLightNavigationBars(lightBars);
         // The calendars' names are in the vault: read off the main thread.
         new Thread(() -> {
             List<AgendaStore.Cal> cals = AgendaStore.readCalendars(getApplicationContext());
@@ -82,8 +91,13 @@ public class WidgetConfigActivity extends AppCompatActivity {
         int accent = getColor(R.color.widget_accent);
 
         ScrollView scroll = new ScrollView(this);
-        scroll.setFitsSystemWindows(true);
+        scroll.setClipToPadding(false);
         scroll.setBackgroundColor(getColor(R.color.widget_bg));
+        ViewCompat.setOnApplyWindowInsetsListener(scroll, (v, windowInsets) -> {
+            Insets insets = windowInsets.getInsets(WindowInsetsCompat.Type.systemBars() | WindowInsetsCompat.Type.displayCutout());
+            v.setPadding(insets.left, insets.top, insets.right, insets.bottom);
+            return windowInsets;
+        });
         LinearLayout root = new LinearLayout(this);
         root.setOrientation(LinearLayout.VERTICAL);
         root.setPadding(dp(20), dp(20), dp(20), dp(24));
@@ -196,6 +210,7 @@ public class WidgetConfigActivity extends AppCompatActivity {
     }
 
     private void fillCalendars(List<AgendaStore.Cal> cals) {
+        if (isFinishing() || isDestroyed()) return;
         int text = getColor(R.color.widget_text);
         int accent = getColor(R.color.widget_accent);
         for (AgendaStore.Cal c : cals) {

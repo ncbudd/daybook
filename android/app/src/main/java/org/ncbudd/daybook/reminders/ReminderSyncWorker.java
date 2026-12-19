@@ -187,7 +187,7 @@ public class ReminderSyncWorker extends Worker {
             for (String line : log) Log.w(TAG, line);
             // Daybook: persistent notifications whose items the server shows dealt with go.
             if (!standing.isEmpty()) try {
-                ReminderNotifier.cancelStanding(context, StandingStore.get(context).removeWhere(r -> dealtWith(standing, r)));
+                ReminderNotifier.cancelDealtWith(context, StandingStore.get(context).removeWhere(r -> dealtWith(standing, r)));
             } catch (VaultException e) {
                 // They stay until the next refresh or the app.
             }

@@ -31,20 +31,28 @@ final class NotificationPrompt {
     private static final String PREFS = "notification_prompt";
     private static final String ASKED = "asked";
 
-    private static ActivityResultLauncher<String> launcher;
-    private static final List<Answer> waiting = new ArrayList<>();
+    private ActivityResultLauncher<String> launcher;
+    private final List<Answer> waiting = new ArrayList<>();
     /** When the request on screen went to the system, in `SystemClock.elapsedRealtime()` ms; 0 when none is. */
-    private static long askedAt;
+    private long askedAt;
 
-    private NotificationPrompt() {}
+    NotificationPrompt() {}
 
     /**
      * Registers the launcher with `activity`, which must not have started yet (a plugin's
      * `load()`, run from the activity's `onCreate`). A new activity registers its own; an answer
      * that arrives after the activity was recreated reaches the new one's launcher.
      */
-    static void register(ComponentActivity activity) {
+    void register(ComponentActivity activity) {
+        if (activity == null) return;
         launcher = activity.registerForActivityResult(new ActivityResultContracts.RequestPermission(), granted -> finish());
+    }
+
+    /** Releases the activity launcher and any waiting callbacks when the plugin is destroyed. */
+    void clear() {
+        waiting.clear();
+        launcher = null;
+        askedAt = 0;
     }
 
     /** Whether this install ever put the dialog on screen through here. */
@@ -57,7 +65,7 @@ final class NotificationPrompt {
      * (the activity is not in front, where Android starts no dialog, or there is no launcher): then
      * `answer` is not called and the caller answers for itself.
      */
-    static boolean request(ComponentActivity activity, Answer answer) {
+    boolean request(ComponentActivity activity, Answer answer) {
         if (launcher == null || !activity.getLifecycle().getCurrentState().isAtLeast(Lifecycle.State.RESUMED)) return false;
         waiting.add(answer);
         // A dialog is on screen already: its answer is this caller's too.
@@ -75,7 +83,7 @@ final class NotificationPrompt {
         return true;
     }
 
-    private static void finish() {
+    private void finish() {
         boolean shown = PermissionAnswer.wasShown(askedAt, SystemClock.elapsedRealtime());
         List<Answer> answers = new ArrayList<>(waiting);
         waiting.clear();

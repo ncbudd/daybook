@@ -50,6 +50,7 @@ public class RemindersPlugin extends Plugin {
 
     /** Daybook: the plugin of the running app, if any, for news from the background (TaskDoneWorker). */
     private static volatile RemindersPlugin running;
+    private final NotificationPrompt prompt = new NotificationPrompt();
 
     /** Daybook: tells the app, when it runs, that something changed in the background ("tasksChanged", "pendingDone"). */
     static void tellApp(String event) {
@@ -95,13 +96,20 @@ public class RemindersPlugin extends Plugin {
         running = this;
         Context context = getContext();
         // Before the activity starts, as registering a launcher must be.
-        NotificationPrompt.register(getActivity());
+        prompt.register(getActivity());
         ReminderNotifier.ensureChannel(context);
         ReminderSyncWorker.ensurePeriodic(context);
         new Thread(() -> {
             LegacyAlarms.clearOnce(context);
             ReminderScheduler.rescheduleAll(context);
         }).start();
+    }
+
+    @Override
+    protected void handleOnDestroy() {
+        if (running == this) running = null;
+        prompt.clear();
+        super.handleOnDestroy();
     }
 
     @PluginMethod
@@ -262,7 +270,7 @@ public class RemindersPlugin extends Plugin {
             return;
         }
         activity.runOnUiThread(() -> {
-            if (!NotificationPrompt.request(activity, shown -> answerPermission(call, shown))) answerPermission(call, false);
+            if (!prompt.request(activity, shown -> answerPermission(call, shown))) answerPermission(call, false);
         });
     }
 
@@ -376,7 +384,7 @@ public class RemindersPlugin extends Plugin {
             try {
                 java.util.Set<Integer> ids = new java.util.HashSet<>();
                 for (int i = 0; i < notices.length(); i++) ids.add(notices.getInt(i));
-                ReminderNotifier.cancelStanding(context, StandingStore.get(context).removeWhere(r -> ids.contains(r.reminder.noticeId())));
+                ReminderNotifier.cancelDealtWith(context, StandingStore.get(context).removeWhere(r -> ids.contains(r.reminder.noticeId())));
                 call.resolve();
             } catch (Exception e) {
                 call.reject(e.getMessage());

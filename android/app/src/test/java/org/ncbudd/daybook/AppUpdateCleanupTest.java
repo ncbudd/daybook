@@ -43,4 +43,20 @@ public class AppUpdateCleanupTest {
         Buffer small = new Buffer().writeUtf8("{\"versionCode\":1}");
         assertEquals("{\"versionCode\":1}", AppUpdatePlugin.readManifest(ResponseBody.create(small, MediaType.parse("application/json"), -1)));
     }
+
+    @Test
+    public void olderVersionedAndLegacyApksAreRemovedBeforeRename() throws Exception {
+        File dir = Files.createTempDirectory("daybook-updates-old").toFile();
+        File legacy = new File(dir, "daybook-update.apk");
+        File older = new File(dir, "daybook-update-1000001.apk");
+        File keep = new File(dir, "daybook-update-1000002.apk");
+        File other = new File(dir, "dl-123.tmp");
+        assertTrue(legacy.createNewFile() && older.createNewFile() && keep.createNewFile() && other.createNewFile());
+        assertEquals(2, AppUpdatePlugin.deleteOldApks(dir, keep.getName()));
+        assertFalse(legacy.exists());
+        assertFalse(older.exists());
+        assertTrue(keep.exists());
+        assertTrue(other.exists());
+        assertTrue(keep.delete() && other.delete() && dir.delete());
+    }
 }

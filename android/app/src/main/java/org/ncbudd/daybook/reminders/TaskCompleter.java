@@ -231,10 +231,17 @@ final class TaskCompleter {
 
     /** The UID of the task (the VTODO without RECURRENCE-ID) in {@code ics}, or null. */
     static String uidOf(String ics) {
-        int[] range = taskRange(unfold(ics));
-        if (range == null) return null;
         List<String> lines = unfold(ics);
-        for (int i = range[0] + 1; i < range[1]; i++) if (name(lines.get(i)).equals("UID")) return value(lines.get(i));
+        int[] range = taskRange(lines);
+        if (range == null) return null;
+        int depth = 0;
+        for (int i = range[0] + 1; i < range[1]; i++) {
+            String line = lines.get(i);
+            String n = name(line);
+            if (n.equals("BEGIN")) depth++;
+            else if (n.equals("END")) depth--;
+            else if (depth == 0 && n.equals("UID")) return value(line);
+        }
         return null;
     }
 
@@ -294,7 +301,7 @@ final class TaskCompleter {
             }
         }
         if (repeats) return "app";
-        if (shownDue != null && shownDue != due) return "already";
+        if (due != Reminder.NO_START && shownDue != null && shownDue != due) return "already";
         return null;
     }
 

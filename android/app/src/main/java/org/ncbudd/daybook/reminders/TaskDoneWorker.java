@@ -21,6 +21,7 @@ import java.io.IOException;
 import java.util.TimeZone;
 import java.util.concurrent.TimeUnit;
 
+import okhttp3.OkHttpClient;
 import org.ncbudd.daybook.vault.VaultException;
 
 /**
@@ -33,6 +34,10 @@ import org.ncbudd.daybook.vault.VaultException;
  */
 public class TaskDoneWorker extends Worker {
     private static final String TAG = "CalendarReminders";
+    /** Daybook: shares the connection pool with CalDavFetcher, but never retries a PUT silently on connection failure. */
+    private static final OkHttpClient WRITE_CLIENT = CalDavFetcher.CLIENT.newBuilder()
+        .retryOnConnectionFailure(false)
+        .build();
 
     public TaskDoneWorker(@NonNull Context context, @NonNull WorkerParameters params) {
         super(context, params);
@@ -86,7 +91,7 @@ public class TaskDoneWorker extends Worker {
         // Not a CalDAV calendar the phone can reach: the app's.
         if (cal == null || cal.optString("url").isEmpty()) return handOver(context, calendar, uid, due, floating, zone);
         try {
-            TaskCompleter.Outcome outcome = new TaskCompleter(cal.optString("username"), cal.optString("password"), CalDavFetcher.CLIENT)
+            TaskCompleter.Outcome outcome = new TaskCompleter(cal.optString("username"), cal.optString("password"), WRITE_CLIENT)
                 .complete(cal.optString("url"), uid, ReminderStore.inZone(due, floating, zone, TimeZone.getDefault()), System.currentTimeMillis());
             Log.i(TAG, "Task done from a notification: " + outcome);
             if (outcome == TaskCompleter.Outcome.NEEDS_APP) return handOver(context, calendar, uid, due, floating, zone);

@@ -138,4 +138,22 @@ public class WidgetCompleteTaskTest {
             java.util.TimeZone.setDefault(before);
         }
     }
+
+    @Test
+    public void pendingDoneMatchesAFloatingTaskAfterATimeZoneChange() throws Exception {
+        java.util.TimeZone before = java.util.TimeZone.getDefault();
+        try {
+            java.util.TimeZone ny = java.util.TimeZone.getTimeZone("America/New_York");
+            java.util.TimeZone berlin = java.util.TimeZone.getTimeZone("Europe/Berlin");
+            java.util.TimeZone.setDefault(ny);
+            AgendaStore.Item floating = new AgendaStore.Item("Pay", DUE, DUE, false, true, "", "", "tasks", "uid-1", true);
+            // Device moves to Berlin: PendingDone.peek() normalizes due to Berlin, and AgendaStore.withoutDone() must still match the NY item.
+            java.util.TimeZone.setDefault(berlin);
+            long berlinDue = ReminderStore.inZone(DUE, true, "America/New_York", berlin);
+            JSONArray pending = new JSONArray().put(new JSONObject().put("id", "x").put("cal", "tasks").put("uid", "uid-1").put("due", berlinDue));
+            assertEquals(Collections.emptyList(), AgendaStore.withoutDone(Collections.singletonList(floating), pending));
+        } finally {
+            java.util.TimeZone.setDefault(before);
+        }
+    }
 }

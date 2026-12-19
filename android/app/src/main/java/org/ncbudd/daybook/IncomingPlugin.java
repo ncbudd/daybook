@@ -74,7 +74,8 @@ public class IncomingPlugin extends Plugin {
                 item.put("kind", "action");
                 item.put("action", widgetAction);
                 intent.removeExtra(AgendaWidgetProvider.EXTRA_ACTION);
-            } else if (AgendaWidgetProvider.ACTION_OPEN_DAY.equals(widgetAction) && intent.getLongExtra(AgendaWidgetProvider.EXTRA_DAY, 0) > 0) {
+            } else if (AgendaWidgetProvider.ACTION_OPEN_DAY.equals(widgetAction)
+                    && CalendarIntents.plausibleTime(intent.getLongExtra(AgendaWidgetProvider.EXTRA_DAY, Long.MIN_VALUE))) {
                 item = new JSObject();
                 item.put("kind", "action");
                 item.put("action", widgetAction);
@@ -180,13 +181,20 @@ public class IncomingPlugin extends Plugin {
     /**
      * Only files another app hands over: never a file:// path (read with
      * Daybook's own access, it could be Daybook's private data) and never one
-     * of Daybook's own providers.
+     * of Daybook's own providers (including multi-user {@code <userId>@} forms).
      */
+    static boolean isAllowedAuthority(String scheme, String authority, String ownPackage) {
+        if (scheme == null || !"content".equals(scheme.toLowerCase(Locale.ROOT))) return false;
+        if (authority == null || authority.isEmpty()) return false;
+        int at = authority.lastIndexOf('@');
+        String host = (at >= 0 ? authority.substring(at + 1) : authority).toLowerCase(Locale.ROOT);
+        if (host.isEmpty()) return false;
+        String own = ownPackage == null ? "" : ownPackage.toLowerCase(Locale.ROOT);
+        return !host.equals(own) && !host.startsWith(own + ".");
+    }
+
     private boolean mayRead(Uri uri) {
-        String scheme = uri.getScheme() == null ? "" : uri.getScheme().toLowerCase(Locale.ROOT);
-        String authority = uri.getAuthority() == null ? "" : uri.getAuthority();
-        String own = getContext().getPackageName();
-        return scheme.equals("content") && !authority.equals(own) && !authority.startsWith(own + ".");
+        return isAllowedAuthority(uri.getScheme(), uri.getAuthority(), getContext().getPackageName());
     }
 
     private JSObject readFile(Uri uri) throws Exception {

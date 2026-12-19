@@ -35,8 +35,10 @@ import java.util.Locale;
 import java.util.concurrent.ExecutorService;
 import java.util.concurrent.Executors;
 import java.util.concurrent.TimeUnit;
+import java.util.concurrent.atomic.AtomicBoolean;
 
 import org.ncbudd.daybook.util.BoundedBody;
+import org.ncbudd.daybook.util.CertificateBlocklist;
 
 import okhttp3.OkHttpClient;
 import okhttp3.Request;
@@ -62,9 +64,21 @@ public class AppUpdatePlugin extends Plugin {
      * PC (daybook-keys/update-signing-key.pem, read by scripts/daybook-publish.mjs).
      */
     static final String MANIFEST_KEY = "MFkwEwYHKoZIzj0CAQYIKoZIzj0DAQcDQgAElzVjTuhXsdpDd4h5Q23K7X1ItRfRZrsPvpLt673B4+x2/7IRNicNPdFs/x9Rd/i2UMoc6hjTvmmyr6GC0e1tsA==";
-    /** The download (url and checksum) the last check found signed; install takes only that one. */
-    private volatile String verifiedUrl;
-    private volatile String verifiedSha;
+    private static final class VerifiedUpdate {
+        final String url;
+        final String sha256;
+        final long versionCode;
+
+        VerifiedUpdate(String url, String sha256, long versionCode) {
+            this.url = url;
+            this.sha256 = sha256;
+            this.versionCode = versionCode;
+        }
+    }
+
+    /** The download (url, checksum and version code) the last check found signed; install takes only that one. */
+    private volatile VerifiedUpdate verified;
+    private final AtomicBoolean installing = new AtomicBoolean(false);
 
     /** What the signature covers: these fields, one per line, as scripts/daybook-publish.mjs writes them. */
     static String signedText(long versionCode, String versionName, String url, String sha256, long size) {
@@ -95,7 +109,7 @@ public class AppUpdatePlugin extends Plugin {
     }
     static final long MAX_APK = 200L * 1024 * 1024;
 
-    private static final OkHttpClient CLIENT = new OkHttpClient.Builder()
+    private static final OkHttpClient CLIENT = CertificateBlocklist.guard(new OkHttpClient.Builder())
         .followRedirects(false)
         .connectTimeout(20, TimeUnit.SECONDS)
         .readTimeout(60, TimeUnit.SECONDS)
@@ -114,6 +128,13 @@ public class AppUpdatePlugin extends Plugin {
         io.execute(() -> deleteStaleDownloads(dir, System.currentTimeMillis()));
     }
 
+    @Override
+    protected void handleOnDestroy() {
+        io.shutdownNow();
+        checks.shutdownNow();
+        super.handleOnDestroy();
+    }
+
     /** Deletes the downloads in {@code dir} older than {@link #STALE_DOWNLOAD_MS}; returns how many went. */
     static int deleteStaleDownloads(File dir, long now) {
         File[] files = dir.listFiles();
@@ -121,6 +142,21 @@ public class AppUpdatePlugin extends Plugin {
         int deleted = 0;
         for (File f : files) {
             if (now - f.lastModified() > STALE_DOWNLOAD_MS && f.delete()) deleted++;
+        }
+        return deleted;
+    }
+
+    /** Deletes older downloaded update APKs in {@code dir}, keeping {@code keepName} if present. */
+    static int deleteOldApks(File dir, String keepName) {
+        File[] files = dir.listFiles();
+        if (files == null) return 0;
+        int deleted = 0;
+        for (File f : files) {
+            String name = f.getName();
+            if (((name.startsWith("daybook-update-") && name.endsWith(".apk")) || name.equals("daybook-update.apk"))
+                    && !name.equals(keepName) && f.delete()) {
+                deleted++;
+            }
         }
         return deleted;
     }
@@ -182,8 +218,7 @@ public class AppUpdatePlugin extends Plugin {
                     out.put("signed", signed);
                     out.put("available", latest > installed && allowed(url) && signed);
                     // What this check found, signed or not: an earlier check's download is not kept as verified.
-                    verifiedUrl = signed ? url : null;
-                    verifiedSha = signed ? sha.toLowerCase(Locale.ROOT) : null;
+                    verified = signed ? new VerifiedUpdate(url, sha.toLowerCase(Locale.ROOT), latest) : null;
                     call.resolve(out);
                 }
             } catch (Exception e) {
@@ -255,7 +290,8 @@ public class AppUpdatePlugin extends Plugin {
             return;
         }
         // Daybook: the very download the last check found signed, nothing else.
-        if (!url.equals(verifiedUrl) || !sha256.toLowerCase(Locale.ROOT).equals(verifiedSha)) {
+        VerifiedUpdate expected = verified;
+        if (expected == null || !url.equals(expected.url) || !sha256.toLowerCase(Locale.ROOT).equals(expected.sha256)) {
             call.reject("This update was not signed by Daybook; check for updates again");
             return;
         }
@@ -272,48 +308,65 @@ public class AppUpdatePlugin extends Plugin {
             call.reject("Allow Daybook to install apps, then tap Update again.", "permission");
             return;
         }
-        io.execute(() -> {
-            File dir = new File(context.getCacheDir(), "updates");
-            File apk = new File(dir, "daybook-update.apk");
-            try {
-                if (!dir.isDirectory() && !dir.mkdirs()) throw new IllegalStateException("No room for the download");
-                MessageDigest digest = MessageDigest.getInstance("SHA-256");
-                try (Response res = CLIENT.newCall(new Request.Builder().url(url).build()).execute()) {
-                    if (!res.isSuccessful() || res.body() == null) throw new IllegalStateException("The update server answered " + res.code());
-                    if (res.body().contentLength() > MAX_APK) throw new IllegalStateException("The update is too large");
-                    long total = 0;
-                    try (InputStream in = res.body().byteStream(); OutputStream out = new FileOutputStream(apk)) {
-                        byte[] buf = new byte[64 * 1024];
-                        int n;
-                        while ((n = in.read(buf)) > 0) {
-                            total += n;
-                            if (total > MAX_APK) throw new IllegalStateException("The update is too large");
-                            digest.update(buf, 0, n);
-                            out.write(buf, 0, n);
+        if (!installing.compareAndSet(false, true)) {
+            call.reject("An update is already downloading");
+            return;
+        }
+        try {
+            io.execute(() -> {
+                File dir = new File(context.getCacheDir(), "updates");
+                File tmp = null;
+                File apk = new File(dir, "daybook-update-" + expected.versionCode + ".apk");
+                try {
+                    if (!dir.isDirectory() && !dir.mkdirs()) throw new IllegalStateException("No room for the download");
+                    tmp = File.createTempFile("dl-", ".tmp", dir);
+                    MessageDigest digest = MessageDigest.getInstance("SHA-256");
+                    try (Response res = CLIENT.newCall(new Request.Builder().url(url).build()).execute()) {
+                        if (!res.isSuccessful() || res.body() == null) throw new IllegalStateException("The update server answered " + res.code());
+                        if (res.body().contentLength() > MAX_APK) throw new IllegalStateException("The update is too large");
+                        long total = 0;
+                        try (InputStream in = res.body().byteStream(); OutputStream out = new FileOutputStream(tmp)) {
+                            byte[] buf = new byte[64 * 1024];
+                            int n;
+                            while ((n = in.read(buf)) > 0) {
+                                total += n;
+                                if (total > MAX_APK) throw new IllegalStateException("The update is too large");
+                                digest.update(buf, 0, n);
+                                out.write(buf, 0, n);
+                            }
                         }
                     }
+                    StringBuilder hex = new StringBuilder();
+                    for (byte b : digest.digest()) hex.append(String.format("%02x", b));
+                    if (!hex.toString().equalsIgnoreCase(sha256)) {
+                        throw new SecurityException("The download does not match the update; nothing was installed");
+                    }
+                    checkArchive(tmp);
+                    // Android 10+ silently drops an activity started from the background: the user has left the app.
+                    if (getBridge() != null && !getBridge().getApp().isActive()) throw new IllegalStateException("Open Daybook and tap Update again.");
+                    deleteOldApks(dir, apk.getName());
+                    if (apk.exists() && !apk.delete()) throw new IllegalStateException("The update could not be prepared");
+                    if (!tmp.renameTo(apk)) throw new IllegalStateException("The update could not be prepared");
+                    tmp = null;
+                    Uri uri = FileProvider.getUriForFile(context, context.getPackageName() + ".updates", apk);
+                    Intent intent = new Intent(Intent.ACTION_VIEW);
+                    intent.setDataAndType(uri, "application/vnd.android.package-archive");
+                    intent.addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION | Intent.FLAG_ACTIVITY_NEW_TASK);
+                    context.startActivity(intent);
+                    call.resolve();
+                } catch (Exception e) {
+                    if (tmp != null) {
+                        //noinspection ResultOfMethodCallIgnored
+                        tmp.delete();
+                    }
+                    call.reject(e.getMessage() != null ? e.getMessage() : "The update could not be installed");
+                } finally {
+                    installing.set(false);
                 }
-                StringBuilder hex = new StringBuilder();
-                for (byte b : digest.digest()) hex.append(String.format("%02x", b));
-                if (!hex.toString().equalsIgnoreCase(sha256)) {
-                    //noinspection ResultOfMethodCallIgnored
-                    apk.delete();
-                    throw new SecurityException("The download does not match the update; nothing was installed");
-                }
-                checkArchive(apk);
-                // Android 10+ silently drops an activity started from the background: the user has left the app.
-                if (getBridge() != null && !getBridge().getApp().isActive()) throw new IllegalStateException("Open Daybook and tap Update again.");
-                Uri uri = FileProvider.getUriForFile(context, context.getPackageName() + ".updates", apk);
-                Intent intent = new Intent(Intent.ACTION_VIEW);
-                intent.setDataAndType(uri, "application/vnd.android.package-archive");
-                intent.addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION | Intent.FLAG_ACTIVITY_NEW_TASK);
-                context.startActivity(intent);
-                call.resolve();
-            } catch (Exception e) {
-                //noinspection ResultOfMethodCallIgnored
-                apk.delete();
-                call.reject(e.getMessage() != null ? e.getMessage() : "The update could not be installed");
-            }
-        });
+            });
+        } catch (RuntimeException e) {
+            installing.set(false);
+            call.reject("The update could not be started");
+        }
     }
 }

@@ -124,10 +124,13 @@ public final class AgendaStore {
 
     private static boolean isPending(Item item, JSONArray pending) {
         if (!item.completable()) return false;
+        long itemDue = item.floating
+            ? ReminderStore.inZone(item.start, true, item.zone, java.util.TimeZone.getDefault())
+            : item.start;
         for (int i = 0; i < pending.length(); i++) {
             JSONObject o = pending.optJSONObject(i);
             if (o == null || !item.calendar.equals(o.optString("cal")) || !item.uid.equals(o.optString("uid"))) continue;
-            if (!o.has("due") || o.optLong("due") == item.start) return true;
+            if (!o.has("due") || o.optLong("due") == itemDue) return true;
         }
         return false;
     }

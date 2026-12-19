@@ -36,12 +36,12 @@ public class PhoneCalendarMirrorTest {
     @Test
     public void timedEventKeepsItsInstantAndPlace() {
         List<PhoneCalendarMirror.Row> rows = PhoneCalendarMirror.rowsOf(Collections.singletonList(cal(
-            "UID:dentist", "SUMMARY:Dentist", "LOCATION:2100 Henderson Mill Rd\\, Atlanta",
+            "UID:dentist", "SUMMARY:Dentist", "LOCATION:456 Oak Ave\\, Riverdale",
             "DTSTART:20261112T200000Z", "DTEND:20261112T204500Z")), "(No title)");
         assertEquals(1, rows.size());
         PhoneCalendarMirror.Row r = rows.get(0);
         assertEquals("Dentist", r.title);
-        assertEquals("2100 Henderson Mill Rd, Atlanta", r.location);
+        assertEquals("456 Oak Ave, Riverdale", r.location);
         assertEquals(1794513600000L, r.start);
         assertEquals(45 * 60000L, r.end - r.start);
         assertFalse(r.allDay);

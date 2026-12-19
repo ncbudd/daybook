@@ -87,10 +87,15 @@ public class SpeechInputPlugin extends Plugin {
     }
 
     private void begin(PluginCall call) {
-        getActivity().runOnUiThread(() -> {
+        Activity activity = getActivity();
+        if (activity == null) {
+            call.reject("No active screen", "UNAVAILABLE");
+            return;
+        }
+        activity.runOnUiThread(() -> {
             Context ctx = getContext();
             end();
-            if (!SpeechRecognizer.isRecognitionAvailable(ctx)) {
+            if (ctx == null || !SpeechRecognizer.isRecognitionAvailable(ctx)) {
                 call.reject("No speech recognition on this phone", "UNAVAILABLE");
                 return;
             }
@@ -106,7 +111,13 @@ public class SpeechInputPlugin extends Plugin {
             Intent intent = request(null);
             intent.putExtra(RecognizerIntent.EXTRA_PARTIAL_RESULTS, true);
             intent.putExtra(RecognizerIntent.EXTRA_CALLING_PACKAGE, ctx.getPackageName());
-            r.startListening(intent);
+            try {
+                r.startListening(intent);
+            } catch (RuntimeException e) {
+                end();
+                call.reject("No speech recognition on this phone", "UNAVAILABLE");
+                return;
+            }
             call.resolve();
         });
     }
@@ -114,7 +125,12 @@ public class SpeechInputPlugin extends Plugin {
     /** Stops listening and lets the recognizer give what it heard ({@code result} follows). */
     @PluginMethod
     public void stop(PluginCall call) {
-        getActivity().runOnUiThread(() -> {
+        Activity activity = getActivity();
+        if (activity == null) {
+            call.reject("No active screen", "UNAVAILABLE");
+            return;
+        }
+        activity.runOnUiThread(() -> {
             if (recognizer != null) recognizer.stopListening();
             call.resolve();
         });
@@ -123,7 +139,12 @@ public class SpeechInputPlugin extends Plugin {
     /** Stops listening and drops what was heard. */
     @PluginMethod
     public void cancel(PluginCall call) {
-        getActivity().runOnUiThread(() -> {
+        Activity activity = getActivity();
+        if (activity == null) {
+            call.reject("No active screen", "UNAVAILABLE");
+            return;
+        }
+        activity.runOnUiThread(() -> {
             end();
             call.resolve();
         });

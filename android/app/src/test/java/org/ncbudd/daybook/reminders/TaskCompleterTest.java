@@ -135,4 +135,17 @@ public class TaskCompleterTest {
         assertEquals(1, found.size());
         assertEquals("\"abc\"", found.get(0).etag);
     }
+
+    @Test
+    public void alarmUidBeforeTaskUidDoesNotShadowTheTasksUid() {
+        String ics = "BEGIN:VCALENDAR\r\nVERSION:2.0\r\nBEGIN:VTODO\r\n"
+            + "BEGIN:VALARM\r\nUID:alarm-uid-1\r\nACTION:DISPLAY\r\nTRIGGER:-PT15M\r\nEND:VALARM\r\n"
+            + "UID:task-uid-1\r\nSUMMARY:Pay rent\r\nDUE:20261012T070000Z\r\nEND:VTODO\r\nEND:VCALENDAR\r\n";
+        assertEquals("task-uid-1", TaskCompleter.uidOf(ics));
+    }
+
+    @Test
+    public void noStartDueAllowsCompletingATaskWithADueDate() {
+        assertNull(TaskCompleter.check(TASK, "t1", Reminder.NO_START));
+    }
 }

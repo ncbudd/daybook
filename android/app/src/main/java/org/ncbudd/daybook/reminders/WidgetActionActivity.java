@@ -2,6 +2,7 @@ package org.ncbudd.daybook.reminders;
 
 import android.app.Activity;
 import android.content.Intent;
+import android.os.Build;
 import android.os.Bundle;
 
 /**
@@ -23,7 +24,16 @@ public class WidgetActionActivity extends Activity {
             open(in, action);
         }
         finish();
-        overridePendingTransition(0, 0);
+        suppressCloseTransition();
+    }
+
+    @SuppressWarnings("deprecation")
+    private void suppressCloseTransition() {
+        if (Build.VERSION.SDK_INT >= 34) {
+            overrideActivityTransition(OVERRIDE_TRANSITION_CLOSE, 0, 0);
+        } else {
+            overridePendingTransition(0, 0);
+        }
     }
 
     private void complete(Intent in) {
@@ -45,7 +55,7 @@ public class WidgetActionActivity extends Activity {
     private void open(Intent in, String action) {
         Intent open = AgendaWidgetProvider.openApp(this);
         if (action != null) open.putExtra(AgendaWidgetProvider.EXTRA_ACTION, action);
-        if (in.hasExtra(AgendaWidgetProvider.EXTRA_DAY)) open.putExtra(AgendaWidgetProvider.EXTRA_DAY, in.getLongExtra(AgendaWidgetProvider.EXTRA_DAY, 0));
+        if (in != null && in.hasExtra(AgendaWidgetProvider.EXTRA_DAY)) open.putExtra(AgendaWidgetProvider.EXTRA_DAY, in.getLongExtra(AgendaWidgetProvider.EXTRA_DAY, 0));
         startActivity(open);
     }
 }

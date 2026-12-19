@@ -152,7 +152,7 @@ public class ReminderReceiver extends BroadcastReceiver {
         try {
             ReminderNotifier.cancelStanding(app, StandingStore.get(app).removeWhere(r ->
                 request.uid.equals(r.reminder.uid) && request.calendar.equals(r.reminder.calendar)
-                    && (request.due == Reminder.NO_START || r.reminder.start == request.due)));
+                    && (request.due == Reminder.NO_START || r.currentStart() == request.due)));
         } catch (VaultException | RuntimeException ignored) {
         }
         MorningSummary.tidy(app, summaryNote);
