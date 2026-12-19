@@ -9,9 +9,9 @@ import { useSettings } from '@/store/settings';
 import { computeReminders, toNativeReminder } from './reminders';
 import { readPersistent, standingToken } from './persistent';
 import { dealtWith, type StandingRecord } from './standing';
-import { taskDone } from '@/daybook/incoming';
+import { taskDone, taskDoneOutcome } from '@/daybook/incoming';
 
-const actions = vi.hoisted(() => ({ toggleTask: vi.fn(async () => {}), startNewEvent: vi.fn() }));
+const actions = vi.hoisted(() => ({ toggleTask: vi.fn(async () => true), startNewEvent: vi.fn() }));
 vi.mock('@/lib/actions', () => actions);
 
 const raw = (data: string, url = 'u.ics', calendarId = 'cal'): RawObject => ({ url, etag: '"1"', calendarId, data: data.replace(/\r?\n/g, '\r\n') });
@@ -88,6 +88,28 @@ describe('reminders of persistent items', () => {
     expect(native.find((r) => r.uid === 'task')).toMatchObject({ persistent: true, task: true });
     expect(native.find((r) => r.uid === 'plain')?.persistent).toBeUndefined();
   });
+
+  it('carries task identity for ordinary (non-persistent) tasks so notifications can offer Done, but not for read-only lists', () => {
+    useSettings.setState({});
+    const due = new Date(Date.now() + 2 * 3600_000);
+    const readOnlyCal: Calendar = { ...calendar('ro'), readOnly: true };
+    useData.setState({
+      calendars: [calendar('c1'), readOnlyCal],
+      objects: {
+        c1: {
+          t: raw(createTaskIcs(emptyTask({ uid: 'ordinary-task', title: 'Buy milk', due, dueAllDay: false, alarms: [10] })), 't', 'c1'),
+        },
+        ro: {
+          r: raw(createTaskIcs(emptyTask({ uid: 'ro-task', title: 'Shared task', due, dueAllDay: false, alarms: [10] })), 'r', 'ro'),
+        },
+      },
+    });
+    const native = computeReminders(new Date(), 3 * 3600_000).map(toNativeReminder);
+    expect(native.find((r) => r.uid === 'ordinary-task')).toMatchObject({ uid: 'ordinary-task', task: true });
+    expect(native.find((r) => r.uid === 'ordinary-task')?.persistent).toBeUndefined();
+    expect(native.find((r) => r.title === 'Shared task')?.uid).toBeUndefined();
+    expect(native.find((r) => r.title === 'Shared task')?.task).toBeUndefined();
+  });
 });
 
 describe('dealtWith', () => {
@@ -158,5 +180,15 @@ describe('Done on a persistent notification', () => {
     useData.setState((s) => ({ revision: (s.revision ?? 0) + 1, objects: { c1: { late: raw(createTaskIcs(emptyTask({ uid: 'late', title: 'Late', due: new Date() })), 'late', 'c1') } } }));
     await expect(waiting).resolves.toBe(true);
     await expect(taskDone('c1', 'never', undefined, 50)).resolves.toBe(false);
+  });
+
+  it('reports failed when toggleTask returns false', async () => {
+    actions.toggleTask.mockResolvedValueOnce(false);
+    useData.setState({
+      hydrated: true,
+      calendars: [calendar('c1')],
+      objects: { c1: { task: raw(createTaskIcs(emptyTask({ uid: 'task', title: 'Read-only', due: new Date() })), 'task', 'c1') } },
+    });
+    await expect(taskDoneOutcome('c1', 'task')).resolves.toBe('failed');
   });
 });

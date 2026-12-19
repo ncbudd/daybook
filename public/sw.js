@@ -162,3 +162,26 @@ self.addEventListener('fetch', (event) => {
     event.respondWith(staleWhileRevalidate(event));
   }
 });
+
+// Daybook: web task notifications carry a Done action; clicking it tells an
+// open Daybook tab to mark the task completed without stealing focus.
+self.addEventListener('notificationclick', (event) => {
+  const data = event.notification?.data;
+  event.notification?.close();
+  if (event.action === 'done' && data && typeof data.cal === 'string' && typeof data.uid === 'string') {
+    event.waitUntil(
+      self.clients.matchAll({ type: 'window', includeUncontrolled: true }).then((list) => {
+        const target = list.find((c) => c.visibilityState === 'visible') ?? list[0];
+        if (target) target.postMessage({ type: 'daybook:task-done', cal: data.cal, uid: data.uid, due: data.due });
+      }),
+    );
+    return;
+  }
+  event.waitUntil(
+    self.clients.matchAll({ type: 'window', includeUncontrolled: true }).then((list) => {
+      const target = list.find((c) => 'focus' in c);
+      if (target) return target.focus();
+      if (typeof self.clients.openWindow === 'function') return self.clients.openWindow(SHELL);
+    }),
+  );
+});

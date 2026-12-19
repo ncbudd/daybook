@@ -53,6 +53,8 @@ class FakeCache {
 
 interface FakeEvent {
   request?: { url: string; method: string; mode: string };
+  action?: string;
+  notification?: { data?: unknown; close(): void };
   waitUntil(promise: Promise<unknown>): void;
   respondWith(response: Promise<Response>): void;
 }
@@ -64,12 +66,30 @@ function boot(network: (path: string) => Response) {
   const fetched: string[] = [];
   const store = (name: string) => stores.get(name) ?? stores.set(name, new FakeCache()).get(name)!;
 
+  const posted: unknown[] = [];
+  let focused = 0;
+  let openedUrl: string | null = null;
+  const fakeClients = [
+    {
+      visibilityState: 'hidden',
+      postMessage: (msg: unknown) => posted.push(msg),
+      focus: async () => {
+        focused++;
+      },
+    },
+  ];
   runInNewContext(source, {
     self: {
       location: { origin: ORIGIN },
       addEventListener: (type: string, handler: (event: FakeEvent) => void) => (handlers[type] = handler),
       skipWaiting: () => {},
-      clients: { claim: async () => {} },
+      clients: {
+        claim: async () => {},
+        matchAll: async () => fakeClients,
+        openWindow: async (url: string) => {
+          openedUrl = url;
+        },
+      },
     },
     caches: {
       open: async (name: string) => store(name),
@@ -95,6 +115,19 @@ function boot(network: (path: string) => Response) {
     return response;
   }
 
+  async function clickNotification(action: string, data?: unknown) {
+    const pending: Promise<unknown>[] = [];
+    let closed = false;
+    handlers.notificationclick({
+      action,
+      notification: { data, close: () => (closed = true) },
+      waitUntil: (promise) => pending.push(promise),
+      respondWith: () => {},
+    });
+    for (let i = 0; i < pending.length; i++) await pending[i];
+    return { closed };
+  }
+
   const get = (path: string, mode = 'cors', method = 'GET') => dispatch('fetch', { url: new URL(path, ORIGIN).href, method, mode });
   return {
     cached: () => [...store(CACHE).entries.keys()].sort(),
@@ -102,6 +135,10 @@ function boot(network: (path: string) => Response) {
     stores,
     store,
     fetched,
+    posted,
+    focused: () => focused,
+    openedUrl: () => openedUrl,
+    clickNotification,
     install: () => dispatch('install'),
     activate: () => dispatch('activate'),
     get,
@@ -396,5 +433,17 @@ describe('service worker', () => {
     expect(await sw.get('https://feeds.example.org/holidays.ics')).toBeUndefined();
     expect(sw.fetched).toEqual([]);
     expect(sw.cached()).toEqual([]);
+  });
+
+  it('routes Done notification actions to an open client without stealing focus', async () => {
+    const sw = boot(network);
+    const res = await sw.clickNotification('done', { cal: 'c1', uid: 't1', due: 12345 });
+    expect(res.closed).toBe(true);
+    expect(sw.posted).toEqual([{ type: 'daybook:task-done', cal: 'c1', uid: 't1', due: 12345 }]);
+    expect(sw.focused()).toBe(0);
+
+    const bodyClick = await sw.clickNotification('', { cal: 'c1', uid: 't1', due: 12345 });
+    expect(bodyClick.closed).toBe(true);
+    expect(sw.focused()).toBe(1);
   });
 });

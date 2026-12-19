@@ -53,7 +53,7 @@ public class Reminder {
      * it stays until the task is done or the event dismissed ({@link StandingStore}).
      */
     public final boolean persistent;
-    /** Daybook: a task's reminder (its notification offers Done when persistent). */
+    /** Daybook: a task's reminder (its notification offers Done). */
     public final boolean task;
     /** Daybook: the item's UID and calendar (the set's key); empty when not known. */
     public final String uid;
@@ -94,6 +94,11 @@ public class Reminder {
     /** Daybook: whether its notification stays until the item is dealt with (it needs to know the item). */
     public boolean standing() {
         return persistent && !uid.isEmpty() && !calendar.isEmpty();
+    }
+
+    /** Daybook: whether its notification can offer Done in the background (any task that names itself). */
+    public boolean canDone() {
+        return task && DoneRequest.named(calendar, uid);
     }
 
     /**

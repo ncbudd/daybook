@@ -140,4 +140,14 @@ public class PersistentReminderTest {
         assertFalse(out.get(0).task);
         assertEquals("e", out.get(0).uid);
     }
+
+    @Test
+    public void nonPersistentTasksCanStillOfferDoneFromNotifications() {
+        Reminder plainTask = new Reminder("cal|t|1000|0", 1000, "Pay rent", "", false, 1000, false, false, true, "t", "cal");
+        assertFalse(plainTask.standing());
+        assertTrue(plainTask.canDone());
+        assertTrue(plainTask.snoozed("cal|t|1000|snooze2000", 2000).canDone());
+        assertFalse(event("cal|e|1000|0", "e", 1000).canDone());
+        assertFalse(new Reminder("cal|t|1000|0", 1000, "No id", "", false, 1000, false, false, true, "", "cal").canDone());
+    }
 }

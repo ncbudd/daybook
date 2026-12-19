@@ -42,6 +42,11 @@ public final class ReminderNotifier {
     private static final String EXTRA_START = "org.ncbudd.daybook.start";
     private static final String EXTRA_ALL_DAY = "org.ncbudd.daybook.allDay";
     private static final String EXTRA_DETAIL = "org.ncbudd.daybook.detail";
+    /** Daybook: task identity kept on the notification so a snooze keeps Done even after ReminderStore prunes it. */
+    private static final String EXTRA_TASK = "org.ncbudd.daybook.task";
+    private static final String EXTRA_UID = "org.ncbudd.daybook.uid";
+    private static final String EXTRA_CAL = "org.ncbudd.daybook.cal";
+    private static final String EXTRA_FLOATING = "org.ncbudd.daybook.floating";
 
     private ReminderNotifier() {}
 
@@ -163,14 +168,16 @@ public final class ReminderNotifier {
             .setShowWhen(true)
             .setAutoCancel(!standing)
             .setContentIntent(contentIntent);
+        boolean canDone = r.canDone();
         if (standing) {
             // Daybook: stays: not cancelled by a tap, put back when swiped away (Android 14 lets
             // the user swipe even an ongoing one), and a task's offers Done.
             b.setOngoing(true).setDeleteIntent(action(context, ACTION_SWIPED, "swiped", r));
-            if (r.task) b.addAction(0, context.getString(R.string.reminder_done), action(context, ACTION_DONE, "done", r));
+            if (canDone) b.addAction(0, context.getString(R.string.reminder_done), action(context, ACTION_DONE, "done", r));
             b.addAction(0, context.getString(R.string.reminder_snooze), action(context, ACTION_SNOOZE, "snooze", r));
             if (!r.task) b.addAction(0, context.getString(R.string.reminder_dismiss), action(context, ACTION_DISMISS, "dismiss", r));
         } else {
+            if (canDone) b.addAction(0, context.getString(R.string.reminder_done), action(context, ACTION_DONE, "done", r));
             b.addAction(0, context.getString(R.string.reminder_snooze), action(context, ACTION_SNOOZE, "snooze", r))
                 .addAction(0, context.getString(R.string.reminder_dismiss), action(context, ACTION_DISMISS, "dismiss", r));
         }
@@ -189,6 +196,12 @@ public final class ReminderNotifier {
             extras.putLong(EXTRA_START, r.start);
             extras.putBoolean(EXTRA_ALL_DAY, r.allDay);
             extras.putString(EXTRA_DETAIL, r.body);
+        }
+        if (canDone) {
+            extras.putBoolean(EXTRA_TASK, true);
+            extras.putString(EXTRA_UID, r.uid);
+            extras.putString(EXTRA_CAL, r.calendar);
+            extras.putBoolean(EXTRA_FLOATING, r.floating);
         }
         if (!extras.isEmpty()) b.addExtras(extras);
         try {
@@ -222,6 +235,25 @@ public final class ReminderNotifier {
         for (StandingStore.Record r : gone) nm.cancel(r.reminder.noticeId());
     }
 
+    /** Daybook: takes down standing notifications whose items were dealt with, plus any Morning Summary task children. */
+    static void cancelDealtWith(Context context, List<StandingStore.Record> gone) {
+        if (gone.isEmpty()) return;
+        cancelStanding(context, gone);
+        NotificationManagerCompat nm = NotificationManagerCompat.from(context);
+        for (StandingStore.Record r : gone) {
+            if (!r.reminder.task || r.reminder.calendar.isEmpty() || r.reminder.uid.isEmpty()) continue;
+            long currentDue = r.currentStart();
+            int summaryNote = Reminder.noticeIdFor(WidgetActions.doneKey(r.reminder.calendar, r.reminder.uid, currentDue));
+            nm.cancel(summaryNote);
+            MorningSummary.tidy(context, summaryNote);
+            if (r.reminder.start != currentDue) {
+                int originalNote = Reminder.noticeIdFor(WidgetActions.doneKey(r.reminder.calendar, r.reminder.uid, r.reminder.start));
+                nm.cancel(originalNote);
+                MorningSummary.tidy(context, originalNote);
+            }
+        }
+    }
+
     /**
      * The reminder as its notification currently shows it, or null when the
      * notification is gone. Lets a snooze keep its text even if the reminder
@@ -243,7 +275,12 @@ public final class ReminderNotifier {
                 if (extras.containsKey(EXTRA_START)) {
                     // The time is worded again when the copy is shown, from what it was worded from.
                     String detail = extras.getString(EXTRA_DETAIL, "");
-                    return new Reminder(key, active.getNotification().when, shownTitle, detail, false, extras.getLong(EXTRA_START), extras.getBoolean(EXTRA_ALL_DAY));
+                    boolean isTask = extras.getBoolean(EXTRA_TASK, false);
+                    String uid = extras.getString(EXTRA_UID, "");
+                    String cal = extras.getString(EXTRA_CAL, "");
+                    boolean floating = extras.getBoolean(EXTRA_FLOATING, false);
+                    return new Reminder(key, active.getNotification().when, shownTitle, detail, floating,
+                        extras.getLong(EXTRA_START), extras.getBoolean(EXTRA_ALL_DAY), false, isTask, uid, cal);
                 }
                 CharSequence text = extras.getCharSequence(Notification.EXTRA_BIG_TEXT);
                 if (text == null) text = extras.getCharSequence(Notification.EXTRA_TEXT);
