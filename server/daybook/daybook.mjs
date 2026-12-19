@@ -78,7 +78,7 @@
 // Accounts are set up with the command line: `node server/daybook/cli.mjs setup`.
 import { readFileSync } from 'node:fs';
 import { request as httpsRequest } from 'node:https';
-import { clientAddress, clientKey, fromLoopback, fromTrustedProxy, hostAllowed, hostHeaderAllowed, PROXY_ERROR_HEADER, PROXY_PATH, publicHosts, TARGET_HEADER } from '../davProxy.mjs';
+import { clientAddress, clientKey, fromLoopback, fromTrustedProxy, hostAllowed, hostHeaderAllowed, peerList, PROXY_ERROR_HEADER, PROXY_PATH, publicHosts, TARGET_HEADER } from '../davProxy.mjs';
 import { authTotpSecret, checkAuthMac, checkSessionMac, normaliseRecoveryCode, open, randomToken, safeEqual, seal, sealAuthSecret, sha256, verifyPassword, verifyTotp, withAuthMac, withSessionMac } from './crypto.mjs';
 import { createStore } from './store.mjs';
 
@@ -95,6 +95,7 @@ const MINUTE = 60 * 1000;
 const RENEW_EVERY_MS = HOUR;
 const MAX_SESSIONS = 50;
 const MAX_BODY_BYTES = 16 * 1024;
+const MAX_FETCH_BYTES = 1024 * 1024;
 /** Failed sign-ins from one address before it is locked out, within the window. */
 const FAILURES_BEFORE_LOCK = 5;
 const FAILURE_WINDOW_MS = 15 * MINUTE;
@@ -163,8 +164,39 @@ function sendError(res, err, extra = {}) {
   sendJson(res, err.status, { error: err.message, code: err.code }, headers);
 }
 
+function validateHttpsOrOff(value, name) {
+  if (!value || /^off$/i.test(value)) return value;
+  let parsed;
+  try {
+    parsed = new URL(value);
+  } catch {
+    throw new Error(`${name} must be "off" or an https:// address`);
+  }
+  if (parsed.protocol !== 'https:') throw new Error(`${name} must be "off" or an https:// address`);
+  return value;
+}
+
+async function fetchJsonCapped(url) {
+  const r = await fetch(url, { headers: { 'user-agent': 'Daybook (self-hosted calendar)' }, signal: AbortSignal.timeout(6000) });
+  if (!r.ok) throw new Error(`Search answered ${r.status}`);
+  const declared = Number(r.headers.get('content-length'));
+  if (Number.isFinite(declared) && declared > MAX_FETCH_BYTES) {
+    await r.body?.cancel();
+    throw new Error('Search response too large');
+  }
+  if (!r.body) return {};
+  const chunks = [];
+  let size = 0;
+  for await (const chunk of r.body) {
+    size += chunk.byteLength;
+    if (size > MAX_FETCH_BYTES) throw new Error('Search response too large');
+    chunks.push(chunk);
+  }
+  return JSON.parse(Buffer.concat(chunks).toString('utf8'));
+}
+
 function parseCookies(header) {
-  const out = {};
+  const out = Object.create(null);
   if (typeof header !== 'string') return out;
   for (const part of header.split(';')) {
     const at = part.indexOf('=');
@@ -176,7 +208,7 @@ function parseCookies(header) {
 }
 
 /** Browsers mark requests other sites make with Sec-Fetch-Site or an Origin of another host. */
-function isCrossSite(req) {
+function isCrossSite(req, trustForwardedHost = false) {
   const site = req.headers['sec-fetch-site'];
   if (typeof site === 'string') return site !== 'same-origin' && site !== 'none';
   const origin = req.headers.origin;
@@ -187,7 +219,7 @@ function isCrossSite(req) {
   } catch {
     return true;
   }
-  const hosts = [req.headers.host, req.headers['x-forwarded-host']].filter((h) => typeof h === 'string');
+  const hosts = [req.headers.host, ...(trustForwardedHost ? [req.headers['x-forwarded-host']] : [])].filter((h) => typeof h === 'string');
   return !hosts.some((h) => h.toLowerCase() === originHost);
 }
 
@@ -233,7 +265,7 @@ export function placesFrom(answer) {
   return out;
 }
 
-/** "W AZEELE ST" → "W Azeele St": words in title case, compass points and state codes kept. */
+/** "W MAIN ST" → "W Main St": words in title case, compass points and state codes kept. */
 export function titleCaseAddress(text) {
   return String(text)
     .toLowerCase()
@@ -264,7 +296,7 @@ export function weatherFrom(answer) {
 /**
  * The US Census geocoder's answer as places: exact street addresses with the
  * house number and ZIP code (OpenStreetMap often has the street only).
- * "4414 W AZEELE ST, TAMPA, FL, 33609" → "4414 W Azeele St, Tampa, FL 33609".
+ * "123 W MAIN ST, SPRINGFIELD, IL, 62701" → "123 W Main St, Springfield, IL 62701".
  */
 export function censusFrom(answer) {
   const matches = Array.isArray(answer?.result?.addressMatches) ? answer.result.addressMatches.slice(0, 4) : [];
@@ -283,7 +315,7 @@ export function censusFrom(answer) {
   return out.map(({ zip, ...p }) => p);
 }
 
-/** Whether a search looks like a street address with a house number ("4414 w azeele"). */
+/** Whether a search looks like a street address with a house number ("123 w main"). */
 export function looksLikeStreetAddress(q) {
   return /^\d{1,6}[a-z]?\s+[a-z]/i.test(String(q).trim());
 }
@@ -342,6 +374,7 @@ export function createDaybook(options = {}) {
   const hosts = options.publicHosts !== undefined ? options.publicHosts : publicHosts(env);
   const tunnelOnly = options.tunnelOnly ?? envFlag(env, 'DAYBOOK_TUNNEL_ONLY', false);
   const trustedProxies = options.trustedProxies ?? env.CALENDAR_TRUSTED_PROXIES ?? '';
+  peerList(trustedProxies);
   const clientIpHeader = options.clientIpHeader ?? env.CALENDAR_CLIENT_IP_HEADER ?? '';
   /**
    * The address a sign-in counts against (lockout, lanes, known addresses).
@@ -363,7 +396,7 @@ export function createDaybook(options = {}) {
   /** Whether this request gets the HTTPS-only cookie. */
   const secureFor = (req) => {
     // X-Forwarded-Proto counts only from a listed reverse proxy (CALENDAR_TRUSTED_PROXIES), as the client address does.
-    if (cookieMode === 'auto') return Boolean(req.socket?.encrypted) || (trustProxy > 0 && fromTrustedProxy(req, trustedProxies) && String(req.headers['x-forwarded-proto'] ?? '').split(',')[0].trim() === 'https');
+    if (cookieMode === 'auto') return Boolean(req.socket?.encrypted) || (trustProxy > 0 && fromTrustedProxy(req, trustedProxies, true) && String(req.headers['x-forwarded-proto'] ?? '').split(',')[0].trim() === 'https');
     return !/^(0|false|no|off)$/.test(cookieMode);
   };
   const cookieNameFor = (req) => (secureFor(req) ? '__Host-daybook' : 'daybook');
@@ -374,10 +407,10 @@ export function createDaybook(options = {}) {
   const endOf = (session) => (Number.isFinite(session.created) ? session.created + maxSessionMs : Infinity);
   const testCredentials = options.testCredentials ?? ((username, password) => testDavCredentials(davOrigin, username, password));
   const attemptGapMs = options.attemptGapMs ?? ATTEMPT_GAP_MS;
-  const placesUrl = (options.placesUrl ?? env.DAYBOOK_PLACES_URL ?? 'https://photon.komoot.io/api/').trim();
-  const addressUrl = (options.addressUrl ?? env.DAYBOOK_ADDRESS_URL ?? 'https://geocoding.geo.census.gov/geocoder/locations/onelineaddress').trim();
-  const fetchPlaces = options.fetchPlaces ?? ((url) => fetch(url, { headers: { 'user-agent': 'Daybook (self-hosted calendar)' }, signal: AbortSignal.timeout(6000) }).then((r) => (r.ok ? r.json() : Promise.reject(new Error(`Search answered ${r.status}`)))));
-  const weatherUrl = (options.weatherUrl ?? env.DAYBOOK_WEATHER_URL ?? 'https://api.open-meteo.com/v1/forecast').trim();
+  const placesUrl = validateHttpsOrOff((options.placesUrl ?? env.DAYBOOK_PLACES_URL ?? 'https://photon.komoot.io/api/').trim(), 'DAYBOOK_PLACES_URL');
+  const addressUrl = validateHttpsOrOff((options.addressUrl ?? env.DAYBOOK_ADDRESS_URL ?? 'https://geocoding.geo.census.gov/geocoder/locations/onelineaddress').trim(), 'DAYBOOK_ADDRESS_URL');
+  const fetchPlaces = options.fetchPlaces ?? fetchJsonCapped;
+  const weatherUrl = validateHttpsOrOff((options.weatherUrl ?? env.DAYBOOK_WEATHER_URL ?? 'https://api.open-meteo.com/v1/forecast').trim(), 'DAYBOOK_WEATHER_URL');
   /** Forecasts by rounded position, kept 3 hours. */
   const weatherCache = new Map();
   /** Forecast requests per session per minute. */
@@ -438,6 +471,13 @@ export function createDaybook(options = {}) {
 
   let sessions = null;
   let sessionsAt = -1;
+  let sessionLock = Promise.resolve();
+  /** Serialises all read-modify-write operations on sessions.json in this process. */
+  function withSessionLock(fn) {
+    const run = sessionLock.then(fn, fn);
+    sessionLock = run.catch(() => {});
+    return run;
+  }
   async function loadSessions() {
     const at = await store.changedAt('sessions.json');
     if (sessions && at === sessionsAt) return sessions;
@@ -487,40 +527,58 @@ export function createDaybook(options = {}) {
   async function authenticate(req) {
     const token = parseCookies(req.headers.cookie)[cookieNameFor(req)];
     if (!token || token.length > 200) return null;
+    const auth = await readAuth();
     const list = await loadSessions();
     const hash = sha256(token);
     const t = now();
     const session = list.find((s) => safeEqual(s.tokenHash, hash));
     if (!session || session.expires <= t || endOf(session) <= t) return null;
+    if (auth?.revokedBefore && !(session.created >= auth.revokedBefore)) return null;
     session.expires = Math.min(session.expires, endOf(session));
     if (session.trusted && t - session.lastSeen > RENEW_EVERY_MS) {
-      session.lastSeen = t;
-      session.expires = Math.min(t + trustedMs, endOf(session));
-      await saveSessions().catch((err) => console.warn('daybook: could not save sessions', err));
+      let revoked = false;
+      await withSessionLock(async () => {
+        const currentList = await loadSessions();
+        const current = currentList.find((s) => safeEqual(s.tokenHash, hash));
+        if (!current || current.expires <= t || endOf(current) <= t) {
+          revoked = true;
+          return;
+        }
+        if (t - current.lastSeen > RENEW_EVERY_MS) {
+          current.lastSeen = t;
+          current.expires = Math.min(t + trustedMs, endOf(current));
+          await saveSessions();
+        }
+        session.lastSeen = current.lastSeen;
+        session.expires = current.expires;
+      }).catch((err) => console.warn('daybook: could not save sessions', err));
+      if (revoked) return null;
     }
     return session;
   }
 
   async function startSession(req, trusted) {
-    const list = await loadSessions();
-    const t = now();
-    const token = randomToken(32);
-    const session = {
-      id: randomToken(9),
-      tokenHash: sha256(token),
-      created: t,
-      lastSeen: t,
-      expires: t + Math.min(trusted ? trustedMs : untrustedMs, maxSessionMs),
-      trusted: Boolean(trusted),
-      agent: String(req.headers['user-agent'] ?? '').slice(0, 160),
-      address: signInAddress(req),
-    };
-    list.push(session);
-    // Oldest first out when somebody signs in more often than they sign out.
-    list.sort((a, b) => b.lastSeen - a.lastSeen);
-    sessions = list.slice(0, MAX_SESSIONS);
-    await saveSessions();
-    return { token, session };
+    return withSessionLock(async () => {
+      const list = await loadSessions();
+      const t = now();
+      const token = randomToken(32);
+      const session = {
+        id: randomToken(9),
+        tokenHash: sha256(token),
+        created: t,
+        lastSeen: t,
+        expires: t + Math.min(trusted ? trustedMs : untrustedMs, maxSessionMs),
+        trusted: Boolean(trusted),
+        agent: String(req.headers['user-agent'] ?? '').slice(0, 160),
+        address: signInAddress(req),
+      };
+      list.push(session);
+      // Oldest first out when somebody signs in more often than they sign out.
+      list.sort((a, b) => b.lastSeen - a.lastSeen);
+      sessions = list.slice(0, MAX_SESSIONS);
+      await saveSessions();
+      return { token, session };
+    });
   }
 
   // ---- sign-in attempts: lockout per address, one check at a time ----
@@ -538,7 +596,10 @@ export function createDaybook(options = {}) {
     recentFailures.push(t);
     while (recentFailures.length && recentFailures[0] < t - HOUR) recentFailures.shift();
     let entry = failures.get(key);
-    if (!entry || t - entry.firstAt > FAILURE_WINDOW_MS) entry = { count: 0, firstAt: t, lockedUntil: 0, lockouts: entry?.lockouts ?? 0 };
+    const quiet = entry && t - Math.max(entry.firstAt, entry.lockedUntil) > DAY;
+    if (!entry || quiet || t - entry.firstAt > FAILURE_WINDOW_MS) {
+      entry = { count: 0, firstAt: t, lockedUntil: 0, lockouts: quiet ? 0 : (entry?.lockouts ?? 0) };
+    }
     entry.count += 1;
     if (entry.count >= FAILURES_BEFORE_LOCK) {
       entry.lockouts += 1;
@@ -705,7 +766,7 @@ export function createDaybook(options = {}) {
   let keyPromise;
   /** The sealing key. The first call settles where it lives and moves secrets over from secret.key if need be. */
   const encryptionKey = () => (keyPromise ??= store.encryptionKey(env.DAYBOOK_ENCRYPTION_KEY, env.DAYBOOK_ENCRYPTION_KEY_FILE, (line) => console.warn(line)));
-  let fastmailCache = { at: -1, value: null };
+  let fastmailCache = { at: -1, value: null, failed: false };
   /**
    * The app password from the server's settings: DAYBOOK_FASTMAIL_APP_PASSWORD,
    * else the file DAYBOOK_FASTMAIL_APP_PASSWORD_FILE names (a Docker secret,
@@ -729,6 +790,7 @@ export function createDaybook(options = {}) {
     const at = await store.changedAt('fastmail.json');
     if (at !== fastmailCache.at) {
       let value = null;
+      let failed = false;
       if (at) {
         const saved = await store.read('fastmail.json');
         if (saved?.box && saved.username) {
@@ -736,12 +798,13 @@ export function createDaybook(options = {}) {
             value = { username: saved.username, password: open(await encryptionKey(), saved.box), setAt: saved.setAt, source: 'settings' };
           } catch {
             console.error('daybook: the saved Fastmail password does not open with the configured key; save it again in Settings, or put back the key it was sealed with');
-            return null;
+            failed = true;
           }
         }
       }
-      fastmailCache = { at, value };
+      fastmailCache = { at, value, failed };
     }
+    if (fastmailCache.failed) return null;
     if (fastmailCache.value) return fastmailCache.value;
     const username = (env.DAYBOOK_FASTMAIL_USERNAME ?? '').trim();
     const password = environmentPassword;
@@ -757,7 +820,7 @@ export function createDaybook(options = {}) {
 
   function requireSameSite(req) {
     if (!hostHeaderAllowed(req.headers.host, hosts)) throw new HttpError(421, 'misdirected', 'This server does not answer for that host name');
-    if (isCrossSite(req)) throw new HttpError(403, 'cross-site', 'Cross-site requests are not allowed');
+    if (isCrossSite(req, trustProxy > 0 && fromTrustedProxy(req, trustedProxies, true))) throw new HttpError(403, 'cross-site', 'Cross-site requests are not allowed');
   }
   function requireChangeHeader(req) {
     if (req.headers[REQUEST_HEADER] !== '1') throw new HttpError(403, 'request-header', `Missing ${REQUEST_HEADER} header`);
@@ -817,8 +880,10 @@ export function createDaybook(options = {}) {
     if (path === 'logout' && method === 'POST') {
       const session = await authenticate(req);
       if (session) {
-        sessions = (await loadSessions()).filter((s) => s.id !== session.id);
-        await saveSessions();
+        await withSessionLock(async () => {
+          sessions = (await loadSessions()).filter((s) => s.id !== session.id);
+          await saveSessions();
+        });
       }
       return sendJson(res, 204, undefined, { 'set-cookie': clearedCookie(req) });
     }
@@ -832,8 +897,10 @@ export function createDaybook(options = {}) {
     if (path === 'sessions/revoke-others' && method === 'POST') {
       const session = await requireSession(req);
       requireTrusted(session);
-      sessions = (await loadSessions()).filter((s) => s.id === session.id);
-      await saveSessions();
+      await withSessionLock(async () => {
+        sessions = (await loadSessions()).filter((s) => s.id === session.id);
+        await saveSessions();
+      });
       return sendJson(res, 204);
     }
 
@@ -841,10 +908,13 @@ export function createDaybook(options = {}) {
     if (revoke && method === 'DELETE') {
       const session = await requireSession(req);
       if (revoke[1] !== session.id) requireTrusted(session);
-      const before = (await loadSessions()).length;
-      sessions = sessions.filter((s) => s.id !== revoke[1]);
-      if (sessions.length === before) throw new HttpError(404, 'not-found', 'No such session');
-      await saveSessions();
+      await withSessionLock(async () => {
+        const list = await loadSessions();
+        const next = list.filter((s) => s.id !== revoke[1]);
+        if (next.length === list.length) throw new HttpError(404, 'not-found', 'No such session');
+        sessions = next;
+        await saveSessions();
+      });
       return sendJson(res, 204, undefined, revoke[1] === session.id ? { 'set-cookie': clearedCookie(req) } : {});
     }
 
@@ -872,11 +942,11 @@ export function createDaybook(options = {}) {
         const curl = `${addressUrl}?address=${encodeURIComponent(q)}&benchmark=Public_AR_Current&format=json`;
         const hit = placeCache.get(curl);
         if (hit && hit.at > now() - 10 * MINUTE) return sendJson(res, 200, { places: hit.places });
-        let found = [];
+        let found;
         try {
           found = censusFrom(await fetchPlaces(curl));
         } catch {
-          found = [];
+          return sendJson(res, 200, { places: [] });
         }
         placeCache.set(curl, { at: now(), places: found });
         if (placeCache.size > 300) placeCache.delete(placeCache.keys().next().value);
@@ -1020,11 +1090,12 @@ export function createDaybook(options = {}) {
           req.headers.authorization = `Basic ${Buffer.from(`${creds.username}:${creds.password}`).toString('base64')}`;
         } else if (hostname === davHost || hostname === carddavHost) {
           return refuse(403, 'daybook-origin', `Only ${davOrigin} and ${carddavOrigin} are used for Fastmail.`);
-        } else if (feedHosts.includes('*')) {
-          // "*": calendar feeds (subscriptions) from any public host, read only and with no
-          // credentials; the proxy below still refuses private, loopback and LAN addresses.
-          if (req.method !== 'GET' && req.method !== 'HEAD') return refuse(403, 'daybook-method', 'Only Fastmail is written to; other calendars are read.');
-        } else if (!feedHosts.length || !hostAllowed(hostname, feedHosts)) {
+        } else if (feedHosts.includes('*') || (feedHosts.length > 0 && hostAllowed(hostname, feedHosts))) {
+          // Calendar feeds (subscriptions): read only and with no credentials;
+          // the proxy below still refuses private, loopback and LAN addresses.
+          const method = (req.method ?? 'GET').toUpperCase();
+          if (method !== 'GET' && method !== 'HEAD') return refuse(403, 'daybook-method', 'Only Fastmail is written to; other calendars are read.');
+        } else {
           // hostAllowed() lets everything through for an empty list; here an empty list means Fastmail only.
           return refuse(403, 'daybook-host', `Daybook only relays to Fastmail. ${hostname} isn't in DAYBOOK_FEED_HOSTS.`);
         }

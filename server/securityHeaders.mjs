@@ -6,10 +6,11 @@ const DEFAULT_HSTS = 'max-age=63072000; includeSubDomains';
 
 /**
  * Powerful features the app never uses, switched off for the page and
- * anything it could embed. The clipboard and
- * notifications (reminders) stay available; names browsers do not know any
- * more (the retired ad-measurement features) are left out, since they only
- * produce console warnings.
+ * anything it could embed. The microphone is allowed for the app itself
+ * (voice input in Quick Add); the clipboard and notifications (reminders)
+ * stay available; names browsers do not know any more (the retired
+ * ad-measurement features) are left out, since they only produce console
+ * warnings.
  */
 export const PERMISSIONS_POLICY = [
   'accelerometer',
@@ -34,7 +35,7 @@ export const PERMISSIONS_POLICY = [
   'usb',
   'xr-spatial-tracking',
 ]
-  .map((feature) => `${feature}=()`)
+  .map((feature) => (feature === 'microphone' ? `${feature}=(self)` : `${feature}=()`))
   .join(', ');
 
 /**

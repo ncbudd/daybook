@@ -653,9 +653,14 @@ describe('the proxy guard', () => {
       const res = await relay(target, { cookie });
       expect(res.status, target).toBe(403);
     }
-    const feed = await relay('https://calendar.example.org/holidays.ics', { cookie, authorization: 'Basic c29tZTpvbmU=' });
+    const feed = await relay('https://calendar.example.org/holidays.ics', { cookie, method: 'GET', authorization: 'Basic c29tZTpvbmU=' });
     expect(feed.status).toBe(207);
     expect(seen).toEqual([{ authorization: undefined, target: 'https://calendar.example.org/holidays.ics' }]);
+    for (const method of ['PROPFIND', 'PUT', 'DELETE']) {
+      const write = await relay('https://calendar.example.org/holidays.ics', { cookie, method });
+      expect(write.status, method).toBe(403);
+      expect(write.json.code).toBe('daybook-method');
+    }
   });
 
   it('with "*", reads feeds from any host, without credentials, and writes to none', async () => {
@@ -773,7 +778,7 @@ describe('the Fastmail settings page', () => {
 describe('cookies in "auto" mode', () => {
   it('are Secure behind an HTTPS reverse proxy and plain on the LAN', async () => {
     await writeAuth();
-    await start({ secureCookies: undefined }, { DAYBOOK_COOKIE_SECURE: 'auto' });
+    await start({ secureCookies: undefined, trustedProxies: '127.0.0.1' }, { DAYBOOK_COOKIE_SECURE: 'auto' });
     const viaTunnel = await api('login', { method: 'POST', body: { username: 'anna', password: PASSWORD, code: code() }, headers: { 'x-forwarded-proto': 'https' } });
     expect(viaTunnel.headers.get('set-cookie')).toMatch(/^__Host-daybook=.*Secure/);
     clock += 31_000;
@@ -784,6 +789,15 @@ describe('cookies in "auto" mode', () => {
     // Each cookie belongs to its own way in.
     expect((await api('session', { cookie: cookie.split(';')[0] })).json.authenticated).toBe(true);
     expect((await api('session', { cookie: cookie.split(';')[0], headers: { 'x-forwarded-proto': 'https' } })).json.authenticated).toBe(false);
+  });
+
+  it('ignores X-Forwarded-Proto when CALENDAR_TRUSTED_PROXIES is empty', async () => {
+    await writeAuth();
+    await start({ secureCookies: undefined, trustedProxies: '' }, { DAYBOOK_COOKIE_SECURE: 'auto' });
+    const spoofed = await api('login', { method: 'POST', body: { username: 'anna', password: PASSWORD, code: code() }, headers: { 'x-forwarded-proto': 'https' } });
+    expect(spoofed.status).toBe(200);
+    expect(spoofed.headers.get('set-cookie')).toMatch(/^daybook=/);
+    expect(spoofed.headers.get('set-cookie')).not.toContain('Secure');
   });
 });
 
@@ -821,7 +835,7 @@ describe('cookies over HTTPS', () => {
 describe('address search for the Where field', () => {
   const PANERA = {
     features: [
-      { properties: { name: 'Panera Bread', housenumber: '2100', street: 'Henderson Mill Road', city: 'Tucker', state: 'Georgia', postcode: '30345' }, geometry: { coordinates: [-84.257, 33.846] } },
+      { properties: { name: 'Corner Cafe', housenumber: '456', street: 'Oak Avenue', city: 'Riverdale', state: 'New York', postcode: '10471' }, geometry: { coordinates: [-73.91, 40.9] } },
       { properties: { housenumber: '12', street: 'Main Street', city: 'Atlanta', state: 'Georgia' }, geometry: { coordinates: [-84.39, 33.75] } },
       { properties: {}, geometry: {} },
     ],
@@ -830,7 +844,7 @@ describe('address search for the Where field', () => {
   it('turns Photon answers into names and drivable addresses', async () => {
     const { placesFrom } = await import('./daybook.mjs');
     expect(placesFrom(PANERA)).toEqual([
-      { name: 'Panera Bread', address: '2100 Henderson Mill Road, Tucker, Georgia 30345', label: 'Panera Bread, 2100 Henderson Mill Road, Tucker, Georgia 30345', lat: 33.846, lon: -84.257 },
+      { name: 'Corner Cafe', address: '456 Oak Avenue, Riverdale, New York 10471', label: 'Corner Cafe, 456 Oak Avenue, Riverdale, New York 10471', lat: 40.9, lon: -73.91 },
       { name: '', address: '12 Main Street, Atlanta, Georgia', label: '12 Main Street, Atlanta, Georgia', lat: 33.75, lon: -84.39 },
     ]);
     expect(placesFrom(null)).toEqual([]);
@@ -840,15 +854,15 @@ describe('address search for the Where field', () => {
     await writeAuth();
     const asked: string[] = [];
     await start({ fetchPlaces: async (url) => (asked.push(url), PANERA) });
-    expect((await api('places?q=panera')).status).toBe(401);
+    expect((await api('places?q=corner')).status).toBe(401);
     const cookie = await signIn();
-    const res = await api('places?q=panera%20henderson&lat=33.8&lon=-84.3', { cookie });
+    const res = await api('places?q=corner%20cafe&lat=40.9&lon=-73.9', { cookie });
     expect(res.status).toBe(200);
-    expect(res.json.places[0].label).toContain('Panera Bread');
-    expect(asked[0]).toBe('https://photon.komoot.io/api/?q=panera%20henderson&limit=6&lang=en&lat=33.80&lon=-84.30');
-    await api('places?q=panera%20henderson&lat=33.8&lon=-84.3', { cookie });
+    expect(res.json.places[0].label).toContain('Corner Cafe');
+    expect(asked[0]).toBe('https://photon.komoot.io/api/?q=corner%20cafe&limit=6&lang=en&lat=40.90&lon=-73.90');
+    await api('places?q=corner%20cafe&lat=40.9&lon=-73.9', { cookie });
     expect(asked).toHaveLength(1);
-    expect((await api('places?q=pa', { cookie })).json).toEqual({ places: [] });
+    expect((await api('places?q=co', { cookie })).json).toEqual({ places: [] });
   });
 
   it('adds no location bias when the search sends no coordinates', async () => {
@@ -867,16 +881,16 @@ describe('address search for the Where field', () => {
 
   it('finds exact US addresses through the Census geocoder for searches with a house number', async () => {
     const { censusFrom } = await import('./daybook.mjs');
-    const CENSUS = { result: { addressMatches: [{ matchedAddress: '4414 W AZEELE ST, TAMPA, FL, 33609', coordinates: { x: -82.51, y: 27.94 } }] } };
-    expect(censusFrom(CENSUS)).toEqual([{ name: '', address: '4414 W Azeele St, Tampa, FL 33609', label: '4414 W Azeele St, Tampa, FL 33609', lat: 27.94, lon: -82.51, exact: true }]);
+    const CENSUS = { result: { addressMatches: [{ matchedAddress: '123 W MAIN ST, SPRINGFIELD, IL, 62701', coordinates: { x: -89.65, y: 39.8 } }] } };
+    expect(censusFrom(CENSUS)).toEqual([{ name: '', address: '123 W Main St, Springfield, IL 62701', label: '123 W Main St, Springfield, IL 62701', lat: 39.8, lon: -89.65, exact: true }]);
     await writeAuth();
     const asked: string[] = [];
     await start({ fetchPlaces: async (url) => (asked.push(url), CENSUS) });
     const cookie = await signIn();
-    expect((await api('places?q=4414%20w%20azeele&source=census')).status).toBe(401);
-    const res = await api('places?q=4414%20w%20azeele&source=census', { cookie });
-    expect(res.json.places[0].label).toBe('4414 W Azeele St, Tampa, FL 33609');
-    expect(asked[0]).toBe('https://geocoding.geo.census.gov/geocoder/locations/onelineaddress?address=4414%20w%20azeele&benchmark=Public_AR_Current&format=json');
+    expect((await api('places?q=123%20w%20main&source=census')).status).toBe(401);
+    const res = await api('places?q=123%20w%20main&source=census', { cookie });
+    expect(res.json.places[0].label).toBe('123 W Main St, Springfield, IL 62701');
+    expect(asked[0]).toBe('https://geocoding.geo.census.gov/geocoder/locations/onelineaddress?address=123%20w%20main&benchmark=Public_AR_Current&format=json');
     // Not an address with a number: the geocoder is not asked.
     expect((await api('places?q=panera&source=census', { cookie })).json).toEqual({ places: [] });
     expect(asked).toHaveLength(1);
@@ -1035,6 +1049,130 @@ describe('tunnel only (DAYBOOK_TUNNEL_ONLY)', () => {
   it('needs the list of proxies and an https public address', () => {
     expect(() => createDaybook({ dataDir: tmpdir(), env: {}, tunnelOnly: true, publicUrl: 'https://calendar.example.org' })).toThrow();
     expect(() => createDaybook({ dataDir: tmpdir(), env: {}, tunnelOnly: true, trustedProxies: '172.16.0.0/12', publicUrl: 'http://calendar.example.org' })).toThrow();
+  });
+});
+
+describe('audit hardening fixes', () => {
+  it('serialises concurrent session revocation with trusted session renewal', async () => {
+    await writeAuth();
+    await start();
+    const first = await signIn(true);
+    clock += 31_000;
+    const second = await signIn(true);
+    // Advance past RENEW_EVERY_MS so `first` triggers a renewal write when authenticated.
+    clock += 2 * 60 * 60 * 1000;
+    const [renew, revoke] = await Promise.all([
+      api('session', { cookie: first }),
+      api('sessions/revoke-others', { method: 'POST', cookie: second }),
+    ]);
+    expect(revoke.status).toBe(204);
+    expect(renew.status).toBe(200);
+    // After both complete, `first` must remain revoked and never resurrected.
+    expect((await api('session', { cookie: first })).json.authenticated).toBe(false);
+    expect((await api('session', { cookie: second })).json.authenticated).toBe(true);
+  });
+
+  it('rejects sessions created before auth.json revokedBefore', async () => {
+    await writeAuth();
+    await start();
+    const oldCookie = await signIn(true);
+    expect((await api('session', { cookie: oldCookie })).json.authenticated).toBe(true);
+    clock += 60_000;
+    const key = await readFile(join(dir, 'secret.key'));
+    const auth = JSON.parse(await readFile(join(dir, 'auth.json'), 'utf8'));
+    await writeFile(join(dir, 'auth.json'), JSON.stringify(withAuthMac(key, { ...auth, revokedBefore: clock })));
+    expect((await api('session', { cookie: oldCookie })).json.authenticated).toBe(false);
+    // A new session created at or after revokedBefore works.
+    const freshCookie = await signIn(true);
+    expect((await api('session', { cookie: freshCookie })).json.authenticated).toBe(true);
+  });
+
+  it('trusts x-forwarded-host in isCrossSite only from a listed trusted proxy', async () => {
+    await writeAuth();
+    await start({ trustedProxies: '' });
+    const untrusted = await api('session', { headers: { origin: 'https://calendar.example.org', 'x-forwarded-host': 'calendar.example.org' } });
+    expect(untrusted.status).toBe(403);
+    expect(untrusted.json.code).toBe('cross-site');
+
+    await new Promise<void>((resolve) => server.close(() => resolve()));
+    await start({ trustedProxies: '127.0.0.1' });
+    const trusted = await api('session', { headers: { origin: 'https://calendar.example.org', 'x-forwarded-host': 'calendar.example.org' } });
+    expect(trusted.status).toBe(200);
+  });
+
+  it('validates CALENDAR_TRUSTED_PROXIES and upstream URLs eagerly at startup', () => {
+    expect(() => createDaybook({ dataDir: tmpdir(), env: {}, trustedProxies: '10.0.0.0/33' })).toThrow(/prefix/i);
+    expect(() => createDaybook({ dataDir: tmpdir(), env: {}, trustedProxies: '::1/129' })).toThrow(/prefix/i);
+    expect(() => createDaybook({ dataDir: tmpdir(), env: {}, trustedProxies: 'not-an-ip' })).toThrow(/not an address/i);
+    expect(() => createDaybook({ dataDir: tmpdir(), env: {}, placesUrl: 'http://photon.komoot.io/api/' })).toThrow(/DAYBOOK_PLACES_URL/);
+    expect(() => createDaybook({ dataDir: tmpdir(), env: {}, addressUrl: 'ftp://example.org/geo' })).toThrow(/DAYBOOK_ADDRESS_URL/);
+    expect(() => createDaybook({ dataDir: tmpdir(), env: {}, weatherUrl: 'http://api.open-meteo.com/v1/forecast' })).toThrow(/DAYBOOK_WEATHER_URL/);
+    expect(() => createDaybook({ dataDir: tmpdir(), env: {}, placesUrl: 'off', addressUrl: 'off', weatherUrl: 'off' })).not.toThrow();
+  });
+
+  it('resets IP lockout backoff after 24 hours of quiet', async () => {
+    await writeAuth();
+    await start();
+    // Trigger first lockout (15m).
+    for (let i = 0; i < 5; i++) {
+      await api('login', { method: 'POST', body: { username: 'anna', password: 'wrong', code: '000000' } });
+    }
+    const firstLock = await api('login', { method: 'POST', body: { username: 'anna', password: 'wrong', code: '000000' } });
+    expect(firstLock.status).toBe(429);
+    expect(Number(firstLock.headers.get('retry-after'))).toBeLessThanOrEqual(15 * 60);
+    // Wait more than 24h after the lockout expired, then trigger another lockout.
+    clock += 25 * 60 * 60 * 1000;
+    for (let i = 0; i < 5; i++) {
+      await api('login', { method: 'POST', body: { username: 'anna', password: 'wrong', code: '000000' } });
+    }
+    const afterQuiet = await api('login', { method: 'POST', body: { username: 'anna', password: 'wrong', code: '000000' } });
+    expect(afterQuiet.status).toBe(429);
+    // Backoff was reset to 15m (900s), not doubled to 30m (1800s).
+    expect(Number(afterQuiet.headers.get('retry-after'))).toBeLessThanOrEqual(15 * 60);
+  });
+
+  it('logs Fastmail decryption failure only once per file version', async () => {
+    await writeAuth();
+    await start();
+    const cookie = await signIn();
+    await writeFile(join(dir, 'fastmail.json'), JSON.stringify({ username: 'me@example.com', box: 'bad-box', setAt: clock }));
+    const errSpy = vi.spyOn(console, 'error').mockImplementation(() => {});
+    try {
+      expect((await relay('https://caldav.fastmail.com/dav/', { cookie })).status).toBe(503);
+      expect((await relay('https://caldav.fastmail.com/dav/', { cookie })).status).toBe(503);
+      expect(errSpy).toHaveBeenCalledTimes(1);
+    } finally {
+      errSpy.mockRestore();
+    }
+  });
+
+  it('does not cache empty Census results when fetchPlaces throws', async () => {
+    await writeAuth();
+    let calls = 0;
+    const fetchPlaces = vi.fn(async () => {
+      calls += 1;
+      if (calls === 1) throw new Error('temporary network error');
+      return { result: { addressMatches: [{ matchedAddress: '123 MAIN ST, SPRINGFIELD, IL, 62701', coordinates: { x: -89.65, y: 39.78 } }] } };
+    });
+    await start({ fetchPlaces });
+    const cookie = await signIn();
+    const first = await api('places?source=census&q=123+main+st', { cookie });
+    expect(first.status).toBe(200);
+    expect(first.json.places).toEqual([]);
+    const second = await api('places?source=census&q=123+main+st', { cookie });
+    expect(second.status).toBe(200);
+    expect(second.json.places).toHaveLength(1);
+    expect(fetchPlaces).toHaveBeenCalledTimes(2);
+  });
+
+  it('store.ensureDir recovers after a transient error', async () => {
+    const blocker = join(dir, 'blocked');
+    await writeFile(blocker, 'not-a-dir');
+    const s = createStore(join(blocker, 'nested'));
+    await expect(s.write('a.json', { ok: true })).rejects.toThrow();
+    await rm(blocker);
+    await expect(s.write('a.json', { ok: true })).resolves.toBeTruthy();
+    expect(await s.read('a.json')).toEqual({ ok: true });
   });
 });
 

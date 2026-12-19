@@ -30,7 +30,12 @@ export function createStore(dir) {
   let ready;
 
   async function ensureDir() {
-    ready ??= mkdir(dir, { recursive: true, mode: 0o700 }).then(() => undefined);
+    ready ??= mkdir(dir, { recursive: true, mode: 0o700 })
+      .then(() => undefined)
+      .catch((err) => {
+        ready = undefined;
+        throw err;
+      });
     return ready;
   }
 
@@ -58,10 +63,15 @@ export function createStore(dir) {
     const run = async () => {
       await ensureDir();
       const tmp = path(`${name}.${process.pid}.${randomBytes(4).toString('hex')}.tmp`);
-      await writeFile(tmp, `${JSON.stringify(value, null, 2)}\n`, { mode: 0o600 });
-      const written = stampOf(await stat(tmp));
-      await rename(tmp, path(name));
-      return written;
+      try {
+        await writeFile(tmp, `${JSON.stringify(value, null, 2)}\n`, { mode: 0o600 });
+        const written = stampOf(await stat(tmp));
+        await rename(tmp, path(name));
+        return written;
+      } catch (err) {
+        await rm(tmp, { force: true }).catch(() => {});
+        throw err;
+      }
     };
     const next = (queues.get(name) ?? Promise.resolve()).then(run, run);
     queues.set(name, next.catch(() => {}));

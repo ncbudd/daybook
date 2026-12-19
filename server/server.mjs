@@ -177,7 +177,7 @@ export const handleRequest = createRequestHandler();
 export const STOP_GRACE = Object.freeze({ graceMs: 5000, writeGraceMs: 10_000 });
 
 /** Methods that change something on a DAV server; a stop lets these finish. */
-const WRITE_METHODS = new Set(['PUT', 'DELETE', 'PROPPATCH', 'MKCALENDAR', 'MKCOL', 'MOVE', 'COPY']);
+const WRITE_METHODS = new Set(['POST', 'PUT', 'DELETE', 'PROPPATCH', 'MKCALENDAR', 'MKCOL', 'MOVE', 'COPY']);
 /** server -> the responses of writes still in flight. */
 const writesInFlight = new WeakMap();
 
@@ -219,7 +219,10 @@ export function stopGracefully(server, { graceMs = STOP_GRACE.graceMs, writeGrac
     timer = setInterval(() => {
       server.closeIdleConnections();
       const elapsed = Date.now() - started;
-      if ((elapsed >= graceMs && writes.size === 0) || elapsed >= writeGraceMs) done();
+      if ((elapsed >= graceMs && writes.size === 0) || elapsed >= writeGraceMs) {
+        server.closeAllConnections?.();
+        done();
+      }
     }, Math.min(250, Math.max(10, graceMs)));
   });
 }
@@ -258,8 +261,11 @@ if (isEntryFile()) {
   // As PID 1 in a container Node ignores these signals unless they are
   // handled, and the stop would run into its timeout. The unit's
   // TimeoutStopSec (15 s, compose's stop_grace_period too) allows for the writes.
+  let stopping = false;
   for (const signal of ['SIGINT', 'SIGTERM']) {
     process.once(signal, () => {
+      if (stopping) return;
+      stopping = true;
       void stopGracefully(server).then(() => process.exit(0));
     });
   }

@@ -126,11 +126,10 @@ async function main() {
   const needsKey = ['setup', 'set-password', 'reset-2fa', 'recovery-codes', 'unlock', 'migrate'].includes(command);
   const key = needsKey ? await store.encryptionKey(process.env.DAYBOOK_ENCRYPTION_KEY, process.env.DAYBOOK_ENCRYPTION_KEY_FILE, (line) => console.warn(line)) : null;
   const sealTotp = (secret) => seal(key, secret);
-  const auth = await store.read('auth.json');
   /** auth.json with a fresh integrity check, as the server expects it. */
   const saveAuth = (value) => store.write('auth.json', withAuthMac(key, value));
   /** A file that fails its check was changed outside Daybook (or made with another key): never built upon. A file without one (1.0.28 or older) is fine. */
-  const requireIntact = () => {
+  const requireIntact = (auth) => {
     if (auth && checkAuthMac(key, auth) === 'bad') {
       throw new Error('auth.json fails its integrity check: it was changed outside Daybook, or made with another key. Put back the key it was made with, or start over with setup --force.');
     }
@@ -139,6 +138,7 @@ async function main() {
   try {
     switch (command) {
       case 'setup': {
+        const auth = await store.read('auth.json');
         if (auth && !force) {
           console.log('Daybook is already set up. Use set-password or reset-2fa, or setup --force to start over.');
           process.exitCode = 1;
@@ -148,13 +148,15 @@ async function main() {
         const passwordHash = await hashPassword(await askPassword(io));
         const { secret, step } = await enrollAuthenticator(io, username);
         const codes = newRecoveryCodes();
+        const created = Date.now();
         await saveAuth({
           username,
           passwordHash,
           totpBox: sealTotp(secret),
           lastTotpStep: step,
           recoveryCodes: codes.map((c) => sha256(normaliseRecoveryCode(c))),
-          created: Date.now(),
+          created,
+          revokedBefore: created,
         });
         await store.write('sessions.json', []);
         printRecoveryCodes(codes);
@@ -162,34 +164,37 @@ async function main() {
         return;
       }
       case 'set-password': {
+        const auth = await store.read('auth.json');
         if (!auth) throw new Error('Run setup first.');
-        requireIntact();
+        requireIntact(auth);
         const passwordHash = await hashPassword(await askPassword(io));
         // A new password ends any lock on codes (it was there because the old password was known).
         const rest = { ...auth };
         delete rest.codeLock;
-        await saveAuth({ ...rest, passwordHash });
+        await saveAuth({ ...rest, passwordHash, revokedBefore: Date.now() });
         await store.write('sessions.json', []);
         console.log('Password changed. Every browser has been signed out.');
         return;
       }
       case 'reset-2fa': {
+        const auth = await store.read('auth.json');
         if (!auth) throw new Error('Run setup first.');
-        requireIntact();
+        requireIntact(auth);
         const { secret, step } = await enrollAuthenticator(io, auth.username);
         const codes = newRecoveryCodes();
         const rest = { ...auth };
         delete rest.codeLock;
         delete rest.totpSecret;
-        await saveAuth({ ...rest, totpBox: sealTotp(secret), lastTotpStep: step, recoveryCodes: codes.map((c) => sha256(normaliseRecoveryCode(c))) });
+        await saveAuth({ ...rest, totpBox: sealTotp(secret), lastTotpStep: step, recoveryCodes: codes.map((c) => sha256(normaliseRecoveryCode(c))), revokedBefore: Date.now() });
         await store.write('sessions.json', []);
         printRecoveryCodes(codes);
         console.log('New authenticator set. Remove the old Daybook entry from the app. Every browser has been signed out.');
         return;
       }
       case 'recovery-codes': {
+        const auth = await store.read('auth.json');
         if (!auth) throw new Error('Run setup first.');
-        requireIntact();
+        requireIntact(auth);
         const codes = newRecoveryCodes();
         await saveAuth({ ...auth, recoveryCodes: codes.map((c) => sha256(normaliseRecoveryCode(c))) });
         printRecoveryCodes(codes);
@@ -198,12 +203,24 @@ async function main() {
       }
       case 'revoke-sessions': {
         await store.write('sessions.json', []);
+        try {
+          const auth = await store.read('auth.json');
+          if (auth) {
+            const current = await store.currentKey(process.env.DAYBOOK_ENCRYPTION_KEY, process.env.DAYBOOK_ENCRYPTION_KEY_FILE);
+            if (current && checkAuthMac(current.key, auth) !== 'bad') {
+              await store.write('auth.json', withAuthMac(current.key, { ...auth, revokedBefore: Date.now() }));
+            }
+          }
+        } catch {
+          // auth.json is damaged or unreadable; sessions.json was still cleared.
+        }
         console.log('Every browser has been signed out.');
         return;
       }
       case 'unlock': {
+        const auth = await store.read('auth.json');
         if (!auth) throw new Error('Run setup first.');
-        requireIntact();
+        requireIntact(auth);
         const rest = { ...auth };
         delete rest.codeLock;
         await saveAuth(rest);
@@ -211,8 +228,9 @@ async function main() {
         return;
       }
       case 'migrate': {
+        const auth = await store.read('auth.json');
         if (!auth) throw new Error('Run setup first.');
-        requireIntact();
+        requireIntact(auth);
         // The owner at the console vouches for the files as they are: a secret kept in the clear is sealed,
         // auth.json and the saved sessions get their integrity checks.
         const authDone = checkAuthMac(key, auth) === 'ok';
@@ -228,10 +246,12 @@ async function main() {
         return;
       }
       case 'status': {
+        const auth = await store.read('auth.json');
         // The server's cap: no session outlasts DAYBOOK_SESSION_MAX_DAYS from its sign-in.
         const maxDays = Number(process.env.DAYBOOK_SESSION_MAX_DAYS);
         const maxSessionMs = (Number.isFinite(maxDays) && maxDays > 0 ? maxDays : 90) * 86_400_000;
-        const sessions = (await store.read('sessions.json', [])).filter((s) => s.expires > Date.now() && !(Number.isFinite(s.created) && s.created + maxSessionMs <= Date.now()));
+        const rawSessions = await store.read('sessions.json', []);
+        const sessions = (Array.isArray(rawSessions) ? rawSessions : []).filter((s) => s && s.expires > Date.now() && !(Number.isFinite(s.created) && s.created + maxSessionMs <= Date.now()));
         const fastmail = await store.read('fastmail.json');
         console.log(`Set up:          ${auth ? `yes, user "${auth.username}"` : 'no (run setup)'}`);
         if (auth) console.log(`Recovery codes:  ${(auth.recoveryCodes ?? []).length} left`);

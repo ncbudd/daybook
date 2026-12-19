@@ -183,12 +183,13 @@ describe('server', () => {
 
     it('switches off the powerful features the app does not use, and only those', () => {
       const features = PERMISSIONS_POLICY.split(', ');
-      for (const feature of ['camera', 'microphone', 'geolocation', 'payment', 'usb', 'display-capture', 'bluetooth', 'serial', 'hid', 'midi', 'publickey-credentials-get']) {
+      for (const feature of ['camera', 'geolocation', 'payment', 'usb', 'display-capture', 'bluetooth', 'serial', 'hid', 'midi', 'publickey-credentials-get']) {
         expect(features).toContain(`${feature}=()`);
       }
+      expect(features).toContain('microphone=(self)');
       // Copying to the clipboard and fullscreen must keep working.
       expect(PERMISSIONS_POLICY).not.toMatch(/clipboard|fullscreen|web-share/);
-      expect(features.every((f) => /^[a-z-]+=\(\)$/.test(f))).toBe(true);
+      expect(features.filter((f) => f !== 'microphone=(self)').every((f) => /^[a-z-]+=\(\)$/.test(f))).toBe(true);
     });
 
     it('sends the types browsers insist on', async () => {

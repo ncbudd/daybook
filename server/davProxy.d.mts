@@ -60,6 +60,8 @@ export interface DavProxyOptions {
   disabled?: boolean;
   /** Overrides CALENDAR_TRUST_PROXY: reverse proxies whose X-Forwarded-For entries count. */
   trustProxy?: number;
+  /** Overrides CALENDAR_TRUSTED_PROXIES: comma-separated IPs or CIDR ranges of trusted reverse proxies. */
+  trustedProxies?: string;
   limits?: DavProxyLimits;
   /** Receives one line per proxied request; `false` silences it. Overrides CALENDAR_PROXY_LOG. */
   log?: ((line: string) => void) | false;
@@ -81,6 +83,8 @@ export interface ClientAddressOptions {
 }
 /** The address in the client-IP header from a listed proxy, else the X-Forwarded-For entry `trustedHops` places from the right, else the peer address. */
 export function clientAddress(req: IncomingMessage, trustedHops?: number, options?: ClientAddressOptions): string;
+/** Validates and parses CALENDAR_TRUSTED_PROXIES into a BlockList. */
+export function peerList(spec: string): unknown;
 /** Daybook: whether the request comes straight from a reverse proxy listed in CALENDAR_TRUSTED_PROXIES (any peer without a list, unless `required`). */
 export function fromTrustedProxy(req: IncomingMessage, spec?: string, required?: boolean): boolean;
 export function fromLoopback(req: IncomingMessage): boolean;

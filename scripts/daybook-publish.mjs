@@ -2,7 +2,7 @@
 // (bucket airwave-updates, folder daybook/ at https://updates.ncbudd.org/daybook/),
 // where the app's updater (AppUpdatePlugin) finds it.
 //
-//   node scripts/daybook-publish.mjs [--notes "What changed"] [--dry-run] [--no-build] [--no-github | --github-only]
+//   node scripts/daybook-publish.mjs [--notes "What changed"] [--dry-run] [--no-build] [--no-github | --github-only] [--allow-dirty]
 //
 // After the R2 upload it also tags HEAD vX.Y.Z, pushes the tag (which starts the
 // Docker image workflow, .github/workflows/release.yml) and creates the GitHub
@@ -25,8 +25,12 @@ const args = process.argv.slice(2);
 const dry = args.includes('--dry-run');
 const noBuild = args.includes('--no-build');
 const noGithub = args.includes('--no-github');
+const allowDirty = args.includes('--allow-dirty');
 const notesAt = args.indexOf('--notes');
-const notes = notesAt >= 0 ? (args[notesAt + 1] ?? '') : '';
+if (notesAt >= 0 && (!args[notesAt + 1] || args[notesAt + 1].startsWith('--'))) {
+  throw new Error('--notes requires a text argument');
+}
+const notes = notesAt >= 0 ? args[notesAt + 1] : '';
 
 function run(command, cwd = process.cwd(), env = process.env) {
   console.log(`> ${command}`);
@@ -216,9 +220,14 @@ function publishGithub(tag, ver, apkPath, apkName, sha) {
 }
 
 const { version } = JSON.parse(readFileSync('package.json', 'utf8'));
-const [major, minor, patch] = version.match(/^(\d+)\.(\d+)\.(\d+)/).slice(1).map(Number);
+const versionMatch = String(version ?? '').match(/^(\d+)\.(\d+)\.(\d+)$/);
+if (!versionMatch) throw new Error(`Invalid package.json version: ${version}`);
+const [major, minor, patch] = versionMatch.slice(1).map(Number);
 const versionCode = major * 1_000_000 + minor * 1_000 + patch;
 if (!existsSync('android/keystore.properties') && !process.env.ANDROID_KEYSTORE_FILE) throw new Error('No signing key: android/keystore.properties is missing');
+if (!dry && !allowDirty && capture('git', ['status', '--porcelain']).out) {
+  throw new Error('The working tree has uncommitted changes; commit or stash them first (or pass --allow-dirty).');
+}
 
 // Re-run of the GitHub half only (the R2 upload already worked): uses out/Daybook-X.Y.Z.apk as it is.
 if (args.includes('--github-only')) {
@@ -226,7 +235,13 @@ if (args.includes('--github-only')) {
   const file = join('out', apkName);
   if (!existsSync(file)) throw new Error(`${file} is missing; run the publish without --github-only`);
   verifyApkVersion(file, null, { versionCode, versionName: version });
-  publishGithub(`v${version}`, version, file, apkName, createHash('sha256').update(readFileSync(file)).digest('hex'));
+  const sha = createHash('sha256').update(readFileSync(file)).digest('hex');
+  if (dry) {
+    console.log(releaseNotes(`v${version}`, version, notes, sha));
+    console.log('Dry run: no tag, no GitHub Release.');
+  } else {
+    publishGithub(`v${version}`, version, file, apkName, sha);
+  }
   process.exit(0);
 }
 

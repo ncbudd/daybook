@@ -408,6 +408,7 @@ function resolveSettings(options) {
     disabled: options.disabled ?? envFlag('CALENDAR_PROXY_DISABLED'),
     publicHosts: options.publicHosts !== undefined ? options.publicHosts : publicHosts(),
     trustProxy: options.trustProxy ?? (envFlag('CALENDAR_TRUST_PROXY') ? 1 : envCount('CALENDAR_TRUST_PROXY', 0)),
+    trustedProxies: options.trustedProxies ?? process.env.CALENDAR_TRUSTED_PROXIES ?? '',
     log: options.log === false ? null : (options.log ?? (/^(0|false|no|off)$/i.test((process.env.CALENDAR_PROXY_LOG ?? '').trim()) ? null : console.log)),
     limits: {
       ratePerMinute: pick(limits.ratePerMinute, 'CALENDAR_PROXY_RATE', 600),
@@ -458,17 +459,27 @@ function normaliseAddress(value) {
 /** Parsed CALENDAR_TRUSTED_PROXIES lists, by their text. */
 const peerLists = new Map();
 
-function peerList(spec) {
+export function peerList(spec) {
   let list = peerLists.get(spec);
   if (list) return list;
   list = new BlockList();
   for (const part of spec.split(',').map((p) => p.trim()).filter(Boolean)) {
-    const [net, bits] = part.split('/');
+    const pieces = part.split('/');
+    if (pieces.length > 2) throw new Error(`CALENDAR_TRUSTED_PROXIES: not an address: ${part}`);
+    const [net, bitsText] = pieces;
     const family = isIP(net);
     if (!family) throw new Error(`CALENDAR_TRUSTED_PROXIES: not an address: ${part}`);
     const type = family === 6 ? 'ipv6' : 'ipv4';
-    if (bits === undefined) list.addAddress(net, type);
-    else list.addSubnet(net, Number(bits), type);
+    if (bitsText === undefined) {
+      list.addAddress(net, type);
+    } else {
+      const maxBits = family === 6 ? 128 : 32;
+      const bits = /^\d+$/.test(bitsText) ? Number(bitsText) : NaN;
+      if (!Number.isInteger(bits) || bits < 0 || bits > maxBits) {
+        throw new Error(`CALENDAR_TRUSTED_PROXIES: invalid prefix length: ${part}`);
+      }
+      list.addSubnet(net, bits, type);
+    }
   }
   peerLists.set(spec, list);
   return list;
@@ -727,13 +738,17 @@ export function readBody(req, limit, signal, hold) {
     // The caller knows why it gave up; this only has to stop waiting.
     if (signal.aborted) return reject();
     let failed = false;
+    const onAbort = () => fail();
+    const cleanup = () => signal.removeEventListener('abort', onAbort);
     const fail = (err) => {
+      if (failed) return;
       failed = true;
+      cleanup();
       reject(err);
       req.resume();
     };
     // After an abort nothing more may count against the body budget: the caller has already given its share back.
-    signal.addEventListener('abort', () => fail(), { once: true });
+    signal.addEventListener('abort', onAbort, { once: true });
     const declared = Number(req.headers['content-length']);
     const known = /^\d+$/.test(req.headers['content-length'] ?? '') && declared <= limit;
     let buffer = null;
@@ -764,6 +779,7 @@ export function readBody(req, limit, signal, hold) {
     });
     req.on('end', () => {
       if (failed) return;
+      cleanup();
       if (buffer) return resolve(buffer.subarray(0, size));
       if (chunks.length < 2) return resolve(chunks[0] ?? Buffer.alloc(0));
       try {
@@ -773,7 +789,7 @@ export function readBody(req, limit, signal, hold) {
       }
       resolve(Buffer.concat(chunks, size));
     });
-    req.on('error', reject);
+    req.on('error', fail);
   });
 }
 
@@ -791,7 +807,7 @@ function sendError(res, err) {
  * The proxy forwards credentials, so only the app itself may use it. Browsers
  * attach Sec-Fetch-Site / Origin to requests made by other sites; reject those.
  */
-function isCrossSite(req) {
+function isCrossSite(req, trustForwardedHost = false) {
   const site = req.headers['sec-fetch-site'];
   if (typeof site === 'string') return site !== 'same-origin' && site !== 'none';
   const origin = req.headers.origin;
@@ -802,7 +818,7 @@ function isCrossSite(req) {
   } catch {
     return true;
   }
-  const hosts = [req.headers.host, req.headers['x-forwarded-host']].filter((h) => typeof h === 'string');
+  const hosts = [req.headers.host, ...(trustForwardedHost ? [req.headers['x-forwarded-host']] : [])].filter((h) => typeof h === 'string');
   return !hosts.some((h) => h.toLowerCase() === originHost.toLowerCase());
 }
 
@@ -920,7 +936,9 @@ export function createDavProxy(defaults = {}) {
     if (!hostHeaderAllowed(req.headers.host, settings.publicHosts)) {
       throw new ProxyError(421, 'misdirected', 'This server does not answer proxy requests for that host name');
     }
-    if (isCrossSite(req)) throw new ProxyError(403, 'cross-site', 'Cross-site requests to the proxy are not allowed');
+    if (isCrossSite(req, settings.trustProxy > 0 && fromTrustedProxy(req, settings.trustedProxies, true))) {
+      throw new ProxyError(403, 'cross-site', 'Cross-site requests to the proxy are not allowed');
+    }
     if (settings.disabled) throw new ProxyError(403, 'disabled', 'The DAV proxy is switched off on this server');
 
     const method = entry.method;
@@ -1096,7 +1114,7 @@ export function createDavProxy(defaults = {}) {
 
     const settings = resolveSettings({ ...defaults, ...options });
     const started = Date.now();
-    const entry = { client: clientAddress(req, settings.trustProxy), method: (req.method ?? 'GET').toUpperCase(), host: '-' };
+    const entry = { client: clientAddress(req, settings.trustProxy, { trustedProxies: settings.trustedProxies }), method: (req.method ?? 'GET').toUpperCase(), host: '-' };
     const state = { clientGone: false, timedOut: false };
     if (!settings.trustProxy && !warnedAboutForwarding && req.headers['x-forwarded-for'] !== undefined) {
       warnedAboutForwarding = true;
