@@ -1,19 +1,31 @@
-import { useState } from 'react';
-import { useUi, type ConfirmPrompt } from '@/store/ui';
+import { useId, useState } from 'react';
+import { useUi, type ConfirmPrompt, type ScopePrompt } from '@/store/ui';
 import { useT } from '@/i18n';
 import type { EditScope } from '@/lib/ical/types';
 import { Modal } from './Modal';
 import { Button } from './Button';
 
+const scopeOrder = new WeakMap<ScopePrompt, number>();
+let scopeAsked = 0;
+function scopeKey(prompt: ScopePrompt): number {
+  let id = scopeOrder.get(prompt);
+  if (id === undefined) {
+    id = ++scopeAsked;
+    scopeOrder.set(prompt, id);
+  }
+  return id;
+}
+
 /** "This event / this and future / all events" dialog. */
 export function ScopeDialog() {
   const prompt = useUi((s) => s.scopePrompt);
   // Mounted per prompt so the choice always starts at "this event".
-  return prompt ? <ScopeForm prompt={prompt} /> : null;
+  return prompt ? <ScopeForm key={scopeKey(prompt)} prompt={prompt} /> : null;
 }
 
-function ScopeForm({ prompt }: { prompt: NonNullable<ReturnType<typeof useUi.getState>['scopePrompt']> }) {
+function ScopeForm({ prompt }: { prompt: ScopePrompt }) {
   const t = useT();
+  const formId = useId();
   const [scope, setScope] = useState<EditScope>('single');
   const options: EditScope[] = prompt.allowFuture ? ['single', 'future', 'all'] : ['single', 'all'];
   return (
@@ -25,26 +37,34 @@ function ScopeForm({ prompt }: { prompt: NonNullable<ReturnType<typeof useUi.get
       footer={
         <>
           <Button onClick={() => prompt.resolve(null)}>{t('confirm.cancel')}</Button>
-          <Button variant={prompt.kind === 'delete' ? 'danger' : 'primary'} onClick={() => prompt.resolve(scope)}>
+          <Button type="submit" form={formId} variant={prompt.kind === 'delete' ? 'danger' : 'primary'}>
             {prompt.kind === 'delete' ? t('confirm.delete') : t('scope.confirm')}
           </Button>
         </>
       }
     >
-      <div className="flex flex-col gap-1 pb-1">
+      <form
+        id={formId}
+        className="flex flex-col gap-1 pb-1"
+        onSubmit={(e) => {
+          e.preventDefault();
+          prompt.resolve(scope);
+        }}
+      >
         {options.map((o) => (
           <label key={o} className="hover:bg-bg-weak flex cursor-pointer items-center gap-3 rounded-lg px-2 py-2.5">
             <input
               type="radio"
               name="scope"
               checked={scope === o}
+              autoFocus={scope === o}
               onChange={() => setScope(o)}
               className="accent-[var(--primary)] h-4 w-4"
             />
             <span>{t(`scope.${o}`)}</span>
           </label>
         ))}
-      </div>
+      </form>
     </Modal>
   );
 }

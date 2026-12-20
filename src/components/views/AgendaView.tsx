@@ -81,10 +81,10 @@ export function AgendaView() {
       } while (d < occ.end && d < range.end && guard++ < 60);
     }
     if (settings.showTasksInCalendar) {
-      for (const task of byDue(tasksInRange(tasks, range.start, range.end, true))) push(task.due!, { kind: 'task', task });
+      for (const task of byDue(tasksInRange(tasks, range.start, range.end, settings.showCompletedTasks))) push(task.due!, { kind: 'task', task });
     }
     return [...map.entries()].map(([k, rows]): [number, Row[]] => [k, byTime(rows, new Date(k))]).sort((a, b) => a[0] - b[0]);
-  }, [occurrences, tasks, range, settings.showTasksInCalendar]);
+  }, [occurrences, tasks, range, settings.showTasksInCalendar, settings.showCompletedTasks]);
 
   if (!groups.length) {
     return (

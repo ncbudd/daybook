@@ -118,8 +118,9 @@ export function AlarmFields({
           type="button"
           className={`text-primary flex w-fit items-center gap-1.5 rounded-lg text-[0.8125rem] font-semibold hover:underline disabled:opacity-50 disabled:hover:no-underline ${TOUCH_MIN_H} ${alarms.length ? 'py-1' : 'h-[var(--field-h)]'}`}
           onClick={() => {
+            setCustom(null);
             const next = presets.find((p) => !alarms.includes(p)) ?? 15;
-            onChange([...alarms, next].sort((a, b) => a - b));
+            onChange(normalize([...alarms, next]));
           }}
         >
           <Plus size={16} />

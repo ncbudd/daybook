@@ -373,21 +373,32 @@ export const useUi = create<UiState>()((set, get) => {
       clearTimeout(running.timer);
       running.timer = setTimeout(() => get().dismissToast(id), running.ms);
     },
-    dismissToasts: (tag) => set((s) => (s.toasts.some((t) => t.tag === tag) ? { toasts: s.toasts.filter((t) => t.tag !== tag) } : {})),
+    dismissToasts: (tag) => {
+      const gone = get().toasts.filter((t) => t.tag === tag);
+      if (!gone.length) return;
+      for (const t of gone) {
+        const running = toastTimers.get(t.id);
+        if (running) clearTimeout(running.timer);
+        toastTimers.delete(t.id);
+      }
+      set((s) => ({ toasts: s.toasts.filter((t) => t.tag !== tag) }));
+    },
     askScope: (kind, allowFuture = true) =>
       new Promise((resolve) => {
         // A question still open is answered with "none" (cancelled): its asker would wait for ever otherwise.
         get().scopePrompt?.resolve(null);
-        set({
-          scopePrompt: {
-            kind,
-            allowFuture,
-            resolve: (scope) => {
-              set({ scopePrompt: null });
-              resolve(scope);
-            },
+        let settled = false;
+        const prompt: ScopePrompt = {
+          kind,
+          allowFuture,
+          resolve: (scope) => {
+            if (settled) return;
+            settled = true;
+            if (get().scopePrompt === prompt) set({ scopePrompt: null });
+            resolve(scope);
           },
-        });
+        };
+        set({ scopePrompt: prompt });
       }),
     confirm: (p) =>
       new Promise((resolve) => {
@@ -428,6 +439,17 @@ useSettings.subscribe((s, prev) => {
 /** For tests: as at the start of a session, before the user picked a view. */
 export function resetViewChosen(): void {
   viewChosen = false;
+}
+
+/** Pointer events that just dismissed an open popover or quick-create, so the grid underneath does not start a new selection on the same press. */
+const dismissedPointers = new WeakSet<Event>();
+
+export function markDismissedPointer(e: Event): void {
+  dismissedPointers.add(e);
+}
+
+export function wasDismissedPointer(e: Event): boolean {
+  return dismissedPointers.has(e);
 }
 
 export function errorMessage(err: unknown): string {

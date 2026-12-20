@@ -203,6 +203,13 @@ describe('event editor with a repeat rule it cannot show', () => {
     expect(repeatSelect().value).toBe('weekly');
     expect([...repeatSelect().options].some((o) => o.value === 'asWritten')).toBe(false);
   });
+
+  it('does not trigger a discard confirmation when closing an untouched recurring event', async () => {
+    openSeries('FREQ=WEEKLY;BYDAY=FR');
+    await act(async () => button('Cancel').click());
+    expect(useUi.getState().confirmPrompt).toBeNull();
+    expect(useUi.getState().eventEditor).toBeNull();
+  });
 });
 
 /** Moves the start of the open event to `date` with the date picker. */

@@ -145,4 +145,17 @@ describe('CommandPalette', () => {
     await key(input, 'Tab', { shiftKey: true });
     expect(document.activeElement?.getAttribute('aria-label')).toBe('Close');
   });
+
+  it('gives the dialog tabIndex=-1 and closes on Escape even when focus is on the dialog or body', async () => {
+    await open();
+    const dialog = document.querySelector<HTMLElement>('[role="dialog"]')!;
+    expect(dialog.tabIndex).toBe(-1);
+    dialog.focus();
+    const prevented = new KeyboardEvent('keydown', { key: 'Escape', bubbles: true, cancelable: true });
+    prevented.preventDefault();
+    await act(async () => void window.dispatchEvent(prevented));
+    expect(document.querySelector('[role="dialog"]')).not.toBeNull();
+    await act(async () => void window.dispatchEvent(new KeyboardEvent('keydown', { key: 'Escape', bubbles: true, cancelable: true })));
+    expect(document.querySelector('[role="dialog"]')).toBeNull();
+  });
 });

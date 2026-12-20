@@ -4,16 +4,16 @@ import { flushSync } from 'react-dom';
 import { createRoot, type Root } from 'react-dom/client';
 import { afterEach, beforeAll, beforeEach, describe, expect, it, vi } from 'vitest';
 import type { Calendar } from '@/store/data';
-import type { Occurrence } from '@/lib/ical/types';
+import type { Occurrence, Task } from '@/lib/ical/types';
 import { useSettings } from '@/store/settings';
 import { useUi } from '@/store/ui';
 import { LONG_PRESS_MS, TimeGridView } from './TimeGridView';
 
-const data = vi.hoisted(() => ({ occurrences: [] as Occurrence[], calendars: new Map<string, Calendar>() }));
+const data = vi.hoisted(() => ({ occurrences: [] as Occurrence[], tasks: [] as Task[], calendars: new Map<string, Calendar>() }));
 vi.mock('@/hooks/useCalendarData', () => ({
   useCalendarMap: () => data.calendars,
   useOccurrences: () => data.occurrences,
-  useTasks: () => [],
+  useTasks: () => data.tasks,
 }));
 const actions = vi.hoisted(() => ({ moveOccurrence: vi.fn(() => Promise.resolve()), openEditTask: vi.fn(), toggleTask: vi.fn() }));
 vi.mock('@/lib/actions', () => actions);
@@ -51,6 +51,7 @@ beforeEach(() => {
     occurrence('standup', 'work', new Date(2026, 9, 14, 9), new Date(2026, 9, 14, 10)),
     occurrence('holiday', 'feed', new Date(2026, 9, 15, 9), new Date(2026, 9, 15, 10)),
   ];
+  data.tasks = [];
   actions.moveOccurrence.mockClear();
 });
 
@@ -149,6 +150,40 @@ describe('dragging an event to the edge of its day', () => {
     const [, start] = actions.moveOccurrence.mock.calls[0] as unknown as [unknown, Date];
     expect([start.getDate(), start.getHours()]).toEqual([14, 23]);
   });
+
+  it('dragging the second-day segment of an overnight event moves it relative to its real start', () => {
+    // Monday Oct 12 22:00 – Tuesday Oct 13 02:00 (days[0] = Mon Oct 12, days[1] = Tue Oct 13)
+    const overnight = occurrence('night', 'work', new Date(2026, 9, 12, 22, 0), new Date(2026, 9, 13, 2, 0));
+    data.occurrences = [overnight];
+    const host = grid();
+    // Both Mon and Tue render a chip for 'night'; pick the Tuesday segment (index 1).
+    const chips = host.querySelectorAll('[data-occ="night"]');
+    expect(chips).toHaveLength(2);
+    const tueChip = chips[1];
+    const id = ids++;
+    // Grab Tuesday (x = 150) at 01:00 (y = 1 * HOUR) and drag down 1 hour to 02:00 (y = 2 * HOUR).
+    pointer('pointerdown', tueChip, 150, 1 * HOUR, 'mouse', id);
+    pointer('pointermove', tueChip, 150, 1 * HOUR + 10, 'mouse', id);
+    pointer('pointermove', tueChip, 150, 2 * HOUR, 'mouse', id);
+    pointer('pointerup', tueChip, 150, 2 * HOUR, 'mouse', id);
+    expect(actions.moveOccurrence).toHaveBeenCalledWith(overnight, new Date(2026, 9, 12, 23, 0), new Date(2026, 9, 13, 3, 0), false);
+  });
+
+  it('cancels an active drag on Escape with preventDefault, and ignores already-prevented Escape', () => {
+    const host = grid();
+    const id = ids++;
+    pointer('pointerdown', chip(host, 'standup'), ON_STANDUP.x, ON_STANDUP.y, 'mouse', id);
+    pointer('pointermove', chip(host, 'standup'), ON_STANDUP.x, ON_STANDUP.y + 10, 'mouse', id);
+    const prevented = new KeyboardEvent('keydown', { key: 'Escape', bubbles: true, cancelable: true });
+    prevented.preventDefault();
+    act(() => void window.dispatchEvent(prevented));
+    // Drag is still active; an unprevented Escape cancels it and prevents default.
+    const esc = new KeyboardEvent('keydown', { key: 'Escape', bubbles: true, cancelable: true });
+    act(() => void window.dispatchEvent(esc));
+    expect(esc.defaultPrevented).toBe(true);
+    pointer('pointerup', chip(host, 'standup'), ON_STANDUP.x, ON_STANDUP.y + HOUR, 'mouse', id);
+    expect(actions.moveOccurrence).not.toHaveBeenCalled();
+  });
 });
 
 describe('a long press in the time grid', () => {
@@ -244,6 +279,27 @@ describe('the all-day strip', () => {
     pointer('pointerup', strip(host), 350, 10, 'mouse', id);
     const qc = useUi.getState().quickCreate!;
     expect([qc.start, qc.end, qc.allDay]).toEqual([new Date(2026, 9, 13), new Date(2026, 9, 16), true]);
+  });
+
+  it('dismisses an open popover instead of starting an all-day selection', () => {
+    const host = grid();
+    useUi.setState({ popover: { occurrence: data.occurrences[0], anchor: { x: 0, y: 0, width: 10, height: 10 } } });
+    const id = ids++;
+    pointer('pointerdown', strip(host), 150, 10, 'mouse', id);
+    pointer('pointerup', strip(host), 150, 10, 'mouse', id);
+    expect(useUi.getState().popover).toBeNull();
+    expect(useUi.getState().quickCreate).toBeNull();
+  });
+});
+
+describe('completed tasks in the time grid', () => {
+  it('follows settings.showCompletedTasks', () => {
+    data.tasks = [{ title: 'File taxes', calendarId: 'work', objectUrl: 't1', uid: 't1', completed: true, due: new Date(2026, 9, 14, 11), dueAllDay: false } as Task];
+    useSettings.setState({ showTasksInCalendar: true, showCompletedTasks: false });
+    const host = grid();
+    expect(host.textContent).not.toContain('File taxes');
+    act(() => useSettings.setState({ showCompletedTasks: true }));
+    expect(host.textContent).toContain('File taxes');
   });
 });
 

@@ -1,6 +1,6 @@
 // Daybook: Settings for the birthdays calendar and the weather in the day
 // headings. Both are off until chosen.
-import { useEffect, useState } from 'react';
+import { useEffect, useRef, useState } from 'react';
 import { Search } from 'lucide-react';
 import { useFormat } from '@/hooks/useFormat';
 import { useT } from '@/i18n';
@@ -86,22 +86,36 @@ function PlaceRow({ current, onPick }: { current: WeatherPlace | undefined; onPi
   const [results, setResults] = useState<WeatherPlace[] | null>(null);
   const [busy, setBusy] = useState(false);
   const [failed, setFailed] = useState(false);
+  const abort = useRef<AbortController | null>(null);
   useEffect(() => {
+    abort.current?.abort();
+    abort.current = null;
+    setBusy(false);
     setResults(null);
     setFailed(false);
   }, [text]);
+  useEffect(() => () => abort.current?.abort(), []);
   const find = async () => {
-    if (text.trim().length < 2 || busy) return;
+    if (text.trim().length < 2) return;
+    abort.current?.abort();
+    const ctl = new AbortController();
+    abort.current = ctl;
     setBusy(true);
     setFailed(false);
     try {
-      setResults(await findWeatherPlaces(text));
+      const found = await findWeatherPlaces(text, ctl.signal);
+      if (ctl.signal.aborted) return;
+      setResults(found);
     } catch {
+      if (ctl.signal.aborted) return;
       // The request failed (offline, server down): not the same as "no match".
       setFailed(true);
       setResults([]);
     } finally {
-      setBusy(false);
+      if (abort.current === ctl) {
+        abort.current = null;
+        setBusy(false);
+      }
     }
   };
   return (

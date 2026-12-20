@@ -101,6 +101,7 @@ export function CalDavForm({ onConnected, children }: { onConnected: (account: A
   // Not used in the Android app, which reaches servers itself.
   const [useProxy, setUseProxy] = useState(true);
   const [busy, setBusy] = useState(false);
+  const busyRef = useRef(false);
   const [error, setError] = useState<string | null>(null);
   const failure = useRef<HTMLDivElement>(null);
   // Plain http to a host on the internet: the address the user confirmed connecting to anyway.
@@ -122,7 +123,8 @@ export function CalDavForm({ onConnected, children }: { onConnected: (account: A
   }, [error]);
 
   const submit = async () => {
-    if (busy || !canSubmit) return;
+    if (busyRef.current || !canSubmit) return;
+    busyRef.current = true;
     setBusy(true);
     setError(null);
     try {
@@ -131,6 +133,7 @@ export function CalDavForm({ onConnected, children }: { onConnected: (account: A
     } catch (err) {
       setError(errorMessage(err));
     } finally {
+      busyRef.current = false;
       setBusy(false);
     }
   };

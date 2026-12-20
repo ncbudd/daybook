@@ -37,14 +37,19 @@ export function MiniCalendar({ selected, highlight, onSelect, tone = 'frame', mi
   const busyDays = useMemo(() => {
     const set = new Set<string>();
     for (const o of occurrences) {
-      for (let d = new Date(o.start.getFullYear(), o.start.getMonth(), o.start.getDate()); d < o.end; d = addDays(d, 1)) {
-        set.add(d.toDateString());
-        if (set.size > 60) break;
+      if (o.end.getTime() === o.start.getTime()) {
+        if (o.start >= range.start && o.start < range.end) set.add(o.start.toDateString());
+        continue;
       }
-      if (o.end.getTime() === o.start.getTime()) set.add(o.start.toDateString());
+      const from = o.start < range.start ? range.start : o.start;
+      const until = o.end > range.end ? range.end : o.end;
+      let guard = 0;
+      for (let d = new Date(from.getFullYear(), from.getMonth(), from.getDate()); d < until && guard++ < 45; d = addDays(d, 1)) {
+        set.add(d.toDateString());
+      }
     }
     return set;
-  }, [occurrences]);
+  }, [occurrences, range]);
 
   const today = useNow();
   const earliest = min && startOfDay(min);

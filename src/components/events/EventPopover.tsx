@@ -1,7 +1,7 @@
 import { useEffect, useMemo, useRef, type PointerEvent as ReactPointerEvent, type RefObject } from 'react';
 import { autoUpdate, flip, offset, shift, useFloating, FloatingPortal, size } from '@floating-ui/react';
 import { Pencil, Trash2, Copy, X, MapPin, Users, Bell, CalendarDays as CalendarIcon, AlignLeft, Link2, MoreHorizontal, Download, ClipboardCopy, CircleSlash, Eye, EyeOff, Video, MailQuestion } from 'lucide-react';
-import { useUi } from '@/store/ui';
+import { markDismissedPointer, useUi } from '@/store/ui';
 import { useT, type MessageKey } from '@/i18n';
 import { useFormat } from '@/hooks/useFormat';
 import { currentOccurrence, useCalendarMap, getParsedObject, selfEmailsFor } from '@/hooks/useCalendarData';
@@ -28,6 +28,7 @@ import { OutboxMark } from '@/daybook/OutboxUi';
 import { mapLink } from '@/daybook/maps';
 import { isNative } from '@/lib/platform';
 import { useSettings } from '@/store/settings';
+import { isModalOpen } from '@/components/ui/Modal';
 import { usePanelFocus } from '@/components/ui/panelFocus';
 import { TOUCH_AREA } from '@/components/ui/touch';
 import { eventToolItems, TravelLine } from './eventToolsMenu';
@@ -79,10 +80,13 @@ export function EventPopover() {
     const onDown = (e: PointerEvent) => {
       const el = refs.floating.current;
       const target = e.target as HTMLElement;
-      if (el && !el.contains(target) && !target.closest('[data-occ],[role="dialog"],[role="menu"],[role="listbox"]')) close();
+      if (el && !el.contains(target) && !target.closest('[data-occ],[role="dialog"],[role="menu"],[role="listbox"]')) {
+        markDismissedPointer(e);
+        close();
+      }
     };
     const onKey = (e: KeyboardEvent) => {
-      if (e.key !== 'Escape') return;
+      if (e.key !== 'Escape' || e.defaultPrevented || isModalOpen()) return;
       // An open menu or picker inside the popover closes first.
       const target = e.target as HTMLElement;
       if (target.closest?.('[aria-expanded="true"],[role="menu"],[role="listbox"]')) return;

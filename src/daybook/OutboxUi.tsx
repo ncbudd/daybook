@@ -8,7 +8,7 @@
 // - OutboxMark: the line in an item's popover saying its change waits.
 // - useQueuedNotice: once per spell without a connection, a toast that the
 //   change was kept, not lost.
-import { useEffect, useMemo, useState, useSyncExternalStore } from 'react';
+import { useEffect, useMemo, useRef, useState, useSyncExternalStore } from 'react';
 import { AlertTriangle, CloudOff, CloudUpload, RefreshCw } from 'lucide-react';
 import { Button } from '@/components/ui/Button';
 import { Modal } from '@/components/ui/Modal';
@@ -171,13 +171,17 @@ function VersionCard({ label, data }: { label: string; data: string | undefined 
 
 function EntryRow({ entry, server }: { entry: OutboxEntry; server: string }) {
   const [busy, setBusy] = useState(false);
+  const busyRef = useRef(false);
   const run = (action: () => Promise<void>) => async () => {
+    if (busyRef.current) return;
+    busyRef.current = true;
     setBusy(true);
     try {
       await action();
     } catch (err) {
       useUi.getState().toast(err instanceof Error ? err.message : String(err), 'error');
     } finally {
+      busyRef.current = false;
       setBusy(false);
     }
   };

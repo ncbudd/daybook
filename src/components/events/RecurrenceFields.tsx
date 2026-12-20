@@ -1,4 +1,4 @@
-import { useEffect, useId, useState } from 'react';
+import { useEffect, useId, useRef, useState } from 'react';
 import { useT, type TFunction } from '@/i18n';
 import { useFormat, type Formatter } from '@/hooks/useFormat';
 import { detectPreset, endOfDayLocal, presetRule, weekdayCode, weekdayPosition, type RepeatPreset } from '@/lib/ical/recurrence';
@@ -87,10 +87,14 @@ export function RecurrenceFields({
   const [preset, setPreset] = useState<RepeatPreset | 'asWritten'>(() =>
     kept ? 'asWritten' : initialCustom && rule ? 'custom' : detectPreset(rule, start),
   );
+  const startKey = start.toDateString();
+  const prevStart = useRef(startKey);
   useEffect(() => {
+    if (prevStart.current === startKey) return;
+    prevStart.current = startKey;
     // Keep weekly presets in sync when the start date moves.
     if (preset !== 'custom' && preset !== 'none' && preset !== 'asWritten') onChange(presetRule(preset, start));
-  }, [start.toDateString()]); // eslint-disable-line react-hooks/exhaustive-deps
+  }, [startKey]); // eslint-disable-line react-hooks/exhaustive-deps
   const keptLabel = kept && (describeAsWritten(kept, start, t, fmt) ?? '');
 
   return (

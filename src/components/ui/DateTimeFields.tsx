@@ -152,7 +152,7 @@ export function TimeField({
         aria-expanded={open}
         aria-autocomplete="list"
         aria-controls={open && options.length > 0 ? listId : undefined}
-        aria-activedescendant={open && active >= 0 ? `${listId}-${active}` : undefined}
+        aria-activedescendant={open && active >= 0 && options[active] !== undefined ? `${listId}-${active}` : undefined}
         aria-label={label}
         title={label}
         autoComplete="off"
@@ -175,13 +175,14 @@ export function TimeField({
             if (e.key === 'ArrowDown' || e.key === 'ArrowUp') {
               e.preventDefault();
               if (!open) return setOpen(true);
+              if (!options.length) return;
               const next = Math.max(0, Math.min(options.length - 1, active + (e.key === 'ArrowDown' ? 1 : -1)));
               setActive(next);
               list.current?.children[next]?.scrollIntoView({ block: 'nearest' });
             } else if (e.key === 'Enter' && (text !== null || (open && active >= 0))) {
               // Enter first settles the time; only a second one submits the form.
               e.preventDefault();
-              if (open && active >= 0) choose(options[active]);
+              if (open && active >= 0 && options[active] !== undefined) choose(options[active]);
               else commit();
             } else if (e.key === 'Escape' && open) {
               e.stopPropagation();

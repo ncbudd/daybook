@@ -322,6 +322,13 @@ function persistFailed(error: unknown): void {
   }
 }
 
+const VALID_VIEWS = new Set<string>(VIEWS.map((v) => v.id));
+
+function sanitizeCustomDays(value: unknown): number {
+  if (typeof value !== 'number' || !Number.isFinite(value)) return DEFAULT_SETTINGS.customDays;
+  return Math.max(MIN_CUSTOM_DAYS, Math.min(14, Math.round(value)));
+}
+
 interface SettingsStore extends Settings {
   update: (patch: Partial<Settings>) => void;
   reset: () => void;
@@ -364,6 +371,15 @@ export const useSettings = create<SettingsStore>()(
         };
       }),
       migrate: (state, version) => migrateSettings(state, version) as SettingsStore,
+      merge: (persisted, current) => {
+        const raw = persisted && typeof persisted === 'object' ? (persisted as Partial<Settings>) : {};
+        const merged: SettingsStore = { ...current, ...raw, update: current.update, reset: current.reset };
+        merged.customDays = sanitizeCustomDays(merged.customDays);
+        if (typeof merged.defaultView !== 'string' || !VALID_VIEWS.has(merged.defaultView)) {
+          merged.defaultView = DEFAULT_SETTINGS.defaultView;
+        }
+        return merged;
+      },
     },
   ),
 );

@@ -37,6 +37,10 @@ export function Fab() {
   const action = FAB_ACTIONS.includes(stored) ? stored : 'menu';
   // Daybook: "New from template…" once there is a template (src/daybook/templates.ts).
   const hasTemplates = useSettings((s) => templatesOf(s.eventTemplates).length > 0);
+  const shown = mobile && open;
+  useEffect(() => {
+    if (!mobile && open) setOpen(false);
+  }, [mobile, open]);
   // Android Back (and the web Back) close the menu first.
   useBackButtonLayer(
     BACK_DEPTH.sheet,
@@ -44,20 +48,20 @@ export function Fab() {
       setOpen(false);
       return true;
     },
-    open,
+    shown,
   );
   // A keyboard opens the menu onto its first item; closing hands the focus back to the button.
   const menu = useRef<HTMLDivElement>(null);
   const trigger = useRef<HTMLButtonElement>(null);
   useEffect(() => {
-    if (!open) return;
+    if (!shown) return;
     menu.current?.querySelector<HTMLElement>('[role="menuitem"]')?.focus({ preventScroll: true });
     const button = trigger.current;
     return () => {
       const now = document.activeElement;
       if (button?.isConnected && (!now || now === document.body || menu.current?.contains(now))) button.focus({ preventScroll: true });
     };
-  }, [open]);
+  }, [shown]);
   const onMenuKey = (e: React.KeyboardEvent) => {
     if (e.key !== 'ArrowDown' && e.key !== 'ArrowUp' && e.key !== 'Home' && e.key !== 'End') return;
     const items = [...(menu.current?.querySelectorAll<HTMLElement>('[role="menuitem"]') ?? [])];
@@ -68,17 +72,22 @@ export function Fab() {
     items[next].focus();
   };
   useEffect(() => {
-    fabMenuOpen = mobile && open;
+    fabMenuOpen = shown;
     return () => {
       fabMenuOpen = false;
     };
-  }, [mobile, open]);
+  }, [shown]);
   useEffect(() => {
-    if (!open) return;
-    const onKey = (e: KeyboardEvent) => e.key === 'Escape' && setOpen(false);
+    if (!shown) return;
+    const onKey = (e: KeyboardEvent) => {
+      if (e.key === 'Escape' && !e.defaultPrevented) {
+        e.preventDefault();
+        setOpen(false);
+      }
+    };
     window.addEventListener('keydown', onKey);
     return () => window.removeEventListener('keydown', onKey);
-  }, [open]);
+  }, [shown]);
   if (!mobile) return null;
 
   const choose = (run: () => void) => () => {

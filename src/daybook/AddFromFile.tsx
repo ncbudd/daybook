@@ -104,6 +104,8 @@ function AddFromFile({ text, name }: { text: string; name?: string }) {
   const taskLists = calendars.filter((c) => !c.readOnly && c.components.includes('VTODO'));
   const [eventCal, setEventCal] = useState(() => (eventCals.find((c) => c.visible) ?? eventCals[0])?.id ?? '');
   const [taskList, setTaskList] = useState(() => (taskLists.find((c) => c.visible) ?? taskLists[0])?.id ?? '');
+  const effectiveEventCal = eventCals.some((c) => c.id === eventCal) ? eventCal : ((eventCals.find((c) => c.visible) ?? eventCals[0])?.id ?? '');
+  const effectiveTaskList = taskLists.some((c) => c.id === taskList) ? taskList : ((taskLists.find((c) => c.visible) ?? taskLists[0])?.id ?? '');
   const [busy, setBusy] = useState(false);
   const busyRef = useRef(false);
 
@@ -113,8 +115,8 @@ function AddFromFile({ text, name }: { text: string; name?: string }) {
     setBusy(true);
     try {
       let n = 0;
-      if (events.length && eventCal) n += await useData.getState().importObjects(eventCal, events);
-      if (tasks.length && taskList) n += await useData.getState().importObjects(taskList, tasks);
+      if (events.length && effectiveEventCal) n += await useData.getState().importObjects(effectiveEventCal, events);
+      if (tasks.length && effectiveTaskList) n += await useData.getState().importObjects(effectiveTaskList, tasks);
       useUi.getState().toast(n === 1 ? 'Added to your calendar' : `Added ${n} items`, 'success');
       closeIncomingFile();
     } catch (err) {
@@ -135,7 +137,7 @@ function AddFromFile({ text, name }: { text: string; name?: string }) {
       footer={
         <div className="flex w-full flex-wrap justify-end gap-2">
           <Button onClick={closeIncomingFile}>Cancel</Button>
-          <Button variant="primary" icon={<CalendarPlus size={16} />} loading={busy} disabled={!fresh.length || (events.length > 0 && !eventCal) || (tasks.length > 0 && !taskList)} onClick={() => void add()}>
+          <Button variant="primary" icon={<CalendarPlus size={16} />} loading={busy} disabled={!fresh.length || (events.length > 0 && !effectiveEventCal) || (tasks.length > 0 && !effectiveTaskList)} onClick={() => void add()}>
             {fresh.length ? 'Add' : 'Nothing to add'}
           </Button>
         </div>
@@ -176,7 +178,7 @@ function AddFromFile({ text, name }: { text: string; name?: string }) {
           {events.length > 0 && (
             <label className="flex flex-col gap-1">
               <span className="text-text-weak text-[0.8125rem]">Calendar</span>
-              <select className="field" value={eventCal} onChange={(e) => setEventCal(e.target.value)}>
+              <select className="field" value={effectiveEventCal} onChange={(e) => setEventCal(e.target.value)}>
                 {eventCals.map((c) => (
                   <option key={c.id} value={c.id}>
                     {c.name}
@@ -188,7 +190,7 @@ function AddFromFile({ text, name }: { text: string; name?: string }) {
           {tasks.length > 0 && (
             <label className="flex flex-col gap-1">
               <span className="text-text-weak text-[0.8125rem]">Task list</span>
-              <select className="field" value={taskList} onChange={(e) => setTaskList(e.target.value)}>
+              <select className="field" value={effectiveTaskList} onChange={(e) => setTaskList(e.target.value)}>
                 {taskLists.map((c) => (
                   <option key={c.id} value={c.id}>
                     {c.name}

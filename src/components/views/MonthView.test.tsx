@@ -4,16 +4,16 @@ import { flushSync } from 'react-dom';
 import { createRoot, type Root } from 'react-dom/client';
 import { afterEach, beforeAll, beforeEach, describe, expect, it, vi } from 'vitest';
 import type { Calendar } from '@/store/data';
-import type { Occurrence } from '@/lib/ical/types';
+import type { Occurrence, Task } from '@/lib/ical/types';
 import { useSettings } from '@/store/settings';
 import { useUi } from '@/store/ui';
 import { lanesThatFit, monthMetrics, MonthView } from './MonthView';
 
-const data = vi.hoisted(() => ({ occurrences: [] as Occurrence[] }));
+const data = vi.hoisted(() => ({ occurrences: [] as Occurrence[], tasks: [] as Task[] }));
 vi.mock('@/hooks/useCalendarData', () => ({
   useCalendarMap: () => new Map([['work', { id: 'work', color: '#0a7268', readOnly: false } as Calendar]]),
   useOccurrences: () => data.occurrences,
-  useTasks: () => [],
+  useTasks: () => data.tasks,
 }));
 vi.mock('@/lib/actions', () => ({ moveOccurrence: vi.fn(), openEditTask: vi.fn(), toggleTask: vi.fn() }));
 
@@ -46,8 +46,9 @@ beforeEach(() => {
       return { matches: max ? width <= Number(max[1]) : false, media: query, addEventListener() {}, removeEventListener() {} };
     },
   });
-  useSettings.setState({ weekStartsOn: 1, showWeekNumbers: false, textSize: 'system', showTasksInCalendar: false, dimPastEvents: false, eventStyle: 'filled' });
+  useSettings.setState({ weekStartsOn: 1, showWeekNumbers: false, textSize: 'system', showTasksInCalendar: false, showCompletedTasks: false, dimPastEvents: false, eventStyle: 'filled' });
   useUi.setState({ view: 'month', date: new Date(2026, 9, 16), popover: null, quickCreate: null });
+  data.tasks = [];
   data.occurrences = Array.from({ length: 6 }, (_, i) => ({
     key: `e${i}`,
     objectUrl: `e${i}`,
@@ -201,6 +202,46 @@ describe('dragging an event to another day', () => {
     await new Promise((resolve) => setTimeout(resolve));
     flushSync(() => chip.click());
     expect(useUi.getState().popover?.occurrence.key).toBe('e0');
+  });
+
+  it('cancels an active event drag or cell selection on pointercancel and blur', () => {
+    width = 1280;
+    document.elementsFromPoint = () => [];
+    const host = month();
+    const chip = cellOf(host, new Date(2026, 9, 14)).parentElement!.querySelector<HTMLElement>('[data-item]')!;
+    flushSync(() => chip.dispatchEvent(pointer('pointerdown', 10, 10)));
+    flushSync(() => window.dispatchEvent(pointer('pointermove', 40, 10)));
+    expect(chip.className).toContain('opacity-40');
+    flushSync(() => window.dispatchEvent(pointer('pointercancel', 40, 10)));
+    expect(chip.className).not.toContain('opacity-40');
+
+    // Empty-cell selection is cancelled on window blur without opening QuickCreate.
+    const cell = cellOf(host, new Date(2026, 9, 21));
+    flushSync(() => cell.dispatchEvent(pointer('pointerdown', 20, 20)));
+    flushSync(() => window.dispatchEvent(new Event('blur')));
+    flushSync(() => window.dispatchEvent(pointer('pointerup', 20, 20)));
+    expect(useUi.getState().quickCreate).toBeNull();
+  });
+
+  it('dismisses an open popover on empty-cell pointerdown without starting a new selection', () => {
+    width = 1280;
+    const host = month();
+    useUi.setState({ popover: { occurrence: data.occurrences[0], anchor: { x: 0, y: 0, width: 10, height: 10 } } });
+    const cell = cellOf(host, new Date(2026, 9, 21));
+    flushSync(() => cell.dispatchEvent(pointer('pointerdown', 20, 20)));
+    flushSync(() => window.dispatchEvent(pointer('pointerup', 20, 20)));
+    expect(useUi.getState().popover).toBeNull();
+    expect(useUi.getState().quickCreate).toBeNull();
+  });
+
+  it('follows settings.showCompletedTasks', () => {
+    width = 1280;
+    data.tasks = [{ title: 'File taxes', calendarId: 'work', objectUrl: 't1', uid: 't1', completed: true, due: new Date(2026, 9, 21), dueAllDay: true } as Task];
+    useSettings.setState({ showTasksInCalendar: true, showCompletedTasks: false });
+    const host = month();
+    expect(host.textContent).not.toContain('File taxes');
+    flushSync(() => useSettings.setState({ showCompletedTasks: true }));
+    expect(host.textContent).toContain('File taxes');
   });
 });
 

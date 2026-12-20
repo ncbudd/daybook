@@ -1,6 +1,6 @@
 // Daybook: the dialogs of the event tools (src/daybook/eventActions.ts):
 // "Move to calendar" and "New from template".
-import { useState } from 'react';
+import { useRef, useState } from 'react';
 import { Bell, Car, MapPin, Repeat, Users } from 'lucide-react';
 import { useT } from '@/i18n';
 import { useFormat } from '@/hooks/useFormat';
@@ -30,15 +30,21 @@ function MoveToCalendarDialog() {
   const t = useT();
   const occ = useEventTools((s) => s.moveTarget)!;
   const [busy, setBusy] = useState(false);
+  const busyRef = useRef(false);
   const close = () => useEventTools.setState({ moveTarget: null });
   // Read once: the list does not change under the open dialog.
   const [targets] = useState(() => moveTargets(occ));
   const choose = async (id: string) => {
-    if (busy) return;
+    if (busyRef.current) return;
+    busyRef.current = true;
     setBusy(true);
-    const ok = await moveToCalendar(occ, id);
-    setBusy(false);
-    if (ok) close();
+    try {
+      const ok = await moveToCalendar(occ, id);
+      if (ok) close();
+    } finally {
+      busyRef.current = false;
+      setBusy(false);
+    }
   };
   return (
     <Modal open onClose={close} title={t('event.moveToCalendarTitle')} size="sm">

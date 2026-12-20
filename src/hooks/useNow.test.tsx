@@ -1,0 +1,57 @@
+// @vitest-environment jsdom
+import { act, createElement as h } from 'react';
+import { createRoot, type Root } from 'react-dom/client';
+import { afterEach, beforeAll, beforeEach, describe, expect, it, vi } from 'vitest';
+import { useNow } from './useNow';
+
+let root: Root | null = null;
+
+beforeAll(() => {
+  (globalThis as { IS_REACT_ACT_ENVIRONMENT?: boolean }).IS_REACT_ACT_ENVIRONMENT = true;
+});
+
+beforeEach(() => {
+  vi.useFakeTimers();
+  vi.setSystemTime(new Date(2026, 9, 14, 9, 0, 30));
+  document.body.innerHTML = '<div id="root"></div>';
+  root = createRoot(document.getElementById('root')!);
+});
+
+afterEach(() => {
+  act(() => root?.unmount());
+  root = null;
+  vi.useRealTimers();
+});
+
+function ClockProbe({ id }: { id: number }) {
+  const now = useNow(60000);
+  return h('span', { 'data-probe': id }, `${now.getHours()}:${now.getMinutes()}`);
+}
+
+describe('useNow shared clock', () => {
+  it('shares one timer and one visibilitychange listener across N subscribers and cleans up when all unmount', () => {
+    const addSpy = vi.spyOn(document, 'addEventListener');
+    const removeSpy = vi.spyOn(document, 'removeEventListener');
+    const before = vi.getTimerCount();
+
+    act(() => root!.render(h('div', null, ...Array.from({ length: 20 }, (_, i) => h(ClockProbe, { key: i, id: i })))));
+
+    expect(vi.getTimerCount()).toBe(before + 1);
+    expect(addSpy.mock.calls.filter(([e]) => e === 'visibilitychange')).toHaveLength(1);
+    expect(document.querySelector('[data-probe="0"]')!.textContent).toBe('9:0');
+
+    // Advances to the minute boundary (30s): all 20 update together.
+    act(() => void vi.advanceTimersByTime(30000));
+    expect(document.querySelector('[data-probe="0"]')!.textContent).toBe('9:1');
+    expect(document.querySelector('[data-probe="19"]')!.textContent).toBe('9:1');
+
+    // Unmounting all clears the shared timer and visibilitychange listener.
+    act(() => root!.unmount());
+    root = null;
+    expect(vi.getTimerCount()).toBe(before);
+    expect(removeSpy.mock.calls.filter(([e]) => e === 'visibilitychange')).toHaveLength(1);
+
+    addSpy.mockRestore();
+    removeSpy.mockRestore();
+  });
+});

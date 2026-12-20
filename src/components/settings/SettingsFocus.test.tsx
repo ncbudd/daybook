@@ -1,5 +1,5 @@
 // @vitest-environment jsdom
-import { createElement as h } from 'react';
+import { StrictMode, createElement as h } from 'react';
 import { createRoot, type Root } from 'react-dom/client';
 import { afterEach, beforeAll, beforeEach, describe, expect, it, vi } from 'vitest';
 import { useSettings } from '@/store/settings';
@@ -72,5 +72,14 @@ describe('Closing Settings', () => {
     opener.disabled = true;
     await close();
     expect(document.activeElement?.id).toBe('settings');
+  });
+
+  it('returns focus to the real opener even under StrictMode double effects', async () => {
+    root?.unmount();
+    root = createRoot(document.getElementById('shell')!.appendChild(document.createElement('div')));
+    root.render(h(StrictMode, null, h(SettingsPage)));
+    await openFrom(opener);
+    await close();
+    expect(document.activeElement).toBe(opener);
   });
 });

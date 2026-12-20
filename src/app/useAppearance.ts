@@ -12,7 +12,11 @@ import { tellBackground } from '@/lib/display';
 
 /** Applies theme, font, shape, density and text size to the document. */
 export function useAppearance() {
-  const { accentColor, density, shape, fontFamily, serifHeadings } = useSettings();
+  const accentColor = useSettings((s) => s.accentColor);
+  const density = useSettings((s) => s.density);
+  const shape = useSettings((s) => s.shape);
+  const fontFamily = useSettings((s) => s.fontFamily);
+  const serifHeadings = useSettings((s) => s.serifHeadings);
   const id = useThemeId();
   const scale = useTextScale();
   useEffect(() => {

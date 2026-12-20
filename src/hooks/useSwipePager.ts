@@ -128,10 +128,28 @@ export function claimSwipe(pointerId: number): void {
   claimed.add(pointerId);
 }
 
-/** Runs `fn` once the next frame has been painted. */
-function afterFrame(fn: () => void): void {
-  if (typeof requestAnimationFrame === 'function') requestAnimationFrame(() => setTimeout(fn, 0));
-  else setTimeout(fn, 16);
+/** Runs `fn` once the next frame has been painted; returns a canceller. */
+function afterFrame(fn: () => void): () => void {
+  let frame: number | null = null;
+  let timer: ReturnType<typeof setTimeout> | null = null;
+  if (typeof requestAnimationFrame === 'function') {
+    frame = requestAnimationFrame(() => {
+      frame = null;
+      timer = setTimeout(() => {
+        timer = null;
+        fn();
+      }, 0);
+    });
+  } else {
+    timer = setTimeout(() => {
+      timer = null;
+      fn();
+    }, 16);
+  }
+  return () => {
+    if (frame !== null) cancelAnimationFrame(frame);
+    if (timer !== null) clearTimeout(timer);
+  };
 }
 
 /** Whether every element that follows the finger has the period on side `dir` drawn beside it. */
@@ -240,6 +258,8 @@ export function useSwipePager(ref: RefObject<HTMLElement | null>, { enabled, onS
     let rewarm: ReturnType<typeof setTimeout> | null = null;
     /** The glide of a released swipe to the next period, until it lands. */
     let committing: { dir: 1 | -1; outs: (Animation | undefined)[] } | null = null;
+    /** Cancels a scheduled `afterFrame` step if the view unmounts before it fires. */
+    let cancelPendingStep: (() => void) | null = null;
     const changed = () => {
       peek(false);
       if (rewarm !== null) clearTimeout(rewarm);
@@ -258,11 +278,19 @@ export function useSwipePager(ref: RefObject<HTMLElement | null>, { enabled, onS
       if (!gesture) return;
       if (gesture.frame !== null) cancelAnimationFrame(gesture.frame);
       if (springs) springBack(gesture);
-      else peek(false, PEER_LINGER_MS);
+      else {
+        if (gesture.offset) place(gesture, 0);
+        peek(false, PEER_LINGER_MS);
+      }
     };
 
     const onDown = (e: PointerEvent) => {
       if (e.pointerType !== 'touch' || !e.isPrimary || claimed.has(e.pointerId)) return;
+      if (g) {
+        if (g.frame !== null) cancelAnimationFrame(g.frame);
+        place(g, 0);
+        g = null;
+      }
       const targets = [...root.querySelectorAll<HTMLElement>('[data-pager]')];
       if (!targets.length) return;
       // Daybook: a touch that comes while a swipe glides to the next period
@@ -356,7 +384,9 @@ export function useSwipePager(ref: RefObject<HTMLElement | null>, { enabled, onS
         slideNextFrom(SWIPE_SLIDE_PX);
       }
       // Drawn after a frame, so the slide has started on the compositor before the drawing holds the main thread.
-      afterFrame(() => {
+      cancelPendingStep?.();
+      cancelPendingStep = afterFrame(() => {
+        cancelPendingStep = null;
         stepRef.current(dir);
         changed();
       });
@@ -375,17 +405,31 @@ export function useSwipePager(ref: RefObject<HTMLElement | null>, { enabled, onS
     const onTouchMove = (e: TouchEvent) => {
       if (g?.locked && e.cancelable) e.preventDefault();
     };
+    const releaseClaimed = (e: PointerEvent) => {
+      claimed.delete(e.pointerId);
+    };
+    window.addEventListener('pointerup', releaseClaimed, true);
+    window.addEventListener('pointercancel', releaseClaimed, true);
     root.addEventListener('touchmove', onTouchMove, { passive: false });
     root.addEventListener('pointerdown', onDown);
     root.addEventListener('pointermove', onMove);
     root.addEventListener('pointerup', onUp);
     root.addEventListener('pointercancel', onCancel);
     return () => {
+      window.removeEventListener('pointerup', releaseClaimed, true);
+      window.removeEventListener('pointercancel', releaseClaimed, true);
       root.removeEventListener('touchmove', onTouchMove);
       root.removeEventListener('pointerdown', onDown);
       root.removeEventListener('pointermove', onMove);
       root.removeEventListener('pointerup', onUp);
       root.removeEventListener('pointercancel', onCancel);
+      if (committing) {
+        for (const a of committing.outs) a?.cancel();
+        committing = null;
+      }
+      cancelPendingStep?.();
+      cancelPendingStep = null;
+      claimed.clear();
       end(false);
       peek(false);
       if (rewarm !== null) clearTimeout(rewarm);

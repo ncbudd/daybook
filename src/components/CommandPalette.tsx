@@ -72,12 +72,22 @@ function CommandPalette({ onClose }: { onClose: () => void }) {
 
   // Taken while rendering, once: a strict-mode double run of the effect would otherwise find the input itself focused.
   const openerRef = useRef<HTMLElement | null>(document.activeElement as HTMLElement | null);
+  const closeRef = useRef(onClose);
+  closeRef.current = onClose;
   useEffect(() => {
     const opener = openerRef.current;
     setPaletteOpen(true);
     const release = dialog.current ? inertBehind(dialog.current) : () => {};
     input.current?.focus();
+    const onKey = (e: KeyboardEvent) => {
+      if (e.key !== 'Escape' || e.defaultPrevented) return;
+      e.preventDefault();
+      e.stopPropagation();
+      closeRef.current();
+    };
+    window.addEventListener('keydown', onKey, true);
     return () => {
+      window.removeEventListener('keydown', onKey, true);
       setPaletteOpen(false);
       // Before the focus goes back: an inert element cannot take it.
       release();
@@ -107,14 +117,9 @@ function CommandPalette({ onClose }: { onClose: () => void }) {
         role="dialog"
         aria-modal="true"
         aria-label={t('palette.title')}
-        className="animate-pop bg-bg-elevated text-text shadow-elevated flex max-h-[80vh] w-full max-w-[560px] flex-col overflow-hidden rounded-2xl short:max-h-full! short:rounded-none"
+        tabIndex={-1}
+        className="animate-pop bg-bg-elevated text-text shadow-elevated flex max-h-[80vh] w-full max-w-[560px] flex-col overflow-hidden rounded-2xl outline-none short:max-h-full! short:rounded-none"
         onKeyDown={(e) => {
-          if (e.key === 'Escape') {
-            e.preventDefault();
-            e.stopPropagation();
-            onClose();
-            return;
-          }
           // Tab stays between the field and the close button; the commands are reached with the arrows.
           if (e.key !== 'Tab') return;
           const stops = [...(dialog.current?.querySelectorAll<HTMLElement>('input, button:not([role="option"])') ?? [])];

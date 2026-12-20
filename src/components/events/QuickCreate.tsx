@@ -2,7 +2,7 @@ import { useEffect, useLayoutEffect, useRef, useState, type PointerEvent as Reac
 import { autoUpdate, flip, offset, shift, useFloating, FloatingPortal } from '@floating-ui/react';
 import { startOfDay } from 'date-fns';
 import { GripVertical, X } from 'lucide-react';
-import { useUi, type QuickCreateState } from '@/store/ui';
+import { markDismissedPointer, useUi, type QuickCreateState } from '@/store/ui';
 import { useSettings } from '@/store/settings';
 import { calendarsFor, useData } from '@/store/data';
 import { useT } from '@/i18n';
@@ -118,7 +118,10 @@ function QuickCreateForm({ qc }: { qc: QuickCreateState }) {
       const target = e.target as HTMLElement;
       if (dialog.current?.contains(target) || target.closest('[role="menu"],[role="dialog"],[role="listbox"]')) return;
       // Clicking the grid again is handled by the grid itself.
-      if (!target.closest('.time-grid-bg,[data-day]')) void dismissRef.current();
+      if (!target.closest('.time-grid-bg,[data-day]')) {
+        markDismissedPointer(e);
+        void dismissRef.current();
+      }
     };
     window.addEventListener('keydown', onKey);
     window.addEventListener('pointerdown', onDown, true);

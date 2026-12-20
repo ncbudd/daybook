@@ -3,6 +3,7 @@
 // it opens, Tab and Shift+Tab stay inside it, Escape closes it, and the focus
 // goes back to where it was. Matters with a hardware keyboard (Minimal Phone 2).
 import { useEffect, useRef, type RefObject } from 'react';
+import { isModalOpen } from './Modal';
 
 const TABBABLE = 'a[href], button, input, select, textarea, summary, [tabindex]:not([tabindex="-1"])';
 
@@ -54,13 +55,14 @@ export function usePanelFocus(ref: RefObject<HTMLElement | null>, onClose: () =>
     openPanels.push(panel);
     if (blockShortcuts) blocking.add(panel);
     if (!panel.hasAttribute('tabindex')) panel.tabIndex = -1;
-    // The panel itself first: Tab then goes to its first control.
-    panel.focus({ preventScroll: true });
+    // The panel itself first: Tab then goes to its first control, unless a child (autoFocus) already took it.
+    if (!panel.contains(document.activeElement)) panel.focus({ preventScroll: true });
     const onKey = (e: KeyboardEvent) => {
-      if (openPanels[openPanels.length - 1] !== panel || e.defaultPrevented) return;
+      if (openPanels[openPanels.length - 1] !== panel || e.defaultPrevented || isModalOpen()) return;
       const active = document.activeElement as HTMLElement | null;
       if (inLayerAbove(panel, active)) return;
       if (e.key === 'Escape') {
+        if ((e.target as HTMLElement | null)?.closest?.('[aria-expanded="true"]')) return;
         e.preventDefault();
         e.stopPropagation();
         close.current();

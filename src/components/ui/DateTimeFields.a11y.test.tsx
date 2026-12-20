@@ -1,7 +1,7 @@
 // @vitest-environment jsdom
 import { act, createElement as h } from 'react';
 import { createRoot, type Root } from 'react-dom/client';
-import { afterEach, beforeAll, beforeEach, describe, expect, it } from 'vitest';
+import { afterEach, beforeAll, beforeEach, describe, expect, it, vi } from 'vitest';
 import { makeFormatter } from '@/hooks/useFormat';
 import { useSettings } from '@/store/settings';
 import { DateField, TimeField } from './DateTimeFields';
@@ -50,5 +50,26 @@ describe('the date and time fields for assistive technology', () => {
     const active = input.getAttribute('aria-activedescendant');
     expect(active).toBeTruthy();
     expect(document.getElementById(active!)!.getAttribute('role')).toBe('option');
+  });
+
+  it('does not crash on ArrowDown/ArrowUp/Enter when start is >= 23:30 and options are empty', () => {
+    const onChange = vi.fn();
+    act(() =>
+      root!.render(
+        h(TimeField, {
+          label: 'End',
+          value: new Date(2026, 11, 9, 23, 45),
+          from: new Date(2026, 11, 9, 23, 30),
+          onChange,
+        }),
+      ),
+    );
+    const input = document.querySelector('input')!;
+    act(() => input.focus());
+    expect(document.querySelector('[role="listbox"]')).toBeNull();
+    act(() => input.dispatchEvent(new KeyboardEvent('keydown', { key: 'ArrowDown', bubbles: true, cancelable: true })));
+    act(() => input.dispatchEvent(new KeyboardEvent('keydown', { key: 'ArrowUp', bubbles: true, cancelable: true })));
+    act(() => input.dispatchEvent(new KeyboardEvent('keydown', { key: 'Enter', bubbles: true, cancelable: true })));
+    expect(onChange).not.toHaveBeenCalled();
   });
 });

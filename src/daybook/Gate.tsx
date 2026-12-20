@@ -76,16 +76,18 @@ export function LoginScreen({ onSignedIn, notice }: { onSignedIn: (marker: Sessi
   const [code, setCode] = useState('');
   const [shared, setShared] = useState(false);
   const [busy, setBusy] = useState(false);
+  const busyRef = useRef(false);
   const [error, setError] = useState('');
   const codeRef = useRef<HTMLInputElement>(null);
 
   const submit = async (e: FormEvent) => {
     e.preventDefault();
-    if (busy) return;
+    if (busyRef.current) return;
     if (!username.trim() || !password || !code.trim()) {
       setError('Enter your user name, password and code.');
       return;
     }
+    busyRef.current = true;
     setBusy(true);
     setError('');
     try {
@@ -109,6 +111,7 @@ export function LoginScreen({ onSignedIn, notice }: { onSignedIn: (marker: Sessi
       } else {
         setError('Something went wrong. Try again.');
       }
+      busyRef.current = false;
       setBusy(false);
     }
   };

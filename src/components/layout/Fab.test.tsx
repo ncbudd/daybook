@@ -92,6 +92,20 @@ describe('Fab', () => {
     await show(Fab);
     expect(host.querySelector('button')).toBeNull();
   });
+
+  it('closes on Escape with preventDefault and respects an already-prevented Escape', async () => {
+    await show(Fab);
+    flushSync(() => host.querySelector<HTMLButtonElement>('button[aria-haspopup]')!.click());
+    expect(host.querySelector('[role="menu"]')).not.toBeNull();
+    const prevented = new KeyboardEvent('keydown', { key: 'Escape', bubbles: true, cancelable: true });
+    prevented.preventDefault();
+    flushSync(() => void window.dispatchEvent(prevented));
+    expect(host.querySelector('[role="menu"]')).not.toBeNull();
+    const esc = new KeyboardEvent('keydown', { key: 'Escape', bubbles: true, cancelable: true });
+    flushSync(() => void window.dispatchEvent(esc));
+    expect(esc.defaultPrevented).toBe(true);
+    expect(host.querySelector('[role="menu"]')).toBeNull();
+  });
 });
 
 describe('the new-event button and the bar of views', () => {

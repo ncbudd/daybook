@@ -88,4 +88,21 @@ describe('useAppearance', () => {
     expect(document.documentElement.dataset.shape).toBe('round');
     expect(document.documentElement.lang).toBe('en');
   });
+
+  it('does not re-render when unrelated settings like tasksPanelOpen or sidebarCollapsed change', async () => {
+    let renders = 0;
+    function CountingProbe() {
+      renders++;
+      useAppearance();
+      return h('span', { id: 'scale' }, 'ok');
+    }
+    root = createRoot(document.getElementById('root')!);
+    root.render(h(CountingProbe));
+    await vi.waitFor(() => expect(document.getElementById('scale')).not.toBeNull());
+    await new Promise((r) => setTimeout(r, 20));
+    const settled = renders;
+    useSettings.setState({ tasksPanelOpen: true, sidebarCollapsed: true });
+    await new Promise((r) => setTimeout(r, 20));
+    expect(renders).toBe(settled);
+  });
 });

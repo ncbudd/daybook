@@ -252,12 +252,12 @@ export function ParticipantsRow({ data, set, calendarId, hint = false }: RowProp
   const [left, setLeft] = useState(false);
   const unfinished = left && input.trim() !== '' && input.split(/[,;\s]+/).some((s) => s !== '' && !EMAIL.test(s));
 
-  const add = () => {
+  const add = (): boolean => {
     const emails = input
       .split(/[,;\s]+/)
       .map((s) => s.trim())
       .filter((s) => EMAIL.test(s));
-    if (!emails.length) return;
+    if (!emails.length) return false;
     const known = new Set(data.attendees.map((a) => a.email.toLowerCase()));
     const { accounts, calendars } = useData.getState();
     const account = accounts.find((a) => a.id === calendars.find((c) => c.id === calendarId)?.accountId);
@@ -266,7 +266,28 @@ export function ParticipantsRow({ data, set, calendarId, hint = false }: RowProp
       organizer: data.organizer ?? (account?.email ? { email: account.email, name: account.name } : undefined),
     });
     setInput('');
+    return true;
   };
+  const inputRef = useRef<HTMLInputElement>(null);
+  const addRef = useRef(add);
+  addRef.current = add;
+  const submitForm = (form: HTMLFormElement | null) => {
+    if (!form) return;
+    if (typeof form.requestSubmit === 'function') form.requestSubmit();
+    else form.dispatchEvent(new Event('submit', { bubbles: true, cancelable: true }));
+  };
+  useEffect(() => {
+    const form = inputRef.current?.form;
+    if (!form) return;
+    const onSubmit = (e: SubmitEvent) => {
+      if (!addRef.current()) return;
+      e.preventDefault();
+      e.stopImmediatePropagation();
+      setTimeout(() => submitForm(form), 0);
+    };
+    form.addEventListener('submit', onSubmit, true);
+    return () => form.removeEventListener('submit', onSubmit, true);
+  }, []);
 
   return (
     <IconRow icon={<Users size={18} />} label={t('editor.participants')}>
@@ -280,6 +301,7 @@ export function ParticipantsRow({ data, set, calendarId, hint = false }: RowProp
           </span>
         ))}
         <input
+          ref={inputRef}
           className="field-plain min-w-[9rem] flex-1 py-0.5"
           value={input}
           type="email"
@@ -300,8 +322,16 @@ export function ParticipantsRow({ data, set, calendarId, hint = false }: RowProp
           {...suggestionKeys.inputProps}
           onKeyDown={(e) => {
             if (suggestionKeys.onKeyDown(e)) return;
+            if ((e.ctrlKey || e.metaKey) && e.key === 'Enter' && input.trim()) {
+              e.preventDefault();
+              e.stopPropagation();
+              const form = e.currentTarget.form;
+              if (add()) setTimeout(() => submitForm(form), 0);
+              else setLeft(true);
+              return;
+            }
             // With an address typed, Enter adds it; an empty field lets the form submit.
-            if ((e.key === 'Enter' && input.trim()) || e.key === ',') {
+            if ((e.key === 'Enter' && !e.ctrlKey && !e.metaKey && input.trim()) || e.key === ',') {
               e.preventDefault();
               add();
             } else if (e.key === 'Backspace' && !input && data.attendees.length) {

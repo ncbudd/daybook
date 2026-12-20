@@ -15,7 +15,7 @@ import { dropTaskAt, droppedTask } from '@/daybook/taskDrop';
 import { taskItemKey, tasksInRange } from '@/lib/ical/tasks';
 import type { Occurrence, Task } from '@/lib/ical/types';
 import { useSettings } from '@/store/settings';
-import { useUi } from '@/store/ui';
+import { useUi, wasDismissedPointer } from '@/store/ui';
 import { useT } from '@/i18n';
 import { Popover } from '@/components/ui/Menu';
 import { BarChip, DotChip, TaskChip } from './EventChip';
@@ -144,11 +144,11 @@ const MonthGrid = memo(function MonthGrid({ month, height, peer }: { month: Date
   // On their own: a drag to create an event changes `ghost` at every move, which must not repeat the tasks again.
   const taskItems = useMemo(() => {
     if (!settings.showTasksInCalendar) return [];
-    return tasksInRange(tasks, range.start, range.end, true).map((task): { item: Item; start: Date; end: Date } => {
+    return tasksInRange(tasks, range.start, range.end, settings.showCompletedTasks).map((task): { item: Item; start: Date; end: Date } => {
       const s = startOfDay(task.due!);
       return { item: { kind: 'task', task }, start: s, end: addDays(s, 1) };
     });
-  }, [tasks, range, settings.showTasksInCalendar]);
+  }, [tasks, range, settings.showTasksInCalendar, settings.showCompletedTasks]);
 
   const items = useMemo(() => {
     const list: { item: Item; start: Date; end: Date }[] = occurrences.map((occ) => ({ item: { kind: 'event', occ }, start: occ.start, end: occ.end }));
@@ -175,6 +175,9 @@ const MonthGrid = memo(function MonthGrid({ month, height, peer }: { month: Date
   // The click that ends a drag on the item it started from opens nothing:
   // by the time it comes, the drag is over in the state already.
   const dragEnded = useRef(false);
+  const stopPreDrag = useRef<(() => void) | null>(null);
+  const dismissedOnDown = useRef(false);
+  useEffect(() => () => stopPreDrag.current?.(), []);
   useEffect(() => {
     if (!dragging) return;
     const onMove = (e: PointerEvent) => {
@@ -192,6 +195,7 @@ const MonthGrid = memo(function MonthGrid({ month, height, peer }: { month: Date
         void moveOccurrence(d.occ, addDays(d.occ.start, delta), addDays(d.occ.end, delta));
       }
     };
+    const onCancel = () => setDragging(null);
     const onKey = (e: KeyboardEvent) => {
       if (e.key === 'Escape') {
         e.preventDefault();
@@ -200,10 +204,14 @@ const MonthGrid = memo(function MonthGrid({ month, height, peer }: { month: Date
     };
     window.addEventListener('pointermove', onMove);
     window.addEventListener('pointerup', onUp, { once: true });
+    window.addEventListener('pointercancel', onCancel);
+    window.addEventListener('blur', onCancel);
     window.addEventListener('keydown', onKey);
     return () => {
       window.removeEventListener('pointermove', onMove);
       window.removeEventListener('pointerup', onUp);
+      window.removeEventListener('pointercancel', onCancel);
+      window.removeEventListener('blur', onCancel);
       window.removeEventListener('keydown', onKey);
     };
   }, [dragging !== null]); // eslint-disable-line react-hooks/exhaustive-deps
@@ -226,6 +234,7 @@ const MonthGrid = memo(function MonthGrid({ month, height, peer }: { month: Date
       const r = document.querySelector(`[data-day="${s.current.getTime()}"]`)?.getBoundingClientRect();
       if (r) openQuickCreate({ start: first, end: addDays(last, 1), allDay: true, anchor: { x: r.left, y: r.top, width: r.width, height: r.height } });
     };
+    const onCancel = () => setSelection(null);
     const onKey = (e: KeyboardEvent) => {
       if (e.key === 'Escape') {
         e.preventDefault();
@@ -234,10 +243,14 @@ const MonthGrid = memo(function MonthGrid({ month, height, peer }: { month: Date
     };
     window.addEventListener('pointermove', onMove);
     window.addEventListener('pointerup', onUp, { once: true });
+    window.addEventListener('pointercancel', onCancel);
+    window.addEventListener('blur', onCancel);
     window.addEventListener('keydown', onKey);
     return () => {
       window.removeEventListener('pointermove', onMove);
       window.removeEventListener('pointerup', onUp);
+      window.removeEventListener('pointercancel', onCancel);
+      window.removeEventListener('blur', onCancel);
       window.removeEventListener('keydown', onKey);
     };
   }, [selection !== null]); // eslint-disable-line react-hooks/exhaustive-deps
@@ -298,10 +311,13 @@ const MonthGrid = memo(function MonthGrid({ month, height, peer }: { month: Date
           const startY = e.clientY;
           const fromDay = dayAt(e.clientX, e.clientY) ?? startOfDay(occ.start);
           // Gone with the press: released or cancelled, a stray listener would start a drag by a later move.
+          stopPreDrag.current?.();
           const stop = () => {
             window.removeEventListener('pointermove', onMove);
             window.removeEventListener('pointerup', stop);
             window.removeEventListener('pointercancel', stop);
+            window.removeEventListener('blur', stop);
+            if (stopPreDrag.current === stop) stopPreDrag.current = null;
           };
           const onMove = (ev: PointerEvent) => {
             if (Math.hypot(ev.clientX - startX, ev.clientY - startY) > 5) {
@@ -309,9 +325,11 @@ const MonthGrid = memo(function MonthGrid({ month, height, peer }: { month: Date
               setDragging({ occ, fromDay, overDay: fromDay });
             }
           };
+          stopPreDrag.current = stop;
           window.addEventListener('pointermove', onMove);
           window.addEventListener('pointerup', stop);
           window.addEventListener('pointercancel', stop);
+          window.addEventListener('blur', stop);
         }}
         onClick={(e) => {
           if (dragging || dragEnded.current) return;
@@ -387,11 +405,29 @@ const MonthGrid = memo(function MonthGrid({ month, height, peer }: { month: Date
                     dropTaskAt(e, to.due, to.allDay, `${fmt.date(d, { weekday: 'short', month: 'short', day: 'numeric' })}${to.allDay ? '' : `, ${fmt.time(to.due)}`}`);
                   }}
                   onPointerDown={(e) => {
-                    if (mobile || e.pointerType !== 'mouse' || e.button !== 0) return;
-                    if ((e.target as HTMLElement).closest('[data-item],[data-more],[data-daynum]')) return;
+                    dismissedOnDown.current = false;
+                    if (e.button !== 0 || (e.target as HTMLElement).closest('[data-item],[data-more],[data-daynum]')) return;
+                    if (wasDismissedPointer(e.nativeEvent)) {
+                      dismissedOnDown.current = true;
+                      return;
+                    }
+                    const ui = useUi.getState();
+                    if (ui.popover || ui.quickCreate) {
+                      if (!mobile) {
+                        openPopover(null);
+                        openQuickCreate(null);
+                      }
+                      dismissedOnDown.current = true;
+                      return;
+                    }
+                    if (mobile || e.pointerType !== 'mouse') return;
                     setSelection({ anchor: d, current: d });
                   }}
                   onClick={(e) => {
+                    if (dismissedOnDown.current) {
+                      dismissedOnDown.current = false;
+                      return;
+                    }
                     // Phones: cells are too small to edit in place, so a tap opens the day.
                     if (mobile) {
                       goTo(d, 'day');
@@ -400,6 +436,12 @@ const MonthGrid = memo(function MonthGrid({ month, height, peer }: { month: Date
                     // Mouse clicks are the zero-length case of the drag selection above.
                     if ((e.nativeEvent as PointerEvent).pointerType === 'mouse') return;
                     if ((e.target as HTMLElement).closest('[data-item],[data-more],[data-daynum]')) return;
+                    const ui = useUi.getState();
+                    if (ui.popover || ui.quickCreate) {
+                      openPopover(null);
+                      openQuickCreate(null);
+                      return;
+                    }
                     const r = e.currentTarget.getBoundingClientRect();
                     openQuickCreate({ start: d, end: addDays(d, 1), allDay: true, anchor: { x: r.left, y: r.top, width: r.width, height: r.height } });
                   }}

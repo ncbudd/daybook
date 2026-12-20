@@ -4,7 +4,7 @@ import { createRoot, type Root } from 'react-dom/client';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { useUi } from '@/store/ui';
 import { Modal, closeTopModal, isModalOpen } from './Modal';
-import { ConfirmDialog } from './Prompts';
+import { ConfirmDialog, ScopeDialog } from './Prompts';
 
 (globalThis as { IS_REACT_ACT_ENVIRONMENT?: boolean }).IS_REACT_ACT_ENVIRONMENT = true;
 // jsdom lays nothing out, so every element would count as hidden.
@@ -241,5 +241,73 @@ describe('ConfirmDialog', () => {
     expect(useUi.getState().confirmPrompt).toBeNull();
     // Back where the first question was asked from.
     expect(document.activeElement?.id).toBe('opener');
+  });
+});
+
+describe('ScopeDialog, askScope, and dismissToasts', () => {
+  it('submits the selected scope on form submit, autoFocuses the checked radio, and resets per prompt', async () => {
+    await render(h(ScopeDialog));
+    const first = useUi.getState().askScope('edit', true);
+    await frame();
+    const radios = () => [...document.querySelectorAll<HTMLInputElement>('input[type="radio"]')];
+    expect(document.activeElement).toBe(radios()[0]);
+    act(() => radios()[2].click());
+    expect(radios()[2].checked).toBe(true);
+    // Asking a second scope cancels the first and mounts a fresh form reset to 'single'.
+    const second = useUi.getState().askScope('delete', false);
+    await expect(first).resolves.toBeNull();
+    await frame();
+    expect(radios()).toHaveLength(2);
+    expect(radios()[0].checked).toBe(true);
+    act(() => {
+      document.querySelector('form')!.dispatchEvent(new Event('submit', { bubbles: true, cancelable: true }));
+    });
+    await expect(second).resolves.toBe('single');
+    expect(useUi.getState().scopePrompt).toBeNull();
+  });
+
+  it('does not let a stale scopePrompt.resolve clear a newer scopePrompt', async () => {
+    const p1 = useUi.getState().askScope('edit', true);
+    const oldPrompt = useUi.getState().scopePrompt!;
+    const p2 = useUi.getState().askScope('delete', false);
+    await expect(p1).resolves.toBeNull();
+    const newPrompt = useUi.getState().scopePrompt!;
+    oldPrompt.resolve('all');
+    expect(useUi.getState().scopePrompt).toBe(newPrompt);
+    newPrompt.resolve('single');
+    await expect(p2).resolves.toBe('single');
+    expect(useUi.getState().scopePrompt).toBeNull();
+  });
+
+  it('clears timers in dismissToasts', () => {
+    vi.useFakeTimers();
+    const before = vi.getTimerCount();
+    useUi.getState().toast('Saved', 'success', undefined, 'my-tag');
+    expect(vi.getTimerCount()).toBe(before + 1);
+    useUi.getState().dismissToasts('my-tag');
+    expect(vi.getTimerCount()).toBe(before);
+    expect(useUi.getState().toasts.some((t) => t.tag === 'my-tag')).toBe(false);
+    vi.useRealTimers();
+  });
+
+  it('sanitizes customDays and defaultView when merging persisted settings', async () => {
+    const items = new Map<string, string>();
+    items.set('calendar.settings', JSON.stringify({ version: 6, state: { customDays: 99, defaultView: 'bogus' } }));
+    vi.stubGlobal('localStorage', {
+      getItem: (k: string) => items.get(k) ?? null,
+      setItem: (k: string, v: string) => void items.set(k, v),
+      removeItem: (k: string) => void items.delete(k),
+    });
+    vi.resetModules();
+    const { useSettings, DEFAULT_SETTINGS } = await import('@/store/settings');
+    expect(useSettings.getState().customDays).toBe(14);
+    expect(useSettings.getState().defaultView).toBe(DEFAULT_SETTINGS.defaultView);
+    items.set('calendar.settings', JSON.stringify({ version: 6, state: { customDays: 0, defaultView: 'month' } }));
+    vi.resetModules();
+    const mod2 = await import('@/store/settings');
+    expect(mod2.useSettings.getState().customDays).toBe(2);
+    expect(mod2.useSettings.getState().defaultView).toBe('month');
+    vi.unstubAllGlobals();
+    vi.resetModules();
   });
 });

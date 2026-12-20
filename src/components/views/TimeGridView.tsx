@@ -17,7 +17,7 @@ import { DayWeather } from '@/daybook/DayWeather';
 import { taskItemKey, tasksInRange } from '@/lib/ical/tasks';
 import type { Occurrence, Task } from '@/lib/ical/types';
 import { useSettings } from '@/store/settings';
-import { useUi } from '@/store/ui';
+import { useUi, wasDismissedPointer } from '@/store/ui';
 import { useT } from '@/i18n';
 import { zonedParts } from '@/lib/ical/timezone';
 import { BarChip, TaskChip, TimedChipContent } from './EventChip';
@@ -44,7 +44,7 @@ const TAP_SLOP = 10;
 
 type Drag =
   | { kind: 'create'; day: number; anchorMin: number; curMin: number; curDay: number }
-  | { kind: 'move'; occ: Occurrence; grabOffsetMin: number; day: number; min: number; duration: number }
+  | { kind: 'move'; occ: Occurrence; grabOffsetMin: number; dayOffset: number; day: number; dayDate: Date; min: number; duration: number }
   | { kind: 'resize'; occ: Occurrence; endMin: number; day: number };
 
 interface Pending {
@@ -63,7 +63,7 @@ function rangeOfDays(days: Date[]) {
 }
 
 /** The all-day items of `days` laid out in lanes, and the timed ones of each day side by side. */
-function layoutDays(occurrences: Occurrence[], tasks: Task[], days: Date[], showTasks: boolean) {
+function layoutDays(occurrences: Occurrence[], tasks: Task[], days: Date[], showTasks: boolean, showCompleted: boolean) {
   const range = rangeOfDays(days);
   const allDay: Laid[] = [];
   const timed: Laid[] = [];
@@ -73,8 +73,7 @@ function layoutDays(occurrences: Occurrence[], tasks: Task[], days: Date[], show
     else timed.push({ item: { kind: 'event', occ }, start: occ.start, end: occ.end });
   }
   if (showTasks) {
-    // Daybook: completed tasks stay in the calendar, struck through (as in Google Calendar); the setting is the task list's.
-    for (const task of tasksInRange(tasks, range.start, range.end, true)) {
+    for (const task of tasksInRange(tasks, range.start, range.end, showCompleted)) {
       const due = task.due!;
       if (task.dueAllDay) allDay.push({ item: { kind: 'task', task }, start: due, end: addDays(due, 1) });
       else timed.push({ item: { kind: 'task', task }, start: due, end: addMinutes(due, 30) });
@@ -194,8 +193,8 @@ export function TimeGridView({ days, peers = null }: { days: Date[]; peers?: { b
   const allTasks = useTasks();
 
   const { allDayItems, timedByDay } = useMemo(
-    () => layoutDays(occurrences, allTasks, days, settings.showTasksInCalendar),
-    [occurrences, allTasks, days, settings.showTasksInCalendar],
+    () => layoutDays(occurrences, allTasks, days, settings.showTasksInCalendar, settings.showCompletedTasks),
+    [occurrences, allTasks, days, settings.showTasksInCalendar, settings.showCompletedTasks],
   );
 
   // The days beside these during a swipe; without `peers` nothing is read for them.
@@ -203,9 +202,9 @@ export function TimeGridView({ days, peers = null }: { days: Date[]; peers?: { b
   const afterOccurrences = useOccurrences(peers ? rangeOfDays(peers.after) : null);
   const peerLayouts = useMemo(() => {
     if (!peers) return null;
-    const lay = (side: -1 | 1, peerDays: Date[], occs: Occurrence[]) => ({ side, days: peerDays, ...layoutDays(occs, allTasks, peerDays, settings.showTasksInCalendar) });
+    const lay = (side: -1 | 1, peerDays: Date[], occs: Occurrence[]) => ({ side, days: peerDays, ...layoutDays(occs, allTasks, peerDays, settings.showTasksInCalendar, settings.showCompletedTasks) });
     return [lay(-1, peers.before, beforeOccurrences), lay(1, peers.after, afterOccurrences)];
-  }, [peers, beforeOccurrences, afterOccurrences, allTasks, settings.showTasksInCalendar]);
+  }, [peers, beforeOccurrences, afterOccurrences, allTasks, settings.showTasksInCalendar, settings.showCompletedTasks]);
 
   const [allDayExpanded, setAllDayExpanded] = useState(false);
   /** Day columns being selected in the all-day strip (drag to span several days). */
@@ -272,12 +271,17 @@ export function TimeGridView({ days, peers = null }: { days: Date[]; peers?: { b
     if (p.target.resize) {
       setDrag({ kind: 'resize', occ, endMin: minutesOfDay(occ.end) || 1440, day: startDay });
     } else {
-      const occStartMin = isSameDay(occ.start, days[p.target.day]) ? minutesOfDay(occ.start) : wallMinutes(occ.start, days[p.target.day]);
+      const dayOffset = differenceInCalendarDays(days[p.target.day], startOfDay(occ.start));
+      const occStartMin = minutesOfDay(occ.start);
+      const dayDate = startOfDay(occ.start);
+      const day = days.findIndex((x) => isSameDay(x, dayDate));
       setDrag({
         kind: 'move',
         occ,
-        grabOffsetMin: p.target.min - occStartMin,
-        day: p.target.day,
+        grabOffsetMin: dayOffset * 1440 + p.target.min - occStartMin,
+        dayOffset,
+        day,
+        dayDate,
         min: occStartMin,
         duration: (occ.end.getTime() - occ.start.getTime()) / 60000,
       });
@@ -321,6 +325,7 @@ export function TimeGridView({ days, peers = null }: { days: Date[]; peers?: { b
     } else if ((e.target as HTMLElement).closest('[data-task]')) {
       return;
     } else {
+      if (wasDismissedPointer(e.nativeEvent)) return;
       p = { pointerId: e.pointerId, x: e.clientX, y: e.clientY, touch, target: { kind: 'empty', day, min } };
     }
     pending.current = p;
@@ -385,7 +390,17 @@ export function TimeGridView({ days, peers = null }: { days: Date[]; peers?: { b
       return;
     }
     if (current.kind === 'create') setDrag({ ...current, curMin: roundToStep(cell.min, SNAP), curDay: cell.day });
-    else if (current.kind === 'move') setDrag({ ...current, day: cell.day, min: dragStartMinute(cell.min, current.grabOffsetMin, SNAP) });
+    else if (current.kind === 'move') {
+      if (current.dayOffset > 0) {
+        const raw = roundToStep(cell.min - current.grabOffsetMin, SNAP);
+        const dayShift = Math.floor(raw / 1440);
+        const dayDate = addDays(startOfDay(days[cell.day]), dayShift);
+        const day = days.findIndex((x) => isSameDay(x, dayDate));
+        setDrag({ ...current, day, dayDate, min: raw - dayShift * 1440 });
+      } else {
+        setDrag({ ...current, day: cell.day, dayDate: startOfDay(days[cell.day]), min: dragStartMinute(cell.min, current.grabOffsetMin, SNAP) });
+      }
+    }
     else setDrag({ ...current, endMin: Math.max(roundToStep(cell.min, SNAP), minutesOfDay(current.occ.start) + SNAP) });
   };
 
@@ -417,7 +432,7 @@ export function TimeGridView({ days, peers = null }: { days: Date[]; peers?: { b
       const end = setMinutesOfDay(days[Math.max(d.day, d.curDay)], sameDay ? b : d.curDay < d.day ? d.anchorMin + SNAP : d.curMin);
       openQuickCreate({ start, end, allDay: false, anchor: anchorFor(d.day, a, b) });
     } else if (d.kind === 'move') {
-      const start = setMinutesOfDay(days[d.day], d.min);
+      const start = setMinutesOfDay(d.dayDate, d.min);
       if (start.getTime() !== d.occ.start.getTime()) void moveOccurrence(d.occ, start, addMinutes(start, d.duration), false);
     } else {
       const end = setMinutesOfDay(d.occ.start, d.endMin);
@@ -455,10 +470,13 @@ export function TimeGridView({ days, peers = null }: { days: Date[]; peers?: { b
   };
 
   // Cancel a drag or all-day strip selection with Escape.
+  const hasDrag = drag !== null;
+  const hasStripSel = stripSel !== null;
   useEffect(() => {
-    if (!drag && !stripSel) return;
+    if (!hasDrag && !hasStripSel) return;
     const onKey = (e: KeyboardEvent) => {
-      if (e.key === 'Escape') {
+      if (e.key === 'Escape' && !e.defaultPrevented) {
+        e.preventDefault();
         pending.current = null;
         setDrag(null);
         setStripSel(null);
@@ -466,7 +484,7 @@ export function TimeGridView({ days, peers = null }: { days: Date[]; peers?: { b
     };
     window.addEventListener('keydown', onKey);
     return () => window.removeEventListener('keydown', onKey);
-  }, [drag, stripSel]);
+  }, [hasDrag, hasStripSel]);
 
   // ---------------------------------------------------------------------------
   // Rendering helpers
@@ -584,6 +602,13 @@ export function TimeGridView({ days, peers = null }: { days: Date[]; peers?: { b
             onPointerDown={(e) => {
               stripTouch.current = null;
               if (e.button !== 0 || (e.target as HTMLElement).closest('[data-occ],[data-task],[data-more]')) return;
+              if (wasDismissedPointer(e.nativeEvent)) return;
+              const ui = useUi.getState();
+              if (ui.popover || ui.quickCreate) {
+                openPopover(null);
+                openQuickCreate(null);
+                return;
+              }
               // A finger only taps here: dragging across days is a swipe to the next period.
               if (e.pointerType === 'touch') {
                 stripTouch.current = { x: e.clientX, y: e.clientY };

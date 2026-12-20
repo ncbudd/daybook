@@ -39,20 +39,27 @@ export function YearView() {
   /** Colours of events per day (max 3 dots). */
   const dayColors = useMemo(() => {
     const map = new Map<string, string[]>();
+    const mark = (d: Date, color: string) => {
+      const k = d.toDateString();
+      const list = map.get(k) ?? [];
+      if (list.length < 3 && !list.includes(color)) list.push(color);
+      map.set(k, list);
+    };
     for (const o of occurrences) {
       const color = eventColor(o.color, calendars.get(o.calendarId)?.color);
-      let d = new Date(o.start.getFullYear(), o.start.getMonth(), o.start.getDate());
+      if (o.end.getTime() === o.start.getTime()) {
+        if (o.start >= range.start && o.start < range.end) mark(o.start, color);
+        continue;
+      }
+      const from = o.start < range.start ? range.start : o.start;
+      const until = o.end > range.end ? range.end : o.end;
       let guard = 0;
-      do {
-        const k = d.toDateString();
-        const list = map.get(k) ?? [];
-        if (list.length < 3 && !list.includes(color)) list.push(color);
-        map.set(k, list);
-        d = addDays(d, 1);
-      } while (d < o.end && guard++ < 62);
+      for (let d = new Date(from.getFullYear(), from.getMonth(), from.getDate()); d < until && guard++ < 370; d = addDays(d, 1)) {
+        mark(d, color);
+      }
     }
     return map;
-  }, [occurrences, calendars]);
+  }, [occurrences, calendars, range]);
 
   const today = useNow();
   const months = Array.from({ length: 12 }, (_, i) => addMonths(year, i));

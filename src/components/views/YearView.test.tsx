@@ -3,16 +3,16 @@ import { createElement as h } from 'react';
 import { flushSync } from 'react-dom';
 import { createRoot, type Root } from 'react-dom/client';
 import { afterEach, beforeAll, beforeEach, describe, expect, it, vi } from 'vitest';
-import type { Task } from '@/lib/ical/types';
+import type { Occurrence, Task } from '@/lib/ical/types';
 import { useSettings } from '@/store/settings';
 import { useUi } from '@/store/ui';
 import { YearView } from './YearView';
 import { AgendaView } from './AgendaView';
 
-const data = vi.hoisted(() => ({ tasks: [] as Task[] }));
+const data = vi.hoisted(() => ({ occurrences: [] as Occurrence[], tasks: [] as Task[] }));
 vi.mock('@/hooks/useCalendarData', () => ({
-  useCalendarMap: () => new Map(),
-  useOccurrences: () => [],
+  useCalendarMap: () => new Map([['work', { id: 'work', color: '#0a7268' }]]),
+  useOccurrences: () => data.occurrences,
   useTasks: () => data.tasks,
 }));
 const actions = vi.hoisted(() => ({ openEditTask: vi.fn(), toggleTask: vi.fn(() => Promise.resolve()) }));
@@ -36,6 +36,7 @@ beforeAll(() => {
 
 beforeEach(() => {
   width = 360;
+  data.occurrences = [];
   data.tasks = [];
   Object.defineProperty(window, 'matchMedia', {
     configurable: true,
@@ -70,6 +71,33 @@ describe('the days of the year', () => {
     root!.unmount();
     const again = draw(YearView);
     expect(again.querySelectorAll('button[aria-current="date"]')).toHaveLength(1);
+  });
+
+  it('shows dots across a full year for an event that started in the prior year and spans >62 days', () => {
+    data.occurrences = [
+      {
+        key: 'long',
+        objectUrl: 'long',
+        calendarId: 'work',
+        uid: 'long',
+        title: 'Sabbatical',
+        location: '',
+        description: '',
+        start: new Date(2025, 9, 1),
+        end: new Date(2026, 4, 15),
+        allDay: true,
+        busy: true,
+        isRecurring: false,
+        isException: false,
+        alarms: [],
+        floating: false,
+      } as Occurrence,
+    ];
+    useUi.setState({ view: 'year', date: new Date(2026, 0, 1) });
+    const host = draw(YearView);
+    // Both Jan 5 and May 10 are >62 days from Oct 1 2025 and must still have dots.
+    expect(host.querySelector('button[aria-label="Monday, January 5"] span')).not.toBeNull();
+    expect(host.querySelector('button[aria-label="Sunday, May 10"] span')).not.toBeNull();
   });
 });
 
@@ -119,5 +147,15 @@ describe('the agenda', () => {
     useUi.setState({ view: 'agenda', date: new Date(2026, 9, 16) });
     const host = draw(AgendaView);
     expect(host.querySelector('[data-pager]')!.classList).toContain('pb-20');
+  });
+
+  it('follows settings.showCompletedTasks', () => {
+    data.tasks = [{ title: 'File taxes', calendarId: 'work', objectUrl: 't1', uid: 't1', completed: true, due: new Date(2026, 9, 16, 15), dueAllDay: false } as Task];
+    useUi.setState({ view: 'agenda', date: new Date(2026, 9, 16) });
+    useSettings.setState({ showTasksInCalendar: true, showCompletedTasks: false });
+    const host = draw(AgendaView);
+    expect(host.textContent).not.toContain('File taxes');
+    flushSync(() => useSettings.setState({ showCompletedTasks: true }));
+    expect(host.textContent).toContain('File taxes');
   });
 });

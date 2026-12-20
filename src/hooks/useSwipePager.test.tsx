@@ -132,6 +132,33 @@ describe('useSwipePager', () => {
     vi.advanceTimersByTime(50);
     expect(steps).toEqual([]);
   });
+
+  it('cancels a pending afterFrame step when disabled or unmounted', () => {
+    swipe([[300, 200], [290, 201], [250, 202], [180, 203], [150, 203]]);
+    expect(steps).toEqual([]);
+    flushSync(() => root!.render(h(Pager, { enabled: false })));
+    vi.advanceTimersByTime(50);
+    expect(steps).toEqual([]);
+  });
+
+  it('releases claimed pointers on window pointerup even outside the pager root and resets stale transforms on pointerdown', () => {
+    const id = next++;
+    claimSwipe(id);
+    window.dispatchEvent(new PointerEvent('pointerup', { bubbles: true, pointerId: id, pointerType: 'touch', isPrimary: true }));
+    // Pointer id is no longer claimed, so a new swipe with it works.
+    swipe([[300, 200], [250, 200], [100, 200]], { id });
+    vi.advanceTimersByTime(50);
+    expect(steps).toEqual([1]);
+
+    // A stale mid-gesture transform is cleared cleanly when a new pointerdown arrives.
+    const el = content();
+    el.dispatchEvent(new PointerEvent('pointerdown', { bubbles: true, clientX: 200, clientY: 100, pointerId: 301, pointerType: 'touch', isPrimary: true }));
+    el.dispatchEvent(new PointerEvent('pointermove', { bubbles: true, clientX: 250, clientY: 100, pointerId: 301, pointerType: 'touch', isPrimary: true }));
+    vi.advanceTimersByTime(20);
+    expect(el.style.transform).toBe('translateX(50px)');
+    el.dispatchEvent(new PointerEvent('pointerdown', { bubbles: true, clientX: 100, clientY: 100, pointerId: 302, pointerType: 'touch', isPrimary: true }));
+    expect(el.style.transform).toBe('');
+  });
 });
 
 const peeks: boolean[] = [];
@@ -287,6 +314,18 @@ describe('the periods beside the current one', () => {
     act(() => vi.advanceTimersByTime(50));
     expect(steps).toEqual([1]);
     expect(peeks.filter(Boolean)).toEqual([]);
+  });
+
+  it('cancels an in-flight glide on unmount without firing a stray step', async () => {
+    pull(200);
+    act(() => fire('pointerup', 200));
+    const glide = played.find((p) => p.el === content())!;
+    expect(glide.animation.playState).toBe('running');
+    act(() => root!.unmount());
+    root = null;
+    expect(glide.animation.playState).toBe('idle');
+    await act(async () => glide.animation.finish());
+    expect(steps).toEqual([]);
   });
 });
 

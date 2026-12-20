@@ -134,4 +134,18 @@ describe('CalDavForm', () => {
     expect(user.name).not.toBe('username');
     expect(host.querySelector('[autocomplete="username"], [autocomplete="current-password"]')).toBeNull();
   });
+
+  it('guards against synchronous double submit', async () => {
+    const add = vi.fn(() => new Promise<never>(() => {}));
+    useData.setState({ addCalDavAccount: add });
+    const host = renderForm();
+    await vi.waitFor(() => expect(document.getElementById('acc-server')).not.toBeNull());
+    type(document.getElementById('acc-server') as HTMLInputElement, 'https://dav.example.com/');
+    type(document.getElementById('acc-user') as HTMLInputElement, 'alex');
+    await vi.waitFor(() => expect([...host.querySelectorAll('button')].find((b) => b.textContent === 'Connect')!.disabled).toBe(false));
+    const form = host.querySelector<HTMLFormElement>('form')!;
+    form.dispatchEvent(new Event('submit', { bubbles: true, cancelable: true }));
+    form.dispatchEvent(new Event('submit', { bubbles: true, cancelable: true }));
+    expect(add).toHaveBeenCalledTimes(1);
+  });
 });

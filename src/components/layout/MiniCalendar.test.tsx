@@ -2,6 +2,7 @@
 import { createElement as h } from 'react';
 import { createRoot, type Root } from 'react-dom/client';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
+import { useData, type Calendar } from '@/store/data';
 import { useSettings } from '@/store/settings';
 import { MiniCalendar } from './MiniCalendar';
 
@@ -15,6 +16,7 @@ beforeEach(() => {
 afterEach(() => {
   root?.unmount();
   root = null;
+  useData.setState({ calendars: [], objects: {} });
 });
 
 async function show(props: Partial<Parameters<typeof MiniCalendar>[0]> = {}) {
@@ -66,5 +68,26 @@ describe('MiniCalendar on a touch screen', () => {
       expect(classes(arrow)).toContain('pointer-coarse:size-11');
       expect(classes(arrow)).toContain('p-1.5');
     }
+  });
+
+  it('shows dots on every visible day for an event spanning multiple months before and after the month', async () => {
+    const cal: Calendar = { id: 'c1', accountId: 'a', name: 'Home', color: '#2d772a', components: ['VEVENT'], readOnly: false, visible: true, order: 0 };
+    const longIcs = [
+      'BEGIN:VCALENDAR',
+      'VERSION:2.0',
+      'BEGIN:VEVENT',
+      'UID:long-1',
+      'DTSTART;VALUE=DATE:20260701',
+      'DTEND;VALUE=DATE:20261231',
+      'SUMMARY:Long trip',
+      'END:VEVENT',
+      'END:VCALENDAR',
+      '',
+    ].join('\r\n');
+    useData.setState({ calendars: [cal], objects: { c1: { 'long.ics': { url: 'long.ics', etag: '1', calendarId: 'c1', data: longIcs } } } });
+    const { day } = await show({ selected: new Date(2026, 9, 20) });
+    // Oct 15 and Oct 28 are both covered by Jul 1 – Dec 31 and must show dots.
+    expect(day(15).querySelector('.rounded-full.h-1.w-1')).not.toBeNull();
+    expect(day(28).querySelector('.rounded-full.h-1.w-1')).not.toBeNull();
   });
 });

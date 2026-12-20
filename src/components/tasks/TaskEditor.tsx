@@ -72,6 +72,7 @@ function TaskForm({ state }: { state: TaskEditorState }) {
 
   // The subtasks live in the list the task is stored in until Save moves it, not in the list picked in the form.
   const storedIn = state.mode === 'edit' ? state.calendarId : calendarId;
+  const storedList = calendars.find((c) => c.id === storedIn);
   const subtasks = allTasks.filter((x) => x.calendarId === storedIn && x.parentUid === data.uid);
   const parentCandidates = allTasks.filter((x) => x.calendarId === calendarId && x.uid !== data.uid && x.parentUid !== data.uid && !x.completed);
 
@@ -102,7 +103,7 @@ function TaskForm({ state }: { state: TaskEditorState }) {
 
   const addSubtask = async () => {
     const title = subtaskInput.trim();
-    if (!title || list?.readOnly) return;
+    if (!title || storedList?.readOnly) return;
     const child = emptyTask({ title, parentUid: data.uid });
     setSubtaskInput('');
     try {
@@ -184,7 +185,18 @@ function TaskForm({ state }: { state: TaskEditorState }) {
         <Row icon={<ListTodo size={18} />}>
           <div className="flex items-center gap-2">
             <span className="h-3 w-3 shrink-0 rounded-full" style={{ background: normalizeItemColor(list?.color) }} />
-            <select className="field" value={calendarId} onChange={(e) => setCalendarId(e.target.value)} aria-label={t('tasks.list')}>
+            <select
+              className="field"
+              value={calendarId}
+              onChange={(e) => {
+                const nextId = e.target.value;
+                setCalendarId(nextId);
+                if (data.parentUid && !allTasks.some((x) => x.calendarId === nextId && x.uid === data.parentUid)) {
+                  set({ parentUid: undefined });
+                }
+              }}
+              aria-label={t('tasks.list')}
+            >
               {lists.map((c) => (
                 <option key={c.id} value={c.id}>
                   {c.name}
@@ -347,10 +359,10 @@ function TaskForm({ state }: { state: TaskEditorState }) {
                 <div className="text-text-weak mb-1 text-xs font-semibold">{t('tasks.subtasks')}</div>
                 <div className="-mx-3">
                   {subtasks.map((s) => (
-                    <TaskItem key={s.objectUrl} task={s} calendar={list} showList={false} onOpen={openSubtask} />
+                    <TaskItem key={s.objectUrl} task={s} calendar={storedList} showList={false} onOpen={openSubtask} />
                   ))}
                 </div>
-                {!list?.readOnly && (
+                {!storedList?.readOnly && (
                   <div className="field mt-1 flex items-center gap-2 py-1">
                     <Plus size={16} className="text-primary shrink-0" />
                     <input

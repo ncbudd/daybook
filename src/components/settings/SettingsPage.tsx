@@ -58,9 +58,11 @@ export function SettingsPage() {
  * it closes. Whatever is painted above it (toasts) stays usable.
  */
 function useOverlayFocus(root: RefObject<HTMLDivElement | null>) {
+  // Captured during render, once: a strict-mode double run of the effect would otherwise find the heading itself focused.
+  const openerRef = useRef<HTMLElement | null>(document.activeElement as HTMLElement | null);
   useEffect(() => {
     const el = root.current;
-    const opener = document.activeElement as HTMLElement | null;
+    const opener = openerRef.current;
     const made: HTMLElement[] = [];
     for (const child of el?.parentElement?.children ?? []) {
       if (child === el || !(child instanceof HTMLElement) || child.hasAttribute('inert')) continue;

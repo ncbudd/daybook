@@ -145,6 +145,15 @@ export function UpdateRow() {
       setBusy(false);
     }
   };
+  const runInstall = () => {
+    if (!info || busyRef.current) return;
+    busyRef.current = true;
+    setBusy(true);
+    void install(info).finally(() => {
+      busyRef.current = false;
+      setBusy(false);
+    });
+  };
   return (
     <div className="border-border-weak flex flex-col gap-2 border-b py-3 sm:py-4">
       <div className="flex flex-wrap items-center gap-3">
@@ -160,7 +169,7 @@ export function UpdateRow() {
           {error && <div className="text-danger text-[0.8125rem]">{error}</div>}
         </div>
         {info?.available ? (
-          <Button size="sm" variant="primary" icon={<Download size={14} />} onClick={() => void install(info)}>
+          <Button size="sm" variant="primary" loading={busy} icon={<Download size={14} />} onClick={runInstall}>
             Update
           </Button>
         ) : (

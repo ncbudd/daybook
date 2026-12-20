@@ -7,6 +7,7 @@ import { afterEach, beforeAll, beforeEach, describe, expect, it, vi } from 'vite
 import type { Occurrence } from '@/lib/ical/types';
 import { useSettings } from '@/store/settings';
 import { useUi } from '@/store/ui';
+import { Modal } from '@/components/ui/Modal';
 import { EventPopover } from './EventPopover';
 
 vi.mock('@/hooks/useCalendarData', () => ({
@@ -67,5 +68,23 @@ describe('the event popover on a desktop', () => {
     open(false);
     await new Promise((r) => setTimeout(r, 80));
     expect(document.activeElement).toBe(chip);
+  });
+
+  it('ignores Escape when defaultPrevented or when a Modal is open', () => {
+    open(false);
+    const prevented = new KeyboardEvent('keydown', { key: 'Escape', bubbles: true, cancelable: true });
+    prevented.preventDefault();
+    act(() => void window.dispatchEvent(prevented));
+    expect(useUi.getState().popover).not.toBeNull();
+
+    // Open a Modal over the popover; Escape must not close the popover underneath.
+    const modalHost = document.body.appendChild(document.createElement('div'));
+    const modalRoot = createRoot(modalHost);
+    const onModalClose = vi.fn();
+    flushSync(() => modalRoot.render(h(Modal, { open: true, dismissible: false, onClose: onModalClose, title: 'Prompt', children: 'Text' })));
+    act(() => void window.dispatchEvent(new KeyboardEvent('keydown', { key: 'Escape', bubbles: true, cancelable: true })));
+    expect(useUi.getState().popover).not.toBeNull();
+    act(() => modalRoot.unmount());
+    modalHost.remove();
   });
 });

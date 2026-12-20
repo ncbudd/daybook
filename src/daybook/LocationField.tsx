@@ -34,11 +34,16 @@ export function LocationField({ value, onChange, placeholder, label }: { value: 
       const ctl = new AbortController();
       abort.current = ctl;
       // Exact addresses come in first (a fraction of a second), map results after.
-      void searchPlaces(value, ctl.signal, (r) => setFound(r)).finally(() => {
+      void searchPlaces(value, ctl.signal, (r) => {
+        if (!ctl.signal.aborted) setFound(r);
+      }).finally(() => {
         if (!ctl.signal.aborted) setSearching(false);
       });
     }, 250);
-    return () => clearTimeout(timer.current);
+    return () => {
+      clearTimeout(timer.current);
+      abort.current?.abort();
+    };
   }, [value, focused, typed]);
 
   const all = useMemo(() => {

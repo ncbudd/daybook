@@ -235,13 +235,18 @@ function Root() {
   );
 }
 
+/** Leaf component so the minute tick of `useTabTitle` does not re-render `Shell`. */
+function TabTitle() {
+  useTabTitle();
+  return null;
+}
+
 /** The calendar: layout, shortcuts, background sync, reminders. */
 function Shell() {
   const narrow = useIsNarrow();
   const mainRef = useRef<HTMLElement>(null);
   const surface = useSettings((s) => s.surface);
   const sidebarCollapsed = useSettings((s) => s.sidebarCollapsed);
-  useTabTitle();
   useShortcuts();
   useAutoSync();
   useSaveFeedback();
@@ -260,6 +265,7 @@ function Shell() {
   const panel = narrow ? '' : surface === 'card' ? 'mb-2 rounded-xl border' : 'rounded-t-xl border-x';
   return (
     <div className="bg-frame text-frame-text pt-safe flex h-full">
+      <TabTitle />
       <Sidebar />
       <div className="flex min-w-0 flex-1 flex-col">
         <Header />
