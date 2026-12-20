@@ -16,7 +16,9 @@ export interface RequestHandlerOptions {
   daybook?: Daybook | null;
 }
 
-/** The meta tag the app reads the server's links from. */
+/** Whether a resolved filesystem path stays within `root`. */
+export function isInsideRoot(target: string, root: string): boolean;
+/** The meta tag the app reads the server's links from (src/lib/links.ts). */
 export const LINKS_META: string;
 /** Writes the links that are set into an HTML page; null when none is set. */
 export function linksInjector(links: Partial<AppLinks> | null | undefined): ((html: Buffer) => Buffer) | null;

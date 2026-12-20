@@ -178,10 +178,13 @@ function validateHttpsOrOff(value, name) {
 
 async function fetchJsonCapped(url) {
   const r = await fetch(url, { headers: { 'user-agent': 'Daybook (self-hosted calendar)' }, signal: AbortSignal.timeout(6000) });
-  if (!r.ok) throw new Error(`Search answered ${r.status}`);
+  if (!r.ok) {
+    await r.body?.cancel().catch(() => {});
+    throw new Error(`Search answered ${r.status}`);
+  }
   const declared = Number(r.headers.get('content-length'));
   if (Number.isFinite(declared) && declared > MAX_FETCH_BYTES) {
-    await r.body?.cancel();
+    await r.body?.cancel().catch(() => {});
     throw new Error('Search response too large');
   }
   if (!r.body) return {};
@@ -354,6 +357,15 @@ export function testDavCredentials(origin, username, password, { timeoutMs = 15_
   });
 }
 
+/** Whether a saved session is still within its expiry, the max lifetime cap, and any auth.json revocation cutoff. */
+export function isSessionActive(session, auth, nowMs, maxSessionMs) {
+  if (!session) return false;
+  const maxEnd = Number.isFinite(session.created) ? session.created + maxSessionMs : Infinity;
+  if (!(session.expires > nowMs && maxEnd > nowMs)) return false;
+  if (auth?.revokedBefore && !(typeof session.created === 'number' && session.created >= auth.revokedBefore)) return false;
+  return true;
+}
+
 /**
  * The Daybook part of the server. Options (all optional, for tests): `dataDir`,
  * `env`, `now`, `davOrigin`, `trustProxy`, `publicHosts`, `testCredentials`,
@@ -405,6 +417,7 @@ export function createDaybook(options = {}) {
   const maxSessionMs = envNumber(env, 'DAYBOOK_SESSION_MAX_DAYS', 90) * DAY;
   /** When a session ends at the latest, counted from its sign-in. */
   const endOf = (session) => (Number.isFinite(session.created) ? session.created + maxSessionMs : Infinity);
+  const sessionActive = (session, auth, t = now()) => isSessionActive(session, auth, t, maxSessionMs);
   const testCredentials = options.testCredentials ?? ((username, password) => testDavCredentials(davOrigin, username, password));
   const attemptGapMs = options.attemptGapMs ?? ATTEMPT_GAP_MS;
   const placesUrl = validateHttpsOrOff((options.placesUrl ?? env.DAYBOOK_PLACES_URL ?? 'https://photon.komoot.io/api/').trim(), 'DAYBOOK_PLACES_URL');
@@ -429,35 +442,44 @@ export function createDaybook(options = {}) {
   const authCheckRequired = /^required$/i.test(String(options.authIntegrity ?? env.DAYBOOK_AUTH_INTEGRITY ?? '').trim());
   const authRefused = new HttpError(503, 'auth-integrity', 'Daybook’s login file failed its check on the server. See the server log.');
   let authCache = { at: -1, value: null, refused: false };
+  let authLoad = null;
   async function readAuth() {
     // The key is settled (and moved, when it now comes from the environment) before auth.json is trusted.
     const key = await encryptionKey();
     const at = await store.changedAt('auth.json');
     if (at !== authCache.at) {
-      const value = at ? await store.read('auth.json') : null;
-      const check = value ? checkAuthMac(key, value) : 'ok';
-      if (check === 'ok') {
-        authCache = { at, value, refused: false };
-      } else if (check === 'bad' || authCheckRequired) {
-        // Said once per version of the file; every request gets the same 503 until it is fixed.
-        authCache = { at, value: null, refused: true };
-        console.error(
-          check === 'bad'
-            ? 'daybook: auth.json fails its integrity check: it was changed outside Daybook, or made with another key. Sign-in is refused. ' +
-                'If the key changed, put back the one it was made with; otherwise find out who can write the data folder, and start over with cli.mjs setup --force.'
-            : 'daybook: auth.json has no integrity check (written by Daybook 1.0.28 or older) and DAYBOOK_AUTH_INTEGRITY=required, so sign-in is refused. ' +
-                'If you just upgraded, run cli.mjs migrate once.',
-        );
-      } else {
-        // Written by an older version: given its integrity check now (and a secret kept in the clear is sealed).
-        const next = withAuthMac(key, sealAuthSecret(key, value) ?? value);
-        authCache = { at: await store.write('auth.json', next), value: next, refused: false };
-        // The expected line after an upgrade, so not a warning; it is in the log either way.
-        console.log(
-          'daybook: auth.json had no integrity check (written by Daybook 1.0.28 or older); one was added. If you did not just upgrade, check who can write the data folder. ' +
-            'Set DAYBOOK_AUTH_INTEGRITY=required to refuse such a file from now on.',
-        );
-      }
+      authLoad ??= (async () => {
+        const latestAt = await store.changedAt('auth.json');
+        if (latestAt !== authCache.at) {
+          const value = latestAt ? await store.read('auth.json') : null;
+          const check = value ? checkAuthMac(key, value) : 'ok';
+          if (check === 'ok') {
+            authCache = { at: latestAt, value, refused: false };
+          } else if (check === 'bad' || authCheckRequired) {
+            // Said once per version of the file; every request gets the same 503 until it is fixed.
+            authCache = { at: latestAt, value: null, refused: true };
+            console.error(
+              check === 'bad'
+                ? 'daybook: auth.json fails its integrity check: it was changed outside Daybook, or made with another key. Sign-in is refused. ' +
+                    'If the key changed, put back the one it was made with; otherwise find out who can write the data folder, and start over with cli.mjs setup --force.'
+                : 'daybook: auth.json has no integrity check (written by Daybook 1.0.28 or older) and DAYBOOK_AUTH_INTEGRITY=required, so sign-in is refused. ' +
+                    'If you just upgraded, run cli.mjs migrate once.',
+            );
+          } else {
+            // Written by an older version: given its integrity check now (and a secret kept in the clear is sealed).
+            const next = withAuthMac(key, sealAuthSecret(key, value) ?? value);
+            authCache = { at: await store.write('auth.json', next), value: next, refused: false };
+            // The expected line after an upgrade, so not a warning; it is in the log either way.
+            console.log(
+              'daybook: auth.json had no integrity check (written by Daybook 1.0.28 or older); one was added. If you did not just upgrade, check who can write the data folder. ' +
+                'Set DAYBOOK_AUTH_INTEGRITY=required to refuse such a file from now on.',
+            );
+          }
+        }
+      })().finally(() => {
+        authLoad = null;
+      });
+      await authLoad;
     }
     if (authCache.refused) throw authRefused;
     return authCache.value;
@@ -478,7 +500,7 @@ export function createDaybook(options = {}) {
     sessionLock = run.catch(() => {});
     return run;
   }
-  async function loadSessions() {
+  async function loadSessionsUnlocked() {
     const at = await store.changedAt('sessions.json');
     if (sessions && at === sessionsAt) return sessions;
     const key = await encryptionKey();
@@ -486,7 +508,7 @@ export function createDaybook(options = {}) {
     let unchecked = 0;
     let refused = 0;
     // Each entry carries its own integrity check: one added or changed outside Daybook is not a session.
-    sessions = (Array.isArray(list) ? list : []).flatMap((entry) => {
+    const loaded = (Array.isArray(list) ? list : []).flatMap((entry) => {
       if (!entry || typeof entry.tokenHash !== 'string') return [];
       const check = checkSessionMac(key, entry);
       if (check === 'bad' || (check === 'missing' && authCheckRequired)) {
@@ -497,17 +519,27 @@ export function createDaybook(options = {}) {
       const { mac, ...session } = entry;
       return [session];
     });
+    sessions = loaded;
     sessionsAt = at;
     if (refused) console.error(`daybook: ${refused} entr${refused === 1 ? 'y' : 'ies'} of sessions.json failed the integrity check (changed outside Daybook, made with another key, or saved by an older version while DAYBOOK_AUTH_INTEGRITY=required) and ${refused === 1 ? 'is' : 'are'} not signed in`);
     // Saved by Daybook 1.0.28 or older: given their checks now, so nobody is signed out when DAYBOOK_AUTH_INTEGRITY=required is set later.
-    if (unchecked) await saveSessions().catch((err) => console.warn('daybook: could not save sessions', err));
+    if (unchecked) await saveSessions(loaded).catch((err) => console.warn('daybook: could not save sessions', err));
     return sessions;
   }
-  async function saveSessions() {
+  async function loadSessions() {
+    const at = await store.changedAt('sessions.json');
+    if (sessions && at === sessionsAt) return sessions;
+    return withSessionLock(() => loadSessionsUnlocked());
+  }
+  async function saveSessions(nextSessions, auth) {
     const key = await encryptionKey();
+    const currentAuth = auth !== undefined ? auth : await readAuth().catch(() => null);
     const t = now();
-    sessions = sessions.filter((s) => s.expires > t && endOf(s) > t);
-    sessionsAt = await store.write('sessions.json', sessions.map((s) => withSessionMac(key, s)));
+    const kept = nextSessions.filter((s) => sessionActive(s, currentAuth, t));
+    const at = await store.write('sessions.json', kept.map((s) => withSessionMac(key, s)));
+    sessions = kept;
+    sessionsAt = at;
+    return kept;
   }
 
   function cookieFor(req, token, session) {
@@ -531,27 +563,32 @@ export function createDaybook(options = {}) {
     const list = await loadSessions();
     const hash = sha256(token);
     const t = now();
-    const session = list.find((s) => safeEqual(s.tokenHash, hash));
-    if (!session || session.expires <= t || endOf(session) <= t) return null;
-    if (auth?.revokedBefore && !(session.created >= auth.revokedBefore)) return null;
-    session.expires = Math.min(session.expires, endOf(session));
+    const found = list.find((s) => safeEqual(s.tokenHash, hash));
+    if (!sessionActive(found, auth, t)) return null;
+    const session = { ...found, expires: Math.min(found.expires, endOf(found)) };
     if (session.trusted && t - session.lastSeen > RENEW_EVERY_MS) {
       let revoked = false;
       await withSessionLock(async () => {
-        const currentList = await loadSessions();
+        const latestAuth = await readAuth();
+        const currentList = await loadSessionsUnlocked();
         const current = currentList.find((s) => safeEqual(s.tokenHash, hash));
-        if (!current || current.expires <= t || endOf(current) <= t) {
+        if (!sessionActive(current, latestAuth, t)) {
           revoked = true;
           return;
         }
         if (t - current.lastSeen > RENEW_EVERY_MS) {
-          current.lastSeen = t;
-          current.expires = Math.min(t + trustedMs, endOf(current));
-          await saveSessions();
+          const renewed = { ...current, lastSeen: t, expires: Math.min(t + trustedMs, endOf(current)) };
+          await saveSessions(currentList.map((s) => (s === current ? renewed : s)), latestAuth);
+          session.lastSeen = renewed.lastSeen;
+          session.expires = renewed.expires;
+        } else {
+          session.lastSeen = current.lastSeen;
+          session.expires = Math.min(current.expires, endOf(current));
         }
-        session.lastSeen = current.lastSeen;
-        session.expires = current.expires;
-      }).catch((err) => console.warn('daybook: could not save sessions', err));
+      }).catch((err) => {
+        if (err === authRefused) throw err;
+        console.warn('daybook: could not save sessions', err);
+      });
       if (revoked) return null;
     }
     return session;
@@ -559,7 +596,7 @@ export function createDaybook(options = {}) {
 
   async function startSession(req, trusted) {
     return withSessionLock(async () => {
-      const list = await loadSessions();
+      const list = await loadSessionsUnlocked();
       const t = now();
       const token = randomToken(32);
       const session = {
@@ -572,11 +609,9 @@ export function createDaybook(options = {}) {
         agent: String(req.headers['user-agent'] ?? '').slice(0, 160),
         address: signInAddress(req),
       };
-      list.push(session);
       // Oldest first out when somebody signs in more often than they sign out.
-      list.sort((a, b) => b.lastSeen - a.lastSeen);
-      sessions = list.slice(0, MAX_SESSIONS);
-      await saveSessions();
+      const next = [...list, session].sort((a, b) => b.lastSeen - a.lastSeen).slice(0, MAX_SESSIONS);
+      await saveSessions(next);
       return { token, session };
     });
   }
@@ -673,7 +708,8 @@ export function createDaybook(options = {}) {
     return until > t ? until - t : 0;
   }
   /** A wrong code typed with the right user name and password: counts toward the account's lock. */
-  async function noteCodeFailure(auth) {
+  async function noteCodeFailure(auth, readAt) {
+    if (readAt !== undefined && (await store.changedAt('auth.json')) !== readAt) return;
     const t = now();
     const prev = auth.codeLock && typeof auth.codeLock === 'object' ? auth.codeLock : null;
     // A day without a wrong code (after any lock ended) starts the count again.
@@ -718,6 +754,7 @@ export function createDaybook(options = {}) {
         const padFailure = () => new Promise((r) => setTimeout(r, Math.max(0, failedCheckMs - (Date.now() - started))));
         const auth = await readAuth();
         if (!auth) throw new HttpError(503, 'setup', 'Daybook is not set up yet. Run the setup command on the server.');
+        const readAt = authCache.at;
         const nameOk = !needUsername || safeEqual(String(username ?? '').trim().toLowerCase(), String(auth.username).toLowerCase());
         const passwordOk = await verifyPassword(String(password ?? ''), auth.passwordHash);
         const typed = String(code ?? '').trim();
@@ -744,7 +781,12 @@ export function createDaybook(options = {}) {
         if (!(nameOk && passwordOk && (step !== null || recoveryIndex >= 0))) {
           noteFailure(key);
           // Only a guess at the code with the right password counts for the account; a wrong password never does.
-          if (nameOk && passwordOk && checked) await noteCodeFailure(auth);
+          if (nameOk && passwordOk && checked) await noteCodeFailure(auth, readAt);
+          await padFailure();
+          throw new HttpError(401, 'credentials', 'Wrong user name, password or code.');
+        }
+        const currentAt = await store.changedAt('auth.json');
+        if (currentAt !== readAt) {
           await padFailure();
           throw new HttpError(401, 'credentials', 'Wrong user name, password or code.');
         }
@@ -881,8 +923,8 @@ export function createDaybook(options = {}) {
       const session = await authenticate(req);
       if (session) {
         await withSessionLock(async () => {
-          sessions = (await loadSessions()).filter((s) => s.id !== session.id);
-          await saveSessions();
+          const list = await loadSessionsUnlocked();
+          await saveSessions(list.filter((s) => s.id !== session.id));
         });
       }
       return sendJson(res, 204, undefined, { 'set-cookie': clearedCookie(req) });
@@ -890,7 +932,9 @@ export function createDaybook(options = {}) {
 
     if (path === 'sessions' && method === 'GET') {
       const session = await requireSession(req);
-      const list = (await loadSessions()).filter((s) => s.expires > now() && endOf(s) > now());
+      const auth = await readAuth();
+      const t = now();
+      const list = (await loadSessions()).filter((s) => sessionActive(s, auth, t));
       return sendJson(res, 200, { sessions: list.map((s) => publicSession(s, session)) });
     }
 
@@ -898,8 +942,8 @@ export function createDaybook(options = {}) {
       const session = await requireSession(req);
       requireTrusted(session);
       await withSessionLock(async () => {
-        sessions = (await loadSessions()).filter((s) => s.id === session.id);
-        await saveSessions();
+        const list = await loadSessionsUnlocked();
+        await saveSessions(list.filter((s) => s.id === session.id));
       });
       return sendJson(res, 204);
     }
@@ -909,11 +953,10 @@ export function createDaybook(options = {}) {
       const session = await requireSession(req);
       if (revoke[1] !== session.id) requireTrusted(session);
       await withSessionLock(async () => {
-        const list = await loadSessions();
+        const list = await loadSessionsUnlocked();
         const next = list.filter((s) => s.id !== revoke[1]);
         if (next.length === list.length) throw new HttpError(404, 'not-found', 'No such session');
-        sessions = next;
-        await saveSessions();
+        await saveSessions(next);
       });
       return sendJson(res, 204, undefined, revoke[1] === session.id ? { 'set-cookie': clearedCookie(req) } : {});
     }
@@ -978,9 +1021,11 @@ export function createDaybook(options = {}) {
       requireChangeHeader(req);
       if (!weatherUrl || /^off$/i.test(weatherUrl)) throw new HttpError(404, 'off', 'Weather is switched off on this server.');
       const params = new URL(req.url ?? '/', 'http://x').searchParams;
-      const lat = Number(params.get('lat'));
-      const lon = Number(params.get('lon'));
-      if (!params.get('lat') || !params.get('lon') || !Number.isFinite(lat) || !Number.isFinite(lon) || Math.abs(lat) > 90 || Math.abs(lon) > 180) throw new HttpError(400, 'bad-position', 'Give a latitude and longitude.');
+      const latText = (params.get('lat') ?? '').trim();
+      const lonText = (params.get('lon') ?? '').trim();
+      const lat = latText ? Number(latText) : NaN;
+      const lon = lonText ? Number(lonText) : NaN;
+      if (!latText || !lonText || !Number.isFinite(lat) || !Number.isFinite(lon) || Math.abs(lat) > 90 || Math.abs(lon) > 180) throw new HttpError(400, 'bad-position', 'Give a latitude and longitude.');
       const minute = Math.floor(now() / MINUTE);
       const budget = weatherBudget.get(session.id);
       const used = budget && budget.minute === minute ? budget.used : 0;

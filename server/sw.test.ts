@@ -60,7 +60,10 @@ interface FakeEvent {
 }
 
 /** Loads the worker against `network`, which answers every fetch by path (or throws when offline). */
-function boot(network: (path: string) => Response) {
+function boot(
+  network: (path: string) => Response,
+  customClients?: Array<{ visibilityState: string; postMessage: (msg: unknown) => void; focus?: () => Promise<void> }>,
+) {
   const stores = new Map<string, FakeCache>();
   const handlers: Record<string, (event: FakeEvent) => void> = {};
   const fetched: string[] = [];
@@ -69,7 +72,7 @@ function boot(network: (path: string) => Response) {
   const posted: unknown[] = [];
   let focused = 0;
   let openedUrl: string | null = null;
-  const fakeClients = [
+  const fakeClients = customClients ?? [
     {
       visibilityState: 'hidden',
       postMessage: (msg: unknown) => posted.push(msg),
@@ -191,6 +194,13 @@ describe('service worker', () => {
       expect(sw.cached()).toEqual([]);
     });
 
+    it('fails rather than keep a non-shell HTML page as the shell', async () => {
+      site['/'] = () => html('<!doctype html><html><body><h1>Maintenance</h1></body></html>', 200);
+      const sw = boot(network);
+      await expect(sw.install()).rejects.toThrow();
+      expect(sw.cached()).toEqual([]);
+    });
+
     it('gets by without files that are missing or answered with a page', async () => {
       delete site['/assets/index-1.css'];
       site['/assets/index-1.js'] = () => html(SHELL_V1);
@@ -200,14 +210,15 @@ describe('service worker', () => {
     });
   });
 
-  it('drops the caches of earlier versions when it takes over', async () => {
+  it('drops the caches of earlier versions when it takes over, keeping pending done actions', async () => {
     const sw = boot(network);
     sw.store('calendar-shell-1.0.21-abcdef');
     sw.store('daybook-shell-v4');
     sw.store('daybook-shell-1.1.0-9876543210');
+    sw.store('daybook-pending-done');
     await sw.install();
     await sw.activate();
-    expect([...sw.stores.keys()]).toEqual([CACHE]);
+    expect([...sw.stores.keys()].sort()).toEqual(['daybook-pending-done', CACHE].sort());
   });
 
   describe('version', () => {
@@ -426,6 +437,8 @@ describe('service worker', () => {
     const sw = boot(network);
     expect(await sw.get('/dav-proxy')).toBeUndefined();
     expect(await sw.get('/dav-proxy/', 'cors', 'PROPFIND')).toBeUndefined();
+    expect(await sw.get('/api/daybook/session')).toBeUndefined();
+    expect(await sw.navigate('/api/daybook/session')).toBeUndefined();
     expect(await sw.get('/assets/index-1.js', 'cors', 'POST')).toBeUndefined();
     expect(await sw.get('/sw.js')).toBeUndefined();
     expect(await sw.get('/api/status')).toBeUndefined();
@@ -435,15 +448,34 @@ describe('service worker', () => {
     expect(sw.cached()).toEqual([]);
   });
 
-  it('routes Done notification actions to an open client without stealing focus', async () => {
-    const sw = boot(network);
+  it('routes Done notification actions to all open clients without stealing focus', async () => {
+    const receivedA: unknown[] = [];
+    const receivedB: unknown[] = [];
+    let focused = 0;
+    const sw = boot(network, [
+      { visibilityState: 'visible', postMessage: (msg) => receivedA.push(msg), focus: async () => void focused++ },
+      { visibilityState: 'hidden', postMessage: (msg) => receivedB.push(msg), focus: async () => void focused++ },
+    ]);
     const res = await sw.clickNotification('done', { cal: 'c1', uid: 't1', due: 12345 });
     expect(res.closed).toBe(true);
-    expect(sw.posted).toEqual([{ type: 'daybook:task-done', cal: 'c1', uid: 't1', due: 12345 }]);
-    expect(sw.focused()).toBe(0);
+    expect(receivedA).toEqual([{ type: 'daybook:task-done', cal: 'c1', uid: 't1', due: 12345 }]);
+    expect(receivedB).toEqual([{ type: 'daybook:task-done', cal: 'c1', uid: 't1', due: 12345 }]);
+    expect(focused).toBe(0);
+    expect(sw.openedUrl()).toBeNull();
 
     const bodyClick = await sw.clickNotification('', { cal: 'c1', uid: 't1', due: 12345 });
     expect(bodyClick.closed).toBe(true);
-    expect(sw.focused()).toBe(1);
+    expect(focused).toBe(1);
+  });
+
+  it('persists Done notification actions and opens the shell when no tab is open', async () => {
+    const sw = boot(network, []);
+    const res = await sw.clickNotification('done', { cal: 'c1', uid: 't1', due: 12345 });
+    expect(res.closed).toBe(true);
+    expect(sw.openedUrl()).toBe('/');
+    const pending = sw.store('daybook-pending-done');
+    const keys = [...pending.entries.keys()];
+    expect(keys).toEqual([`/_pending-done/${encodeURIComponent('c1|t1|12345')}`]);
+    expect(await pending.entries.get(keys[0])!.clone().json()).toEqual({ cal: 'c1', uid: 't1', due: 12345 });
   });
 });

@@ -21,16 +21,32 @@ import { basename, join } from 'node:path';
 const BUCKET = 'airwave-updates';
 const FOLDER = 'daybook';
 const BASE_URL = `https://updates.ncbudd.org/${FOLDER}/`;
+const KNOWN_FLAGS = new Set(['--dry-run', '--no-build', '--no-github', '--github-only', '--allow-dirty']);
 const args = process.argv.slice(2);
-const dry = args.includes('--dry-run');
-const noBuild = args.includes('--no-build');
-const noGithub = args.includes('--no-github');
-const allowDirty = args.includes('--allow-dirty');
-const notesAt = args.indexOf('--notes');
-if (notesAt >= 0 && (!args[notesAt + 1] || args[notesAt + 1].startsWith('--'))) {
-  throw new Error('--notes requires a text argument');
+let dry = false;
+let noBuild = false;
+let noGithub = false;
+let githubOnly = false;
+let allowDirty = false;
+let notes = '';
+for (let i = 0; i < args.length; i++) {
+  const arg = args[i];
+  if (arg === '--notes') {
+    const value = args[i + 1];
+    if (!value || value.startsWith('--')) throw new Error('--notes requires a text argument');
+    notes = value;
+    i += 1;
+  } else if (KNOWN_FLAGS.has(arg)) {
+    if (arg === '--dry-run') dry = true;
+    else if (arg === '--no-build') noBuild = true;
+    else if (arg === '--no-github') noGithub = true;
+    else if (arg === '--github-only') githubOnly = true;
+    else if (arg === '--allow-dirty') allowDirty = true;
+  } else {
+    throw new Error(`Unknown option: ${arg}`);
+  }
 }
-const notes = notesAt >= 0 ? args[notesAt + 1] : '';
+if (noGithub && githubOnly) throw new Error('--no-github and --github-only cannot be used together');
 
 function run(command, cwd = process.cwd(), env = process.env) {
   console.log(`> ${command}`);
@@ -170,6 +186,12 @@ function withoutEnvFiles(build) {
   }
 }
 
+function checkReleaseText(text) {
+  if (/\b(claude|anthropic)\b/i.test(text) || /\bAI\b/.test(text)) {
+    throw new Error('The release notes mention Claude or AI; reword the --notes text or the commit subjects.');
+  }
+}
+
 function releaseNotes(tag, ver, text, sha) {
   const changes = changeList(tag);
   const body = [
@@ -185,12 +207,13 @@ function releaseNotes(tag, ver, text, sha) {
   ]
     .filter(Boolean)
     .join('\n\n');
-  if (/\b(claude|anthropic)\b/i.test(body) || /\bAI\b/.test(body)) throw new Error('The release notes mention Claude or AI; reword the --notes text or the commit subjects.');
+  checkReleaseText(body);
   return `${body}\n`;
 }
 
 /** Tags HEAD, pushes the tag, writes SHA256SUMS.txt and creates (or updates) the GitHub Release. */
 function publishGithub(tag, ver, apkPath, apkName, sha) {
+  const notesBody = releaseNotes(tag, ver, notes, sha);
   if (capture('git', ['status', '--porcelain']).out) console.warn('Warning: the working tree has uncommitted changes; the tag points at the last commit.');
   const head = capture('git', ['rev-parse', 'HEAD']).out;
   const existing = capture('git', ['rev-parse', '-q', '--verify', `refs/tags/${tag}^{commit}`], { allowFail: true });
@@ -206,7 +229,7 @@ function publishGithub(tag, ver, apkPath, apkName, sha) {
   const sums = join('out', 'SHA256SUMS.txt');
   writeFileSync(sums, `${sha}  ${apkName}\n`);
   const notesFile = join('out', 'release-notes.md');
-  writeFileSync(notesFile, releaseNotes(tag, ver, notes, sha));
+  writeFileSync(notesFile, notesBody);
 
   const exists = capture('gh', ['release', 'view', tag], { allowFail: true }).status === 0;
   if (exists) {
@@ -229,8 +252,12 @@ if (!dry && !allowDirty && capture('git', ['status', '--porcelain']).out) {
   throw new Error('The working tree has uncommitted changes; commit or stash them first (or pass --allow-dirty).');
 }
 
+// Fail fast before building, uploading, or tagging if --notes or commit subjects fail the release-notes check.
+if (noGithub) checkReleaseText(notes);
+else releaseNotes(`v${version}`, version, notes, '0'.repeat(64));
+
 // Re-run of the GitHub half only (the R2 upload already worked): uses out/Daybook-X.Y.Z.apk as it is.
-if (args.includes('--github-only')) {
+if (githubOnly) {
   const apkName = `Daybook-${version}.apk`;
   const file = join('out', apkName);
   if (!existsSync(file)) throw new Error(`${file} is missing; run the publish without --github-only`);

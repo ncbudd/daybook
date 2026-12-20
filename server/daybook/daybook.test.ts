@@ -938,7 +938,7 @@ describe('weather for the day headings', () => {
     const asked: string[] = [];
     await start({ fetchPlaces: async (url) => (asked.push(url), FORECAST) });
     const cookie = await signIn();
-    for (const q of ['', 'lat=abc&lon=1', 'lat=95&lon=1', 'lat=1&lon=181', 'lat=1', 'lat=1&lon=2&url=https://evil.example/']) {
+    for (const q of ['', 'lat=abc&lon=1', 'lat=95&lon=1', 'lat=1&lon=181', 'lat=1', 'lat=%20&lon=%20', 'lat=1&lon=%20', 'lat=1&lon=2&url=https://evil.example/']) {
       const res = await api(`weather?${q}`, { cookie });
       if (q.endsWith('evil.example/')) expect(res.status).toBe(200);
       else expect(res.status).toBe(400);
@@ -1173,6 +1173,140 @@ describe('audit hardening fixes', () => {
     await rm(blocker);
     await expect(s.write('a.json', { ok: true })).resolves.toBeTruthy();
     expect(await s.read('a.json')).toEqual({ ok: true });
+  });
+
+  it('refuses sign-in and skips overwriting auth.json if CLI updates auth.json mid-check (TOCTOU)', async () => {
+    await writeAuth();
+    const daybook = await start();
+    expect((await api('session')).json.setup).toBe(true);
+    const key = await readFile(join(dir, 'secret.key'));
+    const store = (daybook as unknown as { store: { changedAt: (name: string) => Promise<string | 0>; write: (name: string, val: unknown) => Promise<string> } }).store;
+    const origChangedAt = store.changedAt;
+    let authChecks = 0;
+    const cliRevokedAt = clock + 12345;
+    store.changedAt = async (name) => {
+      if (name === 'auth.json') {
+        authChecks += 1;
+        // 1st call: knownKeys readAuth; 2nd call: checkCredentials readAuth; 3rd call: pre-write freshness check.
+        if (authChecks === 3) {
+          const current = JSON.parse(await readFile(join(dir, 'auth.json'), 'utf8'));
+          await createStore(dir).write('auth.json', withAuthMac(key, { ...current, revokedBefore: cliRevokedAt }));
+        }
+      }
+      return origChangedAt(name);
+    };
+    const res = await api('login', { method: 'POST', body: { username: 'anna', password: PASSWORD, code: code() } });
+    expect(res.status).toBe(401);
+    const onDisk = JSON.parse(await readFile(join(dir, 'auth.json'), 'utf8'));
+    expect(onDisk.revokedBefore).toBe(cliRevokedAt);
+    expect(onDisk.lastTotpStep).toBe(-1);
+  });
+
+  it('does not overwrite auth.json with codeLock if CLI modifies auth.json during a failed code check', async () => {
+    await writeAuth();
+    const daybook = await start();
+    expect((await api('session')).json.setup).toBe(true);
+    const key = await readFile(join(dir, 'secret.key'));
+    const store = (daybook as unknown as { store: { changedAt: (name: string) => Promise<string | 0> } }).store;
+    const origChangedAt = store.changedAt;
+    let authChecks = 0;
+    const cliPasswordHash = await hashPassword('new password from cli', FAST);
+    store.changedAt = async (name) => {
+      if (name === 'auth.json') {
+        authChecks += 1;
+        if (authChecks === 3) {
+          const current = JSON.parse(await readFile(join(dir, 'auth.json'), 'utf8'));
+          await createStore(dir).write('auth.json', withAuthMac(key, { ...current, passwordHash: cliPasswordHash }));
+        }
+      }
+      return origChangedAt(name);
+    };
+    const res = await api('login', { method: 'POST', body: { username: 'anna', password: PASSWORD, code: '000000' } });
+    expect(res.status).toBe(401);
+    const onDisk = JSON.parse(await readFile(join(dir, 'auth.json'), 'utf8'));
+    expect(onDisk.passwordHash).toBe(cliPasswordHash);
+    expect(onDisk.codeLock).toBeUndefined();
+  });
+
+  it('enforces auth.revokedBefore in GET /sessions, saveSessions pruning, and renewal re-check', async () => {
+    await writeAuth();
+    const daybook = await start();
+    const oldCookie = await signIn(true);
+    clock += 60_000;
+    const key = await readFile(join(dir, 'secret.key'));
+    const auth = JSON.parse(await readFile(join(dir, 'auth.json'), 'utf8'));
+    await createStore(dir).write('auth.json', withAuthMac(key, { ...auth, revokedBefore: clock }));
+    // Sign in after revokedBefore: saveSessions prunes the old revoked session from sessions.json.
+    const freshCookie = await signIn(true);
+    const listed = await api('sessions', { cookie: freshCookie });
+    expect(listed.status).toBe(200);
+    expect(listed.json.sessions).toHaveLength(1);
+    const onDisk = JSON.parse(await readFile(join(dir, 'sessions.json'), 'utf8'));
+    expect(onDisk).toHaveLength(1);
+    expect((await api('session', { cookie: oldCookie })).json.authenticated).toBe(false);
+
+    // Renewal re-check: if revokedBefore advances between initial authenticate() check and locked renewal, refuse and do not renew.
+    clock += 2 * 60 * 60 * 1000;
+    const store = (daybook as unknown as { store: { changedAt: (name: string) => Promise<string | 0> } }).store;
+    const origChangedAt = store.changedAt;
+    let authReads = 0;
+    store.changedAt = async (name) => {
+      if (name === 'auth.json') {
+        authReads += 1;
+        // 1st call: route() setup check; 2nd call: authenticate() initial check; 3rd call: locked renewal re-check.
+        if (authReads === 3) {
+          const latest = JSON.parse(await readFile(join(dir, 'auth.json'), 'utf8'));
+          await createStore(dir).write('auth.json', withAuthMac(key, { ...latest, revokedBefore: clock }));
+        }
+      }
+      return origChangedAt(name);
+    };
+    const renewed = await api('session', { cookie: freshCookie });
+    expect(renewed.json.authenticated).toBe(false);
+  });
+
+  it('serialises concurrent legacy sessions migration with a concurrent login without losing either session', async () => {
+    await writeAuth();
+    const legacyToken = 'L'.repeat(43);
+    await writeFile(
+      join(dir, 'sessions.json'),
+      JSON.stringify([
+        { id: 'legacy', tokenHash: sha256(legacyToken), created: clock, lastSeen: clock, expires: clock + 86_400_000, trusted: true, agent: 'old', address: '203.0.113.5' },
+      ]),
+    );
+    await start();
+    const [checkLegacy, newLogin] = await Promise.all([
+      api('session', { cookie: `daybook=${legacyToken}` }),
+      api('login', { method: 'POST', body: { username: 'anna', password: PASSWORD, code: code(), trusted: true } }),
+    ]);
+    expect(checkLegacy.json.authenticated).toBe(true);
+    expect(newLogin.status).toBe(200);
+    const newCookie = (newLogin.headers.get('set-cookie') ?? '').split(';')[0];
+    expect((await api('session', { cookie: `daybook=${legacyToken}` })).json.authenticated).toBe(true);
+    expect((await api('session', { cookie: newCookie })).json.authenticated).toBe(true);
+    const saved = JSON.parse(await readFile(join(dir, 'sessions.json'), 'utf8'));
+    expect(saved).toHaveLength(2);
+  });
+
+  it('cancels upstream response body in fetchJsonCapped when upstream returns non-OK', async () => {
+    await writeAuth();
+    await start();
+    const cookie = await signIn();
+    const cancel = vi.fn().mockResolvedValue(undefined);
+    const realFetch = globalThis.fetch;
+    const fetchSpy = vi.spyOn(globalThis, 'fetch').mockImplementation(async (input, init) => {
+      if (String(input).startsWith('https://photon.komoot.io/')) {
+        return { ok: false, status: 503, headers: new Headers(), body: { cancel } } as unknown as Response;
+      }
+      return realFetch(input, init);
+    });
+    try {
+      const res = await api('places?q=springfield', { cookie });
+      expect(res.status).toBe(502);
+      expect(cancel).toHaveBeenCalledTimes(1);
+    } finally {
+      fetchSpy.mockRestore();
+    }
   });
 });
 

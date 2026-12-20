@@ -445,11 +445,14 @@ if (direct) {
 const credits = readJson(join(ROOT, 'licenses', 'credits.json')).credits ?? [];
 const apacheText = tidy(readText(join(ROOT, 'licenses', 'Apache-2.0.txt')));
 
-if (failures.length) {
+function stopOnFailures() {
+  if (!failures.length) return;
   console.error('third-party-notices: cannot write the notices:');
   for (const f of failures) console.error(`  - ${f}`);
   process.exit(1);
 }
+
+stopOnFailures();
 
 // ---------------------------------------------------------------- the file
 
@@ -532,6 +535,8 @@ for (const p of packagesInApp) {
     );
   }
 }
+
+stopOnFailures();
 
 heading('2. Fonts');
 add(

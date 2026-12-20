@@ -81,8 +81,11 @@ export function createStore(dir) {
   /** The key that seals secrets, as the owner wrote it: 64 hex characters or base64 of 32 bytes. */
   function parseKey(text, where) {
     const clean = String(text).trim();
-    const key = /^[0-9a-f]{64}$/i.test(clean) ? Buffer.from(clean, 'hex') : Buffer.from(clean, 'base64');
-    if (key.length !== 32) throw new Error(`${where} must be 32 bytes (64 hex characters or base64)`);
+    let key = null;
+    if (/^[0-9a-f]{64}$/i.test(clean)) key = Buffer.from(clean, 'hex');
+    else if (/^[A-Za-z0-9+/]{43}=?$/.test(clean)) key = Buffer.from(clean, 'base64');
+    else if (/^[A-Za-z0-9_-]{43}=?$/.test(clean)) key = Buffer.from(clean, 'base64url');
+    if (!key || key.length !== 32) throw new Error(`${where} must be 32 bytes (64 hex characters or base64)`);
     return key;
   }
 

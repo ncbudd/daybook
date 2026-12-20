@@ -1,5 +1,5 @@
 import { readdirSync, readFileSync } from 'node:fs';
-import { mkdir, mkdtemp, rm, writeFile } from 'node:fs/promises';
+import { mkdir, mkdtemp, rm, symlink, writeFile } from 'node:fs/promises';
 import { request, type IncomingHttpHeaders, type Server } from 'node:http';
 import type { AddressInfo } from 'node:net';
 import { tmpdir } from 'node:os';
@@ -7,7 +7,7 @@ import { join } from 'node:path';
 import { afterAll, beforeAll, describe, expect, it, vi } from 'vitest';
 import { appUrl, resolveLinks, resolvePublicConfig } from './publicConfig.mjs';
 import { contentSecurityPolicy, hstsFromEnv, PERMISSIONS_POLICY, securityHeaders } from './securityHeaders.mjs';
-import { LINKS_META, STOP_GRACE, createAppServer, createRequestHandler, handleRequest, linksInjector, stopGracefully } from './server.mjs';
+import { LINKS_META, STOP_GRACE, createAppServer, createRequestHandler, handleRequest, isInsideRoot, linksInjector, stopGracefully } from './server.mjs';
 
 // Declared in src/vite-env.d.ts, which is outside this folder's type-check.
 declare const __APP_VERSION__: string;
@@ -339,6 +339,32 @@ describe('server', () => {
       expect((await get('/a%00b')).status).toBe(403);
       expect((await get('/%E0%A4%A')).status).toBe(400);
     });
+
+    it('refuses symlinks inside the web root that point outside it', async () => {
+      const root = join(dir, 'dist');
+      expect(isInsideRoot(join(root, 'index.html'), root)).toBe(true);
+      expect(isInsideRoot(join(dir, 'secret.txt'), root)).toBe(false);
+      expect(isInsideRoot(`${root}-other`, root)).toBe(false);
+
+      const tryLink = async (target: string, linkPath: string, type: 'file' | 'dir' | 'junction', requestPath: string) => {
+        try {
+          await symlink(target, linkPath, type);
+        } catch (err) {
+          // Windows sandboxes and unprivileged shells without Developer Mode reject symlink creation with EPERM.
+          if ((err as NodeJS.ErrnoException)?.code === 'EPERM') return;
+          throw err;
+        }
+        try {
+          const res = await get(requestPath);
+          expect(res.status).toBe(404);
+          expect(res.body).not.toContain('outside the web root');
+        } finally {
+          await rm(linkPath, { force: true });
+        }
+      };
+      await tryLink(dir, join(root, 'escape-dir'), process.platform === 'win32' ? 'junction' : 'dir', '/escape-dir/secret.txt');
+      await tryLink(join(dir, 'secret.txt'), join(root, 'escape.txt'), 'file', '/escape.txt');
+    });
   });
 
   describe('routing', () => {
@@ -583,7 +609,7 @@ describe('deployment kit', () => {
       .join('\n');
 
     it('checks the tag pattern before anything is checked out, and publishes only tags on main', () => {
-      const pattern = steps.indexOf("grep -Eq '^v[0-9]+\\.[0-9]+\\.[0-9]+$'");
+      const pattern = steps.indexOf('[[ "$TAG" =~ ^v[0-9]+\\.[0-9]+\\.[0-9]+$ ]]');
       const checkout = steps.indexOf('uses: actions/checkout@');
       expect(pattern).toBeGreaterThan(0);
       expect(pattern).toBeLessThan(checkout);

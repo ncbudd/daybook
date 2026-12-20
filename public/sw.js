@@ -7,6 +7,7 @@
 // installed and drops the caches of the releases before when it takes over.
 const VERSION = '__SW_VERSION__';
 const CACHE = `daybook-shell-${VERSION}`;
+const PENDING_DONE_CACHE = 'daybook-pending-done';
 const SHELL = '/';
 // Files with fixed names: served from the cache and refreshed in the background.
 const STATIC = /^\/(icons\/.+|favicon\.svg|manifest(\.[a-z-]+)?\.webmanifest|THIRD-PARTY-NOTICES\.txt)$/;
@@ -43,6 +44,7 @@ async function install(event) {
   const res = await fetch(SHELL, { cache: 'no-cache' });
   if (!complete(res) || !isHtml(res)) throw new Error('The app shell is not available');
   const html = await res.clone().text();
+  if (!isShell(html)) throw new Error('The app shell is not available');
   await cache.put(SHELL, res);
   // The page that registers this worker has loaded its scripts and styles
   // already, so they would be missing on the first visit without a network.
@@ -56,7 +58,7 @@ self.addEventListener('install', (event) => {
 
 self.addEventListener('activate', (event) => {
   event.waitUntil(
-    caches.keys().then((keys) => Promise.all(keys.filter((k) => k !== CACHE).map((k) => caches.delete(k)))).then(() => self.clients.claim()),
+    caches.keys().then((keys) => Promise.all(keys.filter((k) => k !== CACHE && k !== PENDING_DONE_CACHE).map((k) => caches.delete(k)))).then(() => self.clients.claim()),
   );
 });
 
@@ -148,7 +150,7 @@ async function versionedNotices(event) {
 self.addEventListener('fetch', (event) => {
   const req = event.request;
   const url = new URL(req.url);
-  if (req.method !== 'GET' || url.origin !== self.location.origin || url.pathname.startsWith('/dav-proxy')) return;
+  if (req.method !== 'GET' || url.origin !== self.location.origin || url.pathname.startsWith('/dav-proxy') || url.pathname.startsWith('/api/daybook/')) return;
 
   const isFile = url.pathname.startsWith('/assets/') || /\.[^/]*$/.test(url.pathname);
   if (req.mode === 'navigate') {
@@ -163,16 +165,29 @@ self.addEventListener('fetch', (event) => {
   }
 });
 
-// Daybook: web task notifications carry a Done action; clicking it tells an
-// open Daybook tab to mark the task completed without stealing focus.
+// Daybook: web task notifications carry a Done action; clicking it tells open
+// Daybook tabs to mark the task completed without stealing focus (or saves it
+// and opens the app when no tab is open).
 self.addEventListener('notificationclick', (event) => {
   const data = event.notification?.data;
   event.notification?.close();
   if (event.action === 'done' && data && typeof data.cal === 'string' && typeof data.uid === 'string') {
     event.waitUntil(
-      self.clients.matchAll({ type: 'window', includeUncontrolled: true }).then((list) => {
-        const target = list.find((c) => c.visibilityState === 'visible') ?? list[0];
-        if (target) target.postMessage({ type: 'daybook:task-done', cal: data.cal, uid: data.uid, due: data.due });
+      self.clients.matchAll({ type: 'window', includeUncontrolled: true }).then(async (list) => {
+        if (list.length > 0) {
+          const msg = { type: 'daybook:task-done', cal: data.cal, uid: data.uid, due: data.due };
+          for (const client of list) client.postMessage(msg);
+          return;
+        }
+        const cache = await caches.open(PENDING_DONE_CACHE);
+        const key = `/_pending-done/${encodeURIComponent(`${data.cal}|${data.uid}|${data.due ?? ''}`)}`;
+        await cache.put(
+          key,
+          new Response(JSON.stringify({ cal: data.cal, uid: data.uid, due: data.due }), {
+            headers: { 'content-type': 'application/json' },
+          }),
+        );
+        if (typeof self.clients.openWindow === 'function') return self.clients.openWindow(SHELL);
       }),
     );
     return;

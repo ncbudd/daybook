@@ -5,7 +5,7 @@
 // import it: nothing listens until the file is the entry point.
 import { createHash } from 'node:crypto';
 import { realpathSync } from 'node:fs';
-import { open } from 'node:fs/promises';
+import { open, realpath } from 'node:fs/promises';
 import { createServer } from 'node:http';
 import { extname, join, normalize, resolve, sep } from 'node:path';
 import { fileURLToPath } from 'node:url';
@@ -36,11 +36,21 @@ const MIME = {
   '.xml': 'application/xml; charset=utf-8',
 };
 
-/** Opens `path` if it is a regular file; directories, devices and missing files give null. */
-async function openFile(path) {
+export function isInsideRoot(target, root) {
+  const a = process.platform === 'win32' ? target.toLowerCase() : target;
+  const b = process.platform === 'win32' ? root.toLowerCase() : root;
+  const prefix = b.endsWith(sep) ? b : b + sep;
+  return a === b || a.startsWith(prefix);
+}
+
+/** Opens `path` if it is a regular file within `realRoot`; symlinks escaping `realRoot`, directories, devices and missing files give null. */
+async function openFile(path, realRoot) {
+  if (!realRoot) return null;
   let handle;
   try {
-    handle = await open(path, 'r');
+    const resolved = await realpath(path);
+    if (!isInsideRoot(resolved, realRoot)) return null;
+    handle = await open(resolved, 'r');
     if ((await handle.stat()).isFile()) return handle;
   } catch {
     /* missing or unreadable */
@@ -83,7 +93,7 @@ export function linksInjector(links) {
   };
 }
 
-async function serveStatic(req, res, root, headers, inject) {
+async function serveStatic(req, res, root, realRoot, headers, inject) {
   for (const [name, value] of Object.entries(headers)) res.setHeader(name, value);
   if (req.method !== 'GET' && req.method !== 'HEAD') {
     res.setHeader('allow', 'GET, HEAD');
@@ -105,10 +115,10 @@ async function serveStatic(req, res, root, headers, inject) {
   // Nothing the build emits starts with a dot, so such a path is a probe
   // (/.env, /.git/config) - except the directory reserved for site metadata.
   const hidden = segments.some((s) => s.startsWith('.') && s !== '.well-known');
-  let handle = hidden ? null : await openFile(file);
+  let handle = hidden ? null : await openFile(file, realRoot);
   if (!handle && !hidden) {
     file = join(file, 'index.html');
-    handle = await openFile(file);
+    handle = await openFile(file, realRoot);
   }
   if (!handle) {
     // The app shell answers every path the client-side app may own (/app/...).
@@ -117,7 +127,7 @@ async function serveStatic(req, res, root, headers, inject) {
     const appPath = !hidden && !/^\/assets(\/|$)/i.test(urlPath) && !segments.at(-1).includes('.');
     if (!appPath) return sendPlain(res, 404, 'Not found');
     file = join(root, 'index.html');
-    handle = await openFile(file);
+    handle = await openFile(file, realRoot);
     if (!handle) return sendPlain(res, 404, 'Not found - did you run "npm run build"?');
   }
 
@@ -152,6 +162,16 @@ async function serveStatic(req, res, root, headers, inject) {
  */
 export function createRequestHandler({ root = DIST, headers = securityHeaders(), proxy = handleDavProxy, links = resolveLinks(), daybook = null } = {}) {
   const base = resolve(root);
+  let realBase = null;
+  const resolveRealBase = () => {
+    if (realBase) return realBase;
+    try {
+      realBase = realpathSync.native(base);
+    } catch {
+      return null;
+    }
+    return realBase;
+  };
   const inject = linksInjector(links);
   // Daybook: its sign-in API, and its guard in front of the proxy (server/daybook/daybook.mjs).
   const relay = daybook ? (req, res) => daybook.guardProxy(req, res, proxy) : proxy;
@@ -161,7 +181,7 @@ export function createRequestHandler({ root = DIST, headers = securityHeaders(),
       if (daybook?.redirectDirect?.(req, res)) return;
       if (daybook && (await daybook.handleApi(req, res))) return;
       if (await relay(req, res)) return;
-      await serveStatic(req, res, base, headers, inject);
+      await serveStatic(req, res, base, resolveRealBase(), headers, inject);
     } catch (err) {
       console.error(err);
       if (res.headersSent) return res.destroy();

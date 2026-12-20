@@ -18,6 +18,7 @@
 import { createInterface } from 'node:readline';
 import { randomBytes } from 'node:crypto';
 import { checkAuthMac, checkSessionMac, hashPassword, newRecoveryCodes, newTotpSecret, normaliseRecoveryCode, seal, sealAuthSecret, sha256, totpUri, verifyTotp, withAuthMac, withSessionMac } from './crypto.mjs';
+import { isSessionActive } from './daybook.mjs';
 import { createStore } from './store.mjs';
 
 const MIN_PASSWORD = 12;
@@ -251,7 +252,8 @@ async function main() {
         const maxDays = Number(process.env.DAYBOOK_SESSION_MAX_DAYS);
         const maxSessionMs = (Number.isFinite(maxDays) && maxDays > 0 ? maxDays : 90) * 86_400_000;
         const rawSessions = await store.read('sessions.json', []);
-        const sessions = (Array.isArray(rawSessions) ? rawSessions : []).filter((s) => s && s.expires > Date.now() && !(Number.isFinite(s.created) && s.created + maxSessionMs <= Date.now()));
+        const nowMs = Date.now();
+        const sessions = (Array.isArray(rawSessions) ? rawSessions : []).filter((s) => isSessionActive(s, auth, nowMs, maxSessionMs));
         const fastmail = await store.read('fastmail.json');
         console.log(`Set up:          ${auth ? `yes, user "${auth.username}"` : 'no (run setup)'}`);
         if (auth) console.log(`Recovery codes:  ${(auth.recoveryCodes ?? []).length} left`);

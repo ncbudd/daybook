@@ -110,6 +110,22 @@ describe('where the sealing key lives', () => {
     expect(existsSync(join(dir, 'secret.key'))).toBe(false);
   });
 
+  it('validates base64 and base64url keys strictly without silently stripping garbage', async () => {
+    const raw = randomBytes(32);
+    const b64 = raw.toString('base64');
+    const b64Unpadded = b64.replace(/=+$/, '');
+    const b64Url = raw.toString('base64url');
+    // Valid padded base64, unpadded base64, and base64url all decode to the same 32-byte key.
+    await writeFile(join(dir, 'fastmail.json'), JSON.stringify({ username: 'me@example.com', box: seal(raw, 'pw'), setAt: 1 }));
+    for (const candidate of [b64, b64Unpadded, b64Url]) {
+      expect((await make({ DAYBOOK_ENCRYPTION_KEY: candidate }).fastmailCredentials())?.password).toBe('pw');
+    }
+    // Garbage characters, internal spaces, extra padding, or mixed alphabets are rejected.
+    for (const bad of [`!!!${b64}???`, `${b64.slice(0, 10)} ${b64.slice(10)}`, `${b64}=`, `${'a'.repeat(41)}+_=`]) {
+      await expect(make({ DAYBOOK_ENCRYPTION_KEY: bad }).ready(), bad).rejects.toThrow(/32 bytes/);
+    }
+  });
+
   it('refuses to invent a key when something is sealed and no key is given', async () => {
     await writeFile(join(dir, 'fastmail.json'), JSON.stringify({ username: 'me@example.com', box: seal(randomBytes(32), 'pw'), setAt: 1 }));
     await expect(make().ready()).rejects.toThrow(/no key/);
@@ -450,12 +466,15 @@ describe('cli key', () => {
     expect(existsSync(join(dir, 'secret.key'))).toBe(false);
   });
 
-  it('does not count a session past the maximum lifetime as signed in', async () => {
+  it('does not count a session past the maximum lifetime or before auth.revokedBefore as signed in', async () => {
     const now = Date.now();
+    await writeAuth({ revokedBefore: now - 5000 });
     await writeFile(
       join(dir, 'sessions.json'),
       JSON.stringify([
         { id: 'a', expires: now + 1e6, created: now - 100 * 86_400_000 },
+        { id: 'revoked', expires: now + 1e6, created: now - 10_000 },
+        { id: 'no-created', expires: now + 1e6 },
         { id: 'b', expires: now + 1e6, created: now - 1000 },
       ]),
     );

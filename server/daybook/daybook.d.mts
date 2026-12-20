@@ -73,6 +73,12 @@ export interface Daybook {
 }
 
 export function createDaybook(options?: DaybookOptions): Daybook;
+export function isSessionActive(
+  session: { expires?: number; created?: number } | null | undefined,
+  auth: { revokedBefore?: number } | null | undefined,
+  nowMs: number,
+  maxSessionMs: number,
+): boolean;
 export function testDavCredentials(origin: string, username: string, password: string, options?: { timeoutMs?: number }): Promise<boolean>;
 
 export interface Place {
