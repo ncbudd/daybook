@@ -113,4 +113,18 @@ public class PhoneCalendarMirrorTest {
         assertEquals(h1, h2);
         assertFalse(h1.equals(h3));
     }
+
+    @Test
+    public void missingUidHiddenEventDoesNotHideOtherEvents() {
+        String ics = "BEGIN:VCALENDAR\r\n"
+            + "BEGIN:VEVENT\r\nSUMMARY:Secret\r\nX-DAYBOOK-HIDDEN:TRUE\r\nDTSTART:20261112T200000Z\r\nDTEND:20261112T204500Z\r\nEND:VEVENT\r\n"
+            + "BEGIN:VEVENT\r\nSUMMARY:Other no uid\r\nDTSTART:20261112T210000Z\r\nDTEND:20261112T214500Z\r\nEND:VEVENT\r\n"
+            + "BEGIN:VEVENT\r\nUID:null\r\nSUMMARY:Literal null uid\r\nDTSTART:20261112T220000Z\r\nDTEND:20261112T224500Z\r\nEND:VEVENT\r\n"
+            + "END:VCALENDAR\r\n";
+        List<PhoneCalendarMirror.Row> rows = PhoneCalendarMirror.rowsOf(Collections.singletonList(ics), "(No title)", "Hidden event", null);
+        assertEquals(3, rows.size());
+        assertEquals("Hidden event", rows.get(0).title);
+        assertEquals("Other no uid", rows.get(1).title);
+        assertEquals("Literal null uid", rows.get(2).title);
+    }
 }

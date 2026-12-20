@@ -180,11 +180,18 @@ public final class IcsMini {
         public final boolean allDay;
         /** True when the value names no zone (a DATE, or a time without Z or TZID) and was read in the device's zone. */
         public final boolean floating;
+        /** True when a TZID was present but could not be resolved, so the device's zone was used as fallback. */
+        public final boolean unresolvedZone;
 
         Time(long millis, boolean allDay, boolean floating) {
+            this(millis, allDay, floating, false);
+        }
+
+        Time(long millis, boolean allDay, boolean floating, boolean unresolvedZone) {
             this.millis = millis;
             this.allDay = allDay;
             this.floating = floating;
+            this.unresolvedZone = unresolvedZone;
         }
     }
 
@@ -206,21 +213,28 @@ public final class IcsMini {
         }
         TimeZone zone;
         boolean floating = false;
+        boolean unresolvedZone = false;
         if (m.group(7) != null) zone = TimeZone.getTimeZone("UTC");
-        else if (p.param("TZID") != null) zone = zoneFor(p.param("TZID"));
-        else {
+        else if (p.param("TZID") != null) {
+            zone = zoneFor(p.param("TZID"));
+            if (zone == null) {
+                zone = TimeZone.getDefault();
+                unresolvedZone = true;
+            }
+        } else {
             zone = TimeZone.getDefault();
             floating = true;
         }
         Calendar cal = Calendar.getInstance(zone);
         cal.clear();
         cal.set(y, mo, d, Integer.parseInt(m.group(4)), Integer.parseInt(m.group(5)), Integer.parseInt(m.group(6)));
-        return new Time(cal.getTimeInMillis(), false, floating);
+        return new Time(cal.getTimeInMillis(), false, floating, unresolvedZone);
     }
 
     /**
-     * The zone a TZID names, else the device's. A TZID not found here is still
-     * a zone, not a floating time: the app resolves Windows names and the
+     * The zone a TZID names, else null (caller falls back to the device's zone
+     * and marks {@link Time#unresolvedZone}). A TZID not found here is still a
+     * zone, not a floating time: the app resolves Windows names and the
      * object's own VTIMEZONE, which this reader does not, so such a time (an
      * Exchange meeting, typically) keeps its instant when the device's zone changes.
      */
@@ -239,7 +253,11 @@ public final class IcsMini {
             tz = TimeZone.getTimeZone(sb.toString());
             if (!tz.getID().equals("GMT")) return tz;
         }
-        return TimeZone.getDefault();
+        if (segments.length > 1) {
+            String last = segments[segments.length - 1];
+            if ("UTC".equals(last) || "GMT".equals(last)) return TimeZone.getTimeZone(last);
+        }
+        return null;
     }
 
     /** At most nine digits a group: even all five at their largest add up to far less than a long holds. */
@@ -248,8 +266,11 @@ public final class IcsMini {
     /** Parses an RFC 5545 duration into signed milliseconds, or null. */
     public static Long parseDuration(String value) {
         if (value == null) return null;
-        Matcher m = DURATION.matcher(value.trim());
+        String trimmed = value.trim();
+        Matcher m = DURATION.matcher(trimmed);
         if (!m.matches()) return null;
+        if (m.group(2) == null && m.group(3) == null && m.group(4) == null && m.group(5) == null && m.group(6) == null) return null;
+        if (trimmed.indexOf('T') >= 0 && m.group(4) == null && m.group(5) == null && m.group(6) == null) return null;
         long ms = 0;
         if (m.group(2) != null) ms += Long.parseLong(m.group(2)) * 7 * 86400000L;
         if (m.group(3) != null) ms += Long.parseLong(m.group(3)) * 86400000L;

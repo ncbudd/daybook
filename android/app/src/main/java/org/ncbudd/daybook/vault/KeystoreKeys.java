@@ -7,7 +7,6 @@ import android.security.keystore.KeyProperties;
 
 import java.io.IOException;
 import java.security.GeneralSecurityException;
-import java.security.InvalidKeyException;
 import java.security.Key;
 import java.security.KeyStore;
 
@@ -74,7 +73,7 @@ final class KeystoreKeys implements SecretVault.KeySource {
     }
 
     @Override
-    public synchronized void refused(InvalidKeyException reason) {
+    public synchronized void refused(Throwable reason) {
         // The handle may be stale even when the key is fine; look it up again next time.
         cached = null;
         if (dead(reason)) delete();
@@ -100,6 +99,16 @@ final class KeystoreKeys implements SecretVault.KeySource {
         return store;
     }
 
+    /** Records when the Keystore first answered with no key, resetting if the clock jumped backwards. */
+    static long missingSince(KeyValues marks, long now) {
+        long since = marks.getLong(MISSING_SINCE, 0L);
+        if (since == 0L || since > now) {
+            marks.putLong(MISSING_SINCE, now);
+            return now;
+        }
+        return since;
+    }
+
     private SecretKey loadOrCreate(boolean replacing) throws GeneralSecurityException {
         Key existing = keyStore().getKey(ALIAS, null);
         if (existing instanceof SecretKey) {
@@ -107,11 +116,7 @@ final class KeystoreKeys implements SecretVault.KeySource {
             return (SecretKey) existing;
         }
         long now = System.currentTimeMillis();
-        long since = marks.getLong(MISSING_SINCE, 0L);
-        if (since == 0L) {
-            marks.putLong(MISSING_SINCE, now);
-            since = now;
-        }
+        long since = missingSince(marks, now);
         if (!mayGenerate(marks.getBoolean(MADE, false), replacing, now - since)) {
             throw new GeneralSecurityException("The key store does not answer for the vault key");
         }

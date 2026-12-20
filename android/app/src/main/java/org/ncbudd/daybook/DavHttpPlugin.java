@@ -14,6 +14,7 @@ import java.util.Locale;
 import java.util.Set;
 import java.util.concurrent.ExecutorService;
 import java.util.concurrent.Executors;
+import java.util.concurrent.RejectedExecutionException;
 
 import okhttp3.HttpUrl;
 import okhttp3.MediaType;
@@ -73,50 +74,54 @@ public class DavHttpPlugin extends Plugin {
             return;
         }
 
-        executor.execute(() -> {
-            try {
-                Request.Builder builder = new Request.Builder().url(target);
-                String contentType = null;
-                Iterator<String> keys = headers.keys();
-                while (keys.hasNext()) {
-                    String name = keys.next();
-                    String value = headers.getString(name);
-                    if (value == null) continue;
-                    if (name.equalsIgnoreCase("content-type")) contentType = value;
-                    builder.header(name, value);
-                }
-
-                RequestBody requestBody = null;
-                boolean allowsBody = !method.equals("GET") && !method.equals("HEAD");
-                if (allowsBody && body != null) {
-                    MediaType type = contentType != null ? MediaType.parse(contentType) : null;
-                    requestBody = RequestBody.create(body.getBytes(StandardCharsets.UTF_8), type);
-                } else if (REQUIRES_BODY.contains(method)) {
-                    requestBody = RequestBody.create(new byte[0], null);
-                }
-                builder.method(method, requestBody);
-
-                try (Response response = DavHttpClient.execute(builder.build())) {
-                    JSObject result = new JSObject();
-                    result.put("status", response.code());
-
-                    JSObject outHeaders = new JSObject();
-                    for (String name : response.headers().names()) {
-                        // A header may come several times (DAV, WWW-Authenticate); joined the way fetch() does it.
-                        outHeaders.put(name.toLowerCase(Locale.ROOT), String.join(", ", response.headers(name)));
+        try {
+            executor.execute(() -> {
+                try {
+                    Request.Builder builder = new Request.Builder().url(target);
+                    String contentType = null;
+                    Iterator<String> keys = headers.keys();
+                    while (keys.hasNext()) {
+                        String name = keys.next();
+                        String value = headers.getString(name);
+                        if (value == null) continue;
+                        if (name.equalsIgnoreCase("content-type")) contentType = value;
+                        builder.header(name, value);
                     }
-                    result.put("headers", outHeaders);
 
-                    String location = locationOf(response.request().url(), response.header("Location"));
-                    if (location != null) result.put("location", location);
+                    RequestBody requestBody = null;
+                    boolean allowsBody = !method.equals("GET") && !method.equals("HEAD");
+                    if (allowsBody && body != null) {
+                        MediaType type = contentType != null ? MediaType.parse(contentType) : null;
+                        requestBody = RequestBody.create(body.getBytes(StandardCharsets.UTF_8), type);
+                    } else if (REQUIRES_BODY.contains(method)) {
+                        requestBody = RequestBody.create(new byte[0], null);
+                    }
+                    builder.method(method, requestBody);
 
-                    result.put("body", BoundedBody.read(response.body(), MAX_BODY_BYTES));
-                    call.resolve(result);
+                    try (Response response = DavHttpClient.execute(builder.build())) {
+                        JSObject result = new JSObject();
+                        result.put("status", response.code());
+
+                        JSObject outHeaders = new JSObject();
+                        for (String name : response.headers().names()) {
+                            // A header may come several times (DAV, WWW-Authenticate); joined the way fetch() does it.
+                            outHeaders.put(name.toLowerCase(Locale.ROOT), String.join(", ", response.headers(name)));
+                        }
+                        result.put("headers", outHeaders);
+
+                        String location = locationOf(response.request().url(), response.header("Location"));
+                        if (location != null) result.put("location", location);
+
+                        result.put("body", BoundedBody.read(response.body(), MAX_BODY_BYTES));
+                        call.resolve(result);
+                    }
+                } catch (Exception e) {
+                    call.reject(messageOf(e), e);
                 }
-            } catch (Exception e) {
-                call.reject(messageOf(e), e);
-            }
-        });
+            });
+        } catch (RejectedExecutionException e) {
+            call.reject(NO_MESSAGE, e);
+        }
     }
 
     /** A redirect's target, resolved against the request's address, without a user name and password in it; null when there is none. */

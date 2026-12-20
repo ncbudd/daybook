@@ -44,6 +44,11 @@ public class Reminder {
      * events, times without a zone), so it has to move when the time zone does.
      */
     public final boolean floating;
+    /**
+     * Daybook: true when the item's start/due time follows the wall clock
+     * (stays true on a snoozed copy even though the snooze alarm itself is a fixed instant).
+     */
+    public final boolean startFloating;
     /** Epoch millis of the event's start or the task's due time; {@link #NO_START} when the body says it all. */
     public final long start;
     /** The item takes whole days: its time is a day (midnight on the device's clock), not a time of day. */
@@ -58,6 +63,8 @@ public class Reminder {
     /** Daybook: the item's UID and calendar (the set's key); empty when not known. */
     public final String uid;
     public final String calendar;
+    /** Daybook: the calendar is read-only, so notifications must not offer Done. */
+    public final boolean readOnly;
 
     public Reminder(String key, long at, String title, String body) {
         this(key, at, title, body, false);
@@ -73,22 +80,34 @@ public class Reminder {
 
     public Reminder(String key, long at, String title, String body, boolean floating, long start, boolean allDay,
                     boolean persistent, boolean task, String uid, String calendar) {
+        this(key, at, title, body, floating, floating, start, allDay, persistent, task, uid, calendar, false);
+    }
+
+    public Reminder(String key, long at, String title, String body, boolean floating, long start, boolean allDay,
+                    boolean persistent, boolean task, String uid, String calendar, boolean readOnly) {
+        this(key, at, title, body, floating, floating, start, allDay, persistent, task, uid, calendar, readOnly);
+    }
+
+    Reminder(String key, long at, String title, String body, boolean floating, boolean startFloating, long start, boolean allDay,
+             boolean persistent, boolean task, String uid, String calendar, boolean readOnly) {
         this.key = key == null ? "" : key;
         this.at = at;
         this.title = clip(title, MAX_TITLE);
         this.body = clip(body, MAX_BODY);
         this.floating = floating;
+        this.startFloating = startFloating;
         this.start = start;
         this.allDay = start != NO_START && allDay;
         this.persistent = persistent;
         this.task = task;
         this.uid = uid == null || uid.length() > MAX_KEY ? "" : uid;
         this.calendar = calendar == null || calendar.length() > MAX_KEY ? "" : calendar;
+        this.readOnly = readOnly;
     }
 
     /** Daybook: the same reminder, saying which item of which calendar it is and whether it persists. */
     public Reminder forItem(boolean persistent, boolean task, String uid, String calendar) {
-        return new Reminder(key, at, title, body, floating, start, allDay, persistent, task, uid, calendar);
+        return new Reminder(key, at, title, body, floating, startFloating, start, allDay, persistent, task, uid, calendar, readOnly);
     }
 
     /** Daybook: whether its notification stays until the item is dealt with (it needs to know the item). */
@@ -96,9 +115,9 @@ public class Reminder {
         return persistent && !uid.isEmpty() && !calendar.isEmpty();
     }
 
-    /** Daybook: whether its notification can offer Done in the background (any task that names itself). */
+    /** Daybook: whether its notification can offer Done in the background (any writable task that names itself). */
     public boolean canDone() {
-        return task && DoneRequest.named(calendar, uid);
+        return task && !readOnly && DoneRequest.named(calendar, uid);
     }
 
     /**
@@ -118,12 +137,12 @@ public class Reminder {
     /** The same reminder at another time, for an item that starts at another time too (moved with the clock). */
     public Reminder moved(long time, long itemStart) {
         if (time == at && itemStart == start) return this;
-        return new Reminder(key, time, title, body, floating, hasStart() ? itemStart : NO_START, allDay, persistent, task, uid, calendar);
+        return new Reminder(key, time, title, body, floating, startFloating, hasStart() ? itemStart : NO_START, allDay, persistent, task, uid, calendar, readOnly);
     }
 
     /** A copy under another key at another, fixed moment: what a snooze shows again. */
     public Reminder snoozed(String snoozedKey, long time) {
-        return new Reminder(snoozedKey, time, title, body, false, start, allDay, persistent, task, uid, calendar);
+        return new Reminder(snoozedKey, time, title, body, false, startFloating, start, allDay, persistent, task, uid, calendar, readOnly);
     }
 
     /**
@@ -191,6 +210,7 @@ public class Reminder {
         o.put("title", title);
         o.put("body", body);
         if (floating) o.put("floating", true);
+        if (startFloating && !floating) o.put("startFloating", true);
         if (hasStart()) {
             o.put("start", start);
             if (allDay) o.put("allDay", true);
@@ -199,6 +219,7 @@ public class Reminder {
         if (task) o.put("task", true);
         if (!uid.isEmpty()) o.put("uid", uid);
         if (!calendar.isEmpty()) o.put("cal", calendar);
+        if (readOnly) o.put("readOnly", true);
         return o;
     }
 
@@ -214,7 +235,9 @@ public class Reminder {
         Object start = o.opt("start");
         // Written by the app, the worker or an earlier version (which had no start and a whole text).
         long itemStart = start instanceof Number ? ((Number) start).longValue() : NO_START;
-        return new Reminder(key, o.optLong("at"), text(o, "title"), text(o, "body"), o.optBoolean("floating", false), itemStart, o.optBoolean("allDay", false),
-            o.optBoolean("persistent", false), o.optBoolean("task", false), text(o, "uid"), text(o, "cal"));
+        boolean floating = o.optBoolean("floating", false);
+        boolean startFloating = o.optBoolean("startFloating", floating);
+        return new Reminder(key, o.optLong("at"), text(o, "title"), text(o, "body"), floating, startFloating, itemStart, o.optBoolean("allDay", false),
+            o.optBoolean("persistent", false), o.optBoolean("task", false), text(o, "uid"), text(o, "cal"), o.optBoolean("readOnly", false));
     }
 }

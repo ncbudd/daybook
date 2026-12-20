@@ -57,8 +57,11 @@ public class BootReceiver extends BroadcastReceiver {
                 // Before restore: it overwrites the list of scheduled ids the clean-up reads.
                 LegacyAlarms.clearOnce(app);
                 ReminderScheduler.restore(app, afterBoot);
-                // Daybook: persistent notifications are gone after a restart (and an update): put them back.
-                if (afterBoot || Intent.ACTION_MY_PACKAGE_REPLACED.equals(intent.getAction())) ReminderNotifier.repostStanding(app);
+                // Daybook: persistent notifications are gone after a restart (and an update), and after
+                // a time zone change their Done extras and time wording need today's zone: put them back.
+                if (afterBoot || Intent.ACTION_MY_PACKAGE_REPLACED.equals(intent.getAction()) || Intent.ACTION_TIMEZONE_CHANGED.equals(intent.getAction())) {
+                    ReminderNotifier.repostStanding(app);
+                }
                 ReminderSyncWorker.ensurePeriodic(app);
                 // A refresh that is waiting or running already will do; a newer one would only stop it.
                 ReminderSyncWorker.runOnceUnlessPending(app);

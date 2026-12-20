@@ -148,4 +148,12 @@ public class TaskCompleterTest {
     public void noStartDueAllowsCompletingATaskWithADueDate() {
         assertNull(TaskCompleter.check(TASK, "t1", Reminder.NO_START));
     }
+
+    @Test
+    public void unresolvedTimezoneHandsOffToAppInsteadOfFalselyReturningAlready() {
+        String windowsTz = TASK.replace("DUE:20261012T070000Z", "DUE;TZID=Eastern Standard Time:20261012T070000");
+        assertEquals("app", TaskCompleter.check(windowsTz, "t1", DUE));
+        // Already completed tasks still report "already" even with an unresolved zone.
+        assertEquals("already", TaskCompleter.check(windowsTz.replace("STATUS:NEEDS-ACTION", "STATUS:COMPLETED"), "t1", DUE));
+    }
 }

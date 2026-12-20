@@ -8,6 +8,7 @@ import android.graphics.drawable.ColorDrawable;
 import android.view.Window;
 import android.webkit.WebView;
 
+import com.getcapacitor.Bridge;
 import com.getcapacitor.JSObject;
 import com.getcapacitor.Plugin;
 import com.getcapacitor.PluginCall;
@@ -92,7 +93,8 @@ public class DisplayPlugin extends Plugin {
         if (!prefs.contains(KEY_BACKGROUND)) return;
         int color = 0xFF000000 | prefs.getInt(KEY_BACKGROUND, 0);
         background = color;
-        getBridge().executeOnMainThread(() -> paint(getActivity(), getBridge().getWebView(), color));
+        Bridge bridge = getBridge();
+        if (bridge != null) bridge.executeOnMainThread(() -> paint(getActivity(), bridge.getWebView(), color));
     }
 
     private Configuration configuration() {
@@ -129,9 +131,18 @@ public class DisplayPlugin extends Plugin {
             return;
         }
         Activity activity = getActivity();
+        if (activity == null || activity.isDestroyed()) {
+            call.reject("Activity unavailable");
+            return;
+        }
         activity.runOnUiThread(() -> {
+            if (activity.isDestroyed()) {
+                call.reject("Activity unavailable");
+                return;
+            }
             background = color;
-            paint(activity, getBridge().getWebView(), color);
+            Bridge bridge = getBridge();
+            paint(activity, bridge == null ? null : bridge.getWebView(), color);
             SharedPreferences prefs = activity.getSharedPreferences(PREFS, Context.MODE_PRIVATE);
             if (!prefs.contains(KEY_BACKGROUND) || prefs.getInt(KEY_BACKGROUND, 0) != color) {
                 prefs.edit().putInt(KEY_BACKGROUND, color).apply();
@@ -149,14 +160,18 @@ public class DisplayPlugin extends Plugin {
     protected void handleOnConfigurationChanged(Configuration newConfig) {
         super.handleOnConfigurationChanged(newConfig);
         Integer color = background;
-        if (color != null) getBridge().executeOnMainThread(() -> paint(getActivity(), getBridge().getWebView(), color));
+        Bridge bridge = getBridge();
+        if (color != null && bridge != null) bridge.executeOnMainThread(() -> paint(getActivity(), bridge.getWebView(), color));
     }
 
     /** Main thread only. */
     private static void paint(Activity activity, WebView webView, int color) {
+        if (activity == null || activity.isDestroyed()) return;
         Window window = activity.getWindow();
-        // The window's background is the decor view's. A new drawable, since SystemBars recolours the one it finds.
-        window.setBackgroundDrawable(new ColorDrawable(color));
+        if (window != null) {
+            // The window's background is the decor view's. A new drawable, since SystemBars recolours the one it finds.
+            window.setBackgroundDrawable(new ColorDrawable(color));
+        }
         if (webView != null) webView.setBackgroundColor(color);
     }
 

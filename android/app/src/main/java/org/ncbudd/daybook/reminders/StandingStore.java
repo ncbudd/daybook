@@ -64,7 +64,7 @@ public final class StandingStore {
 
         /** The item's time as the device reads it now: a floating one moved to today's time zone. */
         public long currentStart() {
-            return ReminderStore.inZone(reminder.start, reminder.floating, zone, TimeZone.getDefault());
+            return ReminderStore.inZone(reminder.start, reminder.startFloating, zone, TimeZone.getDefault());
         }
 
         /**

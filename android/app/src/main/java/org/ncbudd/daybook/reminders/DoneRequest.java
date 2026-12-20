@@ -42,7 +42,7 @@ final class DoneRequest {
     static DoneRequest of(String calendar, String uid, long due, boolean floating, String zone, StandingStore.Record record) {
         if (named(calendar, uid)) return new DoneRequest(calendar, uid, due, floating, zone);
         if (record == null || !record.reminder.task || !named(record.reminder.calendar, record.reminder.uid)) return null;
-        return new DoneRequest(record.reminder.calendar, record.reminder.uid, record.reminder.start, record.reminder.floating, record.zone);
+        return new DoneRequest(record.reminder.calendar, record.reminder.uid, record.reminder.start, record.reminder.startFloating, record.zone);
     }
 
     /** One background job per task and due time: a second tap, or a snoozed copy's Done, adds nothing. */

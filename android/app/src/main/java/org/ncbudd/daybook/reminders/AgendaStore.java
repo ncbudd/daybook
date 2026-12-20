@@ -135,11 +135,15 @@ public final class AgendaStore {
         return false;
     }
 
-    /** The widget list without {@code gone}: the same task of the same calendar at the same due time. */
+    /** The widget list without {@code gone}: the same task of the same calendar at the same due time (in today's zone). */
     static List<Item> without(List<Item> items, String calendar, String uid, long due) {
+        java.util.TimeZone now = java.util.TimeZone.getDefault();
         List<Item> out = new ArrayList<>(items.size());
         for (Item item : items) {
-            if (item.completable() && item.calendar.equals(calendar) && item.uid.equals(uid) && item.start == due) continue;
+            if (item.completable() && item.calendar.equals(calendar) && item.uid.equals(uid)) {
+                long itemDue = ReminderStore.inZone(item.start, item.floating, item.zone, now);
+                if (due == Reminder.NO_START || itemDue == due) continue;
+            }
             out.add(item);
         }
         return out;

@@ -31,7 +31,7 @@ public class ReminderReceiver extends BroadcastReceiver {
                     if (record != null && store.remove(Reminder.noticeIdFor(key))) {
                         // Daybook: dismissed for good: the event's later reminders do not bring it back.
                         Reminder r = record.reminder;
-                        ReminderStore.get(app).markItemFired(key, r.uid, r.calendar, r.start, System.currentTimeMillis());
+                        ReminderStore.get(app).markItemFired(key, r.uid, r.calendar, record.currentStart(), System.currentTimeMillis());
                     }
                 } catch (VaultException | RuntimeException ignored) {
                 } finally {
@@ -133,6 +133,7 @@ public class ReminderReceiver extends BroadcastReceiver {
             if (!PendingDone.add(app, request.calendar, request.uid, request.due, request.floating, request.zone)) return;
             RemindersPlugin.tellApp("pendingDone");
         }
+        long currentDue = ReminderStore.inZone(request.due, request.floating, request.zone, java.util.TimeZone.getDefault());
         try {
             StandingStore.get(app).remove(notice);
         } catch (VaultException | RuntimeException ignored) {
@@ -140,24 +141,28 @@ public class ReminderReceiver extends BroadcastReceiver {
         }
         try {
             // A later reminder of the task does not put it back while the job waits for a network.
-            ReminderStore.get(app).markItemFired(key, request.uid, request.calendar, request.due, System.currentTimeMillis());
+            ReminderStore.get(app).markItemFired(key, request.uid, request.calendar, currentDue, System.currentTimeMillis());
         } catch (VaultException | RuntimeException ignored) {
         }
         androidx.core.app.NotificationManagerCompat nm = androidx.core.app.NotificationManagerCompat.from(app);
         nm.cancel(notice);
         // Daybook: the same task can be on screen more than once (its own reminder, the morning
         // summary's notification of it): Done on any of them, or the widget's check, takes all down.
-        int summaryNote = Reminder.noticeIdFor(WidgetActions.doneKey(request.calendar, request.uid, request.due));
+        int summaryNote = Reminder.noticeIdFor(WidgetActions.doneKey(request.calendar, request.uid, currentDue));
         nm.cancel(summaryNote);
+        int rawSummaryNote = Reminder.noticeIdFor(WidgetActions.doneKey(request.calendar, request.uid, request.due));
+        if (rawSummaryNote != summaryNote) nm.cancel(rawSummaryNote);
         try {
             ReminderNotifier.cancelStanding(app, StandingStore.get(app).removeWhere(r ->
                 request.uid.equals(r.reminder.uid) && request.calendar.equals(r.reminder.calendar)
-                    && (request.due == Reminder.NO_START || r.currentStart() == request.due)));
+                    && (currentDue == Reminder.NO_START || r.currentStart() == currentDue)));
         } catch (VaultException | RuntimeException ignored) {
         }
+        ReminderNotifier.cancelTaskNotice(app, request.calendar, request.uid, currentDue);
         MorningSummary.tidy(app, summaryNote);
+        if (rawSummaryNote != summaryNote) MorningSummary.tidy(app, rawSummaryNote);
         try {
-            AgendaStore.removeTask(app, request.calendar, request.uid, request.due);
+            AgendaStore.removeTask(app, request.calendar, request.uid, currentDue);
         } catch (RuntimeException ignored) {
             // The widget catches up with the next refresh.
         }

@@ -48,7 +48,9 @@ public final class PhoneCalendarMirror {
     /** More instances than this in one calendar and year is not a real calendar; the rest is left out. */
     static final int MAX_EVENTS_PER_CALENDAR = 20000;
     static final int MAX_TEXT = 500;
-    private static final int BATCH = 200;
+    private static final int BATCH = 50;
+    /** Approximate Binder transaction payload budget per applyBatch call to avoid TransactionTooLargeException. */
+    private static final int MAX_BATCH_BYTES = 256 * 1024;
     private static final String PREFS = "daybook_phone_calendar";
     /** Whether the Daybook account may have calendars in Android's calendar (unknown counts as yes). */
     private static final String KEY_PRESENT = "present";
@@ -113,8 +115,10 @@ public final class PhoneCalendarMirror {
         for (String ics : icsList) {
             for (IcsMini.Component cal : IcsMini.parse(ics)) {
                 for (IcsMini.Component ev : cal.all("VEVENT")) {
-                    String flag = ReminderSyncWorker.flagText(ev, ReminderSyncWorker.HIDDEN, ReminderSyncWorker.LEGACY_HIDDEN);
-                    if (flag != null && flag.trim().equalsIgnoreCase("TRUE")) hidden.add(String.valueOf(ev.text("UID")));
+                    String uid = ev.text("UID");
+                    if (uid != null && !uid.isEmpty() && ReminderSyncWorker.flagged(ev, ReminderSyncWorker.HIDDEN, ReminderSyncWorker.LEGACY_HIDDEN)) {
+                        hidden.add(uid);
+                    }
                 }
             }
         }
@@ -141,7 +145,8 @@ public final class PhoneCalendarMirror {
                         end = s;
                     }
                     String uid = ev.text("UID");
-                    boolean isHidden = hidden.contains(String.valueOf(uid));
+                    boolean isHidden = (uid != null && !uid.isEmpty() && hidden.contains(uid))
+                        || ReminderSyncWorker.flagged(ev, ReminderSyncWorker.HIDDEN, ReminderSyncWorker.LEGACY_HIDDEN);
                     String title = isHidden ? hiddenTitle : clip(ev.text("SUMMARY"));
                     if (title.isEmpty()) title = untitled;
                     String syncId = (uid == null ? "" : uid) + "|" + s;
@@ -282,6 +287,7 @@ public final class PhoneCalendarMirror {
             }
         }
         ArrayList<ContentProviderOperation> ops = new ArrayList<>();
+        int batchBytes = 0;
         Set<String> keep = new HashSet<>();
         Uri events = asSyncAdapter(CalendarContract.Events.CONTENT_URI);
         String zone = TimeZone.getDefault().getID();
@@ -289,6 +295,11 @@ public final class PhoneCalendarMirror {
             keep.add(r.syncId);
             long[] found = existing.get(r.syncId);
             if (found != null && r.hash.equals(hashes.get(r.syncId))) continue;
+            int opBytes = 256 + 2 * (r.title.length() + r.location.length() + r.syncId.length() + r.hash.length());
+            if (!ops.isEmpty() && (ops.size() >= BATCH || batchBytes + opBytes > MAX_BATCH_BYTES)) {
+                flush(cr, ops);
+                batchBytes = 0;
+            }
             ContentValues v = new ContentValues();
             v.put(CalendarContract.Events.CALENDAR_ID, calendarId);
             v.put(CalendarContract.Events.TITLE, r.title);
@@ -303,12 +314,20 @@ public final class PhoneCalendarMirror {
             v.put(CalendarContract.Events.SYNC_DATA1, r.hash);
             if (found == null) ops.add(ContentProviderOperation.newInsert(events).withValues(v).build());
             else ops.add(ContentProviderOperation.newUpdate(events).withSelection(CalendarContract.Events._ID + "=?", new String[] {String.valueOf(found[0])}).withValues(v).build());
-            if (ops.size() >= BATCH) flush(cr, ops);
+            batchBytes += opBytes;
+            if (ops.size() >= BATCH || batchBytes >= MAX_BATCH_BYTES) {
+                flush(cr, ops);
+                batchBytes = 0;
+            }
         }
         for (Map.Entry<String, long[]> e : existing.entrySet()) {
             if (keep.contains(e.getKey())) continue;
             ops.add(ContentProviderOperation.newDelete(events).withSelection(CalendarContract.Events._ID + "=?", new String[] {String.valueOf(e.getValue()[0])}).build());
-            if (ops.size() >= BATCH) flush(cr, ops);
+            batchBytes += 128;
+            if (ops.size() >= BATCH || batchBytes >= MAX_BATCH_BYTES) {
+                flush(cr, ops);
+                batchBytes = 0;
+            }
         }
         flush(cr, ops);
         return rows.size();

@@ -58,10 +58,15 @@ public class RemindersUnitTest {
     @Test
     public void parsesTimesInAllForms() {
         IcsMini.Component ev = IcsMini.parse("BEGIN:VEVENT\r\nA:20261012T070000Z\r\nB;TZID=Europe/Berlin:20261012T090000\r\nC;VALUE=DATE:20261012\r\n"
-            + "D;TZID=/freeassociation.sourceforge.net/Tzfile/Europe/Berlin:20261012T090000\r\nEND:VEVENT\r\n").get(0);
+            + "D;TZID=/freeassociation.sourceforge.net/Tzfile/Europe/Berlin:20261012T090000\r\n"
+            + "E;TZID=/freeassociation.sourceforge.net/UTC:20261012T070000\r\nEND:VEVENT\r\n").get(0);
         long utc = IcsMini.parseTime(ev.prop("A")).millis;
         assertEquals(utc, IcsMini.parseTime(ev.prop("B")).millis);
         assertEquals(utc, IcsMini.parseTime(ev.prop("D")).millis);
+        IcsMini.Time prefixedUtc = IcsMini.parseTime(ev.prop("E"));
+        assertEquals(utc, prefixedUtc.millis);
+        assertFalse(prefixedUtc.unresolvedZone);
+        assertFalse(prefixedUtc.floating);
         IcsMini.Time day = IcsMini.parseTime(ev.prop("C"));
         assertTrue(day.allDay);
         Calendar c = Calendar.getInstance();
@@ -76,7 +81,15 @@ public class RemindersUnitTest {
         assertEquals(Long.valueOf(86400000L + 2 * 3600000L), IcsMini.parseDuration("P1DT2H"));
         assertEquals(Long.valueOf(-7 * 86400000L), IcsMini.parseDuration("-P1W"));
         assertEquals(Long.valueOf(15 * 3600000L), IcsMini.parseDuration("PT15H"));
+        assertEquals(Long.valueOf(0L), IcsMini.parseDuration("PT0S"));
+        assertEquals(Long.valueOf(0L), IcsMini.parseDuration("P0D"));
         assertNull(IcsMini.parseDuration("garbage"));
+        assertNull(IcsMini.parseDuration("P"));
+        assertNull(IcsMini.parseDuration("+P"));
+        assertNull(IcsMini.parseDuration("-P"));
+        assertNull(IcsMini.parseDuration("PT"));
+        assertNull(IcsMini.parseDuration("-PT"));
+        assertNull(IcsMini.parseDuration("P1DT"));
     }
 
     @Test
@@ -443,6 +456,8 @@ public class RemindersUnitTest {
             IcsMini.Time unresolved = IcsMini.parseTime(ev.prop("A"));
             assertFalse(unresolved.floating);
             assertFalse(unresolved.allDay);
+            assertTrue(unresolved.unresolvedZone);
+            assertFalse(IcsMini.parseTime(ev.prop("B")).unresolvedZone);
             assertEquals(IcsMini.parseTime(ev.prop("B")).millis, unresolved.millis);
 
             List<Reminder> out = new ArrayList<>();
@@ -453,5 +468,31 @@ public class RemindersUnitTest {
         } finally {
             TimeZone.setDefault(saved);
         }
+    }
+
+    @Test
+    public void rejectsAbsurdDayShiftsInTriggers() {
+        assertNull(ReminderSyncWorker.shifted(1_000_000_000_000L, 400_000L * 86400000L));
+        assertNull(ReminderSyncWorker.shifted(1_000_000_000_000L, -400_000L * 86400000L));
+        IcsMini.Component huge = IcsMini.parse("BEGIN:VALARM\r\nACTION:DISPLAY\r\nTRIGGER:-P999999999W\r\nEND:VALARM\r\n").get(0);
+        assertNull(ReminderSyncWorker.triggerTime(huge, 1_000_000_000_000L, 1_000_000_000_000L));
+    }
+
+    @Test
+    public void missingUidHiddenOrPersistentEventDoesNotAffectOtherEvents() {
+        String ics = "BEGIN:VCALENDAR\r\n"
+            + "BEGIN:VEVENT\r\nSUMMARY:Secret\r\nX-DAYBOOK-HIDDEN:TRUE\r\nX-DAYBOOK-PERSISTENT:TRUE\r\nDTSTART:20261012T070000Z\r\n" + ALARM_15_MIN + "END:VEVENT\r\n"
+            + "BEGIN:VEVENT\r\nSUMMARY:Visible no uid\r\nDTSTART:20261012T080000Z\r\n" + ALARM_15_MIN + "END:VEVENT\r\n"
+            + "BEGIN:VEVENT\r\nUID:null\r\nSUMMARY:Visible literal null\r\nDTSTART:20261012T090000Z\r\n" + ALARM_15_MIN + "END:VEVENT\r\n"
+            + "END:VCALENDAR\r\n";
+        List<Reminder> out = new ArrayList<>();
+        ReminderSyncWorker.collectEvents("cal", ics, 0, Long.MAX_VALUE, "(untitled)", "Hidden event", out);
+        assertEquals(3, out.size());
+        assertEquals("Hidden event", out.get(0).title);
+        assertTrue(out.get(0).persistent);
+        assertEquals("Visible no uid", out.get(1).title);
+        assertFalse(out.get(1).persistent);
+        assertEquals("Visible literal null", out.get(2).title);
+        assertFalse(out.get(2).persistent);
     }
 }

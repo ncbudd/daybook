@@ -34,6 +34,7 @@ import java.util.Set;
 import java.util.Locale;
 import java.util.concurrent.ExecutorService;
 import java.util.concurrent.Executors;
+import java.util.concurrent.RejectedExecutionException;
 import java.util.concurrent.TimeUnit;
 import java.util.concurrent.atomic.AtomicBoolean;
 
@@ -184,49 +185,53 @@ public class AppUpdatePlugin extends Plugin {
 
     @PluginMethod
     public void check(PluginCall call) {
-        checks.execute(() -> {
-            try {
-                Request req = new Request.Builder().url(MANIFEST).header("Cache-Control", "no-cache").build();
-                try (Response res = CLIENT.newCall(req).execute()) {
-                    if (!res.isSuccessful() || res.body() == null) {
-                        call.reject("The update server answered " + res.code());
-                        return;
+        try {
+            checks.execute(() -> {
+                try {
+                    Request req = new Request.Builder().url(MANIFEST).header("Cache-Control", "no-cache").build();
+                    try (Response res = CLIENT.newCall(req).execute()) {
+                        if (!res.isSuccessful() || res.body() == null) {
+                            call.reject("The update server answered " + res.code());
+                            return;
+                        }
+                        String text;
+                        try {
+                            text = readManifest(res.body());
+                        } catch (BoundedBody.TooLargeException e) {
+                            call.reject("The update information is too large");
+                            return;
+                        }
+                        JSONObject json = new JSONObject(text);
+                        long latest = json.getLong("versionCode");
+                        long installed = installedCode();
+                        JSObject out = new JSObject();
+                        out.put("installedCode", installed);
+                        out.put("installedName", installedName());
+                        out.put("versionCode", latest);
+                        out.put("versionName", json.optString("versionName"));
+                        out.put("notes", json.optString("notes"));
+                        out.put("url", json.optString("url"));
+                        out.put("sha256", json.optString("sha256"));
+                        out.put("size", json.optLong("size"));
+                        // Daybook: only an update whose details carry our signature is offered.
+                        String url = json.optString("url");
+                        String sha = json.optString("sha256");
+                        boolean signed = signedByUs(signedText(latest, json.optString("versionName"), url, sha, json.optLong("size")), json.optString("signature"));
+                        out.put("signed", signed);
+                        out.put("available", latest > installed && allowed(url) && signed);
+                        // What this check found, signed or not: an earlier check's download is not kept as verified.
+                        verified = signed ? new VerifiedUpdate(url, sha.toLowerCase(Locale.ROOT), latest) : null;
+                        call.resolve(out);
                     }
-                    String text;
-                    try {
-                        text = readManifest(res.body());
-                    } catch (BoundedBody.TooLargeException e) {
-                        call.reject("The update information is too large");
-                        return;
-                    }
-                    JSONObject json = new JSONObject(text);
-                    long latest = json.getLong("versionCode");
-                    long installed = installedCode();
-                    JSObject out = new JSObject();
-                    out.put("installedCode", installed);
-                    out.put("installedName", installedName());
-                    out.put("versionCode", latest);
-                    out.put("versionName", json.optString("versionName"));
-                    out.put("notes", json.optString("notes"));
-                    out.put("url", json.optString("url"));
-                    out.put("sha256", json.optString("sha256"));
-                    out.put("size", json.optLong("size"));
-                    // Daybook: only an update whose details carry our signature is offered.
-                    String url = json.optString("url");
-                    String sha = json.optString("sha256");
-                    boolean signed = signedByUs(signedText(latest, json.optString("versionName"), url, sha, json.optLong("size")), json.optString("signature"));
-                    out.put("signed", signed);
-                    out.put("available", latest > installed && allowed(url) && signed);
-                    // What this check found, signed or not: an earlier check's download is not kept as verified.
-                    verified = signed ? new VerifiedUpdate(url, sha.toLowerCase(Locale.ROOT), latest) : null;
-                    call.resolve(out);
+                } catch (Exception e) {
+                    // The detail (an unknown host, a timeout) stays in the log; the app shows a plain sentence.
+                    android.util.Log.w("AppUpdate", "Update check failed: " + e);
+                    call.reject("Couldn’t check for updates. Check your connection.");
                 }
-            } catch (Exception e) {
-                // The detail (an unknown host, a timeout) stays in the log; the app shows a plain sentence.
-                android.util.Log.w("AppUpdate", "Update check failed: " + e);
-                call.reject("Couldn’t check for updates. Check your connection.");
-            }
-        });
+            });
+        } catch (RejectedExecutionException e) {
+            call.reject("Couldn’t check for updates. Check your connection.");
+        }
     }
 
     /** SHA-256 digests of the certificates an app (installed or a downloaded archive) is signed with. */

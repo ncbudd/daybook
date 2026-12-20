@@ -23,17 +23,18 @@ public class WidgetActionActivity extends Activity {
         } else {
             open(in, action);
         }
-        finish();
-        suppressCloseTransition();
+        if (Build.VERSION.SDK_INT >= 34) {
+            overrideActivityTransition(OVERRIDE_TRANSITION_CLOSE, 0, 0);
+            finish();
+        } else {
+            finish();
+            suppressLegacyCloseTransition();
+        }
     }
 
     @SuppressWarnings("deprecation")
-    private void suppressCloseTransition() {
-        if (Build.VERSION.SDK_INT >= 34) {
-            overrideActivityTransition(OVERRIDE_TRANSITION_CLOSE, 0, 0);
-        } else {
-            overridePendingTransition(0, 0);
-        }
+    private void suppressLegacyCloseTransition() {
+        overridePendingTransition(0, 0);
     }
 
     private void complete(Intent in) {

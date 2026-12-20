@@ -43,7 +43,7 @@ public class CleartextPasswordTest {
         // An address given as an address counts whatever it was connected through.
         assertFalse(may("http://93.184.215.14/dav/", "192.168.1.1"));
 
-        // Local names.
+        // Local names without a known connected address.
         assertTrue(may("http://nas/dav/", null));
         assertTrue(may("http://nas.local/dav/", null));
         assertTrue(may("http://radicale.lan:5232/", null));
@@ -51,6 +51,12 @@ public class CleartextPasswordTest {
         assertTrue(may("http://NAS.LOCAL./", null));
         assertFalse(may("http://local.example.com/", null));
         assertFalse(may("http://lan.example.org/", null));
+
+        // When the peer IP is known, it is ground truth: a local-looking name on a public IP is refused.
+        assertFalse(may("http://radicale/dav/", "93.184.215.14"));
+        assertFalse(may("http://radicale.lan:5232/", "93.184.215.14"));
+        assertTrue(may("http://radicale/dav/", "192.168.1.5"));
+        assertTrue(may("http://radicale.lan:5232/", "192.168.1.5"));
 
         // Any other name: by the address the connection was made to.
         assertTrue(may("http://nas.example.org/", "192.168.1.20"));

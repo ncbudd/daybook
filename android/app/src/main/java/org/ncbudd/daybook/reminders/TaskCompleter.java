@@ -267,13 +267,15 @@ final class TaskCompleter {
 
     /**
      * Null when the task can be completed here; "already" when it is done or
-     * due at another time (moved on); "app" when it repeats.
+     * due at another time (moved on); "app" when it repeats or its due zone
+     * cannot be resolved here.
      */
     static String check(String ics, String uid, long due) {
         List<String> lines = unfold(ics);
         int[] range = taskRange(lines);
         if (range == null) return "already";
         boolean repeats = false;
+        boolean unresolvedZone = false;
         Long shownDue = null;
         int depth = 0;
         for (int i = range[0] + 1; i < range[1]; i++) {
@@ -297,10 +299,13 @@ final class TaskCompleter {
             if (n.equals("RRULE") || n.equals("RDATE")) repeats = true;
             if (n.equals("DUE")) {
                 IcsMini.Time t = IcsMini.parseTime(dueProp(line));
-                if (t != null) shownDue = t.millis;
+                if (t != null) {
+                    if (t.unresolvedZone) unresolvedZone = true;
+                    shownDue = t.millis;
+                }
             }
         }
-        if (repeats) return "app";
+        if (repeats || unresolvedZone) return "app";
         if (due != Reminder.NO_START && shownDue != null && shownDue != due) return "already";
         return null;
     }

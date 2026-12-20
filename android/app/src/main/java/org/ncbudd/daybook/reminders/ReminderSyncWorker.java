@@ -186,10 +186,13 @@ public class ReminderSyncWorker extends Worker {
             refreshed += refreshCalDav(remindersOn ? store : null, calendars, CalDavFetcher::new, now, horizon, untitled, hiddenTitle, failed, this::isStopped, errors, log, agenda, standing, leaveNow);
             for (String line : log) Log.w(TAG, line);
             // Daybook: persistent notifications whose items the server shows dealt with go.
-            if (!standing.isEmpty()) try {
-                ReminderNotifier.cancelDealtWith(context, StandingStore.get(context).removeWhere(r -> dealtWith(standing, r)));
-            } catch (VaultException e) {
-                // They stay until the next refresh or the app.
+            if (!standing.isEmpty()) {
+                try {
+                    ReminderNotifier.cancelDealtWith(context, StandingStore.get(context).removeWhere(r -> dealtWith(standing, r)));
+                } catch (VaultException e) {
+                    // They stay until the next refresh or the app.
+                }
+                ReminderNotifier.cancelCompletedTasks(context, standing);
             }
             if (!agenda.isEmpty()) AgendaStore.replaceCalendars(context, agenda);
             JSONObject summary = config.optJSONObject("summary");
@@ -271,6 +274,10 @@ public class ReminderSyncWorker extends Worker {
         final Set<String> eventsSeen = new HashSet<>();
         final Set<String> eventsOutstanding = new HashSet<>();
         final Set<String> tasksOutstanding = new HashSet<>();
+        /** Daybook: all open tasks (persistent or not), by token, for cancelling non-persistent task notices. */
+        final Set<String> openTasks = new HashSet<>();
+        /** Daybook: open tasks whose DUE has an unresolved TZID (kept so background sync does not falsely cancel them). */
+        final Set<String> unresolvedOpenTaskUids = new HashSet<>();
         boolean tasksListed;
         /**
          * Daybook: the range [eventsFrom, eventsTo) the events were fetched for,
@@ -309,7 +316,7 @@ public class ReminderSyncWorker extends Worker {
         return textOf(comp, name, legacy);
     }
 
-    private static boolean flagged(IcsMini.Component comp, String name, String legacy) {
+    static boolean flagged(IcsMini.Component comp, String name, String legacy) {
         String flag = textOf(comp, name, legacy);
         return flag != null && flag.trim().equalsIgnoreCase("TRUE");
     }
@@ -320,7 +327,8 @@ public class ReminderSyncWorker extends Worker {
         Set<String> live = new HashSet<>();
         for (IcsMini.Component cal : IcsMini.parse(ics)) {
             for (IcsMini.Component ev : cal.all("VEVENT")) {
-                String uid = String.valueOf(ev.text("UID"));
+                String uid = ev.text("UID");
+                if (uid == null || uid.isEmpty()) continue;
                 f.eventsSeen.add(uid);
                 if (flagged(ev, PERSISTENT, LEGACY_PERSISTENT)) persistent.add(uid);
                 if (!"CANCELLED".equalsIgnoreCase(ev.text("STATUS")) && !declinedBy(ev, self)) live.add(uid);
@@ -329,15 +337,24 @@ public class ReminderSyncWorker extends Worker {
         for (String uid : persistent) if (live.contains(uid)) f.eventsOutstanding.add(uid);
     }
 
-    /** Daybook: notes in {@code f} the open persistent tasks of {@code ics}. */
+    /** Daybook: notes in {@code f} the open tasks (and persistent open tasks) of {@code ics}. */
     static void noteStandingTasks(StandingFindings f, String ics) {
         for (IcsMini.Component cal : IcsMini.parse(ics)) {
             for (IcsMini.Component todo : cal.all("VTODO")) {
-                if (!flagged(todo, PERSISTENT, LEGACY_PERSISTENT) || todo.prop("RECURRENCE-ID") != null || todo.prop("COMPLETED") != null) continue;
+                if (todo.prop("RECURRENCE-ID") != null || todo.prop("COMPLETED") != null) continue;
                 String status = todo.text("STATUS");
                 if (status != null && (status.equalsIgnoreCase("COMPLETED") || status.equalsIgnoreCase("CANCELLED"))) continue;
+                String uid = todo.text("UID");
+                if (uid == null || uid.isEmpty()) continue;
                 IcsMini.Time due = IcsMini.parseTime(todo.prop("DUE"));
-                if (due != null) f.tasksOutstanding.add(StandingStore.token(String.valueOf(todo.text("UID")), true, due.millis));
+                if (due != null) {
+                    if (due.unresolvedZone) f.unresolvedOpenTaskUids.add(uid);
+                    String token = StandingStore.token(uid, true, due.millis);
+                    f.openTasks.add(token);
+                    if (flagged(todo, PERSISTENT, LEGACY_PERSISTENT)) f.tasksOutstanding.add(token);
+                } else {
+                    f.openTasks.add(StandingStore.token(uid, true, Reminder.NO_START));
+                }
             }
         }
     }
@@ -384,9 +401,10 @@ public class ReminderSyncWorker extends Worker {
                     found.eventsTo = to;
                 }
                 if (tasks) {
+                    boolean readOnly = cal.optBoolean("readOnly", false);
                     for (String ics : source.tasks(cal.optString("url"))) {
-                        collectTasks(key, ics, now, now + horizon, untitled, reminders);
-                        if (items != null) collectAgendaTasks(key, color, ics, agendaEnd, untitled, items);
+                        collectTasks(key, ics, now, now + horizon, untitled, readOnly, reminders);
+                        if (items != null) collectAgendaTasks(key, color, ics, agendaEnd, untitled, readOnly, items);
                         noteStandingTasks(found, ics);
                     }
                     found.tasksListed = true;
@@ -455,10 +473,11 @@ public class ReminderSyncWorker extends Worker {
         Set<String> persistent = new HashSet<>();
         for (IcsMini.Component cal : calendars) {
             for (IcsMini.Component ev : cal.all("VEVENT")) {
-                String flag = flagText(ev, HIDDEN, LEGACY_HIDDEN);
-                if (flag != null && flag.trim().equalsIgnoreCase("TRUE")) hidden.add(String.valueOf(ev.text("UID")));
+                String uid = ev.text("UID");
+                if (uid == null || uid.isEmpty()) continue;
+                if (flagged(ev, HIDDEN, LEGACY_HIDDEN)) hidden.add(uid);
                 // Daybook: a persistent notification, the series' choice like hiding.
-                if (flagged(ev, PERSISTENT, LEGACY_PERSISTENT)) persistent.add(String.valueOf(ev.text("UID")));
+                if (flagged(ev, PERSISTENT, LEGACY_PERSISTENT)) persistent.add(uid);
             }
         }
         for (IcsMini.Component cal : calendars) {
@@ -466,8 +485,10 @@ public class ReminderSyncWorker extends Worker {
                 if (ev.prop("RRULE") != null) expanded = false;
                 try {
                     if (declinedBy(ev, self)) continue;
-                    String uid = String.valueOf(ev.text("UID"));
-                    collectEvent(calendarKey, ev, from, to, hidden.contains(uid) ? hiddenTitle : null, untitled, absolute, persistent.contains(uid), leaveNow, out);
+                    String uid = ev.text("UID");
+                    boolean isHidden = (uid != null && !uid.isEmpty() && hidden.contains(uid)) || flagged(ev, HIDDEN, LEGACY_HIDDEN);
+                    boolean isPersistent = (uid != null && !uid.isEmpty() && persistent.contains(uid)) || flagged(ev, PERSISTENT, LEGACY_PERSISTENT);
+                    collectEvent(calendarKey, ev, from, to, isHidden ? hiddenTitle : null, untitled, absolute, isPersistent, leaveNow, out);
                 } catch (RuntimeException e) {
                     // One odd event costs its own reminders, not the calendar's.
                 }
@@ -563,10 +584,15 @@ public class ReminderSyncWorker extends Worker {
 
     /** As {@link #collectEvents}, for the tasks in {@code ics}. */
     static void collectTasks(String calendarKey, String ics, long from, long to, String untitled, List<Reminder> out) {
+        collectTasks(calendarKey, ics, from, to, untitled, false, out);
+    }
+
+    /** As above; when {@code readOnly} is true, task reminders must not offer Done. */
+    static void collectTasks(String calendarKey, String ics, long from, long to, String untitled, boolean readOnly, List<Reminder> out) {
         for (IcsMini.Component cal : IcsMini.parse(ics)) {
             for (IcsMini.Component todo : cal.all("VTODO")) {
                 try {
-                    collectTask(calendarKey, todo, from, to, untitled, out);
+                    collectTask(calendarKey, todo, from, to, untitled, readOnly, out);
                 } catch (RuntimeException e) {
                     // One odd task costs its own reminders, not the calendar's.
                 }
@@ -574,7 +600,7 @@ public class ReminderSyncWorker extends Worker {
         }
     }
 
-    private static void collectTask(String calendarKey, IcsMini.Component todo, long from, long to, String untitled, List<Reminder> out) {
+    private static void collectTask(String calendarKey, IcsMini.Component todo, long from, long to, String untitled, boolean readOnly, List<Reminder> out) {
         String status = todo.text("STATUS");
         if (status != null && (status.equalsIgnoreCase("COMPLETED") || status.equalsIgnoreCase("CANCELLED"))) return;
         if (todo.prop("COMPLETED") != null || todo.prop("RECURRENCE-ID") != null) return;
@@ -602,7 +628,7 @@ public class ReminderSyncWorker extends Worker {
             if (at == null || !kept.remove(at - dueMs) || at < from || at >= to) continue;
             String key = calendarKey + "|" + uid + "|" + dueMs + "|" + (at - dueMs);
             if (!Reminder.keyFits(key)) continue;
-            out.add(new Reminder(key, at, title, "", floating && !absoluteTrigger(alarm), dueMs, dueAllDay, flagged(todo, PERSISTENT, LEGACY_PERSISTENT), true, uid, calendarKey));
+            out.add(new Reminder(key, at, title, "", floating && !absoluteTrigger(alarm), dueMs, dueAllDay, flagged(todo, PERSISTENT, LEGACY_PERSISTENT), true, uid, calendarKey, readOnly));
         }
     }
 
@@ -652,8 +678,8 @@ public class ReminderSyncWorker extends Worker {
         Set<String> hidden = new HashSet<>();
         for (IcsMini.Component cal : calendars) {
             for (IcsMini.Component ev : cal.all("VEVENT")) {
-                String flag = flagText(ev, HIDDEN, LEGACY_HIDDEN);
-                if (flag != null && flag.trim().equalsIgnoreCase("TRUE")) hidden.add(String.valueOf(ev.text("UID")));
+                String uid = ev.text("UID");
+                if (uid != null && !uid.isEmpty() && flagged(ev, HIDDEN, LEGACY_HIDDEN)) hidden.add(uid);
             }
         }
         for (IcsMini.Component cal : calendars) {
@@ -671,7 +697,8 @@ public class ReminderSyncWorker extends Worker {
                         end = start.millis + (dur != null ? dur : (start.allDay ? 86400000L : 0));
                     }
                     if (start.millis >= to || (end <= from && start.millis < from)) continue;
-                    boolean isHidden = hidden.contains(String.valueOf(ev.text("UID")));
+                    String uid = ev.text("UID");
+                    boolean isHidden = (uid != null && !uid.isEmpty() && hidden.contains(uid)) || flagged(ev, HIDDEN, LEGACY_HIDDEN);
                     String title = ev.text("SUMMARY");
                     if (title == null || title.isEmpty() || title.length() > MAX_REMINDER_TEXT) title = untitled;
                     String place = ev.text("LOCATION");
@@ -686,6 +713,11 @@ public class ReminderSyncWorker extends Worker {
 
     /** The open tasks in {@code ics} due (or, without a due date, starting) before {@code to}: overdue ones too. */
     static void collectAgendaTasks(String calendarKey, String color, String ics, long to, String untitled, List<AgendaStore.Item> out) {
+        collectAgendaTasks(calendarKey, color, ics, to, untitled, false, out);
+    }
+
+    /** As above; when {@code readOnly} is true, the UID is omitted so widgets and summaries offer no Done button. */
+    static void collectAgendaTasks(String calendarKey, String color, String ics, long to, String untitled, boolean readOnly, List<AgendaStore.Item> out) {
         for (IcsMini.Component cal : IcsMini.parse(ics)) {
             for (IcsMini.Component todo : cal.all("VTODO")) {
                 if (out.size() >= AgendaStore.MAX_ITEMS) return;
@@ -698,7 +730,7 @@ public class ReminderSyncWorker extends Worker {
                     if (due == null || due.millis >= to) continue;
                     String title = todo.text("SUMMARY");
                     if (title == null || title.isEmpty() || title.length() > MAX_REMINDER_TEXT) title = untitled;
-                    String uid = todo.text("UID");
+                    String uid = readOnly ? "" : todo.text("UID");
                     out.add(new AgendaStore.Item(title, due.millis, due.millis, due.allDay, true, color, "", calendarKey, uid == null ? "" : uid, due.floating));
                 } catch (RuntimeException e) {
                     // One odd task is left out.
@@ -786,9 +818,11 @@ public class ReminderSyncWorker extends Worker {
     /**
      * {@code base} moved by {@code offset} as src/lib/reminders.ts triggerAt does: whole days by the
      * device's calendar (a day is not 24 hours when the clocks change in between), the rest exactly.
+     * Returns null for absurd offsets (> 1000 years) to avoid integer overflow in Calendar.add.
      */
-    static long shifted(long base, long offset) {
+    static Long shifted(long base, long offset) {
         long days = offset / 86400000L;
+        if (Math.abs(days) > 365_000L) return null;
         if (days == 0) return base + offset;
         java.util.Calendar c = java.util.Calendar.getInstance();
         c.setTimeInMillis(base);

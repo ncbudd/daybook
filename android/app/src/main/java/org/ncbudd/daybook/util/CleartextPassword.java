@@ -95,8 +95,8 @@ public final class CleartextPassword {
         InetAddress literal = literal(host);
         if (literal != null) return isPrivate(literal);
         if (viaProxy) return false;
-        if (isLocalName(host)) return true;
-        return connected != null && isPrivate(connected);
+        if (connected != null) return isPrivate(connected);
+        return isLocalName(host);
     }
 
     /** A name that does not resolve on the public internet: a single label or one under a local-only suffix. */

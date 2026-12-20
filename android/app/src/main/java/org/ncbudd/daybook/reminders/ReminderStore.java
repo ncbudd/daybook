@@ -205,9 +205,9 @@ public class ReminderStore {
 
     private static boolean same(Reminder a, Reminder b) {
         // Daybook: the persistent flag and the item can change with nothing else (another device turns it on).
-        return a.at == b.at && a.floating == b.floating && a.start == b.start && a.allDay == b.allDay
+        return a.at == b.at && a.floating == b.floating && a.startFloating == b.startFloating && a.start == b.start && a.allDay == b.allDay
             && a.key.equals(b.key) && a.title.equals(b.title) && a.body.equals(b.body)
-            && a.persistent == b.persistent && a.task == b.task && a.uid.equals(b.uid) && a.calendar.equals(b.calendar);
+            && a.persistent == b.persistent && a.task == b.task && a.readOnly == b.readOnly && a.uid.equals(b.uid) && a.calendar.equals(b.calendar);
     }
 
     private static boolean same(ReminderSet set, List<Reminder> items, String source) {

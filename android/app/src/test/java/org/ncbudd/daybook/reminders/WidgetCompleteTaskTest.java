@@ -156,4 +156,48 @@ public class WidgetCompleteTaskTest {
             java.util.TimeZone.setDefault(before);
         }
     }
+
+    @Test
+    public void withoutAndWidgetRowsNormalizeFloatingTasksAcrossTimeZones() {
+        java.util.TimeZone before = java.util.TimeZone.getDefault();
+        try {
+            java.util.TimeZone ny = java.util.TimeZone.getTimeZone("America/New_York");
+            java.util.TimeZone berlin = java.util.TimeZone.getTimeZone("Europe/Berlin");
+            java.util.TimeZone.setDefault(ny);
+            java.util.Calendar nyCal = java.util.Calendar.getInstance(ny);
+            nyCal.clear();
+            nyCal.set(2026, java.util.Calendar.NOVEMBER, 5, 9, 0, 0);
+            long nyNineAm = nyCal.getTimeInMillis();
+            AgendaStore.Item floating = new AgendaStore.Item("Pay", nyNineAm, nyNineAm, false, true, "", "", "tasks", "uid-1", true);
+
+            // Device moves to Berlin: normalized due time is 09:00 Berlin on Nov 5.
+            java.util.TimeZone.setDefault(berlin);
+            long berlinNineAm = ReminderStore.inZone(nyNineAm, true, "America/New_York", berlin);
+            assertEquals(Collections.emptyList(), AgendaStore.without(Collections.singletonList(floating), "tasks", "uid-1", berlinNineAm));
+
+            java.util.Calendar berlinNoon = java.util.Calendar.getInstance(berlin);
+            berlinNoon.clear();
+            berlinNoon.set(2026, java.util.Calendar.NOVEMBER, 5, 8, 0, 0);
+            final long[] formattedMillis = {-1L};
+            AgendaWidgetService.Words words = new AgendaWidgetService.Words() {
+                @Override
+                public String time(long millis) {
+                    formattedMillis[0] = millis;
+                    return "09:00";
+                }
+
+                @Override
+                public String day(long dayStart, int index) {
+                    return "D" + index;
+                }
+            };
+            List<AgendaWidgetService.Row> rows = AgendaWidgetService.rows(Collections.singletonList(floating), berlinNoon.getTimeInMillis(), words);
+            assertEquals(2, rows.size());
+            assertEquals("Pay", rows.get(1).title);
+            assertFalse(rows.get(1).overdue);
+            assertEquals(berlinNineAm, formattedMillis[0]);
+        } finally {
+            java.util.TimeZone.setDefault(before);
+        }
+    }
 }

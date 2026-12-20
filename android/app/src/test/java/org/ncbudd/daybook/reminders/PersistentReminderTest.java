@@ -150,4 +150,77 @@ public class PersistentReminderTest {
         assertFalse(event("cal|e|1000|0", "e", 1000).canDone());
         assertFalse(new Reminder("cal|t|1000|0", 1000, "No id", "", false, 1000, false, false, true, "", "cal").canDone());
     }
+
+    @Test
+    public void snoozedFloatingTaskKeepsStartFloatingWhileSnoozeAlarmStaysFixed() throws Exception {
+        java.util.TimeZone before = java.util.TimeZone.getDefault();
+        try {
+            java.util.TimeZone ny = java.util.TimeZone.getTimeZone("America/New_York");
+            java.util.TimeZone berlin = java.util.TimeZone.getTimeZone("Europe/Berlin");
+            java.util.TimeZone.setDefault(ny);
+            java.util.Calendar c = java.util.Calendar.getInstance(ny);
+            c.clear();
+            c.set(2026, java.util.Calendar.NOVEMBER, 5, 9, 0, 0);
+            long nyNine = c.getTimeInMillis();
+
+            Reminder floatingTask = new Reminder("cal|t|" + nyNine + "|0", nyNine, "Pay rent", "", true, nyNine, false, true, true, "t", "cal");
+            Reminder snoozed = floatingTask.snoozed("cal|t|" + nyNine + "|0|snooze1", nyNine + 600_000L);
+            assertFalse(snoozed.floating);
+            assertTrue(snoozed.startFloating);
+            // Round-trips through JSON cleanly.
+            Reminder back = Reminder.fromJson(new JSONObject(snoozed.toJson().toString()));
+            assertNotNull(back);
+            assertFalse(back.floating);
+            assertTrue(back.startFloating);
+
+            // Stored in StandingStore while in NY, then read in Berlin: currentStart() shifts to 09:00 Berlin.
+            StandingStore s = store();
+            s.put(back, nyNine + 600_000L, null);
+            java.util.TimeZone.setDefault(berlin);
+            StandingStore.Record rec = s.find(back.noticeId());
+            assertNotNull(rec);
+            assertEquals(ReminderStore.inZone(nyNine, true, "America/New_York", berlin), rec.currentStart());
+        } finally {
+            java.util.TimeZone.setDefault(before);
+        }
+    }
+
+    @Test
+    public void readOnlyTasksNeverOfferDoneAcrossStorageAndSnooze() throws Exception {
+        Reminder ro = new Reminder("cal|t|1000|0", 1000, "Shared task", "", false, 1000, false, true, true, "t", "cal", true);
+        assertTrue(ro.readOnly);
+        assertFalse(ro.canDone());
+        assertFalse(ro.snoozed("cal|t|1000|0|snooze1", 2000).canDone());
+        assertTrue(ro.snoozed("cal|t|1000|0|snooze1", 2000).readOnly);
+        assertTrue(ro.moved(1500, 1500).readOnly);
+        assertTrue(ro.forItem(true, true, "t", "cal").readOnly);
+        Reminder back = Reminder.fromJson(new JSONObject(ro.toJson().toString()));
+        assertNotNull(back);
+        assertTrue(back.readOnly);
+        assertFalse(back.canDone());
+
+        String ics = "BEGIN:VCALENDAR\r\nBEGIN:VTODO\r\nUID:t1\r\nSUMMARY:Shared\r\nDUE:20261012T070000Z\r\n"
+            + "BEGIN:VALARM\r\nACTION:DISPLAY\r\nTRIGGER:-PT15M\r\nEND:VALARM\r\nEND:VTODO\r\nEND:VCALENDAR\r\n";
+        List<Reminder> out = new ArrayList<>();
+        ReminderSyncWorker.collectTasks("ro-cal", ics, 0, Long.MAX_VALUE, "Untitled", true, out);
+        assertEquals(1, out.size());
+        assertTrue(out.get(0).readOnly);
+        assertFalse(out.get(0).canDone());
+    }
+
+    @Test
+    public void noteStandingTasksTracksOpenNonPersistentTasksToo() {
+        String tasks = "BEGIN:VCALENDAR\r\n"
+            + "BEGIN:VTODO\r\nUID:plain\r\nDUE:20261012T070000Z\r\nEND:VTODO\r\n"
+            + "BEGIN:VTODO\r\nUID:done\r\nSTATUS:COMPLETED\r\nDUE:20261012T070000Z\r\nEND:VTODO\r\n"
+            + "BEGIN:VTODO\r\nDUE:20261012T070000Z\r\nEND:VTODO\r\n"
+            + "END:VCALENDAR\r\n";
+        ReminderSyncWorker.StandingFindings f = new ReminderSyncWorker.StandingFindings();
+        ReminderSyncWorker.noteStandingTasks(f, tasks);
+        long due = 1791788400000L; // 2026-10-12T07:00:00Z
+        assertTrue(f.openTasks.contains(StandingStore.token("plain", true, due)));
+        assertFalse(f.openTasks.contains(StandingStore.token("done", true, due)));
+        assertFalse(f.openTasks.contains(StandingStore.token("null", true, due)));
+        assertTrue(f.tasksOutstanding.isEmpty());
+    }
 }

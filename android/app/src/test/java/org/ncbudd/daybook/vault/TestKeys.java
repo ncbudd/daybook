@@ -1,7 +1,6 @@
 package org.ncbudd.daybook.vault;
 
 import java.security.GeneralSecurityException;
-import java.security.InvalidKeyException;
 import java.security.SecureRandom;
 
 import javax.crypto.SecretKey;
@@ -43,7 +42,7 @@ public final class TestKeys implements SecretVault.KeySource {
     }
 
     @Override
-    public void refused(InvalidKeyException reason) {
+    public void refused(Throwable reason) {
         refusals++;
         // Unless stuck, the refused key counts as dead for good and a new one is made.
         if (!stuck) key = fresh();

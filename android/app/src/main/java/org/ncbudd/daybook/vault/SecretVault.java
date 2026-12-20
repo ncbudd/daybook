@@ -5,6 +5,7 @@ import android.content.Context;
 import java.nio.charset.StandardCharsets;
 import java.security.GeneralSecurityException;
 import java.security.InvalidKeyException;
+import java.security.ProviderException;
 import java.util.Arrays;
 
 import javax.crypto.AEADBadTagException;
@@ -38,7 +39,7 @@ public final class SecretVault {
          * so that the next {@link #key} looks the key up again, and throws the
          * key away if it can never work again, so that a new one is made.
          */
-        void refused(InvalidKeyException reason);
+        void refused(Throwable reason);
     }
 
     private static final String PREFS = "calendar_vault";
@@ -121,7 +122,7 @@ public final class SecretVault {
                     try {
                         values.putString(name, Encoding.base64(seal(key, name, plain)));
                         return;
-                    } catch (InvalidKeyException e) {
+                    } catch (InvalidKeyException | ProviderException e) {
                         // A stale handle or a dead key: one more try on what the source hands out next.
                         keys.refused(e);
                         if (attempt > 0) throw new VaultException("The device key was refused", e);
@@ -170,7 +171,7 @@ public final class SecretVault {
                     // Sealed under a key that no longer exists, or altered on disk.
                     values.remove(name);
                     return null;
-                } catch (InvalidKeyException e) {
+                } catch (InvalidKeyException | ProviderException e) {
                     // As when writing. If the key was replaced, the next attempt ends
                     // in the branch above and the value is dropped.
                     keys.refused(e);

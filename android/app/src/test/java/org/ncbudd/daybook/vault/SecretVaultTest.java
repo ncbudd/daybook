@@ -174,4 +174,55 @@ public class SecretVaultTest {
             assertFalse(e.getMessage().contains("s3cr3t"));
         }
     }
+
+    @Test
+    public void recoversWhenProviderExceptionSignalsAStaleKeyHandle() throws Exception {
+        vault.putString("a", "text");
+        final int[] calls = {0};
+        final int[] refusals = {0};
+        final javax.crypto.SecretKey broken = new javax.crypto.SecretKey() {
+            @Override public String getAlgorithm() { return "AES"; }
+            @Override public String getFormat() { return "RAW"; }
+            @Override public byte[] getEncoded() { throw new java.security.ProviderException("keystore2 restarted"); }
+        };
+        SecretVault recovering = new SecretVault(values, new SecretVault.KeySource() {
+            private boolean stale = true;
+
+            @Override
+            public javax.crypto.SecretKey key() throws java.security.GeneralSecurityException {
+                calls[0]++;
+                return stale ? broken : keys.key();
+            }
+
+            @Override
+            public void refused(Throwable reason) {
+                refusals[0]++;
+                stale = false;
+            }
+        });
+        // Reading hits ProviderException on the stale handle, notifies refused(), and succeeds on retry.
+        assertEquals("text", recovering.getString("a"));
+        assertEquals(1, refusals[0]);
+        assertEquals(2, calls[0]);
+
+        // Writing also recovers on ProviderException.
+        final int[] writeRefusals = {0};
+        SecretVault recoveringWrite = new SecretVault(values, new SecretVault.KeySource() {
+            private boolean stale = true;
+
+            @Override
+            public javax.crypto.SecretKey key() throws java.security.GeneralSecurityException {
+                return stale ? broken : keys.key();
+            }
+
+            @Override
+            public void refused(Throwable reason) {
+                writeRefusals[0]++;
+                stale = false;
+            }
+        });
+        recoveringWrite.putString("b", "fresh");
+        assertEquals(1, writeRefusals[0]);
+        assertEquals("fresh", vault.getString("b"));
+    }
 }

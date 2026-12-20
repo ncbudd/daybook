@@ -133,11 +133,12 @@ public final class MorningSummary {
         for (AgendaStore.Item item : items) {
             String title = item.title.isEmpty() ? "(No title)" : item.title;
             if (item.task) {
-                if (item.start >= dayEnd) continue;
+                long due = ReminderStore.inZone(item.start, item.floating, item.zone, java.util.TimeZone.getDefault());
+                if (due >= dayEnd) continue;
                 taskCount++;
-                String line = item.start < dayStart ? "Overdue · " + title : (item.allDay ? "Task · " : fmt.time(item.start) + " · ") + title;
+                String line = due < dayStart ? "Overdue · " + title : (item.allDay ? "Task · " : fmt.time(due) + " · ") + title;
                 tasks.add(line);
-                if (item.completable()) split.add(new TaskNote(item, item.start < dayStart ? "Overdue" : item.allDay ? "Due today" : "Due " + fmt.time(item.start)));
+                if (item.completable()) split.add(new TaskNote(item, due < dayStart ? "Overdue" : item.allDay ? "Due today" : "Due " + fmt.time(due)));
                 else unsplit.add(line);
                 continue;
             }
@@ -235,7 +236,10 @@ public final class MorningSummary {
                 }
                 for (TaskNote t : content.tasks) {
                     AgendaStore.Item item = t.item;
-                    String key = WidgetActions.doneKey(item.calendar, item.uid, item.start);
+                    java.util.TimeZone tz = java.util.TimeZone.getDefault();
+                    long due = ReminderStore.inZone(item.start, item.floating, item.zone, tz);
+                    String zone = item.floating ? tz.getID() : "";
+                    String key = WidgetActions.doneKey(item.calendar, item.uid, due);
                     int id = Reminder.noticeIdFor(key);
                     Intent done = new Intent(context, ReminderReceiver.class)
                         .setAction(ReminderNotifier.ACTION_DONE)
@@ -243,15 +247,23 @@ public final class MorningSummary {
                         .putExtra("key", key)
                         .putExtra(DoneRequest.EXTRA_CAL, item.calendar)
                         .putExtra(DoneRequest.EXTRA_UID, item.uid)
-                        .putExtra(DoneRequest.EXTRA_DUE, item.start)
+                        .putExtra(DoneRequest.EXTRA_DUE, due)
                         .putExtra(DoneRequest.EXTRA_FLOATING, item.floating)
-                        .putExtra(DoneRequest.EXTRA_ZONE, item.zone);
+                        .putExtra(DoneRequest.EXTRA_ZONE, zone);
                     PendingIntent donePi = PendingIntent.getBroadcast(context, id, done, PendingIntent.FLAG_IMMUTABLE | PendingIntent.FLAG_UPDATE_CURRENT);
+                    android.os.Bundle extras = new android.os.Bundle();
+                    extras.putBoolean(ReminderNotifier.EXTRA_TASK, true);
+                    extras.putString(ReminderNotifier.EXTRA_UID, item.uid);
+                    extras.putString(ReminderNotifier.EXTRA_CAL, item.calendar);
+                    extras.putBoolean(ReminderNotifier.EXTRA_FLOATING, item.floating);
+                    extras.putString(ReminderNotifier.EXTRA_ZONE, zone);
+                    extras.putLong(ReminderNotifier.EXTRA_START, due);
                     nm.notify(id, child(context, r.at, contentIntent, order++)
                         .setContentTitle(item.title.isEmpty() ? "(No title)" : item.title)
                         .setContentText(t.when)
                         // Stays until Done or a swipe: opening the app does not do the task.
                         .setAutoCancel(false)
+                        .addExtras(extras)
                         .addAction(0, context.getString(R.string.reminder_done), donePi)
                         .build());
                 }

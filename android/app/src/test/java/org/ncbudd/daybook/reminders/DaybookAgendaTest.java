@@ -265,4 +265,46 @@ public class DaybookAgendaTest {
         assertEquals(7, AgendaWidgetService.parseColor("red", 7));
         assertEquals(7, AgendaWidgetService.parseColor(null, 7));
     }
+
+    @Test
+    public void summaryNormalizesFloatingTasksAcrossTimeZones() {
+        TimeZone ny = TimeZone.getTimeZone("America/New_York");
+        TimeZone berlin = TimeZone.getTimeZone("Europe/Berlin");
+        TimeZone.setDefault(ny);
+        Calendar nyCal = Calendar.getInstance(ny);
+        nyCal.clear();
+        nyCal.set(2026, Calendar.NOVEMBER, 5, 9, 0, 0);
+        long nyNineAm = nyCal.getTimeInMillis();
+        AgendaStore.Item floating = new AgendaStore.Item("Morning task", nyNineAm, nyNineAm, false, true, "", "", "tasks", "t-float", true);
+
+        TimeZone.setDefault(berlin);
+        Calendar berlinDay = Calendar.getInstance(berlin);
+        berlinDay.clear();
+        berlinDay.set(2026, Calendar.NOVEMBER, 5, 0, 0, 0);
+        long dayStart = berlinDay.getTimeInMillis();
+        long dayEnd = ReminderSyncWorker.addDays(dayStart, 1);
+        long expectedBerlinNineAm = ReminderStore.inZone(nyNineAm, true, "America/New_York", berlin);
+        final long[] formattedMillis = {-1L};
+        MorningSummary.Content content = MorningSummary.build(Collections.singletonList(floating), dayStart, dayEnd, millis -> {
+            formattedMillis[0] = millis;
+            return "9:00";
+        });
+        assertEquals("Today: 1 task", content.title);
+        assertEquals(1, content.tasks.size());
+        assertEquals("Due 9:00", content.tasks.get(0).when);
+        assertEquals(expectedBerlinNineAm, formattedMillis[0]);
+    }
+
+    @Test
+    public void readOnlyCalDavTasksAreNotCompletableInAgenda() {
+        long day = thursday();
+        String tasks = "BEGIN:VCALENDAR\r\n"
+            + "BEGIN:VTODO\r\nUID:ro-1\r\nSUMMARY:Shared task\r\nDUE;VALUE=DATE:20261105\r\nEND:VTODO\r\n"
+            + "END:VCALENDAR\r\n";
+        List<AgendaStore.Item> out = new ArrayList<>();
+        ReminderSyncWorker.collectAgendaTasks("ro-cal", "", tasks, day + AgendaStore.DAYS * DAY, "(No title)", true, out);
+        assertEquals(1, out.size());
+        assertEquals("", out.get(0).uid);
+        assertEquals(false, out.get(0).completable());
+    }
 }

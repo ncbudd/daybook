@@ -126,9 +126,10 @@ public class AgendaWidgetService extends RemoteViewsService {
                 String title = item.title.isEmpty() ? "(No title)" : item.title;
                 if (item.task) {
                     if (!options.tasks) continue;
-                    boolean overdue = item.start < dayStart;
-                    if ((d == 0 && overdue) || (item.start >= from && item.start < to)) {
-                        day.add(Row.task(overdue ? "Overdue" : item.allDay ? "Task" : words.time(item.start), title, item.color, overdue, from, item));
+                    long due = ReminderStore.inZone(item.start, item.floating, item.zone, java.util.TimeZone.getDefault());
+                    boolean overdue = due < dayStart;
+                    if ((d == 0 && overdue) || (due >= from && due < to)) {
+                        day.add(Row.task(overdue ? "Overdue" : item.allDay ? "Task" : words.time(due), title, item.color, overdue, from, item));
                     }
                     continue;
                 }
@@ -163,10 +164,21 @@ public class AgendaWidgetService extends RemoteViewsService {
     }
 
     static final class Factory implements RemoteViewsFactory {
+        private static final class Snapshot {
+            final List<Row> rows;
+            final WidgetLook look;
+
+            Snapshot(List<Row> rows, WidgetLook look) {
+                this.rows = rows;
+                this.look = look;
+            }
+        }
+
+        private static final Snapshot EMPTY = new Snapshot(java.util.Collections.emptyList(), null);
+
         private final Context context;
         private final int widgetId;
-        private List<Row> rows = new ArrayList<>();
-        private WidgetLook look;
+        private volatile Snapshot snapshot = EMPTY;
 
         Factory(Context context, int widgetId) {
             this.context = context;
@@ -181,8 +193,8 @@ public class AgendaWidgetService extends RemoteViewsService {
             DateFormat timeFormat = android.text.format.DateFormat.getTimeFormat(context);
             SimpleDateFormat dayFormat = new SimpleDateFormat("EEEE, MMM d", Locale.getDefault());
             WidgetOptions options = WidgetOptions.load(context, widgetId);
-            look = WidgetLook.of(context, options);
-            rows = rows(AgendaStore.read(context), System.currentTimeMillis(), new Words() {
+            WidgetLook look = WidgetLook.of(context, options);
+            List<Row> rows = java.util.Collections.unmodifiableList(rows(AgendaStore.read(context), System.currentTimeMillis(), new Words() {
                 @Override
                 public String time(long millis) {
                     return timeFormat.format(new Date(millis));
@@ -194,24 +206,28 @@ public class AgendaWidgetService extends RemoteViewsService {
                     if (index == 1) return "Tomorrow";
                     return dayFormat.format(new Date(dayStart));
                 }
-            }, options);
+            }, options));
+            this.snapshot = new Snapshot(rows, look);
         }
 
         @Override
         public void onDestroy() {
-            rows = new ArrayList<>();
+            this.snapshot = EMPTY;
         }
 
         @Override
         public int getCount() {
+            Snapshot s = this.snapshot;
             // Only a heading for today: nothing to show, so the empty view does.
-            return rows.size() == 1 ? 0 : rows.size();
+            return s.rows.size() == 1 ? 0 : s.rows.size();
         }
 
         @Override
         public RemoteViews getViewAt(int position) {
-            if (position < 0 || position >= rows.size()) return null;
-            Row row = rows.get(position);
+            Snapshot s = this.snapshot;
+            if (position < 0 || position >= s.rows.size()) return null;
+            Row row = s.rows.get(position);
+            WidgetLook look = s.look;
             if (row.isHeading()) {
                 RemoteViews v = new RemoteViews(context.getPackageName(), R.layout.daybook_widget_day);
                 v.setTextViewText(R.id.widget_day, row.heading);

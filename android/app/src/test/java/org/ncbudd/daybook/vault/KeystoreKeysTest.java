@@ -31,4 +31,14 @@ public class KeystoreKeysTest {
         assertTrue(KeystoreKeys.mayGenerate(true, false, KeystoreKeys.MISSING_GRACE_MS));
         assertEquals(6 * 60 * 60 * 1000L, KeystoreKeys.MISSING_GRACE_MS);
     }
+
+    @Test
+    public void resetsMissingSinceWhenClockJumpsBackwards() {
+        MemoryValues marks = new MemoryValues();
+        assertEquals(10_000L, KeystoreKeys.missingSince(marks, 10_000L));
+        assertEquals(10_000L, KeystoreKeys.missingSince(marks, 15_000L));
+        // Clock jumped back before stored missingSince: must reset so grace period can eventually elapse.
+        assertEquals(5_000L, KeystoreKeys.missingSince(marks, 5_000L));
+        assertEquals(5_000L, marks.getLong(KeystoreKeys.MISSING_SINCE, 0L));
+    }
 }

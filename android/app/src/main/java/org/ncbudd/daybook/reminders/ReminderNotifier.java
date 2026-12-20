@@ -39,14 +39,16 @@ public final class ReminderNotifier {
     private static final int LIGHT = 0xFFF5F5F3;
     private static final String EXTRA_TEXT_MISSING = "org.ncbudd.daybook.textMissing";
     /** The item's time and the line below it, so that a snooze can word the time again when it fires. */
-    private static final String EXTRA_START = "org.ncbudd.daybook.start";
+    static final String EXTRA_START = "org.ncbudd.daybook.start";
     private static final String EXTRA_ALL_DAY = "org.ncbudd.daybook.allDay";
     private static final String EXTRA_DETAIL = "org.ncbudd.daybook.detail";
     /** Daybook: task identity kept on the notification so a snooze keeps Done even after ReminderStore prunes it. */
-    private static final String EXTRA_TASK = "org.ncbudd.daybook.task";
-    private static final String EXTRA_UID = "org.ncbudd.daybook.uid";
-    private static final String EXTRA_CAL = "org.ncbudd.daybook.cal";
-    private static final String EXTRA_FLOATING = "org.ncbudd.daybook.floating";
+    static final String EXTRA_TASK = "org.ncbudd.daybook.task";
+    static final String EXTRA_UID = "org.ncbudd.daybook.uid";
+    static final String EXTRA_CAL = "org.ncbudd.daybook.cal";
+    static final String EXTRA_FLOATING = "org.ncbudd.daybook.floating";
+    static final String EXTRA_ZONE = "org.ncbudd.daybook.zone";
+    private static final String EXTRA_READ_ONLY = "org.ncbudd.daybook.readOnly";
 
     private ReminderNotifier() {}
 
@@ -92,7 +94,7 @@ public final class ReminderNotifier {
             intent.putExtra(DoneRequest.EXTRA_CAL, r.calendar)
                 .putExtra(DoneRequest.EXTRA_UID, r.uid)
                 .putExtra(DoneRequest.EXTRA_DUE, r.start)
-                .putExtra(DoneRequest.EXTRA_FLOATING, r.floating)
+                .putExtra(DoneRequest.EXTRA_FLOATING, r.startFloating)
                 .putExtra(DoneRequest.EXTRA_ZONE, TimeZone.getDefault().getID());
         }
         return PendingIntent.getBroadcast(context, r.id(), intent, PendingIntent.FLAG_IMMUTABLE | PendingIntent.FLAG_UPDATE_CURRENT);
@@ -175,7 +177,7 @@ public final class ReminderNotifier {
             b.setOngoing(true).setDeleteIntent(action(context, ACTION_SWIPED, "swiped", r));
             if (canDone) b.addAction(0, context.getString(R.string.reminder_done), action(context, ACTION_DONE, "done", r));
             b.addAction(0, context.getString(R.string.reminder_snooze), action(context, ACTION_SNOOZE, "snooze", r));
-            if (!r.task) b.addAction(0, context.getString(R.string.reminder_dismiss), action(context, ACTION_DISMISS, "dismiss", r));
+            if (!canDone) b.addAction(0, context.getString(R.string.reminder_dismiss), action(context, ACTION_DISMISS, "dismiss", r));
         } else {
             if (canDone) b.addAction(0, context.getString(R.string.reminder_done), action(context, ACTION_DONE, "done", r));
             b.addAction(0, context.getString(R.string.reminder_snooze), action(context, ACTION_SNOOZE, "snooze", r))
@@ -197,11 +199,13 @@ public final class ReminderNotifier {
             extras.putBoolean(EXTRA_ALL_DAY, r.allDay);
             extras.putString(EXTRA_DETAIL, r.body);
         }
-        if (canDone) {
+        if (r.task && DoneRequest.named(r.calendar, r.uid)) {
             extras.putBoolean(EXTRA_TASK, true);
             extras.putString(EXTRA_UID, r.uid);
             extras.putString(EXTRA_CAL, r.calendar);
-            extras.putBoolean(EXTRA_FLOATING, r.floating);
+            extras.putBoolean(EXTRA_FLOATING, r.startFloating);
+            extras.putString(EXTRA_ZONE, TimeZone.getDefault().getID());
+            if (r.readOnly) extras.putBoolean(EXTRA_READ_ONLY, true);
         }
         if (!extras.isEmpty()) b.addExtras(extras);
         try {
@@ -235,7 +239,62 @@ public final class ReminderNotifier {
         for (StandingStore.Record r : gone) nm.cancel(r.reminder.noticeId());
     }
 
-    /** Daybook: takes down standing notifications whose items were dealt with, plus any Morning Summary task children. */
+    /** Daybook: takes down active notifications (including non-persistent ones) of a task completed elsewhere. */
+    static void cancelTaskNotice(Context context, String calendar, String uid, long currentDue) {
+        if (!DoneRequest.named(calendar, uid)) return;
+        NotificationManager nm = context.getSystemService(NotificationManager.class);
+        if (nm == null) return;
+        TimeZone now = TimeZone.getDefault();
+        try {
+            for (StatusBarNotification active : nm.getActiveNotifications()) {
+                if (active.getTag() != null) continue;
+                Bundle extras = active.getNotification().extras;
+                if (extras == null || !extras.getBoolean(EXTRA_TASK, false)) continue;
+                if (!calendar.equals(extras.getString(EXTRA_CAL)) || !uid.equals(extras.getString(EXTRA_UID))) continue;
+                if (currentDue != Reminder.NO_START && extras.containsKey(EXTRA_START)) {
+                    long start = extras.getLong(EXTRA_START);
+                    boolean floating = extras.getBoolean(EXTRA_FLOATING, false);
+                    String zone = extras.getString(EXTRA_ZONE, "");
+                    long shownDue = ReminderStore.inZone(start, floating, zone, now);
+                    if (shownDue != currentDue && start != currentDue) continue;
+                }
+                nm.cancel(active.getTag(), active.getId());
+                if (MorningSummary.GROUP.equals(active.getNotification().getGroup())) MorningSummary.tidy(context, active.getId());
+            }
+        } catch (RuntimeException ignored) {
+            // Some devices fail getActiveNotifications(); direct ID cancels already ran.
+        }
+    }
+
+    /** Daybook: takes down active non-persistent task notifications whose tasks the refresh shows no longer open. */
+    static void cancelCompletedTasks(Context context, java.util.Map<String, ReminderSyncWorker.StandingFindings> standing) {
+        if (standing == null || standing.isEmpty()) return;
+        NotificationManager nm = context.getSystemService(NotificationManager.class);
+        if (nm == null) return;
+        TimeZone now = TimeZone.getDefault();
+        try {
+            for (StatusBarNotification active : nm.getActiveNotifications()) {
+                if (active.getTag() != null) continue;
+                Bundle extras = active.getNotification().extras;
+                if (extras == null || !extras.getBoolean(EXTRA_TASK, false)) continue;
+                String cal = extras.getString(EXTRA_CAL);
+                String uid = extras.getString(EXTRA_UID);
+                if (!DoneRequest.named(cal, uid)) continue;
+                ReminderSyncWorker.StandingFindings f = standing.get(cal);
+                if (f == null || !f.tasksListed || f.unresolvedOpenTaskUids.contains(uid)) continue;
+                long currentDue = extras.containsKey(EXTRA_START)
+                    ? ReminderStore.inZone(extras.getLong(EXTRA_START), extras.getBoolean(EXTRA_FLOATING, false), extras.getString(EXTRA_ZONE, ""), now)
+                    : Reminder.NO_START;
+                if (!f.openTasks.contains(StandingStore.token(uid, true, currentDue))) {
+                    nm.cancel(active.getTag(), active.getId());
+                    if (MorningSummary.GROUP.equals(active.getNotification().getGroup())) MorningSummary.tidy(context, active.getId());
+                }
+            }
+        } catch (RuntimeException ignored) {
+        }
+    }
+
+    /** Daybook: takes down standing notifications whose items were dealt with, plus any Morning Summary task children and active task notices. */
     static void cancelDealtWith(Context context, List<StandingStore.Record> gone) {
         if (gone.isEmpty()) return;
         cancelStanding(context, gone);
@@ -251,6 +310,7 @@ public final class ReminderNotifier {
                 nm.cancel(originalNote);
                 MorningSummary.tidy(context, originalNote);
             }
+            cancelTaskNotice(context, r.reminder.calendar, r.reminder.uid, currentDue);
         }
     }
 
@@ -272,19 +332,21 @@ public final class ReminderNotifier {
                 if (extras.getBoolean(EXTRA_TEXT_MISSING)) return null;
                 CharSequence title = extras.getCharSequence(Notification.EXTRA_TITLE);
                 String shownTitle = title == null ? "" : title.toString();
+                boolean isTask = extras.getBoolean(EXTRA_TASK, false);
+                String uid = extras.getString(EXTRA_UID, "");
+                String cal = extras.getString(EXTRA_CAL, "");
+                boolean startFloating = extras.getBoolean(EXTRA_FLOATING, false);
+                boolean readOnly = extras.getBoolean(EXTRA_READ_ONLY, false);
                 if (extras.containsKey(EXTRA_START)) {
                     // The time is worded again when the copy is shown, from what it was worded from.
                     String detail = extras.getString(EXTRA_DETAIL, "");
-                    boolean isTask = extras.getBoolean(EXTRA_TASK, false);
-                    String uid = extras.getString(EXTRA_UID, "");
-                    String cal = extras.getString(EXTRA_CAL, "");
-                    boolean floating = extras.getBoolean(EXTRA_FLOATING, false);
-                    return new Reminder(key, active.getNotification().when, shownTitle, detail, floating,
-                        extras.getLong(EXTRA_START), extras.getBoolean(EXTRA_ALL_DAY), false, isTask, uid, cal);
+                    return new Reminder(key, active.getNotification().when, shownTitle, detail, startFloating, startFloating,
+                        extras.getLong(EXTRA_START), extras.getBoolean(EXTRA_ALL_DAY), false, isTask, uid, cal, readOnly);
                 }
                 CharSequence text = extras.getCharSequence(Notification.EXTRA_BIG_TEXT);
                 if (text == null) text = extras.getCharSequence(Notification.EXTRA_TEXT);
-                return new Reminder(key, active.getNotification().when, shownTitle, text == null ? "" : text.toString());
+                return new Reminder(key, active.getNotification().when, shownTitle, text == null ? "" : text.toString(),
+                    startFloating, startFloating, Reminder.NO_START, false, false, isTask, uid, cal, readOnly);
             }
         } catch (RuntimeException e) {
             // Some devices fail this call; the caller falls back to a reminder without text.
