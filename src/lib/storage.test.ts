@@ -73,4 +73,25 @@ describe('object storage', () => {
     await expect(storage.deleteObjects('local|a')).resolves.toBeUndefined();
     await expect(storage.deleteObjectsWithPrefix('local|')).resolves.toBeUndefined();
   });
+
+  it('wipeLocalData clears calendar and secretBox IndexedDB data even after live connections opened', async () => {
+    vi.resetModules();
+    const storage = await import('./storage');
+    const secretBox = await import('./secretBox');
+    const { wipeLocalData } = await import('@/daybook/device');
+
+    await storage.saveObjects('local|a', [object('local|a', 'one')]);
+    await storage.saveQueue([{ id: 'q1' }]);
+    // Open live connection to 'calendar' via loadQueue() and to 'calendar-secrets' via sealSecret().
+    expect(await storage.loadQueue()).toEqual([{ id: 'q1' }]);
+    const sealed = await secretBox.sealSecret('s3cret', 'acc-1');
+    expect(sealed).toBeTruthy();
+
+    await wipeLocalData();
+
+    expect(await storage.loadQueue()).toEqual([]);
+    expect(await storage.loadObjects('local|a')).toEqual([]);
+    // Both DB key and in-memory cached CryptoKey were cleared.
+    expect(await secretBox.openSecret(sealed!, 'acc-1')).toBeNull();
+  });
 });

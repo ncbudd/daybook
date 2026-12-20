@@ -211,7 +211,7 @@ export function computeReminders(now: Date, horizonMs: number, only?: (calendar:
         out.push(...fixed.values());
       } else if (obj.kind === 'task') {
         const task = readTask(obj);
-        if (!task || task.completed || !task.due) continue;
+        if (!task || task.completed || task.status === 'CANCELLED' || !task.due) continue;
         for (const minutes of cappedAlarms(task.alarms)) {
           const at = triggerAt(task.due, minutes);
           if (at < from || at > end) continue;
@@ -312,6 +312,7 @@ export function toNativeReminder(r: Reminder): NativeReminder {
     item.uid = r.uid;
     if (r.persistent) item.persistent = true;
     if (r.task && (!r.readOnly || r.persistent)) item.task = true;
+    if (r.readOnly) item.readOnly = true;
   }
   return item;
 }
@@ -347,6 +348,40 @@ export const NOTIFICATION_BADGE = '/icons/badge-96.png';
 /** Daybook: the browser's persistent notifications on screen, by token, with what judges them (src/lib/standing.ts). */
 const webStanding = new Map<string, { note?: Notification; tag: string; record: StandingRecord }>();
 let webNotice = 0;
+let webSweepSeq = 0;
+let webEnabled = true;
+
+const SW_PENDING_DONE_CACHE = 'daybook-pending-done';
+
+/** Daybook: drains any 0-tab SW Done completions persisted in Cache Storage by public/sw.js. */
+export async function drainSwPendingDone(): Promise<void> {
+  if (typeof caches === 'undefined') return;
+  try {
+    if (typeof caches.has === 'function' && !(await caches.has(SW_PENDING_DONE_CACHE))) return;
+    const cache = await caches.open(SW_PENDING_DONE_CACHE);
+    const requests = await cache.keys();
+    if (!requests.length) return;
+    const { taskDone } = await import('@/daybook/incoming');
+    for (const req of requests) {
+      const res = await cache.match(req);
+      let item: { cal?: unknown; uid?: unknown; due?: unknown } | null = null;
+      if (res) {
+        try {
+          item = (await res.json()) as { cal?: unknown; uid?: unknown; due?: unknown } | null;
+        } catch {
+          /* malformed entry */
+        }
+      }
+      await cache.delete(req).catch(() => {});
+      if (item && typeof item.cal === 'string' && typeof item.uid === 'string') {
+        const due = typeof item.due === 'number' && Number.isFinite(item.due) ? item.due : undefined;
+        void taskDone(item.cal, item.uid, due);
+      }
+    }
+  } catch {
+    /* cache unavailable */
+  }
+}
 
 function closeSwNotification(tag: string) {
   if (typeof navigator === 'undefined' || !('serviceWorker' in navigator)) return;
@@ -391,9 +426,12 @@ function show(title: string, body: string, r?: Reminder) {
     // Daybook: a task notification shown through the service worker carries a Done button
     // (window Notification cannot show actions). Falls back to window Notification / toast.
     if (canDone && typeof navigator !== 'undefined' && 'serviceWorker' in navigator) {
+      const seq = webSweepSeq;
+      const shownAt = Date.now();
       void navigator.serviceWorker
         .getRegistration()
         .then(async (reg) => {
+          if (!webEnabled) return;
           if (reg?.active && typeof reg.showNotification === 'function') {
             await reg.showNotification(title, {
               body,
@@ -401,15 +439,26 @@ function show(title: string, body: string, r?: Reminder) {
               badge: NOTIFICATION_BADGE,
               tag,
               requireInteraction: !!standing,
-              data: { cal: r!.calendarId, uid: r!.uid, due: r!.start.getTime() },
+              data: {
+                cal: r!.calendarId,
+                uid: r!.uid,
+                due: r!.start.getTime(),
+                ...(standing ? { standing, task: !!r!.task, shownAt } : {}),
+              },
               actions: [{ action: 'done', title: 'Done' }],
             } as NotificationOptions);
+            if (!webEnabled) {
+              closeSwNotification(tag);
+              return;
+            }
             recordStanding(undefined);
+            if (standing && webSweepSeq !== seq) sweepWebStanding(webEnabled);
             return;
           }
           if (!showWindowNotification()) useUi.getState().toast(`${title} — ${body.split('\n')[0]}`, 'info', doneAction);
         })
         .catch(() => {
+          if (!webEnabled) return;
           if (!showWindowNotification()) useUi.getState().toast(`${title} — ${body.split('\n')[0]}`, 'info', doneAction);
         });
       return;
@@ -419,14 +468,76 @@ function show(title: string, body: string, r?: Reminder) {
   useUi.getState().toast(`${title} — ${body.split('\n')[0]}`, 'info', doneAction);
 }
 
+function parseStandingSwNotification(n: Notification): StandingRecord | null {
+  if (!n.tag?.startsWith('standing:')) return null;
+  const noteTs = (n as Notification & { timestamp?: unknown }).timestamp;
+  const fallbackAt = typeof noteTs === 'number' ? noteTs : 0;
+  const data = n.data as { cal?: unknown; uid?: unknown; due?: unknown; standing?: unknown; task?: unknown; shownAt?: unknown } | null;
+  if (data && typeof data.cal === 'string' && typeof data.uid === 'string') {
+    const due = typeof data.due === 'number' && Number.isFinite(data.due) ? data.due : undefined;
+    const token = typeof data.standing === 'string' ? data.standing : standingToken(data.uid, due);
+    return {
+      notice: ++webNotice,
+      cal: data.cal,
+      uid: data.uid,
+      token,
+      task: typeof data.task === 'boolean' ? data.task : due !== undefined,
+      shownAt: typeof data.shownAt === 'number' ? data.shownAt : fallbackAt,
+    };
+  }
+  const rest = n.tag.slice('standing:'.length);
+  const match = useData.getState().calendars.find((c) => rest.startsWith(`${c.id}:`));
+  const splitAt = match ? match.id.length : rest.indexOf(':');
+  if (splitAt <= 0) return null;
+  const cal = rest.slice(0, splitAt);
+  const token = rest.slice(splitAt + 1);
+  if (!token) return null;
+  const pipe = token.lastIndexOf('|');
+  const hasDue = pipe > 0 && /^\d+$/.test(token.slice(pipe + 1));
+  return {
+    notice: ++webNotice,
+    cal,
+    uid: hasDue ? token.slice(0, pipe) : token,
+    token,
+    task: hasDue,
+    shownAt: fallbackAt,
+  };
+}
+
 /** Daybook: closes the browser's persistent notifications whose items are dealt with (all of them with reminders off). */
 function sweepWebStanding(enabled: boolean) {
+  webEnabled = enabled;
+  webSweepSeq++;
   const gone = new Set(enabled ? dealtWith([...webStanding.values()].map((s) => s.record)) : [...webStanding.values()].map((s) => s.record.notice));
   for (const [key, s] of webStanding) {
     if (!gone.has(s.record.notice)) continue;
     webStanding.delete(key);
     s.note?.close();
     closeSwNotification(s.tag);
+  }
+  if (typeof navigator !== 'undefined' && 'serviceWorker' in navigator) {
+    void navigator.serviceWorker
+      .getRegistration()
+      .then((reg) => reg?.getNotifications())
+      .then((list) => {
+        if (!list?.length) return;
+        const standingNotes: { note: Notification; record: StandingRecord }[] = [];
+        for (const n of list) {
+          if (!n.tag?.startsWith('standing:')) continue;
+          if (!enabled) {
+            n.close();
+            continue;
+          }
+          const record = parseStandingSwNotification(n);
+          if (record) standingNotes.push({ note: n, record });
+        }
+        if (!standingNotes.length) return;
+        const swGone = new Set(dealtWith(standingNotes.map((x) => x.record)));
+        for (const { note, record } of standingNotes) {
+          if (swGone.has(record.notice)) note.close();
+        }
+      })
+      .catch(() => {});
   }
 }
 
@@ -539,6 +650,7 @@ async function pushSyncConfig() {
             components: c.components,
             color: c.color,
             shown: c.visible,
+            readOnly: c.readOnly,
             selfEmails: [...(self.get(c.accountId) ?? [])],
             pending: waiting.has(c.id),
             // When the flag was set: the worker ignores one older than 10 minutes (a page that stopped before its outbox emptied).
@@ -630,6 +742,7 @@ export function startReminders(): () => void {
   };
   const swContainer = !isNative && typeof navigator !== 'undefined' && 'serviceWorker' in navigator ? navigator.serviceWorker : null;
   swContainer?.addEventListener('message', onSwMessage);
+  if (!isNative) void drainSwPendingDone();
   const hourly = setInterval(rescheduleReminders, 3600000);
   return () => {
     for (const handle of native) void handle.then((h) => h.remove());

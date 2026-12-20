@@ -1,7 +1,7 @@
 // A small, dependency-free CalDAV client (RFC 4791 / RFC 6578 subset).
 import { t } from '@/i18n';
 import { assertHttpUrl, basicAuth, crossOriginRedirect, DavHttpError, DavNetworkError, keepsCredentials, resolveRedirect, SUMMARY_SOURCE, type DavResponseRaw, type Transport } from './transport';
-import { child, escapeXml, key, NS, okProp, parseMultistatus, text, type DavResponse } from './xml';
+import { canonicalHref, child, escapeXml, key, NS, okProp, parseMultistatus, text, type DavResponse } from './xml';
 
 export type ComponentType = 'VEVENT' | 'VTODO' | 'VJOURNAL';
 
@@ -123,6 +123,19 @@ export function normalizeColor(raw: string | undefined): string | undefined {
   if (!raw) return undefined;
   const m = /^#([0-9a-f]{6})([0-9a-f]{2})?$/i.exec(raw.trim());
   return m ? `#${m[1].toLowerCase()}` : undefined;
+}
+
+/**
+ * Normalizes an ETag so weak (`W/"abc"`) and unquoted (`abc`) variants compare
+ * equal across PROPFIND/REPORT/GET/PUT and form valid strong `If-Match` values.
+ */
+export function normalizeEtag(raw: string | null | undefined): string | undefined {
+  const trimmed = raw?.trim();
+  if (!trimmed) return undefined;
+  const strong = trimmed.replace(/^W\//i, '').trim();
+  if (!strong) return undefined;
+  if (strong.startsWith('"') && strong.endsWith('"') && strong.length >= 2) return strong;
+  return `"${strong.replace(/^"+|"+$/g, '')}"`;
 }
 
 export class CalDavClient {
@@ -317,7 +330,7 @@ export class CalDavClient {
       const url = new URL(href);
       if (url.pathname.replace(/\/?$/, '/') === self) continue;
       if (okProp(r, key(NS.DAV, 'resourcetype'))?.children.length) continue; // sub-collection
-      const etag = text(okProp(r, key(NS.DAV, 'getetag')));
+      const etag = normalizeEtag(text(okProp(r, key(NS.DAV, 'getetag'))));
       if (etag) out.push({ url: url.toString(), etag });
     }
     return out;
@@ -336,20 +349,27 @@ export class CalDavClient {
       <d:sync-level>1</d:sync-level>
       <d:prop><d:getetag/></d:prop>
     </d:sync-collection>`;
-    const res = await this.request('REPORT', calendarUrl, { body, depth: '1' });
-    if (res.status === 403 || res.status === 409 || res.status === 400 || res.status === 412) return null;
+    let res: DavResponseRaw & { url: string };
+    try {
+      res = await this.request('REPORT', calendarUrl, { body, depth: '1' });
+    } catch (err) {
+      if (err instanceof DavHttpError && (err.status === 403 || err.status === 410)) return null;
+      throw err;
+    }
+    if (res.status === 403 || res.status === 409 || res.status === 400 || res.status === 410 || res.status === 412) return null;
     if (res.status !== 207) throw new DavHttpError(res.status, t('dav.sync.failed', { status: res.status }), res.body);
     const ms = parseMultistatus(res.body);
     const changed: RemoteObjectRef[] = [];
     const deleted: string[] = [];
     for (const r of ms.responses) {
+      if (r.status === 507 || r.propstats.some((p) => p.status === 507)) return null;
       const url = hrefWithin(r.href, res.url);
       if (!url) continue;
-      if (r.status === 404 || r.propstats.every((p) => p.status === 404)) {
+      if (r.status === 404 || (r.propstats.length > 0 && r.propstats.every((p) => p.status === 404))) {
         deleted.push(url);
         continue;
       }
-      const etag = text(okProp(r, key(NS.DAV, 'getetag')));
+      const etag = normalizeEtag(text(okProp(r, key(NS.DAV, 'getetag'))));
       if (etag) changed.push({ url, etag });
     }
     return { changed, deleted, syncToken: ms.syncToken };
@@ -363,14 +383,9 @@ export class CalDavClient {
       const hrefs = batch.map((u) => `<d:href>${escapeXml(new URL(u).pathname)}</d:href>`).join('');
       const body = `${XML_HEADER}<c:calendar-multiget xmlns:d="DAV:" xmlns:c="${NS.CALDAV}">
         <d:prop><d:getetag/><c:calendar-data/></d:prop>${hrefs}</c:calendar-multiget>`;
+      let ms: Awaited<ReturnType<CalDavClient['multistatus']>>;
       try {
-        const ms = await this.multistatus('REPORT', calendarUrl, body, '1');
-        for (const r of ms.responses) {
-          const data = text(okProp(r, key(NS.CALDAV, 'calendar-data')));
-          const etag = text(okProp(r, key(NS.DAV, 'getetag')));
-          const url = hrefWithin(r.href, ms.url);
-          if (data && url) out.push({ url, etag: etag ?? '', data });
-        }
+        ms = await this.multistatus('REPORT', calendarUrl, body, '1');
       } catch (err) {
         if (err instanceof DavNetworkError) throw err;
         if (err instanceof DavHttpError && (err.status === 401 || err.status === 429 || (err.status >= 500 && err.status !== 501))) throw err;
@@ -379,6 +394,29 @@ export class CalDavClient {
           const obj = await this.getObject(u);
           if (obj) out.push(obj);
         }
+        continue;
+      }
+      const handled = new Set<string>();
+      for (const r of ms.responses) {
+        const url = hrefWithin(r.href, ms.url);
+        if (!url) continue;
+        const canon = canonicalHref(url);
+        if (r.status === 404 || (r.propstats.length > 0 && r.propstats.every((p) => p.status === 404))) {
+          handled.add(canon);
+          continue;
+        }
+        if (r.status && (r.status < 200 || r.status >= 300)) continue;
+        const data = text(okProp(r, key(NS.CALDAV, 'calendar-data')));
+        const etag = normalizeEtag(text(okProp(r, key(NS.DAV, 'getetag'))));
+        if (data) {
+          out.push({ url, etag: etag ?? '', data });
+          handled.add(canon);
+        }
+      }
+      for (const u of batch) {
+        if (handled.has(canonicalHref(new URL(u).toString()))) continue;
+        const obj = await this.getObject(u);
+        if (obj) out.push(obj);
       }
     }
     return out;
@@ -388,7 +426,7 @@ export class CalDavClient {
     const res = await this.request('GET', url, { headers: { Accept: 'text/calendar' } });
     if (res.status === 404) return undefined;
     if (res.status >= 300) throw new DavHttpError(res.status, t('dav.http.failed', { method: 'GET', url: shownUrl(url), status: res.status }), res.body);
-    return { url: res.url, etag: res.headers.get('etag') ?? '', data: res.body };
+    return { url: res.url, etag: normalizeEtag(res.headers.get('etag')) ?? '', data: res.body };
   }
 
   /**
@@ -400,18 +438,24 @@ export class CalDavClient {
   async putObject(url: string, data: string, mode: 'create' | 'update' = 'create', etag?: string): Promise<string | undefined> {
     const headers: Record<string, string> = { 'Content-Type': 'text/calendar; charset=utf-8' };
     if (mode === 'create') headers['If-None-Match'] = '*';
-    else if (etag) headers['If-Match'] = etag;
+    else if (etag) {
+      const match = normalizeEtag(etag);
+      if (match) headers['If-Match'] = match;
+    }
     const res = await this.request('PUT', url, { body: data, headers });
     if (res.status === 412) throw new DavHttpError(412, t('dav.item.changed'), res.body);
     if (res.status >= 300) {
       throw new DavHttpError(res.status, t('dav.item.save', { status: res.status, detail: summarizeError(res.body) }), res.body);
     }
-    return res.headers.get('etag') ?? undefined;
+    return normalizeEtag(res.headers.get('etag'));
   }
 
   async deleteObject(url: string, etag?: string) {
     const headers: Record<string, string> = {};
-    if (etag) headers['If-Match'] = etag;
+    if (etag) {
+      const match = normalizeEtag(etag);
+      if (match) headers['If-Match'] = match;
+    }
     const res = await this.request('DELETE', url, { headers });
     if (res.status === 412) throw new DavHttpError(412, t('dav.item.changed'), res.body);
     if (res.status >= 300 && res.status !== 404) {

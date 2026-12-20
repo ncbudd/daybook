@@ -145,6 +145,11 @@ describe('tabs of one browser', () => {
       const a = await openTab(storage);
       await a.changeAccounts(async () => {});
       expect(storage.getItem(KEY)).toBeNull();
+      // Ephemeral tabs stay current and ignore localStorage changes / storage events from other tabs.
+      storage.setItem(KEY, 'changed-by-other-tab');
+      window.dispatchEvent(new StorageEvent('storage', { key: KEY }));
+      expect(a.tabIsCurrent()).toBe(true);
+      expect(a.reloads()).toBe(0);
     } finally {
       sessionStorage.removeItem('daybook.ephemeral');
     }

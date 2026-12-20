@@ -50,6 +50,20 @@ describe('vCards', () => {
     expect(formatAdr(';;1 Main St;Springfield;;;')).toBe('1 Main St, Springfield');
     expect(formatAdr('')).toBe('');
   });
+
+  it('splits vCard lines on the first colon outside quoted parameter values', () => {
+    const card = [
+      'BEGIN:VCARD',
+      'VERSION:4.0',
+      'FN:Alex Rivera',
+      'EMAIL;ALTID="urn:uuid:1234":alex@example.com',
+      'ADR;LABEL="123 Main St: Apt 4":;;123 Main St;Springfield;IL;62701;USA',
+      'END:VCARD',
+    ].join('\r\n');
+    expect(parseVCards(card)).toEqual([
+      { name: 'Alex Rivera', emails: ['alex@example.com'], addresses: ['123 Main St, Springfield, IL 62701, USA'] },
+    ]);
+  });
 });
 
 describe('suggestions', () => {

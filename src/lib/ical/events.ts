@@ -197,14 +197,30 @@ function exceptionFor(root: ICAL.Component, rid: ICAL.Time): ICAL.Component | un
   });
 }
 
-/** Rebuilds a RECURRENCE-ID time in the zone of the master's DTSTART. */
+/** Rebuilds a RECURRENCE-ID time in the zone of the master's DTSTART, preserving UTC/cross-zone instants. */
 function ridTime(master: ICAL.Component, rid: string): ICAL.Time {
   const t = ICAL.Time.fromString(rid, null);
   const start = master.getFirstPropertyValue('dtstart');
-  if (!t.isDate && start instanceof ICAL.Time && t.zone !== ICAL.Timezone.utcTimezone) {
-    t.zone = start.zone;
+  if (!t.isDate && start instanceof ICAL.Time) {
+    if (t.zone === ICAL.Timezone.utcTimezone) {
+      const startZone = zoneOf(start);
+      if (startZone !== 'UTC' && startZone !== 'floating' && start.zone) return t.convertToZone(start.zone);
+    } else {
+      t.zone = start.zone;
+    }
   }
   return t;
+}
+
+function serializeRid(rid: ICAL.Time | undefined, master?: ICAL.Component): string | undefined {
+  if (!rid) return undefined;
+  if (rid.isDate || rid.zone === ICAL.Timezone.utcTimezone) return rid.toString();
+  const ridZone = zoneOf(rid);
+  if (ridZone === 'floating') return rid.toString();
+  const start = master?.getFirstPropertyValue('dtstart');
+  if (start instanceof ICAL.Time && zoneOf(start) === ridZone) return rid.toString();
+  // Cross-timezone RECURRENCE-ID: keep the exact instant in UTC so ridTime never misattributes it to the master's zone.
+  return rid.convertToZone(ICAL.Timezone.utcTimezone).toString();
 }
 
 function toOccurrence(
@@ -220,7 +236,7 @@ function toOccurrence(
   const s = start.toJSDate();
   let e = end.toJSDate();
   if (e <= s) e = new Date(s.getTime() + (start.isDate ? DAY_MS : 0));
-  const rid = recurrenceId?.toString();
+  const rid = serializeRid(recurrenceId, master);
   const alarms = readAlarms(comp, start, false, end);
   return {
     key: rid ? `${obj.url}#${rid}` : obj.url,
@@ -419,21 +435,25 @@ function seriesOccurrences(obj: ParsedObject, master: ICAL.Component, vevents: I
   ({ master, vevents } = seriesOf(obj, master, vevents));
   const event = new ICAL.Event(master);
 
+  // The instances found: by the moment of their RECURRENCE-ID, which an
+  // override may name in UTC or another TZID while the master has its own, or
+  // by the day of one that is a date.
+  const seen = new Set<string>();
+  const dayOf = (rid: ICAL.Time) => `${rid.year}-${rid.month}-${rid.day}`;
+  const idOf = (rid: ICAL.Time) => (rid.isDate ? dayOf(rid) : String(rid.toJSDate().getTime()));
+  const exceptionsById = new Map<string, ICAL.Component>();
+
   for (const c of vevents) {
     if (c !== master && c.getFirstPropertyValue('uid') === master.getFirstPropertyValue('uid')) {
       event.relateException(c);
+      const excRid = c.getFirstPropertyValue('recurrence-id');
+      if (excRid instanceof ICAL.Time) exceptionsById.set(idOf(excRid), c);
     }
   }
 
   const durationMs = Math.max(0, event.endDate.toJSDate().getTime() - event.startDate.toJSDate().getTime());
   const iterator = event.iterator();
   const budget = budgetExpansion(iterator);
-  // The instances found: by the moment of their RECURRENCE-ID, which an
-  // override may name in UTC while the master has a TZID, or by the day of one
-  // that is a date.
-  const seen = new Set<string>();
-  const dayOf = (rid: ICAL.Time) => `${rid.year}-${rid.month}-${rid.day}`;
-  const idOf = (rid: ICAL.Time) => (rid.isDate ? dayOf(rid) : String(rid.toJSDate().getTime()));
   const stop = exhausted.get(obj) ?? Infinity;
   // Nothing is known past `stop`. A range that begins after it would only pay
   // for the walk up to there, which costs as much as it did the first time.
@@ -447,9 +467,26 @@ function seriesOccurrences(obj: ParsedObject, master: ICAL.Component, vevents: I
     if (nextDate >= rangeEnd) break;
     if (nextDate.getTime() + durationMs + DAY_MS < rangeStart.getTime()) continue;
     const details = event.getOccurrenceDetails(next);
-    const comp = details.item.component;
-    const occ = toOccurrence(obj, comp, details.startDate, details.endDate, details.recurrenceId, true, self, master);
-    seen.add(idOf(details.recurrenceId));
+    let comp = details.item.component;
+    let start = details.startDate;
+    let end = details.endDate;
+    let rid = details.recurrenceId;
+    if (comp === master) {
+      const matched = exceptionsById.get(idOf(next)) ?? (next.isDate ? undefined : exceptionsById.get(dayOf(next)));
+      if (matched) {
+        comp = matched;
+        if (matched.getFirstPropertyValue('dtstart')) {
+          const excEv = new ICAL.Event(matched);
+          start = excEv.startDate;
+          end = excEv.endDate;
+        }
+        const excRid = matched.getFirstPropertyValue('recurrence-id');
+        if (excRid instanceof ICAL.Time) rid = excRid;
+      }
+    }
+    const occ = toOccurrence(obj, comp, start, end, rid, true, self, master);
+    seen.add(idOf(next));
+    if (rid !== next) seen.add(idOf(rid));
     if (occ.status === 'CANCELLED' && occ.isException) continue;
     if (overlaps(occ.start, occ.end, occ.allDay)) out.push(occ);
   }
@@ -1105,7 +1142,11 @@ export function updateEvent(
   for (const prop of [...rules, ...later]) series.addProperty(prop);
   applyEventData(series, { ...carried, uid }, { rrule: true });
   series.updatePropertyWithValue('sequence', 0);
-  const move = seriesMover(rid, series.getFirstPropertyValue('dtstart') as ICAL.Time, series.getFirstPropertyValue('rrule'));
+  const occStart = dateToIcal(occ.start, zoneOf(masterStart), masterStart.isDate);
+  const moveFrom = rid.isDate
+    ? occStart
+    : ICAL.Time.fromData({ year: occStart.year, month: occStart.month, day: occStart.day, hour: rid.hour, minute: rid.minute, second: rid.second, isDate: false }, rid.zone);
+  const move = seriesMover(moveFrom, series.getFirstPropertyValue('dtstart') as ICAL.Time, series.getFirstPropertyValue('rrule'));
   if (move) moveListed(series, move);
   // Later overrides go on in the new series, the clicked instance's own
   // excepted (the edit replaces it); one whose instance the new rule no longer

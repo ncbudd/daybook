@@ -59,10 +59,11 @@ export function taskDone(cal: string, uid: string, due?: number, wait = DONE_WAI
  * `already` (done before, or moved on), `missing` (not found in time) or
  * `failed` (the change did not go through).
  */
-export function taskDoneOutcome(cal: string, uid: string, due?: number, wait = DONE_WAIT_MS): Promise<DoneOutcome> {
+export function taskDoneOutcome(cal: string, uid: string, due?: number, wait = DONE_WAIT_MS, at?: number): Promise<DoneOutcome> {
   return new Promise((resolve) => {
     let finished = false;
     let unsubscribe = () => {};
+    let timer: ReturnType<typeof setTimeout> | undefined;
     const finish = (outcome: DoneOutcome) => {
       if (finished) return;
       finished = true;
@@ -70,10 +71,28 @@ export function taskDoneOutcome(cal: string, uid: string, due?: number, wait = D
       clearTimeout(timer);
       resolve(outcome);
     };
+    const isGoneForGood = () => {
+      const { hydrated, calendars, accounts, syncing } = useData.getState();
+      if (!hydrated) return false;
+      const calendar = calendars.find((c) => c.id === cal);
+      if (!calendar) {
+        const acc = accounts.find((a) => a.id === cal.split('|')[0]);
+        if (acc?.kind === 'caldav' && (syncing[acc.id] || (at !== undefined && (acc.lastSync ?? 0) <= at))) return false;
+        return true;
+      }
+      const account = accounts.find((a) => a.id === calendar.accountId);
+      if (!account) return false;
+      if (account.kind !== 'caldav') return true;
+      if (at !== undefined && !syncing[account.id] && (account.lastSync ?? 0) > at) return true;
+      return false;
+    };
     const attempt = () => {
       if (!useData.getState().hydrated) return;
       const task = findTask(cal, uid);
-      if (!task) return;
+      if (!task) {
+        if (isGoneForGood()) return finish('already');
+        return;
+      }
       if (task.completed || (due !== undefined && task.due?.getTime() !== due)) {
         useUi.getState().toast('That task is already done.', 'info');
         return finish('already');
@@ -87,13 +106,13 @@ export function taskDoneOutcome(cal: string, uid: string, due?: number, wait = D
         () => resolve('failed'),
       );
     };
-    const timer = setTimeout(() => {
+    timer = setTimeout(() => {
       if (finished) return;
       useUi.getState().toast('Daybook could not find that task to mark it done.', 'error');
       finish('missing');
     }, wait);
     unsubscribe = useData.subscribe((s, prev) => {
-      if (s.revision !== prev.revision || s.hydrated !== prev.hydrated) attempt();
+      if (s.revision !== prev.revision || s.hydrated !== prev.hydrated || s.calendars !== prev.calendars || s.accounts !== prev.accounts || s.syncing !== prev.syncing) attempt();
     });
     attempt();
   });

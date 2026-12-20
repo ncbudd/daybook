@@ -124,6 +124,7 @@ interface WeatherState {
 export const useWeatherStore = create<WeatherState>(() => ({ key: '', days: {}, fetchedAt: 0, failedAt: 0 }));
 
 let inFlight: { key: string; promise: Promise<void> } | null = null;
+let requestSeq = 0;
 
 async function fetchForecast(place: WeatherPlace, route: 'server' | 'direct'): Promise<WeatherDay[]> {
   const lat = coarse(place.lat).toFixed(2);
@@ -145,14 +146,23 @@ export function ensureWeather(place: WeatherPlace | undefined, now = Date.now())
   if (!place || !route || (typeof navigator !== 'undefined' && navigator.onLine === false)) return Promise.resolve();
   const key = `${coarse(place.lat)},${coarse(place.lon)}`;
   const s = useWeatherStore.getState();
-  if (s.key === key && now - s.fetchedAt < WEATHER_TTL_MS) return Promise.resolve();
+  if (s.key === key && now - s.fetchedAt < WEATHER_TTL_MS) {
+    if (inFlight && inFlight.key !== key) {
+      requestSeq++;
+      inFlight = null;
+    }
+    return Promise.resolve();
+  }
   if (s.key === key && now - s.failedAt < RETRY_MS) return Promise.resolve();
   if (inFlight?.key === key) return inFlight.promise;
+  const seq = ++requestSeq;
   const promise = fetchForecast(place, route)
     .then((list) => {
+      if (seq !== requestSeq) return;
       useWeatherStore.setState({ key, days: Object.fromEntries(list.map((d) => [d.date, d])), fetchedAt: Date.now(), failedAt: 0 });
     })
     .catch(() => {
+      if (seq !== requestSeq) return;
       // Silent: no weather is shown. Days already there for this place stay.
       useWeatherStore.setState((st) => ({ key, days: st.key === key ? st.days : {}, failedAt: Date.now() }));
     })

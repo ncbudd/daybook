@@ -29,10 +29,6 @@ export function viewRange(view: ViewType, date: Date, weekStartsOn: WeekStart, c
       return { start: startOfDay(date), end: addDays(startOfDay(date), 1) };
     case 'days':
       return { start: startOfDay(date), end: addDays(startOfDay(date), customDays) };
-    case 'week': {
-      const start = startOfWeek(date, { weekStartsOn });
-      return { start, end: addDays(start, 7) };
-    }
     case 'month': {
       const start = startOfWeek(startOfMonth(date), { weekStartsOn });
       const end = addDays(endOfWeek(endOfMonth(date), { weekStartsOn }), 1);
@@ -42,6 +38,11 @@ export function viewRange(view: ViewType, date: Date, weekStartsOn: WeekStart, c
       return { start: startOfYear(date), end: addYears(startOfYear(date), 1) };
     case 'agenda':
       return { start: startOfDay(date), end: addDays(startOfDay(date), 60) };
+    case 'week':
+    default: {
+      const start = startOfWeek(date, { weekStartsOn });
+      return { start, end: addDays(start, 7) };
+    }
   }
 }
 
@@ -52,14 +53,15 @@ export function stepDate(view: ViewType, date: Date, dir: 1 | -1, customDays = 4
       return addDays(date, dir);
     case 'days':
       return addDays(date, customDays * dir);
-    case 'week':
-      return addWeeks(date, dir);
     case 'month':
       return addMonths(date, dir);
     case 'year':
       return addYears(date, dir);
     case 'agenda':
       return addDays(date, 30 * dir);
+    case 'week':
+    default:
+      return addWeeks(date, dir);
   }
 }
 

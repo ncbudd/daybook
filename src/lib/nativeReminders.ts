@@ -31,6 +31,8 @@ export interface NativeReminder {
   task?: boolean;
   /** Daybook: the item's UID, which a persistent notification is checked by. */
   uid?: string;
+  /** Daybook: calendar cannot be written to, so a persistent task notification must not offer Done. */
+  readOnly?: boolean;
 }
 
 export interface SyncCalendarConfig {
@@ -45,6 +47,8 @@ export interface SyncCalendarConfig {
   color?: string;
   /** Daybook: shown in the app, so in the widget and the morning summary. */
   shown?: boolean;
+  /** Daybook: calendar cannot be written to, so notifications/widgets must not offer Done. */
+  readOnly?: boolean;
 }
 
 export interface ReminderStatus {
@@ -72,6 +76,9 @@ export interface PendingDoneItem {
   cal: string;
   uid: string;
   due?: number;
+  /** When the Done tap was queued (ms), if reported by the native queue. */
+  at?: number;
+  addedAt?: number;
 }
 
 interface RemindersPlugin {

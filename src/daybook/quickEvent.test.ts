@@ -106,6 +106,10 @@ describe('quick event', () => {
 
   it('ends an overnight range at its time the next day', () => {
     expect(p('Party fri 10pm-1am')).toMatchObject({ start: at(2026, 10, 6, 22, 0), end: at(2026, 10, 7, 1, 0) });
+    expect(p('Maintenance tomorrow 12-1am')).toMatchObject({ start: at(2026, 10, 5, 0, 0), end: at(2026, 10, 5, 1, 0) });
+    expect(p('Late shift tomorrow 11-12am')).toMatchObject({ start: at(2026, 10, 5, 23, 0), end: at(2026, 10, 6, 0, 0) });
+    expect(p('Quick check tomorrow 12-12:30am')).toMatchObject({ start: at(2026, 10, 5, 0, 0), end: at(2026, 10, 5, 0, 30) });
+    expect(p('Late party tomorrow 11-1am')).toMatchObject({ start: at(2026, 10, 5, 23, 0), end: at(2026, 10, 6, 1, 0) });
   });
 
   it('reads a bare hour tonight as the evening', () => {

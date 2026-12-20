@@ -114,6 +114,16 @@ export function modeMatches(marker: SessionMarker): boolean {
 /** IndexedDB databases the app opens (lib/storage.ts, lib/secretBox.ts). */
 const APP_DATABASES = ['calendar', 'calendar-secrets'];
 
+const wipeHooks = new Set<() => Promise<void> | void>();
+
+/**
+ * Registers cleanup to run before `wipeLocalData()` deletes IndexedDB
+ * databases (e.g. closing live connections and clearing in-memory caches).
+ */
+export function registerWipeHook(fn: () => Promise<void> | void): void {
+  wipeHooks.add(fn);
+}
+
 /**
  * Removes everything the app kept in this browser: settings, accounts,
  * calendar data, keys. The app shell the service worker cached stays; it holds
@@ -130,6 +140,11 @@ export async function wipeLocalData(): Promise<void> {
   } catch {
     /* nothing to clear */
   }
+  await Promise.allSettled(
+    [...wipeHooks].map(async (fn) => {
+      await fn();
+    }),
+  );
   if (typeof indexedDB === 'undefined') return;
   let names = APP_DATABASES;
   try {

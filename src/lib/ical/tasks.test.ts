@@ -418,4 +418,15 @@ END:VCALENDAR`);
     const edited = updateTaskIcs(todo('DUE;TZID=America/New_York:20261105T170000'), { ...task, due: new Date(2026, 10, 6, 12, 0) });
     expect(lineOf(edited, 'DUE')).toBe('DUE;TZID=Europe/Berlin:20261106T120000');
   });
+
+  it('keeps UNTIL floating on a floating recurring task and expands upcoming dates properly', () => {
+    const floatingTask = todo('DUE:20261105T090000', 'RRULE:FREQ=DAILY;UNTIL=20261108T235959');
+    const parsed = readTask(floatingTask)!;
+    const edited = updateTaskIcs(floatingTask, { ...parsed, title: 'Updated call', rrule: { freq: 'DAILY', interval: 1, until: new Date(2026, 10, 9) } });
+    // Anchor DUE stayed floating, so UNTIL must also be floating (no trailing Z).
+    expect(lineOf(edited, 'RRULE')).toMatch(/UNTIL=20261109T235959$/);
+    const updatedTask = readTask(obj(edited))!;
+    const shown = tasksInRange([updatedTask], new Date(2026, 10, 1), new Date(2026, 10, 15), false, new Date(2026, 10, 5, 8, 0));
+    expect(shown.map((t) => t.due?.getDate())).toEqual([5, 6, 7, 8, 9]);
+  });
 });

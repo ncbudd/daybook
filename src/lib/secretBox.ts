@@ -6,14 +6,22 @@
 // Every function answers `null` instead of throwing when the browser cannot
 // do this (no IndexedDB, no WebCrypto, storage blocked): the caller then
 // keeps the secret the way it did before.
-import { createStore, get, update, type UseStore } from 'idb-keyval';
-import { isEphemeral } from '@/daybook/device';
+import { get, update } from 'idb-keyval';
+import { isEphemeral, registerWipeHook } from '@/daybook/device';
+import { createManagedStore, type ManagedStore } from './idbStore';
 
 const VERSION = 'v1';
 const KEY_NAME = 'box';
 
-let store: UseStore | undefined;
+let store: ManagedStore | undefined;
 let cached: CryptoKey | undefined;
+
+registerWipeHook(async () => {
+  cached = undefined;
+  const current = store;
+  store = undefined;
+  await current?.clearAndClose();
+});
 
 function supported(): boolean {
   // Daybook: a "not my device" sign-in writes no key to disk.
@@ -26,14 +34,14 @@ async function boxKey(create: boolean): Promise<CryptoKey | null> {
   if (!supported()) return null;
   try {
     // Its own database: idb-keyval cannot add a store to one that exists.
-    store ??= createStore('calendar-secrets', 'keys');
-    let key = await get<CryptoKey>(KEY_NAME, store);
+    store ??= createManagedStore('calendar-secrets', 'keys');
+    let key = await get<CryptoKey>(KEY_NAME, store.use);
     if (!key && create) {
       const fresh = await crypto.subtle.generateKey({ name: 'AES-GCM', length: 256 }, false, ['encrypt', 'decrypt']);
       // Another tab may be doing the same right now. The first key written
       // stays, and everyone reads back that one.
-      await update<CryptoKey>(KEY_NAME, (current) => current ?? fresh, store);
-      key = await get<CryptoKey>(KEY_NAME, store);
+      await update<CryptoKey>(KEY_NAME, (current) => current ?? fresh, store.use);
+      key = await get<CryptoKey>(KEY_NAME, store.use);
     }
     if (key) cached = key;
     return key ?? null;

@@ -168,7 +168,10 @@ function applyTaskData(comp: ICAL.Component, data: TaskData, tz = localTimezone(
 
   // An unchanged rule, or one the editor could only show, stays as written
   // (see applyRecurrence); without a date to repeat from there is none.
-  applyRecurrence(comp, data.due || data.start ? data : {}, data.dueAllDay, !data.dueAllDay && tz === 'floating');
+  const anchor = timeValue(comp, 'dtstart') ?? timeValue(comp, 'due');
+  const allDayAnchor = anchor ? anchor.isDate : data.dueAllDay;
+  const floatingAnchor = !!anchor && !anchor.isDate && zoneOf(anchor) === 'floating';
+  applyRecurrence(comp, data.due || data.start ? data : {}, allDayAnchor, floatingAnchor);
 
   const parentProps = comp
     .getAllProperties('related-to')
@@ -372,7 +375,7 @@ function laterDates(task: Task, rule: NonNullable<Task['rrule']>, due: Date, fro
   const out: { start?: Date; due: Date }[] = [];
   try {
     // Read back from its text: a rule built from data has no INTERVAL, which the iterator cannot step by.
-    const iter = ICAL.Recur.fromString(recurToIcal(rule, task.dueAllDay).toString()).iterator(dateToIcal(anchor, task.zone ?? localTimezone(), task.dueAllDay));
+    const iter = ICAL.Recur.fromString(recurToIcal(rule, task.dueAllDay, !task.dueAllDay && task.zone === 'floating').toString()).iterator(dateToIcal(anchor, task.zone ?? localTimezone(), task.dueAllDay));
     budgetRecurrence([iter]);
     iter.next(); // the anchor itself: the task
     // Only the dates shown count towards the limit; those before `from` are passed over.

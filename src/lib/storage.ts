@@ -1,12 +1,15 @@
 // Persistent storage for calendar object data (IndexedDB). Raw ICS can easily
 // reach megabytes, which is why it does not live in localStorage.
-import { createStore, del, delMany, get, keys, set } from 'idb-keyval';
+import { del, delMany, get, keys, set } from 'idb-keyval';
 import type { RawObject } from './ical/parse';
+import { createManagedStore } from './idbStore';
 import { tabIsCurrent } from './tabs';
-import { isEphemeral } from '@/daybook/device';
+import { isEphemeral, registerWipeHook } from '@/daybook/device';
 
 // Daybook: a "not my device" sign-in keeps calendar data in memory only.
-const store = typeof indexedDB !== 'undefined' && !isEphemeral() ? createStore('calendar', 'objects') : undefined;
+const managed = typeof indexedDB !== 'undefined' && !isEphemeral() ? createManagedStore('calendar', 'objects') : undefined;
+const store = managed?.use;
+if (managed) registerWipeHook(() => managed.clearAndClose());
 
 /**
  * The stored objects of a calendar, or `null` when they could not be read.

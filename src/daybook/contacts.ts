@@ -76,6 +76,17 @@ export function formatAdr(value: string): string {
   return [line1, locality, regionPost, country].filter(Boolean).join(', ');
 }
 
+/** First `:` outside double-quoted vCard parameter values. */
+function indexOfColon(line: string): number {
+  let quoted = false;
+  for (let i = 0; i < line.length; i++) {
+    const c = line[i];
+    if (c === '"') quoted = !quoted;
+    else if (c === ':' && !quoted) return i;
+  }
+  return -1;
+}
+
 /** The contacts in a text of one or more vCards (3.0 or 4.0). Groups and nameless cards without an e-mail or address are left out. */
 export function parseVCards(text: string): Contact[] {
   const out: Contact[] = [];
@@ -90,7 +101,7 @@ export function parseVCards(text: string): Contact[] {
     const emails: string[] = [];
     const addresses: string[] = [];
     for (const line of body.split(/\r?\n/)) {
-      const colon = line.indexOf(':');
+      const colon = indexOfColon(line);
       if (colon < 1) continue;
       // "item1.EMAIL;TYPE=work" → EMAIL
       const head = line.slice(0, colon).toUpperCase();
@@ -142,6 +153,15 @@ const decodeXml = (s: string) =>
     .replace(/&#x([0-9a-fA-F]+);/g, (m, hex) => decodeCodePoint(hex, 16, m))
     .replace(/&#(\d+);/g, (m, d) => decodeCodePoint(d, 10, m))
     .replace(/&amp;/g, '&');
+
+/** Reads XML element text, preserving literal CDATA sections without entity-decoding them. */
+function readXmlText(raw: string): string {
+  if (!raw.includes('<![CDATA[')) return decodeXml(raw);
+  return raw
+    .split(/(<!\[CDATA\[[\s\S]*?\]\]>)/)
+    .map((part) => (part.startsWith('<![CDATA[') && part.endsWith(']]>') ? part.slice(9, -3) : decodeXml(part)))
+    .join('');
+}
 
 /** The account the contacts come with: the Fastmail one (server-managed in the browser, the phone's own on Android). */
 export function contactsAccount(accounts: Account[] = useData.getState().accounts): Account | undefined {
@@ -210,7 +230,7 @@ export async function fetchContacts(account: Account, origin = DEFAULT_CARDDAV):
     // Not "no contacts": the copy kept on the device must not be replaced by nothing because a server had a bad moment.
     if (res.status < 200 || res.status >= 300) throw new Error(`Fastmail answered ${res.status} for the contacts`);
     for (const m of res.body.matchAll(/<(?:\w+:)?address-data[^>]*>([\s\S]*?)<\/(?:\w+:)?address-data>/g)) {
-      contacts.push(...parseVCards(decodeXml(m[1])));
+      contacts.push(...parseVCards(readXmlText(m[1])));
       if (contacts.length >= MAX_CONTACTS) break;
     }
     if (contacts.length >= MAX_CONTACTS) break;
@@ -249,6 +269,7 @@ export function loadContacts(force = false, maxAge = REFRESH_MS): Promise<void> 
           .catch(() => DEFAULT_CARDDAV);
       }
       const contacts = await fetchContacts(account, origin);
+      if (contactsAccount()?.id !== account.id) return;
       const at = Date.now();
       useContacts.setState({ contacts, fetchedAt: at, loaded: true });
       await saveValue(CACHE_KEY, { contacts, fetchedAt: at, v: CACHE_VERSION });

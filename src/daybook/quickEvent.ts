@@ -158,13 +158,14 @@ export function parseQuickEvent(input: string, now = new Date(), defaultMinutes 
     let a = parseClock(m[1]);
     const b = parseClock(m[2]);
     if (!a || !b) return false;
-    // "3-4pm": the first takes the second's half of the day.
+    // "3-4pm" / "12-1am": the first takes the second's half of the day
+    // unless that puts it at or after the end ("11-1pm", "11-12am").
     if (!a.sure && b.sure && /[ap]m?$/i.test(m[2]) && !/[ap]m?$/i.test(m[1])) {
-      // ...unless that would put it after the end: "11-1pm" starts at 11 AM.
       const pm = b.h >= 12;
-      const later = a.h + 12;
-      const fits = later * 60 + a.m < (b.h === 0 ? 24 : b.h) * 60 + b.m;
-      a = { h: pm && a.h < 12 && fits ? later : a.h, m: a.m, sure: true };
+      const sameH = pm ? (a.h === 12 ? 12 : a.h + 12) : a.h === 12 ? 0 : a.h;
+      const otherH = pm ? (a.h === 12 ? 0 : a.h) : a.h === 12 ? 12 : a.h + 12;
+      const fits = sameH * 60 + a.m < b.h * 60 + b.m;
+      a = { h: fits ? sameH : otherH, m: a.m, sure: true };
     }
     startClock = a;
     endClock = b;

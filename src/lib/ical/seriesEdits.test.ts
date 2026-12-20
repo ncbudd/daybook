@@ -476,3 +476,88 @@ END:VEVENT`);
     expect(after.map((o) => [ny(o.start), o.title, o.location])).toContainEqual(['2026-10-12 10:00', 'Standup (moved)', 'Room 2']);
   });
 });
+
+describe('cross-timezone RECURRENCE-ID and "future" on a moved override', () => {
+  it('matches overrides whose RECURRENCE-ID uses UTC or another TZID and preserves their instant in ridTime', () => {
+    const obj = parse(
+      ics(
+        `BEGIN:VEVENT
+UID:xtz
+DTSTART;TZID=America/New_York:20261005T090000
+DTEND;TZID=America/New_York:20261005T100000
+RRULE:FREQ=WEEKLY;BYDAY=MO;COUNT=3
+SUMMARY:Standup
+END:VEVENT`,
+        // 09:00 EDT = 13:00Z = 14:00 BST (Europe/London)
+        `BEGIN:VEVENT
+UID:xtz
+RECURRENCE-ID;TZID=Europe/London:20261012T140000
+DTSTART;TZID=America/New_York:20261012T110000
+DTEND;TZID=America/New_York:20261012T120000
+SUMMARY:London-rid override
+END:VEVENT`,
+        `BEGIN:VEVENT
+UID:xtz
+RECURRENCE-ID:20261019T130000Z
+DTSTART;TZID=America/New_York:20261019T150000
+DTEND;TZID=America/New_York:20261019T160000
+SUMMARY:UTC-rid override
+END:VEVENT`,
+      ),
+    );
+    const occs = expandEvent(obj, OCT, DEC);
+    expect(occs.map((o) => [ny(o.start), o.title])).toEqual([
+      ['2026-10-05 09:00', 'Standup'],
+      ['2026-10-12 11:00', 'London-rid override'],
+      ['2026-10-19 15:00', 'UTC-rid override'],
+    ]);
+    // Editing the London-TZID override via eventDataFor + updateEvent('single') updates it in place (no duplicate).
+    const londonOcc = occs[1];
+    expect(eventDataFor(obj, londonOcc).title).toBe('London-rid override');
+    const [op] = updateEvent(obj, londonOcc, { ...eventDataFor(obj, londonOcc), title: 'London updated' }, 'single');
+    expect(timed([parse(dataOf(op))])).toEqual([
+      '2026-10-05 09:00',
+      '2026-10-12 11:00 London updated',
+      '2026-10-19 15:00 UTC-rid override',
+    ]);
+  });
+
+  it('updateEvent("future") on a moved override does not resurrect future EXDATEs or delete future overrides', () => {
+    const obj = parse(
+      ics(
+        `BEGIN:VEVENT
+UID:moved-future
+DTSTART;TZID=America/New_York:20261005T090000
+DTEND;TZID=America/New_York:20261005T100000
+RRULE:FREQ=WEEKLY;BYDAY=MO;COUNT=5
+EXDATE;TZID=America/New_York:20261019T090000
+SUMMARY:Standup
+END:VEVENT`,
+        // Mon Oct 12 was moved to Tue Oct 13 at 09:00.
+        `BEGIN:VEVENT
+UID:moved-future
+RECURRENCE-ID;TZID=America/New_York:20261012T090000
+DTSTART;TZID=America/New_York:20261013T090000
+DTEND;TZID=America/New_York:20261013T100000
+SUMMARY:Standup (Tue)
+END:VEVENT`,
+        // Future override on Mon Oct 26.
+        `BEGIN:VEVENT
+UID:moved-future
+RECURRENCE-ID;TZID=America/New_York:20261026T090000
+DTSTART;TZID=America/New_York:20261026T140000
+DTEND;TZID=America/New_York:20261026T150000
+SUMMARY:Special Oct 26
+END:VEVENT`,
+      ),
+    );
+    const movedOcc = occAt(obj, (o) => ny(o.start) === '2026-10-13 09:00');
+    const ops = updateEvent(obj, movedOcc, { ...eventDataFor(obj, movedOcc), title: 'Renamed' }, 'future');
+    const after = timed(results(ops), 'Renamed');
+    // Oct 19 stays excluded (not resurrected), Oct 26 keeps its Special override (not deleted).
+    expect(after).not.toContain('2026-10-19 09:00');
+    expect(after).toContain('2026-10-26 14:00 Special Oct 26');
+    expect(dataOf(ops[1])).toContain('EXDATE;TZID=America/New_York:20261019T090000');
+    expect(dataOf(ops[1])).toContain('RECURRENCE-ID;TZID=America/New_York:20261026T090000');
+  });
+});

@@ -130,6 +130,32 @@ describe('ensureWeather', () => {
     await ensureWeather(PLACE);
     expect(fetchMock).not.toHaveBeenCalled();
   });
+
+  it('ignores slow stale responses or errors after a new place was requested', async () => {
+    const placeA = { name: 'Alpha', lat: 10, lon: 10 };
+    const placeB = { name: 'Beta', lat: 40, lon: -74 };
+    let resolveA!: (res: Response) => void;
+    let resolveB!: (res: Response) => void;
+    const fetchMock = vi.fn((url: string) => {
+      if (url.includes('lat=10.00')) return new Promise<Response>((r) => (resolveA = r));
+      return new Promise<Response>((r) => (resolveB = r));
+    });
+    vi.stubGlobal('fetch', fetchMock);
+
+    const pA = ensureWeather(placeA);
+    const pB = ensureWeather(placeB);
+    // B finishes first.
+    resolveB({ ok: true, status: 200, json: async () => ({ days: [{ date: '2026-11-09', code: 0, hi: 20, lo: 12 }] }) } as Response);
+    await pB;
+    expect(useWeatherStore.getState().key).toBe('40,-74');
+    expect(useWeatherStore.getState().days['2026-11-09']?.hi).toBe(20);
+
+    // Slow stale A resolves afterwards -> must not overwrite B!
+    resolveA({ ok: true, status: 200, json: async () => ({ days: [{ date: '2026-11-09', code: 61, hi: 5, lo: 1 }] }) } as Response);
+    await pA;
+    expect(useWeatherStore.getState().key).toBe('40,-74');
+    expect(useWeatherStore.getState().days['2026-11-09']?.hi).toBe(20);
+  });
 });
 
 describe('findWeatherPlaces', () => {

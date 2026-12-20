@@ -290,4 +290,198 @@ describe('outbox: changes made while sending', () => {
     expect(replaced).toContain('\r\nUID:alarm-1\r\n');
     expect(replaced.split('\r\n').length).toBe(12);
   });
+
+  it('failed direct delete (network) with a queued create rebases queued entry to update with previous etag', async () => {
+    const app = await ready();
+    const url = app.fake.seed('work', 'a', ics('a', 'Original'));
+    await app.sync();
+    const etag1 = app.state().objects[app.cal().id][url].etag;
+    const held = gate();
+    app.fake.before = async (call) => {
+      if (call.startsWith('deleteObject')) {
+        await held.wait;
+        throw new app.BackendError('network', 'Offline');
+      }
+    };
+    const delPromise = app.state().applyOps([{ type: 'delete', url, etag: etag1 }]);
+    await vi.waitFor(() => expect(app.fake.calls.some((c) => c.startsWith('deleteObject'))).toBe(true));
+    // Undo/recreate while delete is in flight -> queued as create.
+    await app.state().applyOps([{ type: 'create', calendarId: app.cal().id, uid: 'a', data: ics('a', 'Recreated') }]);
+    held.open();
+    await delPromise;
+    expect(app.entries()).toHaveLength(1);
+    expect(app.entries()[0]).toMatchObject({ kind: 'update', etag: etag1, state: 'pending', stalled: true });
+    app.online();
+    await app.sync();
+    expect(app.entries()).toEqual([]);
+    expect(app.onServer()).toEqual(['Recreated']);
+  });
+
+  it('failed direct create (conflict) with a queued update marks queued entry as conflict instead of unconditional update', async () => {
+    const app = await ready();
+    await app.sync();
+    // Server already has an item at the same URL.
+    app.fake.seed('work', 'a', ics('a', 'Server existing'));
+    const held = gate();
+    let blocked = false;
+    app.fake.before = async (call) => {
+      if (call.startsWith('putObject') && !blocked) {
+        blocked = true;
+        await held.wait;
+        throw new app.BackendError('conflict', 'Already exists');
+      }
+    };
+    const createPromise = app.state().applyOps([{ type: 'create', calendarId: app.cal().id, uid: 'a', data: ics('a', 'Local V1') }]);
+    await vi.waitFor(() => expect(blocked).toBe(true));
+    const url = app.fake.objectUrl(app.cal(), 'a');
+    await app.state().applyOps([{ type: 'update', url, etag: '', data: ics('a', 'Local V2') }]);
+    held.open();
+    await expect(createPromise).rejects.toMatchObject({ code: 'conflict' });
+    expect(app.entries()).toHaveLength(1);
+    expect(app.entries()[0].state).toBe('conflict');
+    expect(title(app.entries()[0].data)).toBe('Local V2');
+    // Server item was NOT overwritten unconditionally.
+    expect(app.onServer()).toEqual(['Server existing']);
+  });
+
+  it('failed direct create (conflict or 400) with a queued delete drops queued entry, and 400 with queued update rebases to create', async () => {
+    const app = await ready();
+    await app.sync();
+    const held1 = gate();
+    let hit1 = false;
+    app.fake.before = async (call) => {
+      if (call.startsWith('putObject') && !hit1) {
+        hit1 = true;
+        await held1.wait;
+        throw new app.BackendError('other', 'HTTP 400 Bad Request');
+      }
+    };
+    const p1 = app.state().applyOps([{ type: 'create', calendarId: app.cal().id, uid: 'bad', data: ics('bad', 'Bad V1') }]);
+    await vi.waitFor(() => expect(hit1).toBe(true));
+    const urlBad = app.fake.objectUrl(app.cal(), 'bad');
+    await app.state().applyOps([{ type: 'update', url: urlBad, etag: '', data: ics('bad', 'Fixed V2') }]);
+    held1.open();
+    await expect(p1).rejects.toThrow(/400/);
+    expect(app.entries()).toHaveLength(1);
+    expect(app.entries()[0]).toMatchObject({ kind: 'create', etag: '', state: 'pending' });
+    expect(title(app.entries()[0].data)).toBe('Fixed V2');
+
+    // Now direct create fails with 400 while a delete is queued behind it -> queued delete is dropped.
+    app.online();
+    await app.sync();
+    expect(app.onServer()).toEqual(['Fixed V2']);
+
+    const held2 = gate();
+    let hit2 = false;
+    app.fake.before = async (call) => {
+      if (call.startsWith('putObject') && !hit2) {
+        hit2 = true;
+        await held2.wait;
+        throw new app.BackendError('conflict', 'Pre-existing');
+      }
+    };
+    app.fake.seed('work', 'pre', ics('pre', 'Pre-existing'));
+    const p2 = app.state().applyOps([{ type: 'create', calendarId: app.cal().id, uid: 'pre', data: ics('pre', 'New') }]);
+    await vi.waitFor(() => expect(hit2).toBe(true));
+    const urlPre = app.fake.objectUrl(app.cal(), 'pre');
+    await app.state().applyOps([{ type: 'delete', url: urlPre, etag: '' }]);
+    held2.open();
+    await expect(p2).rejects.toMatchObject({ code: 'conflict' });
+    expect(app.entries()).toEqual([]);
+    // Pre-existing server item must still be on server.
+    expect(app.onServer()).toEqual(['Fixed V2', 'Pre-existing']);
+  });
+
+  it('discardChange and resolveConflict("theirs") offline clear sync cursors so next online sync refetches', async () => {
+    const app = await ready();
+    const url = app.fake.seed('work', 'a', ics('a', 'Server V1'));
+    await app.sync();
+    expect(app.cal().ctag).toBeTruthy();
+    expect(app.cal().syncToken).toBeTruthy();
+    const etag1 = app.state().objects[app.cal().id][url].etag;
+
+    // Make an edit that fails with 400 so it sits in outbox as failed.
+    app.offline();
+    await app.state().applyOps([{ type: 'update', url, etag: etag1, data: ics('a', 'Bad Local') }]);
+    app.fake.before = (call) => {
+      if (call.startsWith('putObject')) throw new app.BackendError('other', 'HTTP 400');
+    };
+    await app.sync();
+    expect(app.entries()[0].state).toBe('failed');
+    expect(app.titles()).toEqual(['Bad Local']);
+
+    // Discard while offline -> cursors cleared, next online incremental sync restores Server V1.
+    app.offline();
+    await app.state().discardChange(app.entries()[0].id);
+    expect(app.cal().ctag).toBeUndefined();
+    expect(app.cal().syncToken).toBeUndefined();
+    app.online();
+    await app.sync();
+    expect(app.titles()).toEqual(['Server V1']);
+  });
+
+  it('mergeRemoteCalendars removes orphaned outbox entries when a calendar is deleted remotely', async () => {
+    const app = await ready();
+    const url = app.fake.seed('work', 'a', ics('a', 'V1'));
+    await app.sync();
+    const calId = app.cal().id;
+    app.offline();
+    await app.state().applyOps([{ type: 'update', url, etag: app.state().objects[calId][url].etag, data: ics('a', 'V2') }]);
+    // Make it failed so flushOutbox skips it and listCalendars runs.
+    app.fake.before = (call) => {
+      if (call.startsWith('putObject')) throw new app.BackendError('other', 'HTTP 400');
+    };
+    await app.sync();
+    expect(app.entries()).toHaveLength(1);
+    // Remote calendar is deleted on server.
+    app.fake.calendars.delete('work');
+    app.online();
+    await app.sync();
+    expect(app.entries()).toEqual([]);
+  });
+
+  it('loadOutbox mergeStored preserves conflict state and server copy when folding a pending edit', async () => {
+    vi.resetModules();
+    const storage = await import('@/lib/storage');
+    const outbox = await import('./outbox');
+    const serverCopy = { etag: '"srv"', data: ics('a', 'Server Version') };
+    const storedConflict = {
+      id: 'stored-conflict',
+      accountId: USER,
+      calendarId: 'user1|work',
+      url: 'https://dav.example.org/work/a.ics',
+      kind: 'update' as const,
+      data: ics('a', 'Local Old'),
+      etag: '"1"',
+      at: 100,
+      state: 'conflict' as const,
+      server: serverCopy,
+    };
+    await storage.saveQueue([storedConflict]);
+    const held = gate();
+    const origLoad = storage.loadQueue;
+    const loadSpy = vi.spyOn(storage, 'loadQueue').mockImplementation(async () => {
+      await held.wait;
+      return origLoad();
+    });
+    const loading = outbox.loadOutbox();
+    const inMemPending = {
+      id: 'mem-pending',
+      accountId: USER,
+      calendarId: 'user1|work',
+      url: 'https://dav.example.org/work/a.ics',
+      kind: 'update' as const,
+      data: ics('a', 'Local Newer'),
+      etag: '"1"',
+      at: 200,
+      state: 'pending' as const,
+    };
+    const saving = outbox.setOutbox([inMemPending]);
+    held.open();
+    await Promise.all([loading, saving]);
+    loadSpy.mockRestore();
+    expect(outbox.outboxEntries()).toHaveLength(1);
+    expect(outbox.outboxEntries()[0]).toMatchObject({ state: 'conflict', server: serverCopy });
+    expect(title(outbox.outboxEntries()[0].data)).toBe('Local Newer');
+  });
 });

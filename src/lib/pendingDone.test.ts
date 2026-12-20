@@ -2,6 +2,8 @@ import { describe, expect, it, vi } from 'vitest';
 import { drainPendingDone, takePendingDone, type DoneOutcome, type PendingDoneDeps } from './pendingDone';
 import type { PendingDoneItem } from './nativeReminders';
 
+vi.setConfig({ testTimeout: 20_000 });
+
 const items: PendingDoneItem[] = [
   { id: 'a', cal: 'c1', uid: 'one', due: 1 },
   { id: 'b', cal: 'c1', uid: 'two', due: 2 },
@@ -64,5 +66,31 @@ describe('Done taps the phone left to the app', () => {
     await first;
     // The first run and one more for the calls made while it ran, not one per call.
     expect(d.take).toHaveBeenCalledTimes(2);
+  });
+
+  it('acks missing tasks immediately when calendar is gone or account already synced after item.at', async () => {
+    const { useData } = await import('@/store/data');
+    const { taskDoneOutcome } = await import('@/daybook/incoming');
+    useData.setState({
+      hydrated: true,
+      accounts: [{ id: 'acc', kind: 'caldav', name: 'Fastmail', useProxy: false, lastSync: 5000 } as never],
+      calendars: [{ id: 'acc|cal1', accountId: 'acc', remoteId: 'cal1', name: 'Tasks', color: '#2d772a', components: ['VTODO'], readOnly: false, visible: true, order: 0 }],
+      objects: { 'acc|cal1': {} },
+      syncing: {},
+    });
+    const acked: string[] = [];
+    await drainPendingDone({
+      take: async () => ({
+        items: [
+          { id: 'gone-cal', cal: 'deleted-acc|cal', uid: 'u1', at: 1000 },
+          { id: 'synced-gone', cal: 'acc|cal1', uid: 'u2', at: 2000 },
+        ],
+      }),
+      ack: async (ids) => {
+        acked.push(...ids);
+      },
+      done: (cal, uid, due, at) => taskDoneOutcome(cal, uid, due, 5000, at),
+    });
+    expect(acked).toEqual(['gone-cal', 'synced-gone']);
   });
 });

@@ -725,7 +725,16 @@ export const useData = create<DataState>()(
         set((s) => ({
           calendars: [...s.calendars.filter((c) => c.accountId !== account.id), ...merged],
         }));
-        dropObjects(removed.map((c) => c.id));
+        const removedIds = removed.map((c) => c.id);
+        dropObjects(removedIds);
+        if (removedIds.length) {
+          const gone = new Set(removedIds);
+          for (const id of removedIds) clearParseCache(id, true);
+          dropCalendarAlarms((calId) => gone.has(calId));
+          if (outboxEntries().some((e) => gone.has(e.calendarId))) {
+            void setOutbox(outboxEntries().filter((e) => !gone.has(e.calendarId))).catch(() => {});
+          }
+        }
         // The account's first calendars (it was just added): new items may go there now.
         if (!existing.length && merged.length) fillDefaultCalendars();
         return merged;
@@ -996,14 +1005,20 @@ export const useData = create<DataState>()(
               if (change.type === 'create') {
                 await replaceEntry(queued.id, queued.kind === 'delete' ? null : { ...queued, kind: 'create', etag: '', stalled: true });
               } else {
-                await replaceEntry(queued.id, { ...queued, etag: previous?.etag ?? '', stalled: true });
+                await replaceEntry(queued.id, { ...queued, kind: queued.kind === 'delete' ? 'delete' : 'update', etag: previous?.etag ?? '', stalled: true });
               }
               cacheObjects(cal.id);
               return { calendarId: cal.id, url, type: change.type, previous };
             }
             return queueWrite(cal, url, change, previous, false);
           }
-          if (!queued) {
+          if (queued) {
+            if (change.type === 'create') {
+              if (queued.kind === 'delete') await replaceEntry(queued.id, null);
+              else if (isBackendError(err, 'conflict')) await replaceEntry(queued.id, { ...queued, state: 'conflict' });
+              else await replaceEntry(queued.id, { ...queued, kind: 'create', etag: '' });
+            }
+          } else {
             show(previous);
             cacheObjects(cal.id);
           }
@@ -1028,6 +1043,12 @@ export const useData = create<DataState>()(
       const replaceEntry = (id: string, next: OutboxEntry | null) =>
         setOutbox(next ? outboxEntries().map((e) => (e.id === id ? next : e)) : outboxEntries().filter((e) => e.id !== id));
 
+      const clearSyncCursor = (calId: string) => {
+        set((s) => ({
+          calendars: s.calendars.map((c) => (c.id === calId ? { ...c, ctag: undefined, syncToken: undefined } : c)),
+        }));
+      };
+
       /**
        * The server's copy of a conflict's item as it is now (`null`: gone
        * there). Out of reach, the copy kept with the conflict, and a full sync
@@ -1043,6 +1064,7 @@ export const useData = create<DataState>()(
           const got = await backendFor(account).getObjects(cal.remoteId, [entry.url]);
           return got[0] ? { etag: got[0].etag, data: got[0].data } : null;
         } catch {
+          clearSyncCursor(cal.id);
           void get().syncAccount(account.id, { full: true }).catch(() => {});
           return kept;
         }
@@ -1630,10 +1652,17 @@ export const useData = create<DataState>()(
             return;
           }
           try {
+            if (knownOffline()) throw new BackendError('network', 'offline');
             const got = cal.remoteId ? await backendFor(account).getObjects(cal.remoteId, [entry.url]) : [];
             showServerVersion(cal.id, entry.url, got[0] ? { etag: got[0].etag, data: got[0].data } : null);
           } catch {
-            // Out of reach: the next full sync brings the server's version.
+            // Out of reach: clear cursors (and the stale item's etag) so the next online sync refetches the server's version.
+            clearSyncCursor(cal.id);
+            const cur = get().objects[cal.id]?.[entry.url];
+            if (cur && cur.etag) {
+              setObjects(cal.id, { ...get().objects[cal.id], [entry.url]: { ...cur, etag: '' } });
+              cacheObjects(cal.id);
+            }
             void get().syncAccount(account.id, { full: true }).catch(() => {});
           }
         },

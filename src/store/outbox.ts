@@ -75,7 +75,16 @@ function mergeStored(stored: OutboxEntry[], current: OutboxEntry[]): OutboxEntry
       continue;
     }
     const folded = fold(older, x.kind === 'delete' ? { type: 'delete' } : { type: x.kind, data: x.data ?? '' }, x.at);
-    if (folded) out.push({ ...folded, id: x.id, state: x.state, error: x.error, server: x.server });
+    if (folded) {
+      const keepConflict = folded.state === 'conflict' && x.state !== 'conflict';
+      out.push({
+        ...folded,
+        id: x.id,
+        state: keepConflict ? folded.state : x.state,
+        error: keepConflict ? folded.error : x.error,
+        server: keepConflict ? folded.server : x.server,
+      });
+    }
   }
   return out;
 }

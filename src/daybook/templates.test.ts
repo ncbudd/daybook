@@ -111,6 +111,11 @@ describe('a new event from a template', () => {
     expect(templateStart({ allDay: false, startMinutes: 18 * 60, rrule: { freq: 'WEEKLY', interval: 1, byDay: ['MO', 'WE', 'FR'] } }, new Date(2026, 10, 10, 8))).toEqual(new Date(2026, 10, 11, 18));
     expect(templateStart({ allDay: false, startMinutes: 9 * 60 + 30 }, new Date(2026, 10, 10, 15))).toEqual(new Date(2026, 10, 10, 9, 30));
     expect(templateStart({ allDay: true }, new Date(2026, 10, 10, 15))).toEqual(new Date(2026, 10, 10));
+    // DST fall-back (2026-10-25) and spring-forward (2027-03-28) keep the exact wall-clock hour.
+    const fallBack = templateStart({ allDay: false, startMinutes: 9 * 60 }, new Date(2026, 9, 25));
+    expect([fallBack.getDate(), fallBack.getHours(), fallBack.getMinutes()]).toEqual([25, 9, 0]);
+    const springForward = templateStart({ allDay: false, startMinutes: 9 * 60 }, new Date(2027, 2, 28));
+    expect([springForward.getDate(), springForward.getHours(), springForward.getMinutes()]).toEqual([28, 9, 0]);
   });
 
   it('moves a monthly or yearly rule onto the new date', () => {

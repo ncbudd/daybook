@@ -6,7 +6,7 @@ import { createTaskIcs, emptyTask, readTask, setTaskCompleted, updateTaskIcs } f
 import type { EventData } from './ical/types';
 import { useData, type Calendar } from '@/store/data';
 import { useSettings } from '@/store/settings';
-import { computeReminders, toNativeReminder } from './reminders';
+import { computeReminders, drainSwPendingDone, rescheduleReminders, toNativeReminder } from './reminders';
 import { readPersistent, standingToken } from './persistent';
 import { dealtWith, type StandingRecord } from './standing';
 import { taskDone, taskDoneOutcome } from '@/daybook/incoming';
@@ -109,6 +109,89 @@ describe('reminders of persistent items', () => {
     expect(native.find((r) => r.uid === 'ordinary-task')?.persistent).toBeUndefined();
     expect(native.find((r) => r.title === 'Shared task')?.uid).toBeUndefined();
     expect(native.find((r) => r.title === 'Shared task')?.task).toBeUndefined();
+  });
+
+  it('skips CANCELLED tasks and marks read-only persistent tasks readOnly in toNativeReminder', () => {
+    useSettings.setState({});
+    const due = new Date(Date.now() + 2 * 3600_000);
+    const readOnlyCal: Calendar = { ...calendar('ro'), readOnly: true };
+    useData.setState({
+      calendars: [calendar('c1'), readOnlyCal],
+      objects: {
+        c1: {
+          cancelled: raw(createTaskIcs(emptyTask({ uid: 'cancelled-task', title: 'Cancelled', due, dueAllDay: false, alarms: [10], status: 'CANCELLED' })), 'cancelled', 'c1'),
+        },
+        ro: {
+          pers: raw(createTaskIcs(emptyTask({ uid: 'ro-pers', title: 'Shared persistent', due, dueAllDay: false, alarms: [10], persistent: true })), 'pers', 'ro'),
+        },
+      },
+    });
+    const reminders = computeReminders(new Date(), 3 * 3600_000);
+    expect(reminders.find((r) => r.uid === 'cancelled-task')).toBeUndefined();
+    const native = reminders.map(toNativeReminder);
+    expect(native.find((r) => r.uid === 'ro-pers')).toMatchObject({ uid: 'ro-pers', persistent: true, task: true, readOnly: true });
+  });
+
+  it('drains daybook-pending-done from Cache Storage on web startup', async () => {
+    actions.toggleTask.mockClear();
+    const due = new Date(2026, 10, 20, 9);
+    useData.setState({
+      hydrated: true,
+      calendars: [calendar('c1')],
+      objects: { c1: { task: raw(createTaskIcs(emptyTask({ uid: 'sw-task', title: 'From SW', due, dueAllDay: false })), 'task', 'c1') } },
+    });
+    const entries = new Map<string, string>([['/__pending/1', JSON.stringify({ cal: 'c1', uid: 'sw-task', due: due.getTime() })]]);
+    const fakeCache = {
+      keys: vi.fn(async () => [...entries.keys()]),
+      match: vi.fn(async (k: string) => (entries.has(k) ? { json: async () => JSON.parse(entries.get(k)!) } : undefined)),
+      delete: vi.fn(async (k: string) => entries.delete(k)),
+    };
+    vi.stubGlobal('caches', {
+      has: vi.fn(async (name: string) => name === 'daybook-pending-done'),
+      open: vi.fn(async () => fakeCache),
+    });
+    try {
+      await drainSwPendingDone();
+      await vi.waitFor(() => expect(actions.toggleTask).toHaveBeenCalledTimes(1));
+      expect(entries.size).toBe(0);
+    } finally {
+      vi.unstubAllGlobals();
+    }
+  });
+
+  it('sweeps SW standing notifications recovered across page reloads via getNotifications', async () => {
+    vi.useFakeTimers();
+    const due = new Date(2026, 10, 20, 9);
+    useSettings.setState({ notificationsEnabled: true });
+    useData.setState({
+      hydrated: true,
+      accounts: [{ id: 'acc', kind: 'caldav', name: 'Fastmail', useProxy: false, lastSync: 5000 } as never],
+      calendars: [calendar('c1')],
+      objects: {
+        c1: {
+          done: raw(createTaskIcs(emptyTask({ uid: 'done-sw', title: 'Done', due, dueAllDay: false, persistent: true, completed: true, status: 'COMPLETED' })), 'done', 'c1'),
+          open: raw(createTaskIcs(emptyTask({ uid: 'open-sw', title: 'Open', due, dueAllDay: false, persistent: true })), 'open', 'c1'),
+        },
+      },
+    });
+    const closeDone = vi.fn();
+    const closeOpen = vi.fn();
+    const swNotes = [
+      { tag: `standing:c1:${standingToken('done-sw', due.getTime())}`, data: { cal: 'c1', uid: 'done-sw', due: due.getTime(), task: true, shownAt: 1000 }, close: closeDone },
+      { tag: `standing:c1:${standingToken('open-sw', due.getTime())}`, data: { cal: 'c1', uid: 'open-sw', due: due.getTime(), task: true, shownAt: 1000 }, close: closeOpen },
+    ];
+    Object.defineProperty(navigator, 'serviceWorker', {
+      configurable: true,
+      value: { getRegistration: vi.fn(async () => ({ getNotifications: vi.fn(async () => swNotes) })) },
+    });
+    try {
+      rescheduleReminders();
+      await vi.advanceTimersByTimeAsync(1100);
+      expect(closeDone).toHaveBeenCalledTimes(1);
+      expect(closeOpen).not.toHaveBeenCalled();
+    } finally {
+      vi.useRealTimers();
+    }
   });
 });
 

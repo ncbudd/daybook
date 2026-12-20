@@ -78,10 +78,10 @@ export function computeAgenda(now: Date): AgendaItem[] {
         }
       } else if (obj.kind === 'task') {
         const task = readTask(obj);
-        if (!task || task.completed || !task.due || task.due >= to) continue;
+        if (!task || task.completed || task.status === 'CANCELLED' || !task.due || task.due >= to) continue;
         const item: AgendaItem = { title: clip(task.title), start: task.due.getTime(), end: task.due.getTime(), task: true, cal: cal.id };
         if (task.dueAllDay) item.allDay = true;
-        if (task.uid) item.uid = task.uid;
+        if (task.uid && !cal.readOnly) item.uid = task.uid;
         if (task.dueFloating) item.floating = true;
         if (cal.color) item.color = cal.color;
         out.push(item);

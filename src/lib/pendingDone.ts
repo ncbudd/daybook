@@ -11,8 +11,10 @@ export type DoneOutcome = 'done' | 'already' | 'missing' | 'failed';
 export interface PendingDoneDeps {
   take: () => Promise<{ items: PendingDoneItem[] }>;
   ack: (ids: string[]) => Promise<unknown>;
-  done: (cal: string, uid: string, due?: number) => Promise<DoneOutcome>;
+  done: (cal: string, uid: string, due?: number, at?: number) => Promise<DoneOutcome>;
 }
+
+const SYNCED_WAIT_MS = 5_000;
 
 /**
  * Marks each waiting task done, one by one, and acknowledges each that was
@@ -24,7 +26,8 @@ export async function drainPendingDone(deps: PendingDoneDeps): Promise<void> {
   for (const item of items ?? []) {
     let outcome: DoneOutcome;
     try {
-      outcome = await deps.done(item.cal, item.uid, item.due);
+      const at = item.at ?? item.addedAt;
+      outcome = at !== undefined ? await deps.done(item.cal, item.uid, item.due, at) : await deps.done(item.cal, item.uid, item.due);
     } catch {
       outcome = 'failed';
     }
@@ -35,7 +38,14 @@ export async function drainPendingDone(deps: PendingDoneDeps): Promise<void> {
 const nativeDeps: PendingDoneDeps = {
   take: () => NativeReminders.takePendingDone(),
   ack: (ids) => NativeReminders.ackPendingDone({ ids }),
-  done: async (cal, uid, due) => (await import('@/daybook/incoming')).taskDoneOutcome(cal, uid, due),
+  done: async (cal, uid, due, at) => {
+    const [{ taskDoneOutcome }, { useData }] = await Promise.all([import('@/daybook/incoming'), import('@/store/data')]);
+    const { hydrated, calendars, accounts, syncing } = useData.getState();
+    const calendar = calendars.find((c) => c.id === cal);
+    const account = accounts.find((a) => a.id === (calendar?.accountId ?? cal.split('|')[0]));
+    const synced = hydrated && !!account && !syncing[account.id] && (account.kind !== 'caldav' || (account.lastSync ?? 0) > 0);
+    return taskDoneOutcome(cal, uid, due, synced ? SYNCED_WAIT_MS : undefined, at);
+  },
 };
 
 let running: Promise<void> | null = null;

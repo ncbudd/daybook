@@ -11,6 +11,7 @@
 import { addDays, addMinutes, startOfDay } from 'date-fns';
 import { t } from '@/i18n';
 import { defaultEventCalendarId } from '@/lib/actions';
+import { setMinutesOfDay } from '@/lib/date';
 import { newUid } from '@/lib/ical/parse';
 import { weekdayCode, weekdayPosition } from '@/lib/ical/recurrence';
 import { localTimezone } from '@/lib/ical/timezone';
@@ -184,7 +185,7 @@ export function templateStart(tpl: Pick<EventTemplate, 'allDay' | 'startMinutes'
   let d = startOfDay(day);
   const days = tpl.rrule?.freq === 'WEEKLY' ? tpl.rrule.byDay?.filter((c) => /^(SU|MO|TU|WE|TH|FR|SA)$/.test(c)) : undefined;
   if (days?.length) for (let i = 0; i < 7 && !days.includes(weekdayCode(d)); i++) d = addDays(d, 1);
-  return tpl.allDay ? d : addMinutes(d, tpl.startMinutes ?? 9 * 60);
+  return tpl.allDay ? d : setMinutesOfDay(d, tpl.startMinutes ?? 9 * 60);
 }
 
 /**

@@ -79,6 +79,7 @@ function setMark(mark: string): void {
  * or is in the middle of doing so.
  */
 export function tabIsCurrent(): boolean {
+  if (isEphemeral()) return true;
   const mark = read();
   if (mark !== seen) outdated = true;
   const busy = BUSY.exec(mark ?? '');
@@ -113,6 +114,7 @@ export function onOutdated(handler: () => void): void {
 if (typeof window !== 'undefined' && typeof window.addEventListener === 'function') {
   // A tab that is not doing anything learns of the change at once. `null`: the storage was cleared.
   window.addEventListener('storage', (event) => {
+    if (isEphemeral()) return;
     if (event.key === KEY || event.key === null) tabIsCurrent();
   });
 }

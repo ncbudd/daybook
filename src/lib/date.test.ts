@@ -41,4 +41,10 @@ describe('periods of the views', () => {
     expect([range.start, range.end]).toEqual([new Date(2026, 9, 16), new Date(2026, 9, 19)]);
     expect(stepDate('days', new Date(2026, 9, 16), -1, 3)).toEqual(new Date(2026, 9, 13));
   });
+
+  it('falls back to week view when given an unknown persisted view', () => {
+    const range = viewRange('invalid' as never, new Date(2026, 9, 16), 1);
+    expect([range.start, range.end]).toEqual([new Date(2026, 9, 12), new Date(2026, 9, 19)]);
+    expect(stepDate('invalid' as never, new Date(2026, 9, 16), 1)).toEqual(new Date(2026, 9, 23));
+  });
 });

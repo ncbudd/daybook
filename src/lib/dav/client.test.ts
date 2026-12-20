@@ -1,7 +1,7 @@
 // @vitest-environment jsdom
 import { afterEach, describe, expect, it } from 'vitest';
 import { useSettings } from '@/store/settings';
-import { CalDavClient, normalizeColor, siteOf, summarizeError } from './client';
+import { CalDavClient, normalizeColor, normalizeEtag, siteOf, summarizeError } from './client';
 import type { DavRequest, Transport } from './transport';
 import { parseMultistatus } from './xml';
 
@@ -435,5 +435,103 @@ describe('messages', () => {
     const fallback = new CalDavClient(transport, { username: 'a', password: 'b' });
     expect(await fallback.multiget('https://dav.example.com/cal/', ['https://dav.example.com/cal/1.ics'])).toHaveLength(1);
     expect(log.map((r) => r.method)).toEqual(['REPORT', 'GET']);
+  });
+
+  it('syncCollection ignores empty propstats without 404, returns null on 507 truncation, and catches 403/410', async () => {
+    const emptyPropstats = new CalDavClient(
+      mockTransport([
+        () => ({
+          status: 207,
+          body: ms(`
+            <d:response><d:href>/c/keep.ics</d:href><d:status>HTTP/1.1 200 OK</d:status></d:response>
+            <d:response><d:href>/c/gone.ics</d:href><d:status>HTTP/1.1 404 Not Found</d:status></d:response>
+            <d:sync-token>t2</d:sync-token>`),
+        }),
+      ]).transport,
+      { username: 'a', password: 'b' },
+    );
+    expect(await emptyPropstats.syncCollection('https://x.test/c/', 't1')).toEqual({
+      changed: [],
+      deleted: ['https://x.test/c/gone.ics'],
+      syncToken: 't2',
+    });
+
+    const truncated = new CalDavClient(
+      mockTransport([
+        () => ({
+          status: 207,
+          body: ms(`
+            <d:response><d:href>/c/a.ics</d:href><d:propstat><d:prop><d:getetag>"2"</d:getetag></d:prop><d:status>HTTP/1.1 200 OK</d:status></d:propstat></d:response>
+            <d:response><d:href>/c/</d:href><d:status>HTTP/1.1 507 Insufficient Storage</d:status></d:response>
+            <d:sync-token>t2</d:sync-token>`),
+        }),
+      ]).transport,
+      { username: 'a', password: 'b' },
+    );
+    expect(await truncated.syncCollection('https://x.test/c/', 't1')).toBeNull();
+
+    for (const status of [403, 410]) {
+      expect(await answering(status).syncCollection('https://dav.example.com/cal/work/', 't1')).toBeNull();
+    }
+  });
+
+  it('normalizes weak and unquoted ETags consistently across DAV methods', async () => {
+    expect(normalizeEtag('W/"abc"')).toBe('"abc"');
+    expect(normalizeEtag('abc')).toBe('"abc"');
+    expect(normalizeEtag('"abc"')).toBe('"abc"');
+    expect(normalizeEtag('  ')).toBeUndefined();
+
+    const { transport, log } = mockTransport([
+      (req) =>
+        req.method === 'PROPFIND'
+          ? { status: 207, body: ms(`<d:response><d:href>/c/a.ics</d:href><d:propstat><d:prop><d:resourcetype/><d:getetag>W/"e1"</d:getetag></d:prop><d:status>HTTP/1.1 200 OK</d:status></d:propstat></d:response>`) }
+          : undefined,
+      (req) => (req.method === 'GET' ? { status: 200, headers: { etag: 'e1' }, body: 'BEGIN:VCALENDAR' } : undefined),
+      (req) => (req.method === 'PUT' ? { status: 200, headers: { etag: 'W/"e2"' } } : undefined),
+      (req) => (req.method === 'DELETE' ? { status: 204 } : undefined),
+    ]);
+    const client = new CalDavClient(transport, { username: 'a', password: 'b' });
+    expect(await client.listObjects('https://x.test/c/')).toEqual([{ url: 'https://x.test/c/a.ics', etag: '"e1"' }]);
+    expect(await client.getObject('https://x.test/c/a.ics')).toMatchObject({ etag: '"e1"' });
+    expect(await client.putObject('https://x.test/c/a.ics', 'BEGIN:VCALENDAR', 'update', 'W/"e1"')).toBe('"e2"');
+    await client.deleteObject('https://x.test/c/a.ics', 'e2');
+    expect(log[2].headers?.['If-Match']).toBe('"e1"');
+    expect(log[3].headers?.['If-Match']).toBe('"e2"');
+  });
+
+  it('multiget falls back to getObject for omitted or non-2xx/non-404 URLs and ignores explicit 404s', async () => {
+    const { transport, log } = mockTransport([
+      (req) =>
+        req.method === 'REPORT'
+          ? {
+              status: 207,
+              body: ms(`
+                <d:response><d:href>/c/1.ics</d:href><d:propstat><d:prop><d:getetag>"1"</d:getetag><c:calendar-data>ICS-1</c:calendar-data></d:prop><d:status>HTTP/1.1 200 OK</d:status></d:propstat></d:response>
+                <d:response><d:href>/c/2.ics</d:href><d:status>HTTP/1.1 404 Not Found</d:status></d:response>
+                <d:response><d:href>/c/3.ics</d:href><d:status>HTTP/1.1 500 Internal Server Error</d:status></d:response>`),
+            }
+          : undefined,
+      (req) => (req.method === 'GET' && req.url.endsWith('/3.ics') ? { status: 200, headers: { etag: '"3"' }, body: 'ICS-3' } : undefined),
+      (req) => (req.method === 'GET' && req.url.endsWith('/4.ics') ? { status: 200, headers: { etag: '"4"' }, body: 'ICS-4' } : undefined),
+    ]);
+    const client = new CalDavClient(transport, { username: 'a', password: 'b' });
+    const urls = ['1', '2', '3', '4'].map((n) => `https://x.test/c/${n}.ics`);
+    const got = await client.multiget('https://x.test/c/', urls);
+    expect(got).toEqual([
+      { url: 'https://x.test/c/1.ics', etag: '"1"', data: 'ICS-1' },
+      { url: 'https://x.test/c/3.ics', etag: '"3"', data: 'ICS-3' },
+      { url: 'https://x.test/c/4.ics', etag: '"4"', data: 'ICS-4' },
+    ]);
+    // 1.ics came from 207, 2.ics was 404 (not re-fetched), 3.ics (500) and 4.ics (omitted) fell back to GET.
+    expect(log.filter((r) => r.method === 'GET').map((r) => r.url)).toEqual(['https://x.test/c/3.ics', 'https://x.test/c/4.ics']);
+
+    // If fallback GET fails, multiget throws instead of silently losing the item.
+    const failing = new CalDavClient(
+      mockTransport([
+        (req) => (req.method === 'REPORT' ? { status: 207, body: ms('') } : { status: 503 }),
+      ]).transport,
+      { username: 'a', password: 'b' },
+    );
+    await expect(failing.multiget('https://x.test/c/', ['https://x.test/c/missing.ics'])).rejects.toMatchObject({ status: 503 });
   });
 });
