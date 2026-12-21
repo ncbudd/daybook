@@ -31,7 +31,7 @@ import { deleteObjects, deleteObjectsWithPrefix, loadObjects, saveObjects } from
 import { changeAccounts, tabIsCurrent } from '@/lib/tabs';
 import { randomCalendarColor } from '@/theme/themes';
 import { useApp } from './app';
-import { entryForUrl, fallWith, fold, heldBy, loadOutbox, newEntry, notifyQueued, outboxEntries, outboxUnread, pendingFor, retryUnreadOutbox, setOutbox, withLinks, type Links, type OutboxEntry } from './outbox';
+import { entryForUrl, withoutChanges, fold, heldBy, loadOutbox, newEntry, notifyQueued, outboxEntries, outboxUnread, pendingFor, retryUnreadOutbox, setOutbox, withLinks, type Links, type OutboxEntry } from './outbox';
 import { useSettings } from './settings';
 import { deviceStorage } from '@/daybook/device';
 
@@ -861,7 +861,14 @@ export const useData = create<DataState>()(
           const held = (c: Calendar) => Object.values(get().objects[c.id] ?? {}).some((o) => uidOf(o) === uid);
           // A calendar that is gone took the item with it.
           if (cal && !get().calendars.some((c) => c.accountId === accountId && held(c))) {
-            await get().applyOps([{ type: 'create', calendarId: cal.id, uid, data: item.data }]);
+            const to = writable(cal, 'data.calendarMissing');
+            try {
+              // Where it was: sent later, over one that was there all along, it is then the same item.
+              await writeObject(to.cal, to.backend, item.url, { type: 'create', data: item.data });
+            } catch (err) {
+              // It is there after all; the next sync shows it.
+              if (!isBackendError(err, 'conflict')) throw err;
+            }
           }
           await editRestores((list) => list.filter((o) => o.url !== item.url));
         }
@@ -1016,6 +1023,7 @@ export const useData = create<DataState>()(
           }
           // Stored but not readable back; the next sync fetches it.
           if (change.type !== 'delete' && !saved) void get().syncAccount(cal.accountId).catch(() => {});
+          withdrawn.delete(url);
         } catch (err) {
           // Daybook: out of reach, not refused: kept to send later.
           const queued = entryForUrl(url);
@@ -1064,6 +1072,11 @@ export const useData = create<DataState>()(
 
       const replaceEntry = (id: string, next: OutboxEntry | null) =>
         setOutbox(next ? outboxEntries().map((e) => (e.id === id ? next : e)) : outboxEntries().filter((e) => e.id !== id));
+
+      /** After a change was given up: what the server has, unless the item was changed again meanwhile. */
+      const showUnlessChanged = (entry: OutboxEntry, server: { etag: string; data: string } | null) => {
+        if (!entryForUrl(entry.url)) showServerVersion(entry.calendarId, entry.url, server);
+      };
 
       const clearSyncCursor = (calId: string) => {
         set((s) => ({
@@ -1118,6 +1131,13 @@ export const useData = create<DataState>()(
       };
 
       /**
+       * Copies of a move deleted again before they were sent, by URL: what they
+       * were to bring, and the original they were made from. An undo makes the
+       * copy again, and the original may have gone by then.
+       */
+      const withdrawn = new Map<string, Pick<OutboxEntry, 'gives' | 'original'>>();
+
+      /**
        * Daybook: keeps a write on the device to send with the next sync. It is
        * on screen already; now it is on disk too, and in the outbox, folded
        * into a change of the same item that waits already.
@@ -1130,6 +1150,7 @@ export const useData = create<DataState>()(
         const uid = change.type === 'delete' && previous ? uidOf(previous) : undefined;
         // A send that found the server out of reach is marked: only then may the banner show with a connection.
         const mark = (e: OutboxEntry | null): OutboxEntry | null => (e ? withLinks({ ...e, ...(uid ? { uid } : {}), ...(trySoon ? {} : { stalled: true }) }, links) : null);
+        const again = change.type === 'create' ? withdrawn.get(url) : undefined;
         if (waiting) {
           // A create on its way to the server cannot be called back: deleting it
           // again waits as a delete, sent once the create has arrived.
@@ -1141,13 +1162,30 @@ export const useData = create<DataState>()(
           // What it was to bring moves on (the rest of a split series, moved to another calendar
           // before it was sent): the changes held for it now wait for the copy that takes its place.
           const passedOn = change.type === 'delete' ? waiting.gives : undefined;
+          let passed = false;
           const list = outboxEntries()
-            .map((e) => (e.id === waiting.id ? entry : passedOn && e.gives?.some((g) => links.awaits?.includes(g)) ? withLinks(e, { gives: passedOn }) : e))
+            .map((e) => {
+              if (e.id === waiting.id) return entry;
+              if (!passedOn || !e.gives?.some((g) => links.awaits?.includes(g))) return e;
+              passed = true;
+              return withLinks({ ...e, original: e.original ?? waiting.original }, { gives: passedOn });
+            })
             .filter((e): e is OutboxEntry => !!e);
+          if (passedOn && !passed) {
+            const source = outboxEntries().find((e) => e.kind === 'delete' && heldBy(e, [waiting]).length);
+            const original = waiting.original ?? (source && waiting.data !== undefined ? { calendarId: source.calendarId, url: source.url, data: waiting.data } : undefined);
+            withdrawn.set(url, { gives: passedOn, original });
+          }
           void setOutbox(list);
         } else {
           entry = mark(newEntry({ accountId: cal.accountId, calendarId: cal.id, url, change, baseEtag: previous?.etag, at }));
           void setOutbox([...outboxEntries(), entry!]);
+        }
+        if (again && entry) {
+          withdrawn.delete(url);
+          const back = withLinks({ ...entry, original: entry.original ?? again.original }, { gives: again.gives });
+          entry = back;
+          void setOutbox(outboxEntries().map((e) => (e.id === back.id ? back : e)));
         }
         cacheObjects(cal.id);
         // Said only when the server is out of reach (no connection, or the send just failed): a change that merely
@@ -1222,7 +1260,7 @@ export const useData = create<DataState>()(
                 // From here until the copy is stored the item exists only in this list: the original is kept with the copy.
                 const got = cal.remoteId ? await backend.getObjects(cal.remoteId, [sent.url]) : [];
                 const giver = outboxEntries().find((e) => e.id === before[0].id);
-                if (got[0] && giver) await replaceEntry(giver.id, { ...giver, original: { calendarId: cal.id, data: got[0].data } });
+                if (got[0] && giver) await replaceEntry(giver.id, { ...giver, original: { calendarId: cal.id, url: sent.url, data: got[0].data } });
               }
               await backend.deleteObject(sent.url, sent.etag || undefined);
               arrived = true;
@@ -1238,9 +1276,10 @@ export const useData = create<DataState>()(
             arrived = true;
             const now = outboxEntries().find((e) => e.id === sent.id);
             if (now && now.data === sent.data && now.kind === sent.kind) {
-              await replaceEntry(sent.id, null);
+              // Shown before the entry goes: a change made while that is written to disk builds on it.
               if (saved) showServerVersion(cal.id, sent.url, { etag: saved.etag, data: saved.data });
-              else void syncAfresh(accountId).catch(() => {});
+              await replaceEntry(sent.id, null);
+              if (!saved) void syncAfresh(accountId).catch(() => {});
             } else if (now) {
               // Changed again while it was on its way: what waits now builds on what was just stored, and nothing waits for it any more.
               await replaceEntry(sent.id, { ...now, kind: now.kind === 'delete' ? 'delete' : 'update', etag: saved?.etag ?? '', gives: undefined, original: undefined });
@@ -1264,7 +1303,13 @@ export const useData = create<DataState>()(
                 held = [];
                 continue;
               }
-              await replaceEntry(sent.id, { ...sent, ...(outboxEntries().find((e) => e.id === sent.id) ?? {}), state: 'failed', error: clip(errorText(err), MAX_ERROR) });
+              const cur = { ...sent, ...(outboxEntries().find((e) => e.id === sent.id) ?? {}) };
+              // The delete that makes room did not get through this time (a busy server): both go with the next sync.
+              if (pendingFor(accountId).some((e) => e.kind === 'delete' && heldBy(e, [cur]).length)) {
+                await replaceEntry(sent.id, { ...cur, stalled: true });
+                continue;
+              }
+              await replaceEntry(sent.id, { ...cur, state: 'failed', error: clip(errorText(err), MAX_ERROR) });
               continue;
             }
             // A server that is busy or restarting: this change stays as it is for the next sync. The others go on, so an item
@@ -1294,8 +1339,8 @@ export const useData = create<DataState>()(
               // The same as here: an earlier send arrived and only its answer was lost.
               if (server && sent.data !== undefined && server.data === sent.data) {
                 if (now && now.kind === sent.kind && now.data === sent.data) {
-                  await replaceEntry(sent.id, null);
                   showServerVersion(cal.id, sent.url, server);
+                  await replaceEntry(sent.id, null);
                 } else if (now) {
                   await replaceEntry(sent.id, { ...now, kind: now.kind === 'delete' ? 'delete' : 'update', etag: server.etag });
                 }
@@ -1341,28 +1386,26 @@ export const useData = create<DataState>()(
 
       /** Drops the changes of a calendar or an account that goes, and those elsewhere that waited for one of them: a move's original stays. */
       const dropWaiting = async (going: (e: OutboxEntry) => boolean) => {
-        const all = outboxEntries();
-        const gone = all.filter(going);
-        if (!gone.length) return;
-        const others = [...new Set(gone.flatMap((e) => fallWith(e, all)))].filter((e) => !gone.includes(e));
-        await setOutbox(all.filter((e) => !gone.includes(e) && !others.includes(e)));
-        for (const e of others) await showServerAgain(e);
+        const gone = outboxEntries().filter(going);
+        if (gone.length) await giveUp(gone).catch((err) => console.warn('Could not put back moved items yet', errorKind(err)));
       };
 
       /**
-       * Daybook: gives up a change that waits, and with it the ones that only
-       * take away what it was to bring: a move whose copy is discarded leaves
-       * the original where it was. Those show what the server has again.
+       * Daybook: gives up changes that wait, and with them the ones that only
+       * take away what they were to bring: a move whose copy is discarded leaves
+       * the original where it was. Those show what the server has again, and so
+       * does what was given up (`show`). An original that is gone already goes
+       * back; it is written down first, so that a later sync does it if this
+       * cannot. Rejects then.
        */
-      const giveUp = async (entry: OutboxEntry) => {
-        const others = fallWith(entry, outboxEntries());
-        const gone = new Set([entry.id, ...others.map((e) => e.id)]);
-        await setOutbox(outboxEntries().filter((e) => !gone.has(e.id)));
-        for (const e of others) await showServerAgain(e);
-        // Deleted on the server already, to make room for the copy: it goes back.
-        const { original } = entry;
-        const uid = original && uidOf({ ...original, url: entry.url, etag: '' });
-        if (original && uid) await applyAll([{ type: 'create', calendarId: original.calendarId, uid, data: original.data }]);
+      const giveUp = async (going: OutboxEntry[], show?: () => void | Promise<void>) => {
+        const originals = going.flatMap((e) => (e.original && calendarById(e.original.calendarId) ? [{ ...e.original, etag: '' }] : []));
+        if (originals.length) await editRestores((list) => [...list.filter((o) => !originals.some((x) => x.url === o.url)), ...originals]);
+        const { rest, dropped } = withoutChanges(going, outboxEntries());
+        await setOutbox(rest);
+        for (const e of dropped) await showServerAgain(e);
+        await show?.();
+        for (const id of new Set(originals.map((o) => calendarById(o.calendarId)?.accountId))) if (id) await putBack(id);
       };
 
       /** Undoes one applied write, at the URL it went to. */
@@ -1725,8 +1768,7 @@ export const useData = create<DataState>()(
           // "Keep mine" sends over the copy the user saw; theirs is shown as the server has it now.
           const server = choice === 'mine' ? (entry.server ?? null) : await serverCopyNow(entry);
           if (choice === 'theirs') {
-            await giveUp(entry);
-            showServerVersion(entry.calendarId, entry.url, server);
+            await giveUp([entry], () => showUnlessChanged(entry, server));
             return;
           }
           if (choice === 'both' && server && entry.data !== undefined) {
@@ -1736,7 +1778,7 @@ export const useData = create<DataState>()(
             const [copy] = await get().applyOps([{ type: 'create', calendarId: entry.calendarId, uid, data: withNewUid(entry.data, uid) }]);
             // Not sent yet: what was held for this change is held for the copy that took its place.
             const queued = entryForUrl(copy);
-            if (queued) await replaceEntry(queued.id, withLinks(queued, { gives: entry.gives }));
+            if (queued) await replaceEntry(queued.id, withLinks({ ...queued, original: entry.original }, { gives: entry.gives }));
             await replaceEntry(entry.id, null);
             showServerVersion(entry.calendarId, entry.url, server);
             return;
@@ -1767,12 +1809,10 @@ export const useData = create<DataState>()(
           if (!entry) return;
           if (entry.state === 'conflict') {
             const server = await serverCopyNow(entry);
-            await giveUp(entry);
-            showServerVersion(entry.calendarId, entry.url, server);
+            await giveUp([entry], () => showUnlessChanged(entry, server));
             return;
           }
-          await giveUp(entry);
-          await showServerAgain(entry);
+          await giveUp([entry], () => showServerAgain(entry));
         },
 
         moveObject: async (url, targetCalendarId, data, uid) => {
@@ -1807,7 +1847,7 @@ export const useData = create<DataState>()(
               const [late] = await applyAll([copy]);
               // The connection went in between: the copy waits, and the original with it.
               const queued = entryForUrl(late);
-              if (queued) await replaceEntry(queued.id, { ...queued, original: { calendarId: source.id, data: obj.data } });
+              if (queued) await replaceEntry(queued.id, { ...queued, original: { calendarId: source.id, url, data: obj.data } });
             } catch (second) {
               try {
                 await get().applyOps([{ type: 'create', calendarId: source.id, uid, data: obj.data }]);
@@ -1822,6 +1862,9 @@ export const useData = create<DataState>()(
             return;
           }
           try {
+            // A calendar on the device has no delete to hold: the original goes at once, and is kept with the copy that waits.
+            const queued = source.accountId === LOCAL_ACCOUNT_ID ? entryForUrl(copied) : undefined;
+            if (queued) await replaceEntry(queued.id, { ...queued, original: { calendarId: source.id, url, data: obj.data } });
             await applyAll([remove], edit);
           } catch (err) {
             // Otherwise the item would now be in both calendars.

@@ -4,7 +4,7 @@ import { addMissingTimezones, mergeEdits, relatedToEnd } from './events';
 import { cloneRoot, errorKind, newUid, wrapCalendar, type ParsedObject } from './parse';
 import { applyRecurrence, budgetRecurrence, readRecurrence, recurToIcal } from './recurrence';
 import { dateToIcal, nowUtc, setTextProp, setTimeProp, startOfLocalDay, zoneOf } from './time';
-import { localTimezone } from './timezone';
+import { ensureTimezone, localTimezone } from './timezone';
 import type { Task, TaskData, TaskStatus } from './types';
 import { readPersistent, writePersistent } from '../persistent';
 
@@ -105,6 +105,7 @@ export function readTask(obj: ParsedObject): Task | undefined {
   let data: TaskData;
   let dueFloating: boolean;
   let zone: string | undefined;
+  let ownTime: ICAL.Time | undefined;
   let excluded: number[] | undefined;
   try {
     data = readTaskData(comp);
@@ -113,11 +114,12 @@ export function readTask(obj: ParsedObject): Task | undefined {
     dueFloating = !!due && zoneOf(due) === 'floating';
     const anchor = timeValue(comp, 'dtstart') ?? due;
     zone = anchor && !anchor.isDate ? zoneOf(anchor) : undefined;
+    if (anchor && zone && zone !== 'floating' && !ensureTimezone(zone)) ownTime = anchor;
   } catch (err) {
     console.warn('Could not read task', errorKind(err));
     return undefined;
   }
-  return { ...data, objectUrl: obj.url, calendarId: obj.calendarId, etag: obj.etag, isRecurring: !!(data.rrule || data.ruleAsWritten), dueFloating, zone, ...(excluded?.length ? { excluded } : {}) };
+  return { ...data, objectUrl: obj.url, calendarId: obj.calendarId, etag: obj.etag, isRecurring: !!(data.rrule || data.ruleAsWritten), dueFloating, zone, ...(ownTime ? { ownTime } : {}), ...(excluded?.length ? { excluded } : {}) };
 }
 
 function applyTaskData(comp: ICAL.Component, data: TaskData, tz = localTimezone()) {
@@ -250,11 +252,11 @@ const TASK_UNITS: (keyof TaskData)[][] = [
  * The form's `edited` data for a task that was changed since the form opened
  * with `shown`: what the user changed, on the task as it is `now`. A repeating
  * task that moved on meanwhile (its date was completed on another device) is
- * not completed a second time.
+ * not completed a second time; one only given another date is.
  */
-export function taskEditsOnto(shown: TaskData, edited: TaskData, now: TaskData): TaskData {
-  const merged = mergeEdits(shown, edited, now, TASK_UNITS);
-  const movedOn = !!(now.rrule || now.ruleAsWritten) && shown.due?.getTime() !== now.due?.getTime();
+export function taskEditsOnto(shown: TaskData, edited: TaskData, now: ZonedTask): TaskData {
+  const merged = mergeEdits(shown, edited, now, TASK_UNITS) as TaskData;
+  const movedOn = !!shown.due && !!now.due && now.due > shown.due && isLaterDate(shown, shown.due, now, now.due);
   if (!movedOn || !merged.completed || shown.completed) return merged;
   return { ...merged, completed: now.completed, completedAt: now.completedAt, status: now.status, percent: now.percent };
 }
@@ -405,14 +407,25 @@ export function tasksInRange(tasks: readonly Task[], start: Date, end: Date, sho
   return out;
 }
 
+/** What the dates of a task's rule are worked out from. */
+type ZonedTask = TaskData & Partial<Pick<Task, 'zone' | 'ownTime' | 'excluded'>>;
+
+/** Whether `at`, the due time of the repeating task `now`, is one of the later dates it had when it was `shown`, due `due`. */
+function isLaterDate(shown: TaskData, due: Date, now: ZonedTask, at: Date): boolean {
+  // A rule the app only keeps as written says nothing about its dates.
+  if (!shown.rrule) return !!(now.rrule || now.ruleAsWritten);
+  const was: ZonedTask = { ...now, ...shown };
+  return laterDates(was, shown.rrule, due, at, new Date(at.getTime() + 1)).some((d) => d.due.getTime() === at.getTime());
+}
+
 /** The dates (start, due) after `due`, from `from` and before `end`, that `rule` gives a task. */
-function laterDates(task: Task, rule: NonNullable<Task['rrule']>, due: Date, from: Date, end: Date): { start?: Date; due: Date }[] {
+function laterDates(task: ZonedTask, rule: NonNullable<Task['rrule']>, due: Date, from: Date, end: Date): { start?: Date; due: Date }[] {
   // The rule counts from the start where there is one (RFC 5545), in the zone it is written in.
   const anchor = task.start ?? due;
   const out: { start?: Date; due: Date }[] = [];
   try {
     // Read back from its text: a rule built from data has no INTERVAL, which the iterator cannot step by.
-    const iter = ICAL.Recur.fromString(recurToIcal(rule, task.dueAllDay, !task.dueAllDay && task.zone === 'floating').toString()).iterator(dateToIcal(anchor, task.zone ?? localTimezone(), task.dueAllDay));
+    const iter = ICAL.Recur.fromString(recurToIcal(rule, task.dueAllDay, !task.dueAllDay && task.zone === 'floating').toString()).iterator(dateToIcal(anchor, task.zone ?? localTimezone(), task.dueAllDay, task.ownTime));
     budgetRecurrence([iter]);
     iter.next(); // the anchor itself: the task
     // Only the dates shown count towards the limit; those before `from` are passed over.

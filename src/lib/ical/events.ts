@@ -1151,6 +1151,31 @@ function lengthOf(data: Pick<EventData, 'start' | 'end' | 'allDay' | 'timezone'>
 }
 
 /**
+ * The length the instances of a series get from an edit made on the one at
+ * `rid`: the series' own when the form left it as that instance has it (an
+ * hour may be more or less there, in the night the clocks change), else the
+ * new one on the clock.
+ */
+function seriesLength(master: ICAL.Component, rid: ICAL.Time, data: EventData, own: ICAL.Time): ICAL.Duration {
+  const length = new ICAL.Event(master).duration;
+  if (data.allDay === own.isDate) {
+    const end = rid.clone();
+    end.addDuration(length);
+    if (end.toJSDate().getTime() - rid.toJSDate().getTime() === data.end.getTime() - data.start.getTime()) return length;
+  }
+  return lengthOf(data, own);
+}
+
+/**
+ * The end to write for a series that starts at `start` with instances of
+ * `length`. DTSTART to DTEND counts as real time for all of them, so a first
+ * one in the night the clocks change must not lend them its odd hour.
+ */
+function seriesEnd(start: Date, length: ICAL.Duration, allDay: boolean): Date {
+  return allDay ? new Date(start.getFullYear(), start.getMonth(), start.getDate() + Math.round(length.toSeconds() / 86_400)) : new Date(start.getTime() + length.toSeconds() * 1000);
+}
+
+/**
  * An edit of the series made in the form of an instance that was changed on
  * its own (`exc`): the form showed that instance's title, times and all, and
  * only what the user changed there is meant for the series. Everything else
@@ -1172,7 +1197,16 @@ function onSeriesOwn(master: ICAL.Component, exc: ICAL.Component, rid: ICAL.Time
   const shown: EventData = { ...its, start, end: new Date(start.getTime() + (its.end.getTime() - its.start.getTime())), rrule, ruleAsWritten, since, hidden, persistent };
   const merged = mergeEventEdits(shown, data, base);
   const moved = shown.start.getTime() !== data.start.getTime() || shown.end.getTime() !== data.end.getTime();
-  if (!moved || shown.allDay !== data.allDay || shown.timezone !== data.timezone) return { data: merged, start: base.start };
+  if (shown.allDay !== data.allDay) {
+    // Made all-day, or given a time: as set there, on the series' own day, or as many days from it as the day was moved.
+    const day = (d: Date) => Date.UTC(d.getFullYear(), d.getMonth(), d.getDate()) / DAY_MS;
+    const at = new Date(base.start.getFullYear(), base.start.getMonth(), base.start.getDate() + day(data.start) - day(shown.start), data.start.getHours(), data.start.getMinutes());
+    const end = data.allDay ? new Date(at.getFullYear(), at.getMonth(), at.getDate() + day(data.end) - day(data.start)) : new Date(at.getTime() + data.end.getTime() - data.start.getTime());
+    return { data: { ...merged, start: at, end }, start: base.start };
+  }
+  // Another zone alone is the same moment, written in that zone.
+  const timezone = shown.timezone === data.timezone ? own.timezone : data.timezone;
+  if (!moved) return { data: { ...merged, start: base.start, end: base.end, allDay: base.allDay, timezone }, start: base.start };
   // The same step on the calendar and the clock, from where the series has it.
   const excStart = exc.getFirstPropertyValue('dtstart');
   const tz = shown.allDay ? 'floating' : shown.timezone;
@@ -1181,10 +1215,10 @@ function onSeriesOwn(master: ICAL.Component, exc: ICAL.Component, rid: ICAL.Time
   const at = rid.clone();
   at.adjust(dayNumber(to) - dayNumber(from), 0, 0, rid.isDate ? 0 : clockOf(to) - clockOf(from));
   const was = lengthOf(shown, excStart).toSeconds();
-  const now = lengthOf(data, excStart).toSeconds();
+  const now = lengthOf({ ...data, timezone: shown.timezone }, excStart).toSeconds();
   // A new length is meant for all of them; an unchanged one was the instance's own.
   const by = was === now || rid.isDate !== data.allDay ? length : ICAL.Duration.fromSeconds(now);
-  return { data: { ...merged, start: at.toJSDate(), end: endOf(at, by), allDay: rid.isDate, timezone: own.timezone }, start: base.start };
+  return { data: { ...merged, start: at.toJSDate(), end: endOf(at, by), allDay: rid.isDate, timezone }, start: base.start };
 }
 
 export function updateEvent(
@@ -1239,16 +1273,15 @@ export function updateEvent(
     // of a change of the clocks than the first one keeps as it is.
     // Counted on the clock of the series (its zone), as its instances are.
     // So is its length: a night the clocks change in has an hour more or less than the others.
-    const length = lengthOf(data, masterStart);
+    const length = seriesLength(master, rid, data, masterStart);
     const to = dateToIcal(data.start, data.allDay ? 'floating' : data.timezone, data.allDay, masterStart);
     const rule = data.rrule ? recurToIcal(data.rrule, data.allDay) : master.getFirstPropertyValue('rrule');
     const shift = seriesMover(dateToIcal(occ.start, zoneOf(masterStart), masterStart.isDate, masterStart), to, rule);
     const newStart = (shift ? shift(masterStart) : masterStart).clone();
-    const newEnd = newStart.clone();
-    newEnd.addDuration(length);
     const before = snapshotSeries(master);
     const from = masterStart.clone();
-    applyEventData(master, { ...data, start: newStart.toJSDate(), end: newEnd.toJSDate() }, { rrule: true });
+    const first = newStart.toJSDate();
+    applyEventData(master, { ...data, start: first, end: seriesEnd(first, length, data.allDay) }, { rrule: true });
     // Excluded and added dates, and the overrides' instances, move with the
     // series; the overrides take on what the edit changed and they did not.
     const move = seriesMover(from, master.getFirstPropertyValue('dtstart') as ICAL.Time, master.getFirstPropertyValue('rrule'));
@@ -1271,6 +1304,8 @@ export function updateEvent(
   } catch {
     model = undefined;
   }
+  // One that goes on as a series; a single event ends when the form says.
+  if (data.rrule || data.ruleAsWritten) data = { ...data, end: seriesEnd(data.start, seriesLength(master, rid, data, masterStart), data.allDay) };
   const counted = rulesFrom(master, rid);
   const rules = [...counted, ...master.getAllProperties('exrule').map((p) => copyProperty(p))];
   const before = snapshotSeries(master);

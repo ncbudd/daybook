@@ -52,7 +52,8 @@ export async function applyWithUndo(ops: WriteOp[], message: string) {
           // Changed again since, here or on another device: putting the old version back would lose that.
           for (const [url, data] of written) {
             const cur = currentRaw(url);
-            if (cur && (data === undefined || !saysTheSame(cur.data, data))) {
+            // One that is gone was moved or deleted: its old version would come back beside it.
+            if (cur ? data === undefined || !saysTheSame(cur.data, data) : data !== undefined) {
               toast(t('undo.changedSince'), 'error');
               return;
             }

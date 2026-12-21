@@ -328,6 +328,27 @@ describe('snoozed reminders', () => {
     expect(gone({ t: task({ due: new Date(2026, 10, 20, 14) }) }, record({ floating: true }))).toBe(false);
   });
 
+  it('stay while the copy here is older than what rang', () => {
+    const now = Date.now();
+    const old = (o: RawObject): RawObject => ({ ...o, data: o.data.replace(/LAST-MODIFIED:.*/, 'LAST-MODIFIED:20260101T000000Z') });
+    const later = { due: new Date(2026, 10, 21, 9) };
+    // Another device moved it to the time that rang; the app has yet to download that.
+    expect(gone({ t: old(task(later)) }, record({ snoozedAt: now }), now - 1000)).toBe(false);
+    expect(gone({ t: old(task(later)) }, record({ snoozedAt: now }), now + 1000)).toBe(true);
+    // Moved here since, sent or not.
+    expect(gone({ t: task(later) }, record({ snoozedAt: now - 5000 }), now - 9000)).toBe(true);
+    const event = old(raw(createEventIcs(eventData({ start: later.due, end: new Date(2026, 10, 21, 10) })), 'e', 'c1'));
+    expect(gone({ e: event }, record({ uid: 'ev', task: false, snoozedAt: now }), now - 1000)).toBe(false);
+  });
+
+  it('stay when the item is moved to another calendar', () => {
+    const there = (o: RawObject) => useData.setState({ hydrated: true, accounts: [{ id: 'acc', kind: 'caldav', name: 'x', useProxy: false, lastSync: 200 }], calendars: [calendar('c1'), calendar('c2')], objects: { c1: {}, c2: { t: { ...o, calendarId: 'c2' } } } });
+    there(task());
+    expect(snoozedDealtWith([record()])).toEqual([]);
+    there(raw(setTaskCompleted(parseObject(task())!, true), 't', 'c1'));
+    expect(snoozedDealtWith([record()])).toEqual(['k']);
+  });
+
   it('of an event go once it is moved or cancelled', () => {
     const event = (over: Partial<EventData> = {}) => raw(createEventIcs(eventData({ start: due, end: new Date(2026, 10, 20, 10), ...over })), 'e', 'c1');
     const r = record({ uid: 'ev', task: false });

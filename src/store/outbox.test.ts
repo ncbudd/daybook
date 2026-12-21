@@ -178,9 +178,10 @@ describe('the outbox', () => {
     expect(app.titles()).toEqual([]);
   });
 
-  it('folds several edits of one item into one change, and a create deleted again into none', async () => {
+  it('folds several edits of one item into one change, and a create never tried and deleted again into none', async () => {
     const app = await ready();
     await app.sync();
+    vi.spyOn(navigator, 'onLine', 'get').mockReturnValue(false);
     app.offline();
     const [url] = await app.state().applyOps([{ type: 'create', calendarId: app.cal().id, uid: 'a', data: ics('a', 'First') }]);
     await app.state().applyOps([{ type: 'update', url, etag: '', data: ics('a', 'Second') }]);
@@ -189,6 +190,48 @@ describe('the outbox', () => {
     await app.state().applyOps([{ type: 'delete', url, etag: '' }]);
     expect(app.entries()).toEqual([]);
     expect(app.titles()).toEqual([]);
+  });
+
+  it('a create sent without an answer, then deleted, does not come back when it had arrived', async () => {
+    const app = await ready();
+    await app.sync();
+    app.fake.after = (call) => {
+      if (call.startsWith('putObject')) throw new app.BackendError('network', 'The answer is lost');
+    };
+    const [url] = await app.state().applyOps([{ type: 'create', calendarId: app.cal().id, uid: 'a', data: ics('a', 'First') }]);
+    expect(app.onServer()).toEqual(['First']);
+    app.fake.after = undefined;
+    app.offline();
+    await app.state().applyOps([{ type: 'delete', url, etag: '' }]);
+    await app.sync().catch(() => {});
+    app.online();
+    await app.sync();
+    await app.sync();
+    expect(app.entries()).toEqual([]);
+    expect(app.titles()).toEqual([]);
+    expect(app.onServer()).toEqual([]);
+  });
+
+  it('a change made while a sent one is written off the list builds on what was sent', async () => {
+    const app = await ready();
+    const url = app.fake.seed('work', 'a', ics('a', 'Original'));
+    await app.sync();
+    app.offline();
+    await app.state().applyOps([{ type: 'update', url, etag: app.state().objects[app.cal().id][url].etag, data: ics('a', 'First') }]);
+    app.online();
+    // As soon as the entry goes, before that is on disk, the item is changed again.
+    let again: Promise<unknown> | undefined;
+    const stop = app.useOutbox.subscribe((s) => {
+      if (s.entries.length || again) return;
+      again = app.state().applyOps([{ type: 'update', url, etag: app.state().objects[app.cal().id][url].etag, data: ics('a', 'Second') }]);
+    });
+    await app.sync();
+    stop();
+    await again;
+    await app.sync();
+    expect(app.entries()).toEqual([]);
+    expect(app.titles()).toEqual(['Second']);
+    expect(app.onServer()).toEqual(['Second']);
   });
 
   it('keeps an item it is waiting to send as it is here, whatever a sync brings meanwhile', async () => {

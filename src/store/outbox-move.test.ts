@@ -257,3 +257,181 @@ describe('outbox: a series split offline (audit 2026-12-21)', () => {
     expect(app.onServer()).toEqual(['Series']);
   });
 });
+
+describe('outbox: moves and splits given up (review 2026-12-21)', () => {
+  type App = Awaited<ReturnType<typeof boot>>;
+  /** The server refuses creates that match, or answers them with another status. */
+  const refuse = (app: App, match: string, status = 403) => {
+    app.fake.before = (call) => {
+      if (call.startsWith(match)) throw new app.BackendError(status === 403 ? 'forbidden' : 'other', `Answered ${status}`, { status });
+    };
+  };
+  const failed = (app: App) => app.entries().find((e) => e.state === 'failed')!;
+  /** Nothing waits, and the item is on the server once, shown where it is. */
+  const onceIn = (app: App, where: string, others: string[]) => {
+    expect(app.entries()).toEqual([]);
+    expect(app.onServer(where)).toEqual(['Dentist']);
+    expect(app.titles(where)).toEqual(['Dentist']);
+    for (const o of others) {
+      expect(app.onServer(o)).toEqual([]);
+      expect(app.titles(o)).toEqual([]);
+    }
+  };
+
+  /** One UID per account: the original made room, then the copy was refused. */
+  async function roomMade() {
+    const app = await movedOffline({ uniqueUids: true });
+    let creates = 0;
+    app.fake.before = (call) => {
+      if (call.startsWith('putObject create fake://home/') && ++creates > 1) throw new app.BackendError('forbidden', 'No', { status: 403 });
+    };
+    await app.sync();
+    expect(app.onServer('work')).toEqual([]);
+    expect(failed(app)).toBeTruthy();
+    return app;
+  }
+
+  it('from a calendar on the device: the refused copy discarded puts the item back there', async () => {
+    const app = await ready();
+    await app.sync();
+    const local = await app.state().createCalendar(app.LOCAL_ACCOUNT_ID, { name: 'Here', color: '#336699', components: ['VEVENT', 'VTODO'] });
+    const [url] = await app.state().applyOps([{ type: 'create', calendarId: local.id, uid: 'a', data: ics('a', 'Dentist') }]);
+    app.offline();
+    await app.state().moveObject(url, app.cal('work').id, ics('a', 'Dentist'), 'a');
+    await app.sync().catch(() => {});
+    refuse(app, 'putObject create');
+    await app.sync();
+    await app.state().discardChange(failed(app).id);
+    expect(app.entries()).toEqual([]);
+    expect(app.titles('work')).toEqual([]);
+    expect(Object.values(app.state().objects[local.id]).map((o) => title(o.data))).toEqual(['Dentist']);
+  });
+
+  it.each([500, 503, 403])('the put-back refused with %i too: the next sync does it', async (status) => {
+    const app = await roomMade();
+    refuse(app, 'putObject create', status);
+    await app.state().discardChange(failed(app).id).catch(() => {});
+    const again = await boot(app.fake);
+    app.fake.before = undefined;
+    await again.sync();
+    await vi.waitFor(() => expect(again.onServer('work')).toEqual(['Dentist']));
+    await again.sync();
+    onceIn(again, 'work', ['home']);
+  });
+
+  it('the target calendar deleted after the original made room: the original goes back', async () => {
+    const app = await roomMade();
+    app.online();
+    await app.state().deleteCalendar(app.cal('home').id);
+    await app.sync();
+    onceIn(app, 'work', []);
+  });
+
+  it('the refused copy moved on to a third calendar and refused there: discarding puts the original back', async () => {
+    const app = await roomMade();
+    app.fake.addCalendar('third', { components: ['VEVENT', 'VTODO'] });
+    await app.sync();
+    refuse(app, 'putObject create fake://third/');
+    const [copy] = Object.keys(app.state().objects[app.cal('home').id]);
+    app.offline();
+    await app.state().moveObject(copy, app.cal('third').id, ics('a', 'Dentist'), 'a');
+    await app.sync().catch(() => {});
+    refuse(app, 'putObject create fake://third/');
+    await app.sync();
+    await app.state().discardChange(failed(app).id);
+    await app.sync();
+    onceIn(app, 'work', ['home', 'third']);
+  });
+
+  it.each([true, false])('the unsent copy deleted and brought back by an undo, then refused (deleted for good in between: %s)', async (sent) => {
+    const app = await movedOffline({ uniqueUids: false });
+    const [copy] = Object.keys(app.state().objects[app.cal('home').id]);
+    if (!sent) app.offline();
+    // Undo needs the item's own URL: deleted, then made again.
+    if (sent) {
+      app.fake.before = undefined;
+      vi.spyOn(navigator, 'onLine', 'get').mockReturnValue(false);
+    }
+    await app.state().applyOps([{ type: 'delete', url: copy, etag: '' }]);
+    if (sent) {
+      vi.spyOn(navigator, 'onLine', 'get').mockReturnValue(true);
+      await app.sync();
+      expect(app.onServer('work')).toEqual([]);
+    }
+    vi.spyOn(navigator, 'onLine', 'get').mockReturnValue(false);
+    await app.state().applyOps([{ type: 'create', calendarId: app.cal('home').id, uid: 'a', data: ics('a', 'Dentist') }]);
+    vi.spyOn(navigator, 'onLine', 'get').mockReturnValue(true);
+    refuse(app, 'putObject');
+    await app.sync();
+    if (!sent) expect(app.onServer('work')).toEqual(['Dentist']);
+    app.fake.before = undefined;
+    await app.state().discardChange(failed(app).id);
+    await app.sync();
+    onceIn(app, 'work', ['home']);
+  });
+
+  it('a delete to make room that fails once (503) is tried again with the copy', async () => {
+    const app = await movedOffline({ uniqueUids: true });
+    refuse(app, 'deleteObject', 503);
+    await app.sync();
+    expect(app.entries().map((e) => e.state)).toEqual(['pending', 'pending']);
+    app.fake.before = undefined;
+    await app.sync();
+    onceIn(app, 'home', ['work']);
+  });
+
+  it('a delete to make room that is refused leaves a copy that can be discarded', async () => {
+    const app = await movedOffline({ uniqueUids: true });
+    refuse(app, 'deleteObject', 403);
+    await app.sync();
+    app.fake.before = undefined;
+    await app.state().discardChange(app.entries().find((e) => e.kind === 'create')!.id);
+    await app.sync();
+    onceIn(app, 'work', ['home']);
+  });
+
+  it('a series never sent stays when the part split off it is refused and discarded', async () => {
+    const app = await ready();
+    await app.sync();
+    app.offline();
+    const [url] = await app.state().applyOps([{ type: 'create', calendarId: app.cal().id, uid: 's', data: ics('s', 'Series') }]);
+    await app.state().applyOps([
+      { type: 'update', url, etag: '', data: ics('s', 'Ended') },
+      { type: 'create', calendarId: app.cal().id, uid: 'r', data: ics('r', 'Rest') },
+    ]);
+    await app.sync().catch(() => {});
+    refuse(app, 'putObject create fake://work/r');
+    await app.sync();
+    await app.state().discardChange(failed(app).id);
+    app.online();
+    await app.sync();
+    expect(app.entries()).toEqual([]);
+    expect(app.onServer()).toEqual(['Ended']);
+    expect(app.titles()).toEqual(['Ended']);
+  });
+
+  it('two dates of a repeating task done offline, one record refused and discarded: the task still moves on', async () => {
+    const app = await ready();
+    const url = app.fake.seed('work', 't', ics('t', 'First date'));
+    await app.sync();
+    app.offline();
+    const etag = app.state().objects[app.cal().id][url].etag;
+    for (const n of ['1', '2']) {
+      await app.state().applyOps([
+        { type: 'update', url, etag, data: ics('t', `After ${n}`) },
+        { type: 'create', calendarId: app.cal().id, uid: `r${n}`, data: ics(`r${n}`, `Record ${n}`) },
+      ]);
+    }
+    await app.sync().catch(() => {});
+    refuse(app, 'putObject create fake://work/r1');
+    // One begun without the connection may still be running.
+    await app.sync().catch(() => {});
+    await app.sync();
+    expect(app.onServer()).toEqual(['First date', 'Record 2']);
+    await app.state().discardChange(failed(app).id);
+    app.online();
+    await app.sync();
+    expect(app.entries()).toEqual([]);
+    expect(app.onServer()).toEqual(['After 2', 'Record 2']);
+  });
+});

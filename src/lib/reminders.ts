@@ -725,7 +725,10 @@ export function startReminders(): () => void {
     clearTimeout(copyTimer);
     copyTimer = setTimeout(() => void PhoneCalendar.syncNow().catch(() => {}), 5000);
   };
+  /** A sync that brought nothing new still tells which snoozed or standing notifications are out of date (standing.ts). */
+  const syncedAt = (accounts: readonly { lastSync?: number }[]) => Math.max(0, ...accounts.map((a) => a.lastSync ?? 0));
   const unsubData = useData.subscribe((s, prev) => {
+    if (isNative && s.accounts !== prev.accounts && syncedAt(s.accounts) !== syncedAt(prev.accounts)) rescheduleReminders();
     if (s.revision !== prev.revision || s.calendars !== prev.calendars) rescheduleReminders();
     // A calendar hidden or shown (or added, removed) reaches the phone's calendar too, not at the next 30-minute run.
     if (s.calendars !== prev.calendars && prev.calendars.length > 0 && visibilityKey(s.calendars) !== visibilityKey(prev.calendars)) scheduleCopy();

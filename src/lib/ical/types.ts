@@ -1,3 +1,5 @@
+import type ICAL from 'ical.js';
+
 export type RecurrenceFreq = 'DAILY' | 'WEEKLY' | 'MONTHLY' | 'YEARLY';
 
 export interface RecurrenceRule {
@@ -168,6 +170,8 @@ export interface Task extends TaskData {
   dueFloating?: boolean;
   /** The zone its start (or, without one, its due time) is written in: where its rule repeats. None for all-day tasks. */
   zone?: string;
+  /** That time as written, when only the item itself defines the zone. */
+  ownTime?: ICAL.Time;
   /** EXDATE times (ms) of a repeating task: dates its rule gives that do not count. */
   excluded?: number[];
   /**

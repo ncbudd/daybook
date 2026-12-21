@@ -1,8 +1,9 @@
 // Daybook: which persistent notifications on screen (src/lib/persistent.ts)
 // may go, judged from the app's own data. Used for Android's
 // (RemindersPlugin.listStanding / clearStanding) and for the browser's.
-import { useData } from '@/store/data';
+import { staleCalendars, useData, type Calendar } from '@/store/data';
 import { useSettings } from '@/store/settings';
+import ICAL from 'ical.js';
 import { expandEvent, selfStatusOf } from './ical/events';
 import { parseObject, type ParsedObject } from './ical/parse';
 import { readTask } from './ical/tasks';
@@ -36,22 +37,46 @@ export interface SnoozedRecord {
   snoozedAt: number;
 }
 
-/** The keys of the snoozed reminders whose item is done, cancelled, declined, moved or deleted. As `dealtWith` for what is missing. */
+/**
+ * Whether what the app has of a calendar is newer than `at`: it was brought up
+ * to date since. A calendar the last sync could not read is behind, whatever
+ * the account says. One kept on the device changes only here.
+ */
+function knownSince(cal: Calendar, at: number): boolean {
+  const account = useData.getState().accounts.find((a) => a.id === cal.accountId);
+  return account?.kind !== 'caldav' || ((account.lastSync ?? 0) > at && !staleCalendars(account.id).includes(cal.id));
+}
+
+/** Whether the item itself says it was changed after `at`: the app has that change, up to date or not. */
+function changedSince(obj: ParsedObject, at: number): boolean {
+  return obj.root.getAllSubcomponents().some((c) => {
+    const changed = c.getFirstPropertyValue('last-modified');
+    return changed instanceof ICAL.Time && changed.toJSDate().getTime() > at;
+  });
+}
+
+/**
+ * The keys of the snoozed reminders whose item is done, cancelled, declined,
+ * moved to another time or deleted. The last two only count once the app knows
+ * more than the background refresh did that rang: it may show a time, or an
+ * item, that the app has yet to download.
+ */
 export function snoozedDealtWith(records: readonly SnoozedRecord[]): string[] {
   const { accounts, calendars, objects, hydrated } = useData.getState();
   if (!hydrated || !records.length) return [];
   const self = selfEmailsByAccount(accounts, useSettings.getState().myEmails);
-  const wanted = (r: SnoozedRecord, obj: ParsedObject, own: ReadonlySet<string> | undefined): boolean => {
+  const wanted = (r: SnoozedRecord, obj: ParsedObject, cal: Calendar): boolean => {
+    const own = self.get(cal.accountId);
+    const behind = () => !knownSince(cal, r.snoozedAt) && !changedSince(obj, r.snoozedAt);
     try {
       if (obj.kind === 'task') {
         const task = readTask(obj);
-        return !!task && !task.completed && task.status !== 'CANCELLED' && !!task.due && (r.floating || task.due.getTime() === r.start);
+        return !!task && !task.completed && task.status !== 'CANCELLED' && !!task.due && (r.floating || task.due.getTime() === r.start || behind());
       }
       // A day either way covers every change of time zone.
       const margin = r.floating ? 86_400_000 : 60_000;
-      return expandEvent(obj, new Date(r.start - margin), new Date(r.start + margin), own).some(
-        (o) => (r.floating || o.start.getTime() === r.start) && o.status !== 'CANCELLED' && o.selfStatus !== 'DECLINED',
-      );
+      const then = expandEvent(obj, new Date(r.start - margin), new Date(r.start + margin), own).filter((o) => r.floating || o.start.getTime() === r.start);
+      return then.length ? then.some((o) => o.status !== 'CANCELLED' && o.selfStatus !== 'DECLINED') : behind();
     } catch {
       return true;
     }
@@ -60,10 +85,12 @@ export function snoozedDealtWith(records: readonly SnoozedRecord[]): string[] {
     .filter((r) => {
       const cal = calendars.find((c) => c.id === r.cal);
       if (!cal) return true;
-      const items = Object.values(objects[cal.id] ?? {}).flatMap((raw) => parseObject(raw) ?? []).filter((o) => o.uid === r.uid);
-      if (items.length) return !items.some((o) => wanted(r, o, self.get(cal.accountId)));
-      const account = accounts.find((a) => a.id === cal.accountId);
-      return account?.kind !== 'caldav' || (account.lastSync ?? 0) > r.snoozedAt;
+      const itemsIn = (c: Calendar) => Object.values(objects[c.id] ?? {}).flatMap((raw) => parseObject(raw) ?? []).filter((o) => o.uid === r.uid);
+      const items = itemsIn(cal);
+      if (items.length) return !items.some((o) => wanted(r, o, cal));
+      // Moved to another calendar it is still the same item.
+      if (calendars.some((c) => c !== cal && itemsIn(c).some((o) => wanted(r, o, c)))) return false;
+      return knownSince(cal, r.snoozedAt);
     })
     .map((r) => r.key);
 }
@@ -105,7 +132,7 @@ function calendarState(calendarId: string, self: ReadonlySet<string> | undefined
  * The records whose items are dealt with: the task done (or moved on to its
  * next date), the event cancelled or declined, the item no longer persistent,
  * or its calendar removed. An item missing altogether counts only once its
- * account was brought up to date after the notification came: the background
+ * calendar was brought up to date after the notification came: the background
  * refresh can show one the app has not downloaded yet.
  */
 export function dealtWith(records: readonly StandingRecord[]): number[] {
@@ -127,9 +154,7 @@ export function dealtWith(records: readonly StandingRecord[]): number[] {
       out.push(r.notice);
       continue;
     }
-    // A calendar kept on the device changes only here: what is missing was deleted.
-    const account = accounts.find((a) => a.id === cal.accountId);
-    if (account?.kind !== 'caldav' || (account.lastSync ?? 0) > r.shownAt) out.push(r.notice);
+    if (knownSince(cal, r.shownAt)) out.push(r.notice);
   }
   return out;
 }

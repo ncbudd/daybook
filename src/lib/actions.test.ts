@@ -135,6 +135,18 @@ describe('an item changed elsewhere while it is open here (audit 2026-12-21)', (
     undo();
     await vi.waitFor(() => expect(held(url)).toMatch(/SUMMARY:Theirs/));
   });
+
+  it('Undo of an edit does not bring an item back that was moved since', async () => {
+    store();
+    hold(url, task({}));
+    await applyWithUndo([{ type: 'update', url, etag: '', data: task({ title: 'Mine' }) }], 'Saved');
+    const moved = 'local://other/x.ics';
+    hold(moved, task({ title: 'Mine' }));
+    const shown = useUi.getState().toasts.length;
+    useUi.getState().toasts.findLast((x) => x.action)!.action!.run();
+    await vi.waitFor(() => expect(useUi.getState().toasts.slice(shown).at(-1)).toMatchObject({ kind: 'error' }));
+    expect(Object.keys(useData.getState().objects[CAL])).toEqual([moved]);
+  });
 });
 
 describe('completing a repeating task (Daybook)', () => {

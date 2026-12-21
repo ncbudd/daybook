@@ -3,7 +3,7 @@ import { afterEach, describe, expect, it } from 'vitest';
 import { createEventIcs, deleteEvent, editsOnto, eventDataFor, expandEvent, updateEvent, type WriteOp } from './events';
 import { parseObject, type ParsedObject } from './parse';
 import { saysTheSame } from './same';
-import { createTaskIcs, emptyTask, readTask, setTaskCompleted, taskEditsOnto, updateTaskIcs } from './tasks';
+import { createTaskIcs, emptyTask, readTask, setTaskCompleted, taskEditsOnto, tasksInRange, updateTaskIcs } from './tasks';
 import { resolveTzid, WINDOWS_ZONES } from './timezone';
 import type { EventData, Occurrence } from './types';
 
@@ -176,6 +176,8 @@ describe('a form open while the item changes', () => {
     const movedOn = { ...shown, due: new Date(2026, 9, 12) };
     expect(taskEditsOnto(shown, done, movedOn)).toMatchObject({ title: 'Bins out', completed: false, status: 'NEEDS-ACTION', due: movedOn.due });
     expect(taskEditsOnto(shown, done, { ...shown, description: 'Green' })).toMatchObject({ completed: true, description: 'Green' });
+    // Only given another day there: still to be done, and done here.
+    for (const day of [3, 7]) expect(taskEditsOnto(shown, done, { ...shown, due: new Date(2026, 9, day) })).toMatchObject({ completed: true, due: new Date(2026, 9, day) });
   });
 });
 
@@ -187,4 +189,67 @@ it('tells a rewritten item from a changed one', () => {
   expect(saysTheSame(a, 'nonsense')).toBe(false);
   const task = createTaskIcs(emptyTask({ uid: 't', title: 'x' }));
   expect(saysTheSame(task, setTaskCompleted(parse(task), true))).toBe(false);
+});
+
+describe('edits of all events (review 2026-12-21)', () => {
+  const wide = (o: ParsedObject, zone: string) =>
+    expandEvent(o, new Date('2026-01-01T00:00:00Z'), new Date('2028-01-01T00:00:00Z'), undefined).map((x) => `${inZone(x.start, zone)}-${inZone(x.end, zone).slice(11)}`);
+  const open = (o: ParsedObject, i: number) => expandEvent(o, new Date('2026-01-01T00:00:00Z'), new Date('2028-01-01T00:00:00Z'))[i];
+
+  it.each([
+    ['America/New_York', '20261031T220000', '20261101T060000'],
+    ['America/New_York', '20270313T220000', '20270314T060000'],
+    ['Europe/Berlin', '20261024T220000', '20261025T060000'],
+    ['Europe/Berlin', '20270321T010000', '20270321T020000'],
+  ])('a title typed does not change when a series is: %s from %s', (zone, start, end) => {
+    let o = parse(ics(vevent(`DTSTART;TZID=${zone}:${start}`, `DTEND;TZID=${zone}:${end}`, 'RRULE:FREQ=WEEKLY;COUNT=4', 'SUMMARY:x')));
+    const before = wide(o, zone);
+    for (const i of [1, 2, 0]) {
+      [o] = edit(o, open(o, i), { title: `x${i}` }, 'all');
+      expect(wide(o, zone)).toEqual(before);
+    }
+  });
+
+  it('nor from the night the clocks change on, for the dates after it', () => {
+    const o = parse(ics(vevent('DTSTART;TZID=Europe/Berlin:20261017T220000', 'DTEND;TZID=Europe/Berlin:20261018T060000', 'RRULE:FREQ=WEEKLY;COUNT=4', 'SUMMARY:x')));
+    const parts = edit(o, open(o, 1), { title: 'y' }, 'future');
+    expect(parts.flatMap((p) => wide(p, 'Europe/Berlin'))).toEqual(wide(o, 'Europe/Berlin'));
+  });
+
+  describe('in the form of an instance moved on its own', () => {
+    const series = () =>
+      parse(
+        ics(
+          vevent('DTSTART;TZID=Europe/Berlin:20261005T090000', 'DTEND;TZID=Europe/Berlin:20261005T100000', 'RRULE:FREQ=WEEKLY;COUNT=4', 'SUMMARY:x'),
+          vevent('RECURRENCE-ID;TZID=Europe/Berlin:20261012T090000', 'DTSTART;TZID=Europe/Berlin:20261013T140000', 'DTEND;TZID=Europe/Berlin:20261013T160000', 'SUMMARY:x'),
+        ),
+      );
+    const times = (o: ParsedObject) => list(o).map((x) => x.slice(0, 16));
+
+    it('another time zone alone moves nothing', () => {
+      const o = series();
+      const [after] = edit(o, at(o, '2026-10-13 14:00'), { timezone: 'Europe/London' }, 'all');
+      expect(after.data).toContain('DTSTART;TZID=Europe/London:20261005T080000');
+      expect(list(after)).toEqual(list(o));
+      const parts = edit(o, at(o, '2026-10-13 14:00'), { timezone: 'Europe/London' }, 'future');
+      expect(parts.flatMap((p) => list(p))).toEqual(list(o));
+    });
+
+    it('made all-day, every date keeps its day', () => {
+      const o = series();
+      const day = { allDay: true, start: new Date(2026, 9, 13), end: new Date(2026, 9, 14) };
+      const [after] = edit(o, at(o, '2026-10-13 14:00'), day, 'all');
+      expect(times(after)).toEqual(['2026-10-05 00:00', '2026-10-13 00:00', '2026-10-19 00:00', '2026-10-26 00:00']);
+      const parts = edit(o, at(o, '2026-10-13 14:00'), day, 'future');
+      expect(parts.flatMap(times)).toEqual(['2026-10-05 09:00', '2026-10-13 00:00', '2026-10-19 00:00', '2026-10-26 00:00']);
+    });
+  });
+});
+
+it('later dates of a repeating task follow a zone only the item defines', () => {
+  const zone = ['BEGIN:VTIMEZONE', 'TZID:Customized Time Zone', 'BEGIN:STANDARD', 'DTSTART:16010101T000000', 'TZOFFSETFROM:-0500', 'TZOFFSETTO:-0500', 'END:STANDARD', 'END:VTIMEZONE'].join('\n');
+  const todo = 'BEGIN:VTODO\nUID:t\nDTSTAMP:20260101T000000Z\nDUE;TZID=Customized Time Zone:20261005T200000\nRRULE:FREQ=WEEKLY;BYDAY=MO\nSUMMARY:Bins\nEND:VTODO';
+  const task = readTask(parse(ics(zone, todo)))!;
+  const later = tasksInRange([task], new Date('2026-10-01T00:00:00Z'), new Date('2026-10-28T00:00:00Z'), true, new Date('2026-10-01T00:00:00Z'));
+  expect(later.map((t) => t.due!.toISOString())).toEqual(['2026-10-06T01:00:00.000Z', '2026-10-13T01:00:00.000Z', '2026-10-20T01:00:00.000Z', '2026-10-27T01:00:00.000Z']);
 });

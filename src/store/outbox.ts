@@ -46,8 +46,8 @@ export interface OutboxEntry {
   gives?: string[];
   /** The edits this change takes something away for: held while any change `gives` for one of them. */
   awaits?: string[];
-  /** The original of a move whose server allows a UID once, deleted there before this copy could be stored: discarding the copy puts it back. */
-  original?: { calendarId: string; data: string };
+  /** The original of a move that is gone already, or is about to go, before this copy is stored: giving the copy up puts it back. */
+  original?: { calendarId: string; url: string; data: string };
 }
 
 /** The edits a change belongs to (see OutboxEntry). */
@@ -64,8 +64,8 @@ const shares = (a: string[] | undefined, b: string[] | undefined): boolean => !!
 export function withLinks(entry: OutboxEntry, links: Links): OutboxEntry {
   const gives = entry.kind === 'delete' ? undefined : union(entry.gives, links.gives);
   const awaits = union(entry.awaits, links.awaits)?.filter((g) => !gives?.includes(g));
-  const { gives: _g, awaits: _a, ...rest } = entry;
-  return { ...rest, ...(gives ? { gives } : {}), ...(awaits?.length ? { awaits } : {}) };
+  const { gives: _g, awaits: _a, original, ...rest } = entry;
+  return { ...rest, ...(gives ? { gives } : {}), ...(awaits?.length ? { awaits } : {}), ...(original && entry.kind !== 'delete' ? { original } : {}) };
 }
 
 /** The changes `entry` has to wait for: those that bring what it takes away from elsewhere. */
@@ -73,18 +73,31 @@ export function heldBy(entry: OutboxEntry, entries: OutboxEntry[]): OutboxEntry[
   return entries.filter((e) => e.id !== entry.id && shares(entry.awaits, e.gives));
 }
 
-/** The changes that fall with `entry` when it is given up: those that only take away what it was to bring, and so on from them. */
-export function fallWith(entry: OutboxEntry, entries: OutboxEntry[]): OutboxEntry[] {
-  const out: OutboxEntry[] = [];
-  const next = [entry];
+/**
+ * `entries` once those in `going` are given up (`rest`), and the changes that
+ * fall with them (`dropped`): those that only take away what they were to
+ * bring, and so on from them. A change that waited for something else too,
+ * which has arrived or still may, stays for that; so does an item the server
+ * never had, which would be gone altogether.
+ */
+export function withoutChanges(going: OutboxEntry[], entries: OutboxEntry[]): { rest: OutboxEntry[]; dropped: OutboxEntry[] } {
+  let rest = entries.filter((e) => !going.some((g) => g.id === e.id));
+  const dropped: OutboxEntry[] = [];
+  const next = [...going];
   for (let e = next.pop(); e; e = next.pop()) {
-    for (const x of entries) {
-      if (x.id === entry.id || out.includes(x) || !shares(x.awaits, e.gives)) continue;
-      out.push(x);
+    // Not what another change that waits still brings.
+    const lost = e.gives?.filter((g) => !rest.some((x) => x.gives?.includes(g)));
+    if (!lost?.length) continue;
+    rest = rest.flatMap((x) => {
+      if (!shares(x.awaits, lost)) return [x];
+      const awaits = x.awaits!.filter((g) => !lost.includes(g));
+      if (x.kind === 'create' || awaits.length) return [{ ...x, awaits: awaits.length ? awaits : undefined }];
+      dropped.push(x);
       next.push(x);
-    }
+      return [];
+    });
   }
-  return out;
+  return { rest, dropped };
 }
 
 export type QueuedChange = { type: 'create' | 'update'; data: string; etag?: string } | { type: 'delete'; etag?: string };
@@ -128,7 +141,7 @@ function mergeStored(stored: OutboxEntry[], current: OutboxEntry[]): OutboxEntry
     if (folded) {
       const keepConflict = folded.state === 'conflict' && x.state !== 'conflict';
       out.push({
-        ...withLinks(folded, x),
+        ...withLinks({ ...folded, original: folded.original ?? x.original }, x),
         id: x.id,
         state: keepConflict ? folded.state : x.state,
         error: keepConflict ? folded.error : x.error,
@@ -231,14 +244,15 @@ export function entryForUrl(url: string): OutboxEntry | undefined {
 
 /**
  * Folds a new change of an item into the one already waiting for it. Null:
- * the two cancel out (made here and deleted again before the server saw it).
+ * the two cancel out (made here and deleted again before the server saw it;
+ * one that was sent without an answer may have arrived, and is deleted there).
  * A conflict or failure stays one, with the newest local version.
  */
 export function fold(waiting: OutboxEntry, change: QueuedChange, at: number): OutboxEntry | null {
   // A refused change the user edits again is theirs to send again: it is tried at the next sync (a conflict still needs a choice).
   const entry: OutboxEntry = waiting.state === 'failed' ? { ...waiting, state: 'pending', error: undefined } : waiting;
   if (change.type === 'delete') {
-    if (entry.kind === 'create') return null;
+    if (entry.kind === 'create' && !entry.stalled) return null;
     return { ...entry, kind: 'delete', data: undefined, at };
   }
   // Made again after a delete that is still waiting: the server still has the old version.
