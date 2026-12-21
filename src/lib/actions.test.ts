@@ -6,7 +6,7 @@ import { createTaskIcs, emptyTask, readTask } from '@/lib/ical/tasks';
 import { useData } from '@/store/data';
 import { useSettings } from '@/store/settings';
 import { useUi } from '@/store/ui';
-import { saveEvent, saveTask, syncNow, toggleTask } from './actions';
+import { applyWithUndo, openEditEvent, openEditTask, saveEvent, saveTask, syncNow, toggleTask } from './actions';
 
 afterEach(() => {
   useSettings.getState().update({});
@@ -57,6 +57,83 @@ describe('a refresh by hand', () => {
     } finally {
       useData.setState({ accounts: [], syncAccount: original });
     }
+  });
+});
+
+describe('an item changed elsewhere while it is open here (audit 2026-12-21)', () => {
+  const CAL = 'local|c';
+  const calendar = { id: CAL, accountId: 'local', name: 'Mine', color: '#000', components: ['VEVENT' as const, 'VTODO' as const], readOnly: false, visible: true, order: 0 };
+  const original = useData.getState().applyOps;
+  /** The store holds what was written, as a server would. */
+  const hold = (url: string, data: string) => useData.setState({ calendars: [calendar], objects: { [CAL]: { [url]: { url, etag: `"${Math.random()}"`, calendarId: CAL, data } } } });
+  const held = (url: string) => useData.getState().objects[CAL]?.[url]?.data;
+  const store = () =>
+    useData.setState({
+      applyOps: vi.fn(async (ops) =>
+        ops.map((op: { type: string; url?: string; uid?: string; data?: string }) => {
+          const url = op.url ?? `local://c/${op.uid}.ics`;
+          const map = { ...useData.getState().objects[CAL] };
+          if (op.type === 'delete') delete map[url];
+          else map[url] = { url, etag: `"${Math.random()}"`, calendarId: CAL, data: op.data! };
+          useData.setState({ objects: { [CAL]: map } });
+          return url;
+        }),
+      ) as never,
+    });
+  afterEach(() => useData.setState({ calendars: [], objects: {}, applyOps: original }));
+
+  const url = 'local://c/x.ics';
+  const task = (over: object) => createTaskIcs(emptyTask({ uid: 'x', title: 'Bins', ...over }));
+
+  it('keeps both changes of an event', async () => {
+    store();
+    const ics = (title: string, location: string) =>
+      createEventIcs({ uid: 'x', title, description: '', location, start: new Date(2026, 9, 12, 9), end: new Date(2026, 9, 12, 10), allDay: false, timezone: 'UTC', alarms: [], busy: true, attendees: [], categories: [] });
+    hold(url, ics('Lunch', 'Here'));
+    const obj = parseObject(useData.getState().objects[CAL][url])!;
+    openEditEvent(expandEvent(obj, new Date(2026, 9, 1), new Date(2026, 10, 1))[0]);
+    const form = useUi.getState().eventEditor!;
+    hold(url, ics('Lunch', 'There'));
+    expect(await saveEvent(form, { ...form.data, title: 'Dinner' }, CAL)).toBe(true);
+    expect(held(url)).toMatch(/SUMMARY:Dinner/);
+    expect(held(url)).toMatch(/LOCATION:There/);
+  });
+
+  it('keeps both changes of a task, and moves a repeating one on when it is ticked in the form', async () => {
+    store();
+    const due = new Date();
+    due.setHours(0, 0, 0, 0);
+    const rrule = { freq: 'WEEKLY' as const, interval: 1 };
+    hold(url, task({ due, rrule }));
+    openEditTask(readTask(parseObject(useData.getState().objects[CAL][url])!)!);
+    const form = useUi.getState().taskEditor!;
+    hold(url, task({ due, rrule, description: 'Green one' }));
+    expect(await saveTask(form, { ...form.data, title: 'Bins out', completed: true, status: 'COMPLETED', completedAt: new Date() }, CAL)).toBe(true);
+    expect(held(url)).toMatch(/SUMMARY:Bins out/);
+    expect(held(url)).toMatch(/DESCRIPTION:Green one/);
+    expect(held(url)).not.toMatch(/STATUS:COMPLETED/);
+    const now = readTask(parseObject(useData.getState().objects[CAL][url])!)!;
+    expect(now.due).toEqual(new Date(due.getFullYear(), due.getMonth(), due.getDate() + 7));
+    const others = Object.values(useData.getState().objects[CAL]).filter((o) => o.url !== url);
+    expect(others.map((o) => /STATUS:COMPLETED/.test(o.data) && /SUMMARY:Bins out/.test(o.data))).toEqual([true]);
+  });
+
+  it('Undo leaves an item alone that was changed again since', async () => {
+    store();
+    hold(url, task({}));
+    const undo = () => useUi.getState().toasts.findLast((x) => x.action)!.action!.run();
+    const raw = () => useData.getState().objects[CAL][url];
+    await applyWithUndo([{ type: 'update', url, etag: raw().etag, data: task({ title: 'Mine' }) }], 'Saved');
+    hold(url, task({ title: 'Theirs' }));
+    undo();
+    await vi.waitFor(() => expect(useUi.getState().toasts.at(-1)).toMatchObject({ kind: 'error', message: 'It was changed again since, so it was left as it is.' }));
+    expect(held(url)).toMatch(/SUMMARY:Theirs/);
+
+    // The server's own spelling of what was saved is no such change.
+    await applyWithUndo([{ type: 'update', url, etag: raw().etag, data: task({ title: 'Mine' }) }], 'Saved');
+    hold(url, held(url)!.replace('SUMMARY:Mine', 'X-SERVER:1\r\nSUMMARY:Mine'));
+    undo();
+    await vi.waitFor(() => expect(held(url)).toMatch(/SUMMARY:Theirs/));
   });
 });
 

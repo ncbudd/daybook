@@ -535,6 +535,27 @@ export function eventDataFor(obj: ParsedObject, occ: Pick<Occurrence, 'recurrenc
   return readEventData(comp);
 }
 
+/** What says when a series and one instance of it are: not the same after a change of its dates or its rule. */
+function datesText(root: ICAL.Component, recurrenceId: string): string {
+  const master = masterOf(root);
+  const exc = master && exceptionFor(root, ridTime(master, recurrenceId));
+  const names = ['dtstart', 'dtend', 'duration', 'rrule', 'rdate', 'exdate', 'exrule'];
+  return [master, exc].map((c) => (c ? names.map((n) => propertiesText(c, n)).join('\n') : '')).join('\n\n');
+}
+
+/**
+ * The form's `edited` data for an event that was changed since the form opened
+ * (`opened`, with `shown` in it), by a sync or another edit: what the user
+ * changed, on the event as it is now. Null when that cannot be told: the dates
+ * or the rule of a series changed, so the instance shown may be another one or
+ * none.
+ */
+export function editsOnto(opened: string, obj: ParsedObject, occ: Pick<Occurrence, 'recurrenceId' | 'start' | 'end'>, shown: EventData, edited: EventData): EventData | null {
+  if (opened === obj.data) return edited;
+  if (occ.recurrenceId && datesText(parseIcs(opened), occ.recurrenceId) !== datesText(obj.root, occ.recurrenceId)) return null;
+  return mergeEventEdits(shown, edited, eventDataFor(obj, occ));
+}
+
 // -----------------------------------------------------------------------------
 // Writing
 
@@ -543,15 +564,47 @@ export type WriteOp =
   | { type: 'update'; url: string; etag: string; data: string }
   | { type: 'delete'; url: string; etag: string };
 
-/** Writes the editor's alarms; one it does not show (relative to the end, say) stays as written. */
-function applyAlarms(comp: ICAL.Component, alarms: number[], title: string) {
-  for (const a of comp.getAllSubcomponents('valarm')) if (editorShows(a)) comp.removeSubcomponent(a);
+/** The alarms the editor shows, each with its minutes before the start as `readAlarms` counts them. */
+function shownAlarms(comp: ICAL.Component): { alarm: ICAL.Component; minutes: number }[] {
+  const start = comp.getFirstPropertyValue('dtstart');
+  if (!(start instanceof ICAL.Time)) return [];
+  return comp
+    .getAllSubcomponents('valarm')
+    .filter(editorShows)
+    .map((alarm) => {
+      const only = new ICAL.Component('vevent');
+      only.addSubcomponent(ICAL.Component.fromString(alarm.toString()));
+      return { alarm, minutes: readAlarms(only, start, start.isDate).offsets[0] };
+    });
+}
+
+/**
+ * Writes the editor's alarms. One that stays keeps what it is besides its time
+ * (an e-mail and who it goes to, a sound); one the editor does not show
+ * (relative to the end, say) stays as written. `before`: what was there, read
+ * before the event's times changed.
+ */
+function applyAlarms(comp: ICAL.Component, alarms: number[], title: string, before: { alarm: ICAL.Component; minutes: number }[]) {
+  for (const { alarm, minutes } of before) if (!alarms.includes(minutes)) comp.removeSubcomponent(alarm);
+  // Those shown whose minutes cannot be told (no start to count from) are replaced.
+  for (const a of comp.getAllSubcomponents('valarm')) if (editorShows(a) && !before.some((b) => b.alarm === a)) comp.removeSubcomponent(a);
   for (const minutes of alarms) {
+    const kept = before.filter((b) => b.minutes === minutes).map((b) => b.alarm);
+    const trigger = () => ICAL.Duration.fromSeconds(-minutes * 60);
+    for (const alarm of kept) {
+      // Relative from here on, as the editor means it: one at a fixed instant would not follow the event.
+      const prop = alarm.getFirstProperty('trigger');
+      if (prop && !(prop.getFirstValue() instanceof ICAL.Duration)) {
+        alarm.removeAllProperties('trigger');
+        alarm.updatePropertyWithValue('trigger', trigger());
+      }
+      if (textValue(alarm, 'action').toUpperCase() === 'DISPLAY') alarm.updatePropertyWithValue('description', title || 'Reminder');
+    }
+    if (kept.length) continue;
     const alarm = new ICAL.Component('valarm');
     alarm.updatePropertyWithValue('action', 'DISPLAY');
     alarm.updatePropertyWithValue('description', title || 'Reminder');
-    const dur = ICAL.Duration.fromSeconds(-minutes * 60);
-    alarm.updatePropertyWithValue('trigger', dur);
+    alarm.updatePropertyWithValue('trigger', trigger());
     comp.addSubcomponent(alarm);
   }
 }
@@ -605,14 +658,18 @@ export function applyEventData(comp: ICAL.Component, data: EventData, opts: { rr
   comp.updatePropertyWithValue('transp', data.busy ? 'OPAQUE' : 'TRANSPARENT');
 
   const tz = data.allDay ? 'floating' : data.timezone;
-  setTimeProp(comp, 'dtstart', dateToIcal(data.start, tz, data.allDay));
+  // Read before the times change.
+  const alarms = shownAlarms(comp);
+  const was = comp.getFirstPropertyValue('dtstart');
+  const wasAllDay = was instanceof ICAL.Time ? was.isDate : data.allDay;
+  setTimeProp(comp, 'dtstart', dateToIcal(data.start, tz, data.allDay, was));
   comp.removeAllProperties('duration');
   let end = data.end;
   if (data.allDay && end <= data.start) end = new Date(data.start.getFullYear(), data.start.getMonth(), data.start.getDate() + 1);
-  setTimeProp(comp, 'dtend', dateToIcal(end, tz, data.allDay));
+  setTimeProp(comp, 'dtend', dateToIcal(end, tz, data.allDay, was));
 
   // An unchanged rule, or one the editor could only show, stays as written.
-  if (opts.rrule) applyRecurrence(comp, data, data.allDay, !data.allDay && data.timezone === 'floating');
+  if (opts.rrule) applyRecurrence(comp, data, data.allDay, !data.allDay && data.timezone === 'floating', wasAllDay);
 
   comp.removeAllProperties('categories');
   if (data.categories.length) {
@@ -620,7 +677,7 @@ export function applyEventData(comp: ICAL.Component, data: EventData, opts: { rr
     prop.setValues(data.categories);
     comp.addProperty(prop);
   }
-  applyAlarms(comp, data.alarms, data.title);
+  applyAlarms(comp, data.alarms, data.title, alarms);
   applyAttendees(comp, data);
   // A series' master carries them; updateEvent leaves them off an override of one (see `since`).
   writeSince(comp, data.since);
@@ -713,6 +770,18 @@ function copyProperty(prop: ICAL.Property, values?: unknown[]): ICAL.Property {
   return new ICAL.Property((values ? [...jcal.slice(0, 3), ...values] : jcal) as never);
 }
 
+/** Whether the last instance of a rule comes before `rid`, by its own UNTIL or COUNT. */
+function endsBefore(recur: ICAL.Recur, master: ICAL.Component, rid: ICAL.Time): boolean {
+  if (recur.until) return recur.until.compare(rid) < 0;
+  const start = master.getFirstPropertyValue('dtstart');
+  if (!recur.count || !(start instanceof ICAL.Time)) return false;
+  const iter = recur.iterator(start);
+  const budget = budgetRecurrence([iter]);
+  const cut = rid.toJSDate().getTime();
+  for (let next = iter.next(); next; next = iter.next()) if (next.toJSDate().getTime() >= cut) return false;
+  return !budget.cut;
+}
+
 /**
  * Ends the series before `rid`: every RRULE gets an UNTIL, and the dates of
  * RDATE and EXDATE from `rid` on leave the master, as do the overrides of
@@ -723,6 +792,8 @@ function endSeriesBefore(root: ICAL.Component, master: ICAL.Component, rid: ICAL
   for (const prop of master.getAllProperties('rrule')) {
     const recur = prop.getFirstValue();
     if (!(recur instanceof ICAL.Recur)) continue;
+    // One that ended before (the instance is a date of an RDATE, or of another rule) stays as it is: an UNTIL at `rid` would make it go on.
+    if (endsBefore(recur, master, rid)) continue;
     // The rule as written, cut short: going through the editor's model of it would drop what that cannot express.
     const ended = recur.clone();
     const u = untilBefore(rid);
@@ -1045,6 +1116,77 @@ function instancesIn(series: ICAL.Component, rids: ICAL.Time[], found: Set<ICAL.
   return found;
 }
 
+/** Fields that say one thing together: changing one of them changes all. */
+const EVENT_UNITS: (keyof EventData)[][] = [
+  ['rrule', 'ruleAsWritten'],
+  ['color', 'colorAsWritten'],
+  ['start', 'end', 'allDay', 'timezone'],
+];
+
+/**
+ * What the user changed, from `shown` (what the form opened with) to `edited`,
+ * made on `onto` instead: every field left as it was shown is that of `onto`.
+ */
+export function mergeEdits<T extends object>(shown: T, edited: T, onto: T, units: (keyof T)[][]): T {
+  const text = (v: unknown) => JSON.stringify(v) ?? '';
+  const same = (k: keyof T) => text(shown[k]) === text(edited[k]);
+  const out = { ...onto };
+  for (const key of new Set([...Object.keys(shown), ...Object.keys(edited)]) as Set<keyof T>) {
+    if ((units.find((u) => u.includes(key)) ?? [key]).every(same)) continue;
+    if (key in edited) out[key] = edited[key];
+    else delete out[key];
+  }
+  return out;
+}
+
+export const mergeEventEdits = (shown: EventData, edited: EventData, onto: EventData) => mergeEdits(shown, edited, onto, EVENT_UNITS);
+
+/** The length of an event on the clock (22:00 to 06:00 is eight hours, also in the night the clocks change). */
+function lengthOf(data: Pick<EventData, 'start' | 'end' | 'allDay' | 'timezone'>, own?: unknown): ICAL.Duration {
+  const tz = data.allDay ? 'floating' : data.timezone;
+  const length = dateToIcal(data.end, tz, data.allDay, own).subtractDate(dateToIcal(data.start, tz, data.allDay, own));
+  const real = data.end.getTime() - data.start.getTime();
+  // Within the hour the clocks go back over, the clock says it ends before it starts.
+  return length.toSeconds() < 0 && real > 0 ? ICAL.Duration.fromSeconds(Math.round(real / 1000)) : length;
+}
+
+/**
+ * An edit of the series made in the form of an instance that was changed on
+ * its own (`exc`): the form showed that instance's title, times and all, and
+ * only what the user changed there is meant for the series. Everything else
+ * stays the series' own; a new time moves the series by as much as it moved
+ * the instance. Returned as if made on the instance the series itself has there.
+ */
+function onSeriesOwn(master: ICAL.Component, exc: ICAL.Component, rid: ICAL.Time, start: Date, data: EventData): { data: EventData; start: Date } {
+  const own = readEventData(master);
+  const length = new ICAL.Event(master).duration;
+  const endOf = (t: ICAL.Time, by = length) => {
+    const end = t.clone();
+    end.addDuration(by);
+    return end.toJSDate();
+  };
+  const base: EventData = { ...own, start: rid.toJSDate(), end: endOf(rid) };
+  // As eventDataFor shows it: what belongs to the series is the series'.
+  const { rrule, ruleAsWritten, since, hidden, persistent } = own;
+  const its = readEventData(exc);
+  const shown: EventData = { ...its, start, end: new Date(start.getTime() + (its.end.getTime() - its.start.getTime())), rrule, ruleAsWritten, since, hidden, persistent };
+  const merged = mergeEventEdits(shown, data, base);
+  const moved = shown.start.getTime() !== data.start.getTime() || shown.end.getTime() !== data.end.getTime();
+  if (!moved || shown.allDay !== data.allDay || shown.timezone !== data.timezone) return { data: merged, start: base.start };
+  // The same step on the calendar and the clock, from where the series has it.
+  const excStart = exc.getFirstPropertyValue('dtstart');
+  const tz = shown.allDay ? 'floating' : shown.timezone;
+  const from = dateToIcal(shown.start, tz, shown.allDay, excStart);
+  const to = dateToIcal(data.start, tz, shown.allDay, excStart);
+  const at = rid.clone();
+  at.adjust(dayNumber(to) - dayNumber(from), 0, 0, rid.isDate ? 0 : clockOf(to) - clockOf(from));
+  const was = lengthOf(shown, excStart).toSeconds();
+  const now = lengthOf(data, excStart).toSeconds();
+  // A new length is meant for all of them; an unchanged one was the instance's own.
+  const by = was === now || rid.isDate !== data.allDay ? length : ICAL.Duration.fromSeconds(now);
+  return { data: { ...merged, start: at.toJSDate(), end: endOf(at, by), allDay: rid.isDate, timezone: own.timezone }, start: base.start };
+}
+
 export function updateEvent(
   obj: ParsedObject,
   occ: Pick<Occurrence, 'recurrenceId' | 'start'>,
@@ -1079,22 +1221,34 @@ export function updateEvent(
     return [{ type: 'update', url: obj.url, etag: obj.etag, data: serialize(root) }];
   }
 
+  // The instance has its own version: the series takes only what was changed, the instance all of it.
+  const exc = exceptionFor(root, rid);
+  const typed = data;
+  if (exc) {
+    const own = onSeriesOwn(master, exc, rid, occ.start, data);
+    data = own.data;
+    occ = { ...occ, start: own.start };
+  }
+  /** Brings the edit to that version, once its RECURRENCE-ID has followed the series. */
+  const applyToException = (c: ICAL.Component) =>
+    applyEventData(c, { ...typed, uid: data.uid, rrule: undefined, ruleAsWritten: undefined, since: undefined, hidden: undefined, persistent: undefined }, { rrule: false });
+
   if (scope === 'all') {
     // Shift the series by however much the clicked instance moved: by days on
     // the calendar and time on the clock, which an instance on the other side
     // of a change of the clocks than the first one keeps as it is.
     // Counted on the clock of the series (its zone), as its instances are.
-    const duration = data.end.getTime() - data.start.getTime();
-    // An all-day series is as many calendar days as it was, not as many hours: a spring-forward day has 23.
-    const days = Math.round((Date.UTC(data.end.getFullYear(), data.end.getMonth(), data.end.getDate()) - Date.UTC(data.start.getFullYear(), data.start.getMonth(), data.start.getDate())) / DAY_MS);
-    const endFor = (newStart: Date) => (data.allDay ? new Date(newStart.getFullYear(), newStart.getMonth(), newStart.getDate() + days) : new Date(newStart.getTime() + duration));
-    const to = dateToIcal(data.start, data.allDay ? 'floating' : data.timezone, data.allDay);
+    // So is its length: a night the clocks change in has an hour more or less than the others.
+    const length = lengthOf(data, masterStart);
+    const to = dateToIcal(data.start, data.allDay ? 'floating' : data.timezone, data.allDay, masterStart);
     const rule = data.rrule ? recurToIcal(data.rrule, data.allDay) : master.getFirstPropertyValue('rrule');
-    const shift = seriesMover(dateToIcal(occ.start, zoneOf(masterStart), masterStart.isDate), to, rule);
-    const newStart = (shift ? shift(masterStart) : masterStart).toJSDate();
+    const shift = seriesMover(dateToIcal(occ.start, zoneOf(masterStart), masterStart.isDate, masterStart), to, rule);
+    const newStart = (shift ? shift(masterStart) : masterStart).clone();
+    const newEnd = newStart.clone();
+    newEnd.addDuration(length);
     const before = snapshotSeries(master);
     const from = masterStart.clone();
-    applyEventData(master, { ...data, start: newStart, end: endFor(newStart) }, { rrule: true });
+    applyEventData(master, { ...data, start: newStart.toJSDate(), end: newEnd.toJSDate() }, { rrule: true });
     // Excluded and added dates, and the overrides' instances, move with the
     // series; the overrides take on what the edit changed and they did not.
     const move = seriesMover(from, master.getFirstPropertyValue('dtstart') as ICAL.Time, master.getFirstPropertyValue('rrule'));
@@ -1102,6 +1256,7 @@ export function updateEvent(
     for (const c of root.getAllSubcomponents('vevent')) {
       if (c !== master && c.hasProperty('recurrence-id') && followSeries(c, before, master, move)) touch(c);
     }
+    if (exc) applyToException(exc);
     return [{ type: 'update', url: obj.url, etag: obj.etag, data: serialize(root) }];
   }
 
@@ -1142,23 +1297,25 @@ export function updateEvent(
   for (const prop of [...rules, ...later]) series.addProperty(prop);
   applyEventData(series, { ...carried, uid }, { rrule: true });
   series.updatePropertyWithValue('sequence', 0);
-  const occStart = dateToIcal(occ.start, zoneOf(masterStart), masterStart.isDate);
+  const occStart = dateToIcal(occ.start, zoneOf(masterStart), masterStart.isDate, masterStart);
   const moveFrom = rid.isDate
     ? occStart
     : ICAL.Time.fromData({ year: occStart.year, month: occStart.month, day: occStart.day, hour: rid.hour, minute: rid.minute, second: rid.second, isDate: false }, rid.zone);
   const move = seriesMover(moveFrom, series.getFirstPropertyValue('dtstart') as ICAL.Time, series.getFirstPropertyValue('rrule'));
   if (move) moveListed(series, move);
-  // Later overrides go on in the new series, the clicked instance's own
-  // excepted (the edit replaces it); one whose instance the new rule no longer
+  // Later overrides go on in the new series, the clicked instance's own with
+  // the edit made on it as well; one whose instance the new rule no longer
   // has is dropped, as the old series dropped it before.
   const carriedOverrides = created.getAllSubcomponents('vevent').filter((c) => c !== series);
   for (const o of carriedOverrides) {
     const r = o.getFirstPropertyValue('recurrence-id');
-    if (!(r instanceof ICAL.Time) || sameRecurrenceId(r, rid)) {
+    if (!(r instanceof ICAL.Time)) {
       created.removeSubcomponent(o);
       continue;
     }
+    const clicked = sameRecurrenceId(r, rid);
     followSeries(o, before, series, move);
+    if (clicked) applyToException(o);
     touch(o, false);
   }
   const left = created.getAllSubcomponents('vevent').filter((c) => c !== series);

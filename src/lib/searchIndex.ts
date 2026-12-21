@@ -100,6 +100,11 @@ export function filterRange(filters: SearchFilters, parsed: ParsedQuery, now: Da
   return { from, to };
 }
 
+/** The text of an object as a reader sees it: long lines joined again (they are broken anywhere, also within a word), escaped punctuation as itself. */
+function plainText(data: string): string {
+  return data.replace(/\r?\n[ \t]/g, '').replace(/\\([nN,;\\])/g, (_, c: string) => (c === 'n' || c === 'N' ? ' ' : c));
+}
+
 /** The folded text of each stored object, kept while its data is unchanged: typing refolds nothing. */
 const foldedCache = new Map<string, { data: string; folded: string }>();
 const MAX_FOLDED = 30000;
@@ -107,7 +112,7 @@ const MAX_FOLDED = 30000;
 export function foldedData(key: string, data: string): string {
   const hit = foldedCache.get(key);
   if (hit && hit.data === data) return hit.folded;
-  const folded = fold(data);
+  const folded = fold(plainText(data));
   if (foldedCache.size >= MAX_FOLDED) foldedCache.clear();
   foldedCache.set(key, { data, folded });
   return folded;

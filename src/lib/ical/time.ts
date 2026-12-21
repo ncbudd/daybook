@@ -13,9 +13,12 @@ export function zoneOf(t: ICAL.Time | undefined | null): string {
 
 /**
  * Builds an ICAL.Time for an instant, expressed in `tz`. All-day values use
- * the local calendar date of `date`.
+ * the local calendar date of `date`. A zone the platform does not know, one
+ * only a VTIMEZONE of the item defines, is taken from `own`, a time of that
+ * item; without it the instant is written in UTC, never as a time without a
+ * zone, which is another moment for every reader elsewhere.
  */
-export function dateToIcal(date: Date, tz: string, allDay: boolean): ICAL.Time {
+export function dateToIcal(date: Date, tz: string, allDay: boolean, own?: unknown): ICAL.Time {
   if (allDay) {
     return ICAL.Time.fromData({
       year: date.getFullYear(),
@@ -25,8 +28,13 @@ export function dateToIcal(date: Date, tz: string, allDay: boolean): ICAL.Time {
     });
   }
   // A zone read under another name (a Windows name, say) is written under the zone's own.
-  const zone = tz === 'floating' ? undefined : ensureTimezone(tz);
-  if (zone === 'UTC') return ICAL.Time.fromJSDate(date, true);
+  const floating = tz === 'floating';
+  // The item's own definition first: it is what the time was read with.
+  if (!floating && tz !== 'UTC' && own instanceof ICAL.Time && !own.isDate && own.zone && own.zone.tzid === tz && !ICAL.TimezoneService.has(tz)) {
+    return ICAL.Time.fromJSDate(date, true).convertToZone(own.zone);
+  }
+  const zone = floating ? undefined : ensureTimezone(tz);
+  if (zone === 'UTC' || (!zone && !floating)) return ICAL.Time.fromJSDate(date, true);
   if (!zone) {
     return ICAL.Time.fromData({
       year: date.getFullYear(),

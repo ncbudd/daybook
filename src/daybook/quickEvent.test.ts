@@ -140,6 +140,14 @@ describe('quick event', () => {
     expect(p('Trip nov 28-dec 2')).toMatchObject({ start: at(2026, 10, 28), end: at(2026, 11, 3), allDay: true });
   });
 
+  it('ends a range at the next time its bare hour comes, and keeps the days of a date range (audit 2026-12-21)', () => {
+    expect(p('Party fri 10pm-2')).toMatchObject({ start: at(2026, 10, 6, 22), end: at(2026, 10, 7, 2) });
+    expect(p('Run fri 6am-7')).toMatchObject({ start: at(2026, 10, 6, 6), end: at(2026, 10, 6, 7) });
+    expect(p('Work fri 9-5')).toMatchObject({ start: at(2026, 10, 6, 9), end: at(2026, 10, 6, 17) });
+    expect(p('Fair dec 1-3 9am-5pm')).toMatchObject({ title: 'Fair', start: at(2026, 11, 1, 9), end: at(2026, 11, 3, 17), allDay: false });
+    expect(p('Fair dec 1-3 9am')).toMatchObject({ start: at(2026, 11, 1, 9), end: at(2026, 11, 3, 10) });
+  });
+
   it('does not roll impossible dates into the next month', () => {
     expect(p('Party feb 30').understood).toBe(false);
     expect(p('Meet 2/30').understood).toBe(false);

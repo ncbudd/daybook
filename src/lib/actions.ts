@@ -7,10 +7,11 @@ import { useSettings } from '@/store/settings';
 import { errorMessage, useUi, type EventEditorState, type TaskEditorState } from '@/store/ui';
 import { refreshNow } from './autoSync';
 import { defaultAlarmsFor } from './calendarAlarms';
-import { createEventIcs, deleteEvent, duplicateEventIcs, eventDataFor, respondToEvent, updateEvent, type WriteOp } from './ical/events';
-import { newUid, type RawObject } from './ical/parse';
+import { createEventIcs, deleteEvent, duplicateEventIcs, editsOnto, eventDataFor, respondToEvent, updateEvent, type WriteOp } from './ical/events';
+import { newUid, parseObject, type ParsedObject, type RawObject } from './ical/parse';
 import { daysMoved, namesDays, ruleFollowingStart } from './ical/recurrence';
-import { completedCopy, createTaskIcs, emptyTask, setTaskCompleted, updateTaskIcs } from './ical/tasks';
+import { saysTheSame } from './ical/same';
+import { completedCopy, createTaskIcs, emptyTask, readTask, setTaskCompleted, taskEditsOnto, updateTaskIcs } from './ical/tasks';
 import { localTimezone } from './ical/timezone';
 import { nextSlot } from './date';
 import { undoable } from './undoStack';
@@ -42,11 +43,20 @@ export async function applyWithUndo(ops: WriteOp[], message: string) {
   const before = snapshot(ops.filter((o) => o.type !== 'create').map((o) => (o as { url: string }).url));
   const touched = await useData.getState().applyOps(ops);
   const created = touched.filter((_, i) => ops[i].type === 'create');
+  const written = new Map(touched.map((url, i) => [url, ops[i].type === 'delete' ? undefined : (ops[i] as { data: string }).data]));
   toast(message, 'success', undoable(message, {
     label: t('toast.undo'),
     run: () => {
       void (async () => {
         try {
+          // Changed again since, here or on another device: putting the old version back would lose that.
+          for (const [url, data] of written) {
+            const cur = currentRaw(url);
+            if (cur && (data === undefined || !saysTheSame(cur.data, data))) {
+              toast(t('undo.changedSince'), 'error');
+              return;
+            }
+          }
           const undo: WriteOp[] = [];
           for (const url of created) {
             const cur = currentRaw(url);
@@ -182,7 +192,7 @@ export function startNewEvent() {
 export function openEditEvent(occ: Occurrence) {
   const obj = getParsedObject(occ.objectUrl);
   if (!obj) return;
-  useUi.getState().openEventEditor({ mode: 'edit', calendarId: occ.calendarId, occurrence: occ, data: eventDataFor(obj, occ) });
+  useUi.getState().openEventEditor({ mode: 'edit', calendarId: occ.calendarId, occurrence: occ, data: eventDataFor(obj, occ), opened: obj.data });
 }
 
 async function chooseScope(occ: Occurrence, kind: 'edit' | 'delete'): Promise<EditScope | null> {
@@ -200,6 +210,11 @@ export async function saveEvent(state: EventEditorState, data: EventData, calend
     const occ = state.occurrence!;
     const obj = getParsedObject(occ.objectUrl);
     if (!obj) throw new Error(t('data.itemMissing'));
+    if (state.opened !== undefined) {
+      const merged = editsOnto(state.opened, obj, occ, state.data, data);
+      if (!merged) throw new Error(t('editor.changedSince'));
+      data = merged;
+    }
 
     if (calendarId !== occ.calendarId) {
       // Moving calendars always moves the whole series.
@@ -346,11 +361,11 @@ export function openNewTask(over: Partial<TaskData> = {}, calendarId?: string) {
 export function openEditTask(shown: Task) {
   // A later date of a repeating task opens the task itself.
   const task = shown.upcomingOf ?? shown;
-  useUi.getState().openTaskEditor({ mode: 'edit', calendarId: task.calendarId, objectUrl: task.objectUrl, data: { ...task } });
+  useUi.getState().openTaskEditor({ mode: 'edit', calendarId: task.calendarId, objectUrl: task.objectUrl, data: { ...task }, opened: currentRaw(task.objectUrl)?.data });
 }
 
-export async function quickAddTask(title: string, calendarId: string, due?: Date): Promise<boolean> {
-  const data = emptyTask({ title, due, dueAllDay: true });
+export async function quickAddTask(title: string, calendarId: string, due?: Date, more: Partial<Pick<TaskData, 'dueAllDay' | 'priority'>> = {}): Promise<boolean> {
+  const data = emptyTask({ title, due, dueAllDay: true, ...more });
   try {
     await useData.getState().applyOps([{ type: 'create', calendarId, uid: data.uid, data: createTaskIcs(data) }]);
     return true;
@@ -358,6 +373,18 @@ export async function quickAddTask(title: string, calendarId: string, due?: Date
     toast(errorMessage(err), 'error');
     return false;
   }
+}
+
+/**
+ * A task completed. Daybook: a repeating one moves on to its next date; the
+ * date done stays behind as a completed task of its own (`record`), struck
+ * through in the calendar and listed under Completed, as in Google Calendar.
+ */
+function completion(obj: ParsedObject, task: Task, calendarId: string): { data: string; record: WriteOp[] } {
+  const data = setTaskCompleted(obj, true);
+  if (!task.isRecurring || !task.due || /^STATUS:COMPLETED/m.test(data)) return { data, record: [] };
+  const done = completedCopy(task);
+  return { data, record: [{ type: 'create', calendarId, uid: done.uid, data: createTaskIcs(done) }] };
 }
 
 export async function saveTask(state: TaskEditorState, data: TaskData, calendarId: string): Promise<boolean> {
@@ -368,12 +395,26 @@ export async function saveTask(state: TaskEditorState, data: TaskData, calendarI
     }
     const obj = getParsedObject(state.objectUrl!);
     if (!obj) throw new Error(t('data.itemMissing'));
-    const ics = updateTaskIcs(obj, data);
+    const now = readTask(obj);
+    if (state.opened !== undefined && state.opened !== obj.data && now) data = taskEditsOnto(state.data, data, now);
+    let ics = updateTaskIcs(obj, data);
+    const ops: WriteOp[] = [];
+    if (data.completed && !now?.completed) {
+      // Done in the form as with its checkbox in a list: a repeating task moves on to its next date.
+      const open = parseObject({ ...obj, etag: '', data: updateTaskIcs(obj, { ...data, completed: false, completedAt: undefined, status: now?.status ?? 'NEEDS-ACTION', percent: now?.percent ?? 0 }) });
+      const task = open && readTask(open);
+      if (open && task?.isRecurring) {
+        const done = completion(open, task, calendarId);
+        ics = done.data;
+        ops.push(...done.record);
+      }
+    }
     if (calendarId !== state.calendarId) {
       await useData.getState().moveObject(obj.url, calendarId, ics, obj.uid);
+      if (ops.length) await useData.getState().applyOps(ops);
       toast(t('toast.taskSaved'), 'success');
     } else {
-      await applyWithUndo([{ type: 'update', url: obj.url, etag: obj.etag, data: ics }], t('toast.taskSaved'));
+      await applyWithUndo([{ type: 'update', url: obj.url, etag: obj.etag, data: ics }, ...ops], t('toast.taskSaved'));
     }
     return true;
   } catch (err) {
@@ -397,15 +438,8 @@ export async function toggleTask(task: Task): Promise<boolean> {
     return false;
   }
   try {
-    const ics = setTaskCompleted(obj, !task.completed);
-    const ops: WriteOp[] = [{ type: 'update', url: obj.url, etag: obj.etag, data: ics }];
-    // Daybook: a repeating task moves on to its next date when completed; the
-    // date done stays behind as a completed task of its own, struck through in
-    // the calendar and listed under Completed, as in Google Calendar.
-    if (!task.completed && task.isRecurring && task.due && !/^STATUS:COMPLETED/m.test(ics)) {
-      const done = completedCopy(task);
-      ops.push({ type: 'create', calendarId: task.calendarId, uid: done.uid, data: createTaskIcs(done) });
-    }
+    const { data, record } = task.completed ? { data: setTaskCompleted(obj, false), record: [] } : completion(obj, task, task.calendarId);
+    const ops: WriteOp[] = [{ type: 'update', url: obj.url, etag: obj.etag, data }, ...record];
     await applyWithUndo(ops, task.completed ? t('toast.taskReopened') : t('toast.taskCompleted'));
     return true;
   } catch (err) {

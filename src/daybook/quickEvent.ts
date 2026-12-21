@@ -314,10 +314,10 @@ export function parseQuickEvent(input: string, now = new Date(), defaultMinutes 
   }
   let end: Date;
   if (ec) {
-    let endHour = ec.sure ? ec.h : guessHour(ec);
-    // "8pm-12" ends at midnight, not at noon the next day.
-    if (!ec.sure && ec.h === 12 && startHour >= 12) endHour = 24;
-    if (!ec.sure && endHour <= startHour && endHour + 12 <= 23) endHour += 12;
+    let endHour = ec.h;
+    // A bare hour is the next time the clock says it: "6am-7" ends at 7 AM, "9-5" at 5 PM,
+    // "8pm-12" at midnight, "10pm-2" at 2 AM.
+    if (!ec.sure) for (endHour = ec.h % 12; endHour * 60 + ec.m <= startHour * 60 + sc.m; ) endHour += 12;
     end = new Date(start.getFullYear(), start.getMonth(), start.getDate(), endHour, ec.m);
     if (end <= start) {
       // Overnight ("10pm-1am"): the next day, same time.
@@ -326,6 +326,12 @@ export function parseQuickEvent(input: string, now = new Date(), defaultMinutes 
     }
   } else {
     end = new Date(start.getTime() + (minutes ?? defaultMinutes) * 60000);
+  }
+  // "dec 1-3 9am-5pm": from the first day's start to the last day's end.
+  if (endDate) {
+    const last = endDate as Date;
+    const days = Math.round((Date.UTC(last.getFullYear(), last.getMonth(), last.getDate()) - Date.UTC(base.getFullYear(), base.getMonth(), base.getDate())) / 86400000);
+    end = new Date(end.getFullYear(), end.getMonth(), end.getDate() + days, end.getHours(), end.getMinutes());
   }
   return { title, start, end, allDay: false, location, understood };
 }

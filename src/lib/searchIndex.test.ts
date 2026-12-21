@@ -144,6 +144,14 @@ describe('searching events', () => {
   });
 });
 
+it('finds words that a long line is broken in, and escaped punctuation (audit 2026-12-21)', () => {
+  const description = `${'Notes about the trip and '.repeat(2)}accommodation in Reykjavik; bring boots, gloves and the waterproof jacket`;
+  const objs = objects([['home', event({ title: 'Trip', description, start: new Date(2026, 10, 12, 9), end: new Date(2026, 10, 12, 10) })]]);
+  expect(Object.values(objs.home)[0].data).toMatch(/\r\n /);
+  const found = (text: string) => searchEvents({ calendars: CALENDARS, objects: objs, self: new Map(), now: NOW, query: parseQuery(text), filters: NO_FILTERS }).events.length;
+  for (const word of `${description} boots, reykjavik;`.split(' ')) expect([word, found(word.length < 2 ? 'trip' : word)]).toEqual([word, 1]);
+});
+
 describe('searching tasks', () => {
   const task = (title: string, calendarId: string, due?: Date): Task => ({ ...emptyTask({ title, due, dueAllDay: true }), objectUrl: `local://${calendarId}/${title}.ics`, calendarId, etag: '"1"', isRecurring: false });
   const tasks = [task('Pay rent', 'home', new Date(2026, 11, 1)), task('Pay taxes', 'work', new Date(2019, 3, 15)), task('Pay back Ola', 'home')];

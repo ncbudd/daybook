@@ -117,7 +117,17 @@ export function budgetExpansion(expansion: ICAL.RecurExpansion, steps = EXPANSIO
 
 const FREQS: RecurrenceFreq[] = ['DAILY', 'WEEKLY', 'MONTHLY', 'YEARLY'];
 
-export function recurFromIcal(recur: ICAL.Recur): RecurrenceRule | undefined {
+/**
+ * The last day of a rule as a local Date. On an all-day series an UNTIL with a
+ * time (20261210T000000Z, as some apps write it) names the day it is written
+ * on, which is also how ical.js counts it: read as an instant it would be the
+ * day before anywhere west of UTC.
+ */
+function untilDate(until: ICAL.Time, allDay: boolean): Date {
+  return allDay ? new Date(until.year, until.month - 1, until.day) : until.toJSDate();
+}
+
+export function recurFromIcal(recur: ICAL.Recur, allDay = false): RecurrenceRule | undefined {
   const freq = recur.freq as RecurrenceFreq;
   if (!FREQS.includes(freq)) return undefined;
   const parts = recur.parts as Record<string, (string | number)[] | undefined>;
@@ -128,7 +138,7 @@ export function recurFromIcal(recur: ICAL.Recur): RecurrenceRule | undefined {
     byMonthDay: parts.BYMONTHDAY?.map(Number),
     byMonth: parts.BYMONTH?.map(Number),
     count: recur.count ?? undefined,
-    until: recur.until ? recur.until.toJSDate() : undefined,
+    until: recur.until ? untilDate(recur.until, allDay) : undefined,
   };
 }
 
@@ -178,8 +188,8 @@ const WEEK_ORDER = ['SU', 'MO', 'TU', 'WE', 'TH', 'FR', 'SA'];
  * one weekday of a month, and the end; WKST changes the dates only for a
  * weekly rule with an interval and days.
  */
-function editorModel(recur: ICAL.Recur): RecurrenceRule | undefined {
-  const rule = recurFromIcal(recur);
+function editorModel(recur: ICAL.Recur, allDay = false): RecurrenceRule | undefined {
+  const rule = recurFromIcal(recur, allDay);
   if (!rule) return undefined;
   const parts = recur.parts as Record<string, unknown[] | undefined>;
   if (Object.entries(parts).some(([name, values]) => values?.length && !EDITOR_PARTS.has(name))) return undefined;
@@ -333,11 +343,11 @@ function sameDates(a: ICAL.Recur, b: ICAL.Recur, start: ICAL.Time): boolean {
  * keepsRule), so a preset follows the new start as presets do.
  */
 function editableRule(recur: ICAL.Recur, start: ICAL.Time | undefined): RecurrenceRule | undefined {
-  const own = editorModel(recur);
+  const own = editorModel(recur, start?.isDate);
   if (!start) return own;
   const spelled = editorSpelling(recur, start);
   if (spelled.toString() === recur.toString()) return own;
-  const model = editorModel(spelled);
+  const model = editorModel(spelled, start.isDate);
   return model && sameDates(recur, spelled, start) ? model : own;
 }
 
@@ -351,7 +361,7 @@ function recurrenceStart(comp: ICAL.Component): ICAL.Time | undefined {
   }
 }
 
-function writtenRule(recur: ICAL.Recur): WrittenRule {
+function writtenRule(recur: ICAL.Recur, allDay: boolean): WrittenRule {
   const by: WrittenRule['by'] = {};
   for (const [name, values] of Object.entries(recur.parts as Record<string, (string | number)[] | undefined>)) {
     if (values?.length) by[name] = [...values];
@@ -360,7 +370,7 @@ function writtenRule(recur: ICAL.Recur): WrittenRule {
     freq: recur.freq as WrittenFreq,
     interval: recur.interval || 1,
     count: recur.count ?? undefined,
-    until: recur.until ? recur.until.toJSDate() : undefined,
+    until: recur.until ? untilDate(recur.until, allDay) : undefined,
     by,
   };
 }
@@ -380,7 +390,8 @@ export function readRecurrence(comp: ICAL.Component): { rrule?: RecurrenceRule; 
   if (!rules.length && !extraDates) return {};
   const excludeRules = comp.hasProperty('exrule');
   const rrule = rules.length === 1 && !extraDates && !excludeRules ? editableRule(rules[0], recurrenceStart(comp)) : undefined;
-  return rrule ? { rrule } : { ruleAsWritten: { rules: rules.map(writtenRule), extraDates, excludeRules } };
+  const allDay = !!recurrenceStart(comp)?.isDate;
+  return rrule ? { rrule } : { ruleAsWritten: { rules: rules.map((r) => writtenRule(r, allDay)), extraDates, excludeRules } };
 }
 
 /**
@@ -415,8 +426,8 @@ export function floatingTime(d: Date): ICAL.Time {
 }
 
 /** `until` as a DATE for an all-day series, otherwise as a UTC (floating: zoneless) DATE-TIME at the end of that day. */
-function untilAs(until: ICAL.Time, allDay: boolean, floating = false): ICAL.Time {
-  const d = until.toJSDate();
+function untilAs(until: ICAL.Time, allDay: boolean, floating: boolean, wasAllDay: boolean): ICAL.Time {
+  const d = untilDate(until, wasAllDay);
   return allDay
     ? ICAL.Time.fromData({ year: d.getFullYear(), month: d.getMonth() + 1, day: d.getDate(), isDate: true })
     : floating
@@ -434,9 +445,10 @@ export function endOfDayLocal(d: Date): Date {
  * showed read-only (`ruleAsWritten` without `rrule`) stays as written, and so
  * does an unchanged rule it shows in full, with the EXDATEs of either. Any
  * other choice replaces RRULE, RDATE and EXRULE; "does not repeat" also drops
- * the EXDATEs, which then exclude nothing.
+ * the EXDATEs, which then exclude nothing. `wasAllDay`: whether the series was
+ * all-day before this edit, which says how its UNTIL reads (untilDate).
  */
-export function applyRecurrence(comp: ICAL.Component, data: { rrule?: RecurrenceRule; ruleAsWritten?: RuleAsWritten }, allDay: boolean, floating = false) {
+export function applyRecurrence(comp: ICAL.Component, data: { rrule?: RecurrenceRule; ruleAsWritten?: RuleAsWritten }, allDay: boolean, floating = false, wasAllDay = allDay) {
   if (!data.rrule && data.ruleAsWritten) {
     // As written, except for the form of UNTIL, which has to follow DTSTART
     // when the event moves between all-day and timed, or between floating and zoned.
@@ -445,7 +457,7 @@ export function applyRecurrence(comp: ICAL.Component, data: { rrule?: Recurrence
       if (!(recur instanceof ICAL.Recur) || !recur.until) continue;
       if (recur.until.isDate === allDay && (allDay || (zoneOf(recur.until) === 'floating') === floating)) continue;
       const fixed = recur.clone();
-      fixed.until = untilAs(recur.until, allDay, floating);
+      fixed.until = untilAs(recur.until, allDay, floating, wasAllDay);
       prop.setValue(fixed);
     }
     return;

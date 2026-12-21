@@ -99,7 +99,7 @@ function PanelContent() {
     setInput('');
     // Added in Today without a date it is for today, or it would vanish into Anytime.
     const due = parsed.due ?? (smartList === 'today' ? new Date(new Date().getFullYear(), new Date().getMonth(), new Date().getDate()) : undefined);
-    const ok = await quickAddTask(parsed.title || text, targetList, due);
+    const ok = await quickAddTask(parsed.title || text, targetList, due, { dueAllDay: !parsed.timed, priority: parsed.priority ?? 0 });
     if (!ok) setInput(text);
   };
 

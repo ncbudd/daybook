@@ -2,7 +2,7 @@
 import ICAL from 'ical.js';
 import { addMissingTimezones } from './ical/events';
 import { hash } from './backend/names';
-import { parseIcs, wrapCalendar, type RawObject } from './ical/parse';
+import { parseCalendars, parseIcs, wrapCalendar, type RawObject } from './ical/parse';
 
 export interface ImportItem {
   uid: string;
@@ -27,11 +27,12 @@ function uidFromContent(comp: ICAL.Component, taken: (uid: string) => boolean): 
 
 /** Splits an .ics file into storable calendar objects. */
 export function splitIcsFile(text: string): ImportItem[] {
-  const root = parseIcs(text);
+  const roots = parseCalendars(text);
   // By TZID once, and each object pushed onto its group: a file of many objects sharing one UID stays linear.
-  const timezones = new Map(root.getAllSubcomponents('vtimezone').map((tz) => [String(tz.getFirstPropertyValue('tzid')), tz]));
+  // The first definition of a zone counts, as in one calendar.
+  const timezones = new Map(roots.flatMap((root) => root.getAllSubcomponents('vtimezone')).reverse().map((tz) => [String(tz.getFirstPropertyValue('tzid')), tz]));
   const groups = new Map<string, ICAL.Component[]>();
-  const items = [...root.getAllSubcomponents('vevent'), ...root.getAllSubcomponents('vtodo')];
+  const items = [...roots.flatMap((root) => root.getAllSubcomponents('vevent')), ...roots.flatMap((root) => root.getAllSubcomponents('vtodo'))];
   const written = new Set(items.map((c) => c.getFirstPropertyValue('uid')).filter(Boolean).map(String));
   const derived = new Set<string>();
   for (const comp of items) {

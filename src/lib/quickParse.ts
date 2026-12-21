@@ -1,7 +1,8 @@
 // Tiny natural-language parser for quick-add task titles (English).
 // Recognises a trailing (or leading) date phrase and an optional "!" priority:
 //   "Call Anna tomorrow", "Pay rent fri", "Report tomorrow", "Dentist 24.10",
-//   "Submit report !!" (priority high), "Buy milk next week".
+//   "Submit report !!" (priority high), "Buy milk next week". A time may follow
+//   the date ("Call Anna fri 3pm", "Pay rent 2026-12-25 at 15:30").
 const WEEKDAYS: Record<string, number> = {
   sunday: 0, sun: 0,
   monday: 1, mon: 1,
@@ -15,7 +16,20 @@ const WEEKDAYS: Record<string, number> = {
 export interface QuickParseResult {
   title: string;
   due?: Date;
+  /** `due` has a time of day. */
+  timed?: true;
   priority?: number;
+}
+
+/** "3pm", "3:30 pm", "15:30", "at 9am": a time of day that needs no guessing. */
+function matchTime(phrase: string): { h: number; m: number } | undefined {
+  const m = /^(?:at\s+)?(\d{1,2})(?::(\d{2}))?\s?(am|pm)?$/i.exec(phrase.trim());
+  if (!m || (!m[2] && !m[3])) return undefined;
+  let h = Number(m[1]);
+  const min = Number(m[2] ?? 0);
+  if (min > 59 || h > 23 || (m[3] && (h < 1 || h > 12))) return undefined;
+  if (m[3]) h = (h % 12) + (/^p/i.test(m[3]) ? 12 : 0);
+  return { h, m: min };
 }
 
 function startOfDay(d: Date) {
@@ -73,6 +87,8 @@ function matchDate(phrase: string, now: Date): Date | undefined {
   if (dm) {
     // Daybook: "11/12" is month first where people write it so (the US);
     // "24.10" is always day first.
+    // "2.1" and "26.1" are versions as often as days; with both parts in two digits, or a year, it is a date.
+    if (dm[2] === '.' && !dm[4] && dm[3].length < 2) return undefined;
     const swap = dm[2] === '/' && monthFirst;
     const day = Number(swap ? dm[3] : dm[1]);
     const month = Number(swap ? dm[1] : dm[3]) - 1;
@@ -107,6 +123,15 @@ export function quickParse(input: string, now = new Date()): QuickParseResult {
   for (let n = Math.min(4, words.length - 1); n >= 1; n--) {
     const due = matchDate(words.slice(-n).join(' '), now);
     if (due) return { title: words.slice(0, -n).join(' '), due, priority };
+  }
+  // The same with a time after it; a time alone says no day and stays in the title.
+  for (let k = Math.min(3, words.length - 2); k >= 1; k--) {
+    const time = matchTime(words.slice(-k).join(' '));
+    if (!time) continue;
+    for (let n = Math.min(4, words.length - k - 1); n >= 1; n--) {
+      const day = matchDate(words.slice(-n - k, -k).join(' '), now);
+      if (day) return { title: words.slice(0, -n - k).join(' '), due: new Date(day.getFullYear(), day.getMonth(), day.getDate(), time.h, time.m), timed: true, priority };
+    }
   }
   for (let n = Math.min(4, words.length - 1); n >= 1; n--) {
     const due = matchDate(words.slice(0, n).join(' '), now);

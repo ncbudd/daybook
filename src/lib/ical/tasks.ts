@@ -1,6 +1,6 @@
 // VTODO support.
 import ICAL from 'ical.js';
-import { addMissingTimezones, relatedToEnd } from './events';
+import { addMissingTimezones, mergeEdits, relatedToEnd } from './events';
 import { cloneRoot, errorKind, newUid, wrapCalendar, type ParsedObject } from './parse';
 import { applyRecurrence, budgetRecurrence, readRecurrence, recurToIcal } from './recurrence';
 import { dateToIcal, nowUtc, setTextProp, setTimeProp, startOfLocalDay, zoneOf } from './time';
@@ -32,19 +32,20 @@ function readStatus(comp: ICAL.Component): TaskStatus {
  * DUE, as other apps read them. A trigger at a fixed instant, and any of a
  * task without a due time, is not shown; saving keeps those as written.
  */
-function readTaskAlarms(comp: ICAL.Component): { alarms: number[]; shown: Set<ICAL.Component> } {
+function readTaskAlarms(comp: ICAL.Component): { alarms: number[]; shown: Map<ICAL.Component, number> } {
   const due = timeValue(comp, 'due');
   const start = timeValue(comp, 'dtstart');
   const alarms: number[] = [];
-  const shown = new Set<ICAL.Component>();
+  const shown = new Map<ICAL.Component, number>();
   for (const a of comp.getAllSubcomponents('valarm')) {
     const trigger = a.getFirstProperty('trigger');
     // Read also without a due time: a trigger that cannot be read makes the task one that cannot be.
     const value = trigger?.getFirstValue();
     if (!due || !(value instanceof ICAL.Duration)) continue;
     const fromStart = !relatedToEnd(trigger!) && start ? (due.toJSDate().getTime() - start.toJSDate().getTime()) / 60000 : 0;
-    alarms.push(Math.round(fromStart - value.toSeconds() / 60));
-    shown.add(a);
+    const minutes = Math.round(fromStart - value.toSeconds() / 60);
+    alarms.push(minutes);
+    shown.set(a, minutes);
   }
   return { alarms, shown };
 }
@@ -121,11 +122,11 @@ export function readTask(obj: ParsedObject): Task | undefined {
 
 function applyTaskData(comp: ICAL.Component, data: TaskData, tz = localTimezone()) {
   // Read before the dates change: what the editor showed is what it replaces.
-  let shownAlarms: Set<ICAL.Component>;
+  let shownAlarms: Map<ICAL.Component, number>;
   try {
     shownAlarms = readTaskAlarms(comp).shown;
   } catch {
-    shownAlarms = new Set();
+    shownAlarms = new Map();
   }
   setTextProp(comp, 'summary', data.title.trim());
   setTextProp(comp, 'description', data.description);
@@ -136,10 +137,10 @@ function applyTaskData(comp: ICAL.Component, data: TaskData, tz = localTimezone(
   const sameAs = (old: ICAL.Time | undefined, now: Date | undefined) => !!old && !!now && old.toJSDate().getTime() === now.getTime();
   const allDayChanged = !!was.due && was.due.isDate !== data.dueAllDay;
   if (data.due) {
-    if (!(sameAs(was.due, data.due) && !allDayChanged)) setTimeProp(comp, 'due', dateToIcal(data.due, tz, data.dueAllDay));
+    if (!(sameAs(was.due, data.due) && !allDayChanged)) setTimeProp(comp, 'due', dateToIcal(data.due, tz, data.dueAllDay, was.due ?? was.start));
   } else comp.removeAllProperties('due');
   if (data.start) {
-    if (!(sameAs(was.start, data.start) && !allDayChanged)) setTimeProp(comp, 'dtstart', dateToIcal(data.start, tz, data.dueAllDay));
+    if (!(sameAs(was.start, data.start) && !allDayChanged)) setTimeProp(comp, 'dtstart', dateToIcal(data.start, tz, data.dueAllDay, was.start ?? was.due));
   } else comp.removeAllProperties('dtstart');
   comp.removeAllProperties('duration');
 
@@ -171,7 +172,8 @@ function applyTaskData(comp: ICAL.Component, data: TaskData, tz = localTimezone(
   const anchor = timeValue(comp, 'dtstart') ?? timeValue(comp, 'due');
   const allDayAnchor = anchor ? anchor.isDate : data.dueAllDay;
   const floatingAnchor = !!anchor && !anchor.isDate && zoneOf(anchor) === 'floating';
-  applyRecurrence(comp, data.due || data.start ? data : {}, allDayAnchor, floatingAnchor);
+  const wasAnchor = was.start ?? was.due;
+  applyRecurrence(comp, data.due || data.start ? data : {}, allDayAnchor, floatingAnchor, wasAnchor ? wasAnchor.isDate : allDayAnchor);
 
   const parentProps = comp
     .getAllProperties('related-to')
@@ -179,17 +181,32 @@ function applyTaskData(comp: ICAL.Component, data: TaskData, tz = localTimezone(
   parentProps.forEach((p) => comp.removeProperty(p));
   if (data.parentUid) comp.addPropertyWithValue('related-to', data.parentUid);
 
-  for (const a of comp.getAllSubcomponents('valarm')) if (shownAlarms.has(a)) comp.removeSubcomponent(a);
+  // One that stays keeps what it is besides its time (an e-mail and who it goes to, a sound).
+  for (const [a, minutes] of shownAlarms) if (!data.due || !data.alarms.includes(minutes)) comp.removeSubcomponent(a);
   if (data.due) {
-    for (const minutes of data.alarms) {
-      const alarm = new ICAL.Component('valarm');
-      alarm.updatePropertyWithValue('action', 'DISPLAY');
-      alarm.updatePropertyWithValue('description', data.title || 'Task');
-      const trigger = new ICAL.Property('trigger');
-      trigger.setValue(ICAL.Duration.fromSeconds(-minutes * 60));
-      trigger.setParameter('related', 'END');
-      alarm.addProperty(trigger);
-      comp.addSubcomponent(alarm);
+    let nowShown: Map<ICAL.Component, number>;
+    try {
+      nowShown = readTaskAlarms(comp).shown;
+    } catch {
+      nowShown = new Map();
+    }
+    for (const minutes of new Set(data.alarms)) {
+      const kept = [...shownAlarms].filter(([, m]) => m === minutes).map(([a]) => a);
+      const alarms = kept.length ? kept : [new ICAL.Component('valarm')];
+      for (const alarm of alarms) {
+        if (!kept.length) {
+          alarm.updatePropertyWithValue('action', 'DISPLAY');
+          comp.addSubcomponent(alarm);
+        }
+        if (String(alarm.getFirstPropertyValue('action') ?? '').toUpperCase() === 'DISPLAY') alarm.updatePropertyWithValue('description', data.title || 'Task');
+        // Counted from the start, it moves when only one of the two dates does: written from the due time then.
+        if (nowShown.get(alarm) === minutes) continue;
+        alarm.removeAllProperties('trigger');
+        const trigger = new ICAL.Property('trigger');
+        trigger.setValue(ICAL.Duration.fromSeconds(-minutes * 60));
+        trigger.setParameter('related', 'END');
+        alarm.addProperty(trigger);
+      }
     }
   }
 
@@ -220,6 +237,26 @@ export function emptyTask(over: Partial<TaskData> = {}): TaskData {
     alarms: [],
     ...over,
   };
+}
+
+/** Fields of a task that say one thing together (see mergeEdits). */
+const TASK_UNITS: (keyof TaskData)[][] = [
+  ['due', 'dueAllDay', 'start'],
+  ['rrule', 'ruleAsWritten'],
+  ['completed', 'completedAt', 'status', 'percent'],
+];
+
+/**
+ * The form's `edited` data for a task that was changed since the form opened
+ * with `shown`: what the user changed, on the task as it is `now`. A repeating
+ * task that moved on meanwhile (its date was completed on another device) is
+ * not completed a second time.
+ */
+export function taskEditsOnto(shown: TaskData, edited: TaskData, now: TaskData): TaskData {
+  const merged = mergeEdits(shown, edited, now, TASK_UNITS);
+  const movedOn = !!(now.rrule || now.ruleAsWritten) && shown.due?.getTime() !== now.due?.getTime();
+  if (!movedOn || !merged.completed || shown.completed) return merged;
+  return { ...merged, completed: now.completed, completedAt: now.completedAt, status: now.status, percent: now.percent };
 }
 
 export function createTaskIcs(data: TaskData): string {

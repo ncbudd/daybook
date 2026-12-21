@@ -546,6 +546,8 @@ export const en = {
   'data.readOnly': '"{name}" is read-only.',
   'data.accountMissing': 'This account is no longer on this device.',
   'data.calendarMissing': 'The calendar could not be found. It may have been removed.',
+  'editor.changedSince': 'The dates of this event were changed on another device while it was open here. Close it and open it again to see them.',
+  'undo.changedSince': 'It was changed again since, so it was left as it is.',
   'data.itemMissing': 'The item could not be found. It may have been deleted on the server.',
   'data.calendarUnavailable': 'The server could not read this calendar just now.',
   'data.itemsUnavailable': 'The server could not read some items of this calendar just now.',

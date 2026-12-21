@@ -75,6 +75,8 @@ export interface EventEditorState {
   occurrence?: Occurrence;
   /** Open with the custom repeat rule editor showing. */
   customRepeat?: boolean;
+  /** The item as it was when the form opened: a sync may change it meanwhile, and saving keeps both changes (lib/actions.ts). */
+  opened?: string;
 }
 
 export interface TaskEditorState {
@@ -82,6 +84,8 @@ export interface TaskEditorState {
   data: TaskData;
   calendarId: string;
   objectUrl?: string;
+  /** As for an event. */
+  opened?: string;
 }
 
 export interface PopoverState {

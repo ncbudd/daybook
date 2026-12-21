@@ -37,6 +37,23 @@ describe('quickParse', () => {
   });
 });
 
+describe('a time after the date, and numbers that are no date (audit 2026-12-21)', () => {
+  it('reads the time with the date', () => {
+    expect(quickParse('Call Anna 2026-12-25 3pm', now)).toEqual({ title: 'Call Anna', due: new Date(2026, 11, 25, 15), timed: true, priority: undefined });
+    expect(quickParse('Pay rent fri at 15:30 !!', now)).toEqual({ title: 'Pay rent', due: new Date(2026, 9, 16, 15, 30), timed: true, priority: 1 });
+    expect(quickParse('Gym tomorrow 12 am', now).due).toEqual(new Date(2026, 9, 13));
+    // No day, or a bare number: it stays in the title.
+    expect(quickParse('Call Anna 3pm', now)).toEqual({ title: 'Call Anna 3pm', priority: undefined });
+    expect(quickParse('Buy tomorrow 3', now).due).toBeUndefined();
+  });
+
+  it('leaves version numbers alone', () => {
+    expect(quickParse('Update app to 2.1', now)).toEqual({ title: 'Update app to 2.1', priority: undefined });
+    expect(quickParse('Install 26.1', now).due).toBeUndefined();
+    expect(quickParse('Dentist 5.3.2027', now).due).toEqual(new Date(2027, 2, 5));
+  });
+});
+
 describe('dates that do not exist (audit BUG-11)', () => {
   it('keeps an impossible date in the title instead of rolling it over', () => {
     expect(quickParse('Pay rent 30.02', now)).toEqual({ title: 'Pay rent 30.02', priority: undefined });

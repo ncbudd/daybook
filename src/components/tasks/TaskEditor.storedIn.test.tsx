@@ -76,14 +76,11 @@ describe('TaskEditor storedIn subtasks and parentUid', () => {
     const childRaw = makeRaw('a', 'child-1', 'Step 1', 'parent-1');
     const parsedChild = readTask(parseObject(childRaw)!)!;
 
-    const writes: unknown[] = [];
+    const moves: string[] = [];
     useData.setState({
       calendars: [listA, listB],
       objects: { a: { [parentRaw.url]: parentRaw, [childRaw.url]: childRaw }, b: {} },
-      applyOps: vi.fn(async (ops) => {
-        writes.push(ops);
-        return ops.map(() => 'https://x.test/b/child-1.ics');
-      }),
+      moveObject: vi.fn(async (_url, _to, data) => void moves.push(data)),
     });
     useUi.setState({ taskEditor: { mode: 'edit', calendarId: 'a', objectUrl: childRaw.url, data: parsedChild } });
     root = createRoot(document.body.appendChild(document.createElement('div')));
@@ -97,9 +94,7 @@ describe('TaskEditor storedIn subtasks and parentUid', () => {
     const saveBtn = [...document.querySelectorAll('button')].find((b) => b.textContent === 'Save')!;
     await act(async () => saveBtn.click());
 
-    const allOps = (writes as { type: string; data?: string }[][]).flat();
-    const createOp = allOps.find((op) => op.type === 'create')!;
-    expect(createOp).toBeDefined();
-    expect(createOp.data).not.toContain('RELATED-TO');
+    expect(moves).toHaveLength(1);
+    expect(moves[0]).not.toContain('RELATED-TO');
   });
 });

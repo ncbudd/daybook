@@ -64,14 +64,26 @@ function shareTimezones(root: ICAL.Component) {
   }
 }
 
+/** The first calendar in `data`; a file may hold several (parseCalendars). */
 export function parseIcs(data: string): ICAL.Component {
+  return parseCalendars(data)[0];
+}
+
+/** Every VCALENDAR in `data`, one after the other or wrapped in something else: files put together from several hold more than one. */
+export function parseCalendars(data: string): ICAL.Component[] {
   const renamed = ensureTimezonesFor(data);
-  const jcal = ICAL.parse(data);
-  let root = new ICAL.Component(jcal);
-  if (root.name !== 'vcalendar') {
-    // Some servers wrap multiple calendars; take the first VCALENDAR.
-    root = root.getFirstSubcomponent('vcalendar') ?? root;
-  }
+  // One component as its jCal, several as a list of them.
+  const jcal = ICAL.parse(data) as unknown[];
+  const tops = (Array.isArray(jcal[0]) ? jcal : [jcal]).map((j) => new ICAL.Component(j as never));
+  const calendars = tops.flatMap((top) => {
+    if (top.name === 'vcalendar') return [top];
+    const inside = top.getAllSubcomponents('vcalendar');
+    return inside.length ? inside : [top];
+  });
+  return calendars.map((root) => prepared(root, renamed));
+}
+
+function prepared(root: ICAL.Component, renamed: Map<string, string>): ICAL.Component {
   // Before any value is read: reading a time is what expands its zone, and
   // what looks up the zone its TZID names.
   dropImplausibleTimezones(root, renamed);

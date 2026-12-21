@@ -56,6 +56,13 @@ describe('import/export', () => {
     expect(performance.now() - started).toBeLessThan(6000);
   });
 
+  it('takes in every calendar of a file that holds several (audit 2026-12-21)', () => {
+    const cal = (uid: string, extra = '') => `BEGIN:VCALENDAR\r\nVERSION:2.0\r\nPRODID:x\r\nBEGIN:VEVENT\r\nUID:${uid}\r\nDTSTAMP:20260101T000000Z\r\nDTSTART:20260105T100000Z\r\n${extra}SUMMARY:${uid}\r\nEND:VEVENT\r\nEND:VCALENDAR\r\n`;
+    const items = splitIcsFile(cal('one') + cal('two') + cal('one', 'RECURRENCE-ID:20260112T100000Z\r\n'));
+    expect(items.map((i) => i.uid)).toEqual(['one', 'two']);
+    expect(items[0].data.match(/BEGIN:VEVENT/g)).toHaveLength(2);
+  });
+
   it('merges objects and de-duplicates timezones', () => {
     const items = splitIcsFile(FILE);
     const merged = mergeObjects(
