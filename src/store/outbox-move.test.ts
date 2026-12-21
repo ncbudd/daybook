@@ -370,6 +370,51 @@ describe('outbox: moves and splits given up (review 2026-12-21)', () => {
     onceIn(app, 'work', ['home']);
   });
 
+  it('a copy that waited and is refused at once still holds the delete of the original', async () => {
+    const app = await movedOffline({ uniqueUids: false });
+    await app.sync();
+    onceIn(app, 'home', ['work']);
+    // Back to where it came from, over a delete of it whose answer never came.
+    app.fake.after = (call) => {
+      if (call.startsWith('deleteObject')) throw new app.BackendError('network', 'The answer is lost');
+    };
+    const [there] = Object.keys(app.state().objects[app.cal('home').id]);
+    await app.state().moveObject(there, app.cal('work').id, ics('a', 'Dentist'), 'a');
+    expect(app.entries()).toMatchObject([{ kind: 'delete', stalled: true }]);
+    app.fake.after = undefined;
+    refuse(app, 'putObject');
+    const [back] = Object.keys(app.state().objects[app.cal('work').id]);
+    await app.state().moveObject(back, app.cal('home').id, ics('a', 'Dentist'), 'a');
+    await app.sync().catch(() => {});
+    expect(app.onServer('work')).toEqual(['Dentist']);
+    app.fake.before = undefined;
+    await app.state().discardChange(failed(app).id);
+    await app.sync();
+    onceIn(app, 'work', ['home']);
+  });
+
+  it('one UID per account, the answer to the delete lost: the copy discarded puts the original back', async () => {
+    const app = await ready();
+    app.fake.addCalendar('home', { components: ['VEVENT', 'VTODO'] });
+    const url = app.fake.seed('work', 'a', ics('a', 'Dentist'));
+    await app.sync();
+    app.fake.after = (call) => {
+      if (!call.startsWith('deleteObject')) return;
+      app.offline();
+      throw new app.BackendError('network', 'The answer is lost');
+    };
+    await app.state().moveObject(url, app.cal('home').id, ics('a', 'Dentist'), 'a');
+    await app.sync().catch(() => {});
+    expect(app.onServer('work')).toEqual([]);
+    await app.state().discardChange(app.entries().find((e) => e.kind === 'create')!.id);
+    await app.sync().catch(() => {});
+    app.fake.after = undefined;
+    app.online();
+    await app.sync();
+    await app.sync();
+    onceIn(app, 'work', ['home']);
+  });
+
   it('a delete to make room that fails once (503) is tried again with the copy', async () => {
     const app = await movedOffline({ uniqueUids: true });
     refuse(app, 'deleteObject', 503);

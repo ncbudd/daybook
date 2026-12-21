@@ -24,6 +24,7 @@ import { assertHttpUrl, assertNoCredentials, DavHttpError, DirectFetchUnavailabl
 import { holidaysIn } from '@/lib/holidays';
 import { createEventIcs, type WriteOp } from '@/lib/ical/events';
 import { clearParseCache, errorKind, parseObject, type RawObject } from '@/lib/ical/parse';
+import { saysTheSame } from '@/lib/ical/same';
 import { splitIcsFile } from '@/lib/importExport';
 import { isNative, transportFor } from '@/lib/platform';
 import { readSecret, sealSecret, type SecretFailure } from '@/lib/secretBox';
@@ -985,7 +986,9 @@ export const useData = create<DataState>()(
         const queueable = backend.remote && cal.accountId !== LOCAL_ACCOUNT_ID;
         // A write of the same item still on its way (an undo right after a save) waits behind it too,
         // instead of racing it to the server.
-        if (queueable && (pendingFor(cal.accountId).length > 0 || entryForUrl(url) || writing.has(url) || knownOffline())) {
+        // So does one held for a change that waits, or was refused already: the copy of a move must arrive first.
+        const held = outboxEntries().some((e) => e.gives?.some((g) => links.awaits?.includes(g)));
+        if (queueable && (held || pendingFor(cal.accountId).length > 0 || entryForUrl(url) || writing.has(url) || knownOffline())) {
           return queueWrite(cal, url, change, previous, true, links);
         }
         hold(writing, url);
@@ -1105,24 +1108,37 @@ export const useData = create<DataState>()(
         }
       };
 
-      /** After a change was given up: shows what the server has, asked for, or nothing when it never had the item. */
-      const showServerAgain = async (entry: OutboxEntry) => {
+      /**
+       * After a change was given up: shows what the server has, asked for, or
+       * nothing when it never had the item. With `arrived`, a new item that got
+       * there all the same is deleted: it was given up.
+       */
+      const showServerAgain = async (entry: OutboxEntry, arrived = false) => {
         const cal = calendarById(entry.calendarId);
         const account = cal && accountById(cal.accountId);
         if (!cal || !account) return;
-        if (entry.kind === 'create') {
+        // One that was sent without an answer may have arrived all the same.
+        if (entry.kind === 'create' && !entry.stalled) {
           showServerVersion(cal.id, entry.url, null);
           return;
         }
         try {
           if (knownOffline()) throw new BackendError('network', 'offline');
-          const got = cal.remoteId ? await backendFor(account).getObjects(cal.remoteId, [entry.url]) : [];
+          const backend = backendFor(account);
+          const got = cal.remoteId ? await backend.getObjects(cal.remoteId, [entry.url]) : [];
+          if (arrived && got[0] && entry.kind === 'create' && entry.data !== undefined && saysTheSame(got[0].data, entry.data)) {
+            await backend.deleteObject(entry.url, got[0].etag || undefined);
+            got.length = 0;
+          }
           showServerVersion(cal.id, entry.url, got[0] ? { etag: got[0].etag, data: got[0].data } : null);
+          // One still on its way may land after this, and a sync have seen it before: the next one looks at everything.
+          if (entry.kind === 'create') clearSyncCursor(cal.id);
         } catch {
           // Out of reach: clear cursors (and the stale item's etag) so the next online sync refetches the server's version.
           clearSyncCursor(cal.id);
           const cur = get().objects[cal.id]?.[entry.url];
-          if (cur && cur.etag) {
+          if (entry.kind === 'create') showServerVersion(cal.id, entry.url, null);
+          else if (cur && cur.etag) {
             setObjects(cal.id, { ...get().objects[cal.id], [entry.url]: { ...cur, etag: '' } });
             cacheObjects(cal.id);
           }
@@ -1288,7 +1304,8 @@ export const useData = create<DataState>()(
             if (isBackendError(err, ...QUEUE_CODES)) {
               // Out of reach: the banner may now say it waits, even with a connection.
               const cur = outboxEntries().find((e) => e.id === sent.id);
-              if (cur && cur.state === 'pending' && !cur.stalled) await replaceEntry(cur.id, { ...cur, stalled: true }).catch(() => {});
+              const remade = sent.kind === 'delete' && !!cur && cur.kind !== 'delete';
+              if (cur && cur.state === 'pending' && (!cur.stalled || remade)) await replaceEntry(cur.id, { ...cur, stalled: true, ...(remade ? { remade } : {}) }).catch(() => {});
               throw err;
             }
             // A server with one UID per account (iCloud, SOGo, ...) refuses the
@@ -1334,6 +1351,11 @@ export const useData = create<DataState>()(
               if (sent.kind === 'delete' && !server) {
                 if (now && now.kind !== 'delete') await replaceEntry(sent.id, { ...now, kind: 'create', etag: '' });
                 else await replaceEntry(sent.id, null);
+                continue;
+              }
+              if (!server && now?.remade) {
+                await replaceEntry(sent.id, { ...now, kind: 'create', etag: '', remade: undefined });
+                order.push(sent.id);
                 continue;
               }
               // The same as here: an earlier send arrived and only its answer was lost.
@@ -1395,16 +1417,21 @@ export const useData = create<DataState>()(
        * take away what they were to bring: a move whose copy is discarded leaves
        * the original where it was. Those show what the server has again, and so
        * does what was given up (`show`). An original that is gone already goes
-       * back; it is written down first, so that a later sync does it if this
-       * cannot. Rejects then.
+       * back, unless the item turns out to be where it was moved to; it is
+       * written down first, so that a later sync does it if this cannot.
+       * Rejects then.
        */
-      const giveUp = async (going: OutboxEntry[], show?: () => void | Promise<void>) => {
+      const giveUp = async (going: OutboxEntry[], show?: (dropped: OutboxEntry[], sent: boolean) => void | Promise<void>) => {
         const originals = going.flatMap((e) => (e.original && calendarById(e.original.calendarId) ? [{ ...e.original, etag: '' }] : []));
         if (originals.length) await editRestores((list) => [...list.filter((o) => !originals.some((x) => x.url === o.url)), ...originals]);
+        // On its way to the server at this moment, or there since the user asked.
+        const sent = going.some((e) => sendingEntries.has(e.id) || !outboxEntries().some((x) => x.id === e.id));
         const { rest, dropped } = withoutChanges(going, outboxEntries());
         await setOutbox(rest);
         for (const e of dropped) await showServerAgain(e);
-        await show?.();
+        await show?.(dropped, sent);
+        const there = going.flatMap((e) => (e.original && get().objects[e.calendarId]?.[e.url] ? [e.original.url] : []));
+        if (there.length) await editRestores((list) => list.filter((o) => !there.includes(o.url)));
         for (const id of new Set(originals.map((o) => calendarById(o.calendarId)?.accountId))) if (id) await putBack(id);
       };
 
@@ -1812,7 +1839,8 @@ export const useData = create<DataState>()(
             await giveUp([entry], () => showUnlessChanged(entry, server));
             return;
           }
-          await giveUp([entry], () => showServerAgain(entry));
+          // The copy of a move goes only when the original is known to have stayed.
+          await giveUp([entry], (dropped, sent) => showServerAgain(sent ? { ...entry, stalled: true } : entry, !entry.original && (!entry.gives || dropped.length > 0)));
         },
 
         moveObject: async (url, targetCalendarId, data, uid) => {
@@ -1838,13 +1866,14 @@ export const useData = create<DataState>()(
             await editRestores((list) => [...list.filter((o) => o.url !== url), obj]);
             const forget = () => editRestores((list) => list.filter((o) => o.url !== url)).catch((e) => console.warn('Could not update the items to put back', e));
             try {
-              await get().applyOps([remove]);
+              // Linked, like above: sent without an answer it waits, and is given up with the copy.
+              await applyAll([remove], edit);
             } catch (third) {
               await forget();
               throw third;
             }
             try {
-              const [late] = await applyAll([copy]);
+              const [late] = await applyAll([copy], edit);
               // The connection went in between: the copy waits, and the original with it.
               const queued = entryForUrl(late);
               if (queued) await replaceEntry(queued.id, { ...queued, original: { calendarId: source.id, url, data: obj.data } });

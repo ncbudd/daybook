@@ -35,6 +35,8 @@ export interface OutboxEntry {
   error?: string;
   /** A send was tried and the server was out of reach: the unsent-changes banner may say so even with a connection. */
   stalled?: boolean;
+  /** Made again after a delete that was sent without an answer: gone from the server, it was this device that deleted it. */
+  remade?: boolean;
   /** For a conflict: the server's version now; null when it was deleted there. */
   server?: { etag: string; data: string } | null;
   /**
@@ -257,7 +259,7 @@ export function fold(waiting: OutboxEntry, change: QueuedChange, at: number): Ou
   }
   // Made again after a delete that is still waiting: the server still has the old version.
   const kind = entry.kind === 'create' ? 'create' : 'update';
-  return { ...entry, kind, data: change.data, at };
+  return { ...entry, kind, data: change.data, at, ...(entry.kind === 'delete' && entry.stalled ? { remade: true } : {}) };
 }
 
 /** A new entry for a change of an item nothing waits for yet. */
