@@ -112,7 +112,7 @@ export interface CalendarBackend {
   /** Changes since `token`, or `null` when the token is no longer usable and everything has to be listed. */
   changesSince(remoteId: string, token: string): Promise<ObjectChanges | null>;
   listObjects(remoteId: string): Promise<RemoteObjectRef[]>;
-  /** Objects that no longer exist are left out of the answer. */
+  /** Objects that no longer exist are left out of the answer. One of several the server fails on is marked `unavailable`; asked for alone, the call fails. */
   getObjects(remoteId: string, urls: string[]): Promise<RemoteObject[]>;
 
   /** Where a new object with this UID goes. The same UID always gives the same URL. */

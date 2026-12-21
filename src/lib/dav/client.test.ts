@@ -551,6 +551,18 @@ describe('items the server failed on inside a listing', () => {
     expect(changes).toMatchObject({ changed: [{ unavailable: true }], deleted: [] });
   });
 
+  it('do not keep the others away when they are fetched, unless the server fails throughout', async () => {
+    const bad = (n: number) => new CalDavClient(async (req) => {
+      if (req.method === 'REPORT') return { status: 207, body: answer(''), headers: new Headers() } as never;
+      const i = Number(/(\d+)\.ics$/.exec(req.url)![1]);
+      return { status: i <= n ? 500 : 200, body: `ICS-${i}`, headers: new Headers() } as never;
+    }, { username: 'me', password: 'x' });
+    const urls = [1, 2, 3, 4].map((i) => `https://dav.example.org/c/${i}.ics`);
+    expect((await bad(1).multiget('https://dav.example.org/c/', urls)).map((o) => [o.data, o.unavailable])).toEqual([['', true], ['ICS-2', undefined], ['ICS-3', undefined], ['ICS-4', undefined]]);
+    await expect(bad(3).multiget('https://dav.example.org/c/', urls)).rejects.toMatchObject({ status: 500 });
+    await expect(bad(1).multiget('https://dav.example.org/c/', urls.slice(0, 1))).rejects.toMatchObject({ status: 500 });
+  });
+
   it('that are gone or refused stay left out', async () => {
     expect(await client(failed('/c/work/', '404 Not Found')).listCalendars('https://dav.example.org/c/')).toEqual([]);
     expect(await client(failed('/c/work/a.ics', '403 Forbidden')).listObjects('https://dav.example.org/c/work/')).toEqual([]);

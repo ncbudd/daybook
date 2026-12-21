@@ -570,6 +570,24 @@ describe('outbox: a calendar the server does not list', () => {
     expect(accountError(app)).toBeUndefined();
   });
 
+  it('takes in the other items when the server fails on one while they are fetched', async () => {
+    const app = await ready();
+    const url = app.fake.seed('work', 'a', ics('a', 'Kept'));
+    app.fake.seed('work', 'b', ics('b', 'Other'));
+    await app.sync();
+    app.fake.seed('work', 'a', ics('a', 'New'));
+    app.fake.seed('work', 'b', ics('b', 'Changed'));
+    const get = app.fake.getObjects.bind(app.fake);
+    app.fake.getObjects = async (id, urls) => (await get(id, urls)).map((o) => (o.url === url ? { url, etag: '', data: '', unavailable: true } : o));
+    await app.sync();
+    expect(app.titles()).toEqual(['Changed', 'Kept']);
+    expect(app.staleCalendars(USER)).toEqual([app.cal().id]);
+    app.fake.getObjects = get;
+    await app.sync();
+    expect(app.titles()).toEqual(['Changed', 'New']);
+    expect(app.staleCalendars(USER)).toEqual([]);
+  });
+
   it('shows the server version in the end when it failed on an item whose change was discarded', async () => {
     const app = await ready();
     const url = app.fake.seed('work', 'a', ics('a', 'Server'));

@@ -776,9 +776,11 @@ export const useData = create<DataState>()(
           deleted = Object.keys(snapshot).filter((u) => !seen.has(u));
         }
         // Daybook: items the server failed on are neither changed nor gone; the cursor stays, so the next sync asks again.
-        const unavailable = changed.some((c) => c.unavailable);
+        let unavailable = changed.some((c) => c.unavailable);
         changed = changed.filter((c) => !c.unavailable);
-        const fetched = changed.length ? await backend.getObjects(remote.remoteId, changed.map((c) => c.url)) : [];
+        const answers = changed.length ? await backend.getObjects(remote.remoteId, changed.map((c) => c.url)) : [];
+        const fetched = answers.filter((f) => !f.unavailable);
+        if (fetched.length < answers.length) unavailable = true;
         if (!alive()) return true;
 
         // Applied to the objects as they are now, not as they were when the

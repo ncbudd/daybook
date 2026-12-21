@@ -382,8 +382,25 @@ export class CalDavClient {
   }
 
   /** Downloads calendar data for the given object URLs, in batches. */
+  /**
+   * The items at `urls`; one the server does not have is left out. One among
+   * several that the server fails on (5xx) comes back marked `unavailable`, so
+   * it does not keep the others away; asked for alone, or when several in a row
+   * fail (the server is down, not the item), the failure is thrown.
+   */
   async multiget(calendarUrl: string, urls: string[], batchSize = 50): Promise<RemoteObject[]> {
     const out: RemoteObject[] = [];
+    let failures = 0;
+    const getOne = async (u: string) => {
+      try {
+        const obj = await this.getObject(u);
+        if (obj) out.push(obj);
+        failures = 0;
+      } catch (err) {
+        if (urls.length === 1 || !(err instanceof DavHttpError) || err.status < 500 || ++failures >= 3) throw err;
+        out.push({ url: u, etag: '', data: '', unavailable: true });
+      }
+    };
     for (let i = 0; i < urls.length; i += batchSize) {
       const batch = urls.slice(i, i + batchSize);
       const hrefs = batch.map((u) => `<d:href>${escapeXml(new URL(u).pathname)}</d:href>`).join('');
@@ -396,10 +413,7 @@ export class CalDavClient {
         if (err instanceof DavNetworkError) throw err;
         if (err instanceof DavHttpError && (err.status === 401 || err.status === 429 || (err.status >= 500 && err.status !== 501))) throw err;
         // Some servers lack multiget - fall back to plain GETs.
-        for (const u of batch) {
-          const obj = await this.getObject(u);
-          if (obj) out.push(obj);
-        }
+        for (const u of batch) await getOne(u);
         continue;
       }
       const handled = new Set<string>();
@@ -420,9 +434,7 @@ export class CalDavClient {
         }
       }
       for (const u of batch) {
-        if (handled.has(canonicalHref(new URL(u).toString()))) continue;
-        const obj = await this.getObject(u);
-        if (obj) out.push(obj);
+        if (!handled.has(canonicalHref(new URL(u).toString()))) await getOne(u);
       }
     }
     return out;
