@@ -43,7 +43,10 @@ export function isInsideRoot(target, root) {
   return a === b || a.startsWith(prefix);
 }
 
-/** Opens `path` if it is a regular file within `realRoot`; symlinks escaping `realRoot`, directories, devices and missing files give null. */
+/**
+ * Opens `path` if it is a regular file within `realRoot`: `{ handle, path, stat }` with
+ * its real path. Symlinks escaping `realRoot`, directories, devices and missing files give null.
+ */
 async function openFile(path, realRoot) {
   if (!realRoot) return null;
   let handle;
@@ -51,7 +54,8 @@ async function openFile(path, realRoot) {
     const resolved = await realpath(path);
     if (!isInsideRoot(resolved, realRoot)) return null;
     handle = await open(resolved, 'r');
-    if ((await handle.stat()).isFile()) return handle;
+    const stat = await handle.stat();
+    if (stat.isFile()) return { handle, path: resolved, stat };
   } catch {
     /* missing or unreadable */
   }
@@ -93,7 +97,75 @@ export function linksInjector(links) {
   };
 }
 
-async function serveStatic(req, res, root, realRoot, headers, inject) {
+/** What the cache of static files may hold in all; a build is about 4 MB. */
+const STATIC_CACHE_BYTES = 64 * 1024 * 1024;
+
+/**
+ * The contents of the static files and their validators, one copy for all
+ * connections: with a copy per request, readers that stall halfway would fill
+ * the memory. `load(file, inject)` takes what openFile gave, so every check of
+ * the path has been made for this very request, and closes its handle. A file
+ * is read again once its inode, times or size changed (the change time too: a
+ * rebuilt file often keeps its size and modification time). Requests that come
+ * while a file is being read wait for that one read. Beyond `maxBytes` the
+ * files asked for longest ago are dropped; a larger one is never kept.
+ */
+function createFileCache(maxBytes) {
+  /** key -> { stamp, content, bytes }, the ones used last at the end; `bytes` is 0 until the file is read. */
+  const entries = new Map();
+  let total = 0;
+  const drop = (key, entry) => {
+    if (entries.get(key) !== entry) return;
+    entries.delete(key);
+    total -= entry.bytes;
+  };
+
+  async function read(handle, inject) {
+    let data;
+    try {
+      data = await handle.readFile();
+    } finally {
+      await handle.close();
+    }
+    if (inject) data = inject(data);
+    // A digest rather than size and time: rebuilt files often keep both.
+    return { data, etag: `"${createHash('sha256').update(data).digest('base64url').slice(0, 22)}"` };
+  }
+
+  return async function load({ handle, path, stat }, inject) {
+    const key = inject ? `${path}\0injected` : path;
+    const stamp = `${stat.dev}:${stat.ino}:${stat.mtimeMs}:${stat.ctimeMs}:${stat.size}`;
+    const known = entries.get(key);
+    if (known?.stamp === stamp) {
+      entries.delete(key);
+      entries.set(key, known);
+      await handle.close();
+      return known.content;
+    }
+    if (known) drop(key, known);
+    const entry = { stamp, content: read(handle, inject), bytes: 0 };
+    entries.set(key, entry);
+    try {
+      const { data } = await entry.content;
+      if (data.length > maxBytes) {
+        drop(key, entry);
+      } else if (entries.get(key) === entry) {
+        entry.bytes = data.length;
+        total += data.length;
+        for (const [oldKey, old] of entries) {
+          if (total <= maxBytes) break;
+          if (old !== entry && old.bytes) drop(oldKey, old);
+        }
+      }
+    } catch (err) {
+      drop(key, entry);
+      throw err;
+    }
+    return entry.content;
+  };
+}
+
+async function serveStatic(req, res, root, realRoot, headers, inject, load) {
   for (const [name, value] of Object.entries(headers)) res.setHeader(name, value);
   if (req.method !== 'GET' && req.method !== 'HEAD') {
     res.setHeader('allow', 'GET, HEAD');
@@ -115,31 +187,23 @@ async function serveStatic(req, res, root, realRoot, headers, inject) {
   // Nothing the build emits starts with a dot, so such a path is a probe
   // (/.env, /.git/config) - except the directory reserved for site metadata.
   const hidden = segments.some((s) => s.startsWith('.') && s !== '.well-known');
-  let handle = hidden ? null : await openFile(file, realRoot);
-  if (!handle && !hidden) {
+  let opened = hidden ? null : await openFile(file, realRoot);
+  if (!opened && !hidden) {
     file = join(file, 'index.html');
-    handle = await openFile(file, realRoot);
+    opened = await openFile(file, realRoot);
   }
-  if (!handle) {
+  if (!opened) {
     // The app shell answers every path the client-side app may own (/app/...).
     // Anything that names a file must exist: a missing chunk that
     // came back as HTML would be cached and executed as if it were the chunk.
     const appPath = !hidden && !/^\/assets(\/|$)/i.test(urlPath) && !segments.at(-1).includes('.');
     if (!appPath) return sendPlain(res, 404, 'Not found');
     file = join(root, 'index.html');
-    handle = await openFile(file, realRoot);
-    if (!handle) return sendPlain(res, 404, 'Not found - did you run "npm run build"?');
+    opened = await openFile(file, realRoot);
+    if (!opened) return sendPlain(res, 404, 'Not found - did you run "npm run build"?');
   }
 
-  let data;
-  try {
-    data = await handle.readFile();
-  } finally {
-    await handle.close();
-  }
-  if (inject && extname(file).toLowerCase() === '.html') data = inject(data);
-  // A digest rather than size and time: rebuilt files often keep both.
-  const etag = `"${createHash('sha256').update(data).digest('base64url').slice(0, 22)}"`;
+  const { data, etag } = await load(opened, extname(file).toLowerCase() === '.html' ? inject : null);
   res.setHeader('etag', etag);
   // Hashed assets never change; everything else (index.html, sw.js, the
   // manifest) must be revalidated so updates and fixes reach users.
@@ -158,9 +222,10 @@ async function serveStatic(req, res, root, realRoot, headers, inject) {
  * `root` is the directory to serve (default ./dist next to this folder),
  * `headers` go on every static response, `proxy` is a `handleDavProxy`
  * compatible function, `links` the links written into HTML pages (default:
- * VITE_PRIVACY_URL, VITE_TERMS_URL and VITE_CONTACT_URL from the environment).
+ * VITE_PRIVACY_URL, VITE_TERMS_URL and VITE_CONTACT_URL from the environment),
+ * `cacheBytes` what the static files kept in memory may take in all.
  */
-export function createRequestHandler({ root = DIST, headers = securityHeaders(), proxy = handleDavProxy, links = resolveLinks(), daybook = null } = {}) {
+export function createRequestHandler({ root = DIST, headers = securityHeaders(), proxy = handleDavProxy, links = resolveLinks(), daybook = null, cacheBytes = STATIC_CACHE_BYTES } = {}) {
   const base = resolve(root);
   let realBase = null;
   const resolveRealBase = () => {
@@ -173,6 +238,7 @@ export function createRequestHandler({ root = DIST, headers = securityHeaders(),
     return realBase;
   };
   const inject = linksInjector(links);
+  const load = createFileCache(cacheBytes);
   // Daybook: its sign-in API, and its guard in front of the proxy (server/daybook/daybook.mjs).
   const relay = daybook ? (req, res) => daybook.guardProxy(req, res, proxy) : proxy;
   return async function handleRequest(req, res) {
@@ -181,7 +247,7 @@ export function createRequestHandler({ root = DIST, headers = securityHeaders(),
       if (daybook?.redirectDirect?.(req, res)) return;
       if (daybook && (await daybook.handleApi(req, res))) return;
       if (await relay(req, res)) return;
-      await serveStatic(req, res, base, resolveRealBase(), headers, inject);
+      await serveStatic(req, res, base, resolveRealBase(), headers, inject, load);
     } catch (err) {
       console.error(err);
       if (res.headersSent) return res.destroy();

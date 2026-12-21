@@ -794,6 +794,8 @@ export function readBody(req, limit, signal, hold) {
 }
 
 function sendError(res, err) {
+  // The upstream's headers may be set already (its body failed before the first byte went out).
+  for (const name of [...FORWARD_RESPONSE_HEADERS, PROXY_RELAY_HEADER, 'x-dav-location', 'content-length']) res.removeHeader(name);
   res.statusCode = err.status;
   res.setHeader('content-type', 'application/json');
   res.setHeader('cache-control', 'no-store');
@@ -895,24 +897,36 @@ async function forward(targetUrl, options) {
  * Streams the upstream body to the client instead of buffering it, so a large
  * calendar costs no memory here. Rejects when the upstream fails or sends
  * more than `limit` bytes; by then part of the answer may be on its way.
+ * The handlers run on their own, outside the request's promise: whatever they
+ * throw has to become a rejection here, or it would end the process.
  */
 function relayBody(upstream, res, limit) {
   return new Promise((resolve, reject) => {
     let size = 0;
-    upstream.on('data', (chunk) => {
-      size += chunk.length;
-      if (size > limit) {
+    const guarded = (handler) => (chunk) => {
+      try {
+        handler(chunk);
+      } catch (err) {
         upstream.destroy();
-        reject(Object.assign(new Error('Response too large'), { code: 'ERESPONSETOOLARGE' }));
-      } else if (!res.write(chunk)) {
-        upstream.pause();
+        reject(err);
       }
-    });
+    };
+    upstream.on(
+      'data',
+      guarded((chunk) => {
+        size += chunk.length;
+        if (size > limit) throw Object.assign(new Error('Response too large'), { code: 'ERESPONSETOOLARGE' });
+        if (!res.write(chunk)) upstream.pause();
+      }),
+    );
     res.on('drain', () => upstream.resume());
-    upstream.on('end', () => {
-      res.end();
-      resolve();
-    });
+    upstream.on(
+      'end',
+      guarded(() => {
+        res.end();
+        resolve();
+      }),
+    );
     upstream.on('error', reject);
     upstream.on('close', () => reject(Object.assign(new Error('Connection closed'), { code: 'ECONNRESET' })));
   });
@@ -1054,6 +1068,11 @@ export function createDavProxy(defaults = {}) {
       }
 
       const status = upstream.statusCode ?? 502;
+      // Node's client takes any number here ("HTTP/1.1 099 X"), its server refuses to send some of them.
+      if (!(status >= 200 && status <= 599)) {
+        upstream.destroy();
+        throw Object.assign(new Error('Invalid status code'), { code: 'EBADSTATUS' });
+      }
       if (status === 401 && credentials) limiter.noteAuthFailure(slot, limits);
       const declared = Number(upstream.headers['content-length']);
       if (declared > limits.maxResponseBytes) {

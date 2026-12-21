@@ -1,5 +1,5 @@
 import { createServer, request, type ClientRequest, type IncomingHttpHeaders, type IncomingMessage, type Server, type ServerResponse } from 'node:http';
-import { Socket, type AddressInfo } from 'node:net';
+import { createServer as createTcpServer, Socket, type AddressInfo } from 'node:net';
 import { PassThrough } from 'node:stream';
 import { afterAll, afterEach, beforeAll, describe, expect, it, vi } from 'vitest';
 import {
@@ -756,6 +756,45 @@ describe('handleDavProxy', () => {
       expect(logs[0]).toMatch(/ status=200 ms=\d+ error=upstream$/);
       expect(logs[1]).toMatch(/ status=200 ms=\d+ error=upstream$/);
       // The proxy is still in working order.
+      expect((await call({ headers: target() })).status).toBe(207);
+    });
+
+    it.each(['099 Odd', '001 Odd', '600 Odd', '999 Odd'])('answers 502 to the status "%s", which no server may send, and stays up', async (line) => {
+      const odd = createTcpServer((socket) => {
+        socket.on('error', () => {});
+        socket.once('data', () => socket.end(`HTTP/1.1 ${line}\r\nContent-Type: text/calendar\r\nETag: "odd"\r\nContent-Length: 2\r\n\r\nhi`));
+      });
+      await new Promise<void>((resolve) => odd.listen(0, '127.0.0.1', resolve));
+      try {
+        proxyOptions = { allowPrivate: true };
+        const res = await call({ method: 'GET', headers: { 'x-dav-target': `http://127.0.0.1:${(odd.address() as AddressInfo).port}/` } });
+        expect(res.status).toBe(502);
+        expect(errorOf(res)).toEqual({ error: 'Upstream request failed: EBADSTATUS', code: 'upstream' });
+        // Nothing of that answer is passed on.
+        expect(res.headers['x-dav-proxy-relay']).toBeUndefined();
+        expect(res.headers.etag).toBeUndefined();
+        expect((await call({ headers: target() })).status).toBe(207);
+      } finally {
+        odd.close();
+      }
+    });
+
+    it('turns a failure while the body is relayed into a clean 502, not a crash', async () => {
+      proxyHandler = (req, res, options) => {
+        res.write = () => {
+          throw new Error('boom');
+        };
+        return handleDavProxy(req, res, options);
+      };
+      proxyOptions = { allowPrivate: true };
+      const res = await call({ method: 'GET', headers: target('/big') });
+      expect(res.status).toBe(502);
+      expect(errorOf(res).code).toBe('upstream');
+      // Not the length, type or mark of the answer it could not relay.
+      expect(res.headers['content-length']).not.toBe(String(BIG.length));
+      expect(res.headers['content-type']).toBe('application/json');
+      expect(res.headers['x-dav-proxy-relay']).toBeUndefined();
+      proxyHandler = handleDavProxy;
       expect((await call({ headers: target() })).status).toBe(207);
     });
 

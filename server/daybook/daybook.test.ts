@@ -1,4 +1,4 @@
-import { mkdtemp, readFile, rm, stat, utimes, writeFile } from 'node:fs/promises';
+import { mkdtemp, open as openFile, readdir, readFile, rm, stat, utimes, writeFile, type FileHandle } from 'node:fs/promises';
 import { createServer, request as httpRequest, type IncomingMessage, type Server, type ServerResponse } from 'node:http';
 import type { AddressInfo } from 'node:net';
 import { tmpdir } from 'node:os';
@@ -1310,3 +1310,122 @@ describe('audit hardening fixes', () => {
   });
 });
 
+
+describe('a damaged sessions.json', () => {
+  afterEach(() => {
+    vi.restoreAllMocks();
+  });
+
+  it.each(['', '[{"id": "a", "tokenHa'])('counts as an empty list, is put aside and logged, and costs no recovery code its sign-in (%j)', async (damaged) => {
+    await writeAuth();
+    await writeFile(join(dir, 'sessions.json'), damaged);
+    const error = vi.spyOn(console, 'error').mockImplementation(() => {});
+    await start();
+    const res = await api('login', { method: 'POST', body: { username: 'anna', password: PASSWORD, code: recoveryCodes[0], trusted: true } });
+    expect(res.status).toBe(200);
+    expect(res.json.recoveryCodesLeft).toBe(1);
+    expect((await api('session', { cookie: (res.headers.get('set-cookie') ?? '').split(';')[0] })).json.authenticated).toBe(true);
+    const aside = (await readdir(dir)).filter((name) => name.startsWith('sessions.json.damaged-'));
+    expect(aside).toHaveLength(1);
+    expect(await readFile(join(dir, aside[0]), 'utf8')).toBe(damaged);
+    expect(JSON.parse(await readFile(join(dir, 'sessions.json'), 'utf8'))).toHaveLength(1);
+    expect(error).toHaveBeenCalledTimes(1);
+    expect(String(error.mock.calls[0][0])).toContain('sessions.json is damaged');
+  });
+
+  it('signs nobody in when it breaks while the server runs, and new sign-ins work', async () => {
+    await writeAuth();
+    await start();
+    const cookie = await signIn();
+    vi.spyOn(console, 'error').mockImplementation(() => {});
+    await writeFile(join(dir, 'sessions.json'), 'not json');
+    expect((await api('session', { cookie })).json.authenticated).toBe(false);
+    expect((await api('session', { cookie: await signIn() })).json.authenticated).toBe(true);
+  });
+
+  it('is not how a damaged auth.json is treated: that stays where it is, and nobody gets in', async () => {
+    await writeFile(join(dir, 'auth.json'), '{"username": "an');
+    vi.spyOn(console, 'error').mockImplementation(() => {});
+    await start();
+    expect((await api('login', { method: 'POST', body: { username: 'anna', password: PASSWORD, code: code() } })).status).toBe(500);
+    expect((await api('session')).status).toBe(500);
+    expect(await readFile(join(dir, 'auth.json'), 'utf8')).toBe('{"username": "an');
+    expect((await readdir(dir)).filter((name) => name.startsWith('auth.json'))).toEqual(['auth.json']);
+  });
+});
+
+describe('writes to the data folder', () => {
+  afterEach(() => {
+    vi.restoreAllMocks();
+  });
+
+  /** Calls `seen` for each flush to the disk; what it throws is the flush's error. */
+  async function onFlush(seen: (folder: boolean) => Promise<void>) {
+    const probe = await openFile(join(dir, 'probe'), 'w');
+    const prototype = Object.getPrototypeOf(probe) as FileHandle;
+    const sync = prototype.sync;
+    await probe.close();
+    await rm(join(dir, 'probe'));
+    return vi.spyOn(prototype, 'sync').mockImplementation(async function (this: FileHandle) {
+      await seen((await this.stat()).isDirectory());
+      return sync.call(this);
+    });
+  }
+
+  it('are on the disk before they take the old file\'s place', async () => {
+    const store = createStore(dir);
+    await store.write('x.json', { v: 1 });
+    const atFlush: string[] = [];
+    await onFlush(async (folder) => {
+      if (folder) return;
+      const tmp = (await readdir(dir)).filter((name) => name.endsWith('.tmp'));
+      expect(tmp).toHaveLength(1);
+      atFlush.push(await readFile(join(dir, 'x.json'), 'utf8'), await readFile(join(dir, tmp[0]), 'utf8'));
+    });
+    await store.write('x.json', { v: 2 });
+    expect(atFlush.map((text) => JSON.parse(text))).toEqual([{ v: 1 }, { v: 2 }]);
+    expect(await store.read('x.json')).toEqual({ v: 2 });
+  });
+
+  it('fail when the file cannot be flushed, and keep the old one; a folder that cannot be is no error', async () => {
+    const store = createStore(dir);
+    await store.write('x.json', { v: 1 });
+    let broken: 'file' | 'folder' = 'file';
+    await onFlush(async (folder) => {
+      if (folder === (broken === 'folder')) throw Object.assign(new Error('flush failed'), { code: 'EIO' });
+    });
+    await expect(store.write('x.json', { v: 2 })).rejects.toThrow('flush failed');
+    expect(await store.read('x.json')).toEqual({ v: 1 });
+    expect((await readdir(dir)).sort()).toEqual(['index.html', 'x.json']);
+    broken = 'folder';
+    await store.write('x.json', { v: 3 });
+    expect(await store.read('x.json')).toEqual({ v: 3 });
+  });
+});
+
+describe('settings left blank', () => {
+  it('count as not set: the start does not stop, and address search and weather stay on', async () => {
+    const asked: string[] = [];
+    await writeAuth();
+    const blank = { DAYBOOK_DAV_ORIGIN: '', DAYBOOK_CARDDAV_ORIGIN: ' ', DAYBOOK_PLACES_URL: '', DAYBOOK_ADDRESS_URL: ' ', DAYBOOK_WEATHER_URL: '' };
+    const daybook = await start({ fetchPlaces: async (url) => (asked.push(new URL(url).hostname), {}) }, blank);
+    expect(daybook.davOrigin).toBe('https://caldav.fastmail.com');
+    expect(daybook.carddavOrigin).toBe('https://carddav.fastmail.com');
+    const cookie = await signIn();
+    expect((await api('places?q=coffee', { cookie })).status).toBe(200);
+    expect((await api('places?q=123%20main%20st&source=census', { cookie })).status).toBe(200);
+    expect((await api('weather?lat=1&lon=2', { cookie })).status).toBe(200);
+    expect(asked).toEqual(['photon.komoot.io', 'geocoding.geo.census.gov', 'api.open-meteo.com']);
+    for (const value of ['', ' ']) {
+      expect((createDaybook({ env: { DAYBOOK_DATA_DIR: value } }) as unknown as { store: { dir: string } }).store.dir).toBe('/data');
+    }
+  });
+
+  it('are not the same as "off"', async () => {
+    await writeAuth();
+    await start({}, { DAYBOOK_PLACES_URL: ' OFF ', DAYBOOK_WEATHER_URL: 'off' });
+    const cookie = await signIn();
+    expect((await api('places?q=coffee', { cookie })).status).toBe(404);
+    expect((await api('weather?lat=1&lon=2', { cookie })).status).toBe(404);
+  });
+});

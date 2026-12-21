@@ -4,7 +4,8 @@ Daybook's server reads these settings from its environment. With Docker, you
 set them in the `.env` file next to `docker/docker-compose.yml`. Only the
 essentials are passed through there. To use any other setting, add a line
 `NAME: ${NAME:-}` under `environment:` in the compose file and put `NAME=value`
-in `.env`. Without Docker, set them in the service's environment.
+in `.env`. Without Docker, set them in the service's environment. The server takes a
+blank setting as not set; to switch something off, use the word in its row.
 
 [`deploy/calendar.env.example`](../deploy/calendar.env.example) lists every
 setting as a ready-made file for running without Docker.
@@ -38,7 +39,7 @@ only. Browsers never see it.
 | `DAYBOOK_FASTMAIL_APP_PASSWORD_FILE` | Path of a file holding the app password (a Docker secret such as `/run/secrets/fastmail_app_password`), so it is not in the environment. Used when `DAYBOOK_FASTMAIL_APP_PASSWORD` is not set; a final line break is ignored. A set file that cannot be read stops the start. |
 | `DAYBOOK_DAV_ORIGIN` | The CalDAV server. Default `https://caldav.fastmail.com`. |
 | `DAYBOOK_CARDDAV_ORIGIN` | The CardDAV server. Default `https://carddav.fastmail.com`. |
-| `DAYBOOK_FEED_HOSTS` | Hosts calendar feeds may come from, without credentials. Empty means Fastmail only. `*` allows calendar subscriptions from any public host, read only; set `CALENDAR_PROXY_OPEN=true` too. |
+| `DAYBOOK_FEED_HOSTS` | Hosts calendar feeds may come from, without credentials. Empty means Fastmail only. A host named here must also be in `CALENDAR_PROXY_ALLOW`, which the proxy checks after this list. `*` allows calendar subscriptions from any public host, read only; it needs `CALENDAR_PROXY_OPEN=true` and a blank `CALENDAR_PROXY_ALLOW` (`CALENDAR_PROXY_ALLOW=` in `.env`), because a list there still limits the proxy to its hosts. |
 | `DAYBOOK_ENCRYPTION_KEY` | The key that seals the app password saved from Settings and the authenticator secret (AES-256-GCM): 32 bytes as 64 hex characters (what `node server/daybook/cli.mjs key` prints) or base64. Set it, and the key stays out of the data folder, so a backup of the data folder alone cannot open them. `node server/daybook/cli.mjs key --new` makes one. Keep a copy somewhere safe: without it those two secrets cannot be opened. Takes priority over the file below. At the next start, an existing `secret.key` in the data folder is removed (its secrets are first re-sealed if it is a different key). |
 | `DAYBOOK_ENCRYPTION_KEY_FILE` | Path of a file holding that key in the same text format (a Docker secret such as `/run/secrets/daybook_key`, or a separate mount). Used when `DAYBOOK_ENCRYPTION_KEY` is not set. With neither, the key is `secret.key` in the data folder (made on first start; works, but a backup of the folder then holds the secrets and their key; the server logs a warning). A set file that cannot be read stops the start. |
 | `DAYBOOK_AUTH_INTEGRITY` | `auth.json` (user name, password hash, recovery codes, ...) and each saved session carry an integrity check keyed from the key above, so somebody who can write the data folder but has not got the key cannot edit it into a login; a file that fails the check is refused and the server logs why. This is only worth something while the key is kept outside the data folder. Files from Daybook 1.0.28 or older have no check and get it at the first start (logged). Set `required` once that start is done, and a file without the check is refused too, so nobody can strip it off. To set it before that first start, run `node server/daybook/cli.mjs migrate` first. `cli.mjs status` shows whether the check holds. |

@@ -39,7 +39,7 @@ export interface DaybookOptions {
   busyGapMs?: number;
   /** Strangers' sign-ins waiting at once (default 20); addresses that signed in before are never refused for it. */
   maxInLine?: number;
-  /** The least time a failed sign-in check takes, from its start (default 500 ms), so a right password cannot be told by a slower answer. */
+  /** The least time a failed sign-in check takes, from its start (default 1 s), so a right password cannot be told by a slower answer. */
   failedCheckMs?: number;
   placesUrl?: string;
   weatherUrl?: string;

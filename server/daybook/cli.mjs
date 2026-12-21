@@ -119,7 +119,7 @@ async function keyCommand(store, args) {
 async function main() {
   const [command = 'help', ...args] = process.argv.slice(2);
   const force = args.includes('--force');
-  const store = createStore(process.env.DAYBOOK_DATA_DIR ?? '/data');
+  const store = createStore((process.env.DAYBOOK_DATA_DIR ?? '').trim() ? process.env.DAYBOOK_DATA_DIR : '/data');
   if (command === 'key') return keyCommand(store, args);
   // The same key the server uses; a key from the environment or a file takes over from secret.key here too.
   // Only the commands that seal or write auth.json need it (its integrity check is keyed from it);
@@ -134,6 +134,16 @@ async function main() {
     if (auth && checkAuthMac(key, auth) === 'bad') {
       throw new Error('auth.json fails its integrity check: it was changed outside Daybook, or made with another key. Put back the key it was made with, or start over with setup --force.');
     }
+  };
+  /**
+   * auth.json as it is now, checked. The commands that ask questions call it again after the answers and
+   * change that: the server goes on meanwhile, and saves used recovery codes and the last code step there.
+   */
+  const readIntact = async () => {
+    const auth = await store.read('auth.json');
+    if (!auth) throw new Error('Run setup first.');
+    requireIntact(auth);
+    return auth;
   };
   const io = prompter();
   try {
@@ -165,12 +175,10 @@ async function main() {
         return;
       }
       case 'set-password': {
-        const auth = await store.read('auth.json');
-        if (!auth) throw new Error('Run setup first.');
-        requireIntact(auth);
+        await readIntact();
         const passwordHash = await hashPassword(await askPassword(io));
         // A new password ends any lock on codes (it was there because the old password was known).
-        const rest = { ...auth };
+        const rest = { ...(await readIntact()) };
         delete rest.codeLock;
         await saveAuth({ ...rest, passwordHash, revokedBefore: Date.now() });
         await store.write('sessions.json', []);
@@ -178,12 +186,10 @@ async function main() {
         return;
       }
       case 'reset-2fa': {
-        const auth = await store.read('auth.json');
-        if (!auth) throw new Error('Run setup first.');
-        requireIntact(auth);
-        const { secret, step } = await enrollAuthenticator(io, auth.username);
+        const { username } = await readIntact();
+        const { secret, step } = await enrollAuthenticator(io, username);
         const codes = newRecoveryCodes();
-        const rest = { ...auth };
+        const rest = { ...(await readIntact()) };
         delete rest.codeLock;
         delete rest.totpSecret;
         await saveAuth({ ...rest, totpBox: sealTotp(secret), lastTotpStep: step, recoveryCodes: codes.map((c) => sha256(normaliseRecoveryCode(c))), revokedBefore: Date.now() });

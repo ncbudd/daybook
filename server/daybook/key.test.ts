@@ -1,7 +1,7 @@
-import { execFile } from 'node:child_process';
+import { execFile, spawn } from 'node:child_process';
 import { randomBytes } from 'node:crypto';
 import { existsSync } from 'node:fs';
-import { mkdtemp, readFile, rm, writeFile } from 'node:fs/promises';
+import { mkdtemp, open as openFile, readFile, rm, writeFile, type FileHandle } from 'node:fs/promises';
 import { createServer, type Server } from 'node:http';
 import type { AddressInfo } from 'node:net';
 import { tmpdir } from 'node:os';
@@ -9,7 +9,7 @@ import { join } from 'node:path';
 import { promisify } from 'node:util';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { createRequestHandler } from '../server.mjs';
-import { authTotpSecret, checkAuthMac, checkSessionMac, hashPassword, open, seal, sha256, totpAt, totpStep, withAuthMac } from './crypto.mjs';
+import { authTotpSecret, checkAuthMac, checkSessionMac, hashPassword, open, seal, sha256, totpAt, totpStep, verifyPassword, withAuthMac } from './crypto.mjs';
 import { createDaybook } from './daybook.mjs';
 
 const run = promisify(execFile);
@@ -186,6 +186,41 @@ describe('where the sealing key lives', () => {
     expect(authTotpSecret(newKey, await json('auth.json'))).toBe(SECRET);
     expect(open(newKey, (await json('fastmail.json')).box)).toBe('pw');
     expect(existsSync(join(dir, 'secret.key'))).toBe(false);
+  });
+
+  it('removes secret.key only once everything sealed with the new key is on the disk', async () => {
+    const oldKey = randomBytes(32);
+    const env = { DAYBOOK_ENCRYPTION_KEY: randomBytes(32).toString('hex') };
+    await writeFile(join(dir, 'secret.key'), oldKey);
+    const fastmail = JSON.stringify({ username: 'me@example.com', box: seal(oldKey, 'pw'), setAt: 1 });
+    await writeFile(join(dir, 'fastmail.json'), fastmail);
+    await writeAuth({ totpBox: seal(oldKey, SECRET) });
+    await writeFile(join(dir, 'auth.json'), JSON.stringify(withAuthMac(oldKey, await json('auth.json'))));
+    const probe = await openFile(join(dir, 'secret.key'));
+    const sync = vi.spyOn(Object.getPrototypeOf(probe) as FileHandle, 'sync');
+    await probe.close();
+    // A disk that cannot take the writes: the old key must still be there for the files as they are.
+    sync.mockRejectedValue(Object.assign(new Error('disk trouble'), { code: 'EIO' }));
+    await expect(make(env).ready()).rejects.toThrow(/disk trouble.*secret\.key is kept/);
+    expect(await readFile(join(dir, 'secret.key'))).toEqual(oldKey);
+    expect(await readFile(join(dir, 'fastmail.json'), 'utf8')).toBe(fastmail);
+    // Otherwise the key is there at every flush, and gone after the last.
+    const present: boolean[] = [];
+    sync.mockImplementation(async () => void present.push(existsSync(join(dir, 'secret.key'))));
+    await make(env).ready();
+    expect(present.length).toBeGreaterThanOrEqual(2);
+    expect(present).not.toContain(false);
+    expect(existsSync(join(dir, 'secret.key'))).toBe(false);
+  });
+
+  it('flushes a new secret.key before anything is sealed with it', async () => {
+    vi.spyOn(console, 'warn').mockImplementation(() => {});
+    const probe = await openFile(join(other, 'probe'), 'w');
+    const sync = vi.spyOn(Object.getPrototypeOf(probe) as FileHandle, 'sync');
+    await probe.close();
+    await make().ready();
+    expect(sync).toHaveBeenCalled();
+    expect(await readFile(join(dir, 'secret.key'))).toHaveLength(32);
   });
 
   it('never prints key material', async () => {
@@ -430,6 +465,111 @@ describe('the integrity check of auth.json and the saved sessions', () => {
   });
 });
 
+describe('set-password and reset-2fa, while the server goes on', () => {
+  const NEW_PASSWORD = 'an entirely new password';
+  const key = randomBytes(32);
+  const env = { DAYBOOK_ENCRYPTION_KEY: key.toString('hex') };
+
+  /** Runs a command; `answer` gets what it printed so far and returns the next line to type, or null to wait for more. */
+  function converse(command: string, answer: (printed: string) => Promise<string | null>) {
+    const child = spawn(process.execPath, [CLI, command], { env: { ...process.env, DAYBOOK_DATA_DIR: dir, DAYBOOK_ENCRYPTION_KEY_FILE: '', DAYBOOK_AUTH_INTEGRITY: '', ...env } });
+    return new Promise<{ status: number | null; stdout: string; stderr: string }>((resolve, reject) => {
+      let stdout = '';
+      let stderr = '';
+      let busy = Promise.resolve();
+      child.stderr.on('data', (c) => (stderr += c));
+      child.stdout.on('data', (c) => {
+        stdout += c;
+        busy = busy.then(async () => {
+          const line = await answer(stdout);
+          if (line !== null) child.stdin.write(`${line}\n`);
+        });
+        busy.catch(reject);
+      });
+      child.on('error', reject);
+      child.on('close', (status) => resolve({ status, stdout, stderr }));
+    });
+  }
+  const save = async (value: object) => writeFile(join(dir, 'auth.json'), JSON.stringify(withAuthMac(key, value)));
+
+  /** Types the new password twice; `meanwhile` runs between the two. */
+  const setPassword = (meanwhile: () => Promise<void>) => {
+    let asked = 0;
+    return converse('set-password', async (printed) => {
+      if (asked === 0 && printed.includes('New password')) {
+        asked = 1;
+        await meanwhile();
+        return NEW_PASSWORD;
+      }
+      if (asked === 1 && printed.includes('Type it again')) {
+        asked = 2;
+        return NEW_PASSWORD;
+      }
+      return null;
+    });
+  };
+  /** Reads the new key off the screen and types its code; `meanwhile` runs first. */
+  const reset2fa = (meanwhile: () => Promise<void>) => {
+    let asked = false;
+    return converse('reset-2fa', async (printed) => {
+      const secret = /^ {4}([A-Z2-7]{32})$/m.exec(printed)?.[1];
+      if (asked || !secret || !printed.includes('Enter the 6-digit code')) return null;
+      asked = true;
+      await meanwhile();
+      return totpAt(secret, totpStep());
+    });
+  };
+
+  beforeEach(async () => {
+    await writeAuth({ totpBox: seal(key, SECRET), recoveryCodes: [sha256('AAAABBBBCCCC'), sha256('DDDDEEEEFFFF')] });
+    await save({ ...(await json('auth.json')), knownKeys: ['203.0.113.5'], codeLock: { count: 1, lastAt: 1, until: 0 } });
+  });
+
+  it('set-password keeps the used recovery code used and the last code step, and changes the password', async () => {
+    const res = await setPassword(async () => {
+      // The server, meanwhile: a sign-in with the first recovery code from a new address, then one with a code.
+      const auth = await json('auth.json');
+      await save({ ...auth, recoveryCodes: auth.recoveryCodes.slice(1), lastTotpStep: 12345, knownKeys: ['203.0.113.9', '203.0.113.5'] });
+    });
+    expect(res).toMatchObject({ status: 0, stdout: expect.stringContaining('Password changed') });
+    const after = await json('auth.json');
+    expect(checkAuthMac(key, after)).toBe('ok');
+    expect(after.recoveryCodes).toEqual([sha256('DDDDEEEEFFFF')]);
+    expect(after.lastTotpStep).toBe(12345);
+    expect(after.knownKeys).toEqual(['203.0.113.9', '203.0.113.5']);
+    expect(authTotpSecret(key, after)).toBe(SECRET);
+    expect(await verifyPassword(NEW_PASSWORD, after.passwordHash)).toBe(true);
+    expect(after.codeLock).toBeUndefined();
+    expect(after.revokedBefore).toBeGreaterThan(0);
+  });
+
+  it('reset-2fa keeps a password changed meanwhile, and replaces the secret and the recovery codes', async () => {
+    const passwordHash = await hashPassword(NEW_PASSWORD, FAST);
+    const res = await reset2fa(async () => save({ ...(await json('auth.json')), passwordHash, knownKeys: ['203.0.113.9'] }));
+    expect(res).toMatchObject({ status: 0, stdout: expect.stringContaining('New authenticator set') });
+    const after = await json('auth.json');
+    expect(checkAuthMac(key, after)).toBe('ok');
+    expect(after.passwordHash).toBe(passwordHash);
+    expect(after.knownKeys).toEqual(['203.0.113.9']);
+    expect(authTotpSecret(key, after)).not.toBe(SECRET);
+    expect(after.recoveryCodes).toHaveLength(10);
+    expect(after.recoveryCodes).not.toContain(sha256('DDDDEEEEFFFF'));
+  });
+
+  it('build on no file that was tampered with while they waited', async () => {
+    for (const command of [setPassword, reset2fa]) {
+      let tampered = '';
+      const res = await command(async () => {
+        tampered = JSON.stringify({ ...(await json('auth.json')), username: 'mallory' });
+        await writeFile(join(dir, 'auth.json'), tampered);
+      });
+      expect(res).toMatchObject({ status: 1, stderr: expect.stringContaining('fails its integrity check') });
+      expect(await readFile(join(dir, 'auth.json'), 'utf8')).toBe(tampered);
+      await save({ ...JSON.parse(tampered), username: 'anna' });
+    }
+  });
+});
+
 describe('cli key', () => {
   const cli = (args: string[], env: Record<string, string> = {}) =>
     run(process.execPath, [CLI, ...args], { env: { ...process.env, DAYBOOK_DATA_DIR: dir, DAYBOOK_ENCRYPTION_KEY: '', DAYBOOK_ENCRYPTION_KEY_FILE: '', ...env } });
@@ -464,6 +604,13 @@ describe('cli key', () => {
     expect((await cli(['help'])).stdout).toContain('Commands:');
     expect((await cli(['status'])).stdout).toContain('Set up:');
     expect(existsSync(join(dir, 'secret.key'))).toBe(false);
+  });
+
+  it('takes a blank DAYBOOK_DATA_DIR as not set, not as the folder it is run in', async () => {
+    await writeAuth({});
+    const { stdout } = await run(process.execPath, [CLI, 'status'], { cwd: dir, env: { ...process.env, DAYBOOK_DATA_DIR: '' } });
+    expect(stdout).toContain('Set up:');
+    expect(stdout).not.toContain('anna');
   });
 
   it('does not count a session past the maximum lifetime or before auth.revokedBefore as signed in', async () => {

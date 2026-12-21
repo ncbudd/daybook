@@ -14,6 +14,8 @@ export interface RequestHandlerOptions {
   links?: Partial<AppLinks>;
   /** Daybook sign-in and proxy guard; default none (the entry point creates one). */
   daybook?: Daybook | null;
+  /** What the static files kept in memory may take in all (bytes); default 64 MiB. */
+  cacheBytes?: number;
 }
 
 /** Whether a resolved filesystem path stays within `root`. */

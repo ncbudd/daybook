@@ -8,6 +8,8 @@
 // Docker image workflow, .github/workflows/release.yml) and creates the GitHub
 // Release with the APK, SHA256SUMS.txt and notes. --no-github skips those three;
 // --github-only runs only those three (after a failure past the R2 upload).
+// --no-build and --github-only take only an APK built from HEAD: each build
+// notes its commit and the APK's SHA-256 in out/build.json.
 // Every step can be re-run after a failure. Needs `gh` logged in. See docs/RELEASING.md.
 //
 // Needs: the signing key (android/keystore.properties, git-ignored), JDK 21,
@@ -17,10 +19,13 @@ import { spawnSync } from 'node:child_process';
 import { createHash, createPrivateKey, sign } from 'node:crypto';
 import { copyFileSync, existsSync, mkdirSync, readdirSync, readFileSync, renameSync, statSync, writeFileSync } from 'node:fs';
 import { basename, join } from 'node:path';
+import { buildRecord, checkBuildRecord, publishedVersion } from './release-checks.mjs';
 
 const BUCKET = 'airwave-updates';
 const FOLDER = 'daybook';
 const BASE_URL = `https://updates.ncbudd.org/${FOLDER}/`;
+/** Which commit the last APK was built from (see release-checks.mjs). */
+const BUILD_RECORD = join('out', 'build.json');
 const KNOWN_FLAGS = new Set(['--dry-run', '--no-build', '--no-github', '--github-only', '--allow-dirty', '--skip-ci-check']);
 const args = process.argv.slice(2);
 let dry = false;
@@ -188,6 +193,29 @@ function withoutEnvFiles(build) {
   }
 }
 
+const headCommit = () => capture('git', ['rev-parse', 'HEAD']).out;
+
+/** The commit a tag of this repository stands on, or null when there is no such tag here. */
+function localTagCommit(tag) {
+  const found = capture('git', ['rev-parse', '-q', '--verify', `refs/tags/${tag}^{commit}`], { allowFail: true });
+  return found.status === 0 ? found.out : null;
+}
+
+/** Fails when the tag exists on another commit than `head`, here or on GitHub. */
+function checkTagFree(tag, head) {
+  const local = localTagCommit(tag);
+  if (local && local !== head) throw new Error(`Tag ${tag} already exists here on another commit (${local.slice(0, 9)}, HEAD is ${head.slice(0, 9)}); bump the version or move the tag by hand.`);
+  const remoteTag = capture('git', ['ls-remote', 'origin', `refs/tags/${tag}`, `refs/tags/${tag}^{}`]).out;
+  if (remoteTag && !remoteTag.includes(head)) throw new Error(`Tag ${tag} already exists on GitHub on another commit; bump the version.`);
+}
+
+/** The SHA-256 of a file, in hex. */
+const sha256Of = (file) => createHash('sha256').update(readFileSync(file)).digest('hex');
+/** Fails unless `file` was built from HEAD, says out/build.json; returns that commit. */
+function checkBuiltFromHead(file, sha256) {
+  return checkBuildRecord(existsSync(BUILD_RECORD) ? readFileSync(BUILD_RECORD, 'utf8') : null, { file, sha256, head: headCommit(), allowDirty: allowDirty || dry });
+}
+
 /**
  * Phones are offered the update before the tag and the image exist, so what would stop those later
  * is looked for first: HEAD must be on GitHub's main (release.yml refuses any other tag), the tag must
@@ -195,12 +223,11 @@ function withoutEnvFiles(build) {
  */
 function checkReadyToRelease(tag) {
   runArgs('git', ['fetch', '--quiet', 'origin', 'main']);
-  const head = capture('git', ['rev-parse', 'HEAD']).out;
+  const head = headCommit();
   if (capture('git', ['merge-base', '--is-ancestor', head, 'origin/main'], { allowFail: true }).status !== 0) {
     throw new Error('HEAD is not on origin/main: push main first, then publish.');
   }
-  const remoteTag = capture('git', ['ls-remote', 'origin', `refs/tags/${tag}`, `refs/tags/${tag}^{}`]).out;
-  if (remoteTag && !remoteTag.includes(head)) throw new Error(`Tag ${tag} already exists on GitHub on another commit; bump the version.`);
+  checkTagFree(tag, head);
   if (skipCiCheck) {
     console.warn('--skip-ci-check: not looking at the Tests workflow.');
     return;
@@ -239,18 +266,13 @@ function releaseNotes(tag, ver, text, sha) {
   return `${body}\n`;
 }
 
-/** Tags HEAD, pushes the tag, writes SHA256SUMS.txt and creates (or updates) the GitHub Release. */
-function publishGithub(tag, ver, apkPath, apkName, sha) {
+/** Tags `commit` (what the APK was built from), pushes the tag, writes SHA256SUMS.txt and creates (or updates) the GitHub Release. */
+function publishGithub(tag, ver, apkPath, apkName, sha, commit) {
   const notesBody = releaseNotes(tag, ver, notes, sha);
   if (capture('git', ['status', '--porcelain']).out) console.warn('Warning: the working tree has uncommitted changes; the tag points at the last commit.');
-  const head = capture('git', ['rev-parse', 'HEAD']).out;
-  const existing = capture('git', ['rev-parse', '-q', '--verify', `refs/tags/${tag}^{commit}`], { allowFail: true });
-  if (existing.status === 0) {
-    if (existing.out !== head) throw new Error(`Tag ${tag} already exists on another commit (${existing.out.slice(0, 9)}, HEAD is ${head.slice(0, 9)}); bump the version or move the tag by hand.`);
-    console.log(`Tag ${tag} is already at HEAD.`);
-  } else {
-    runArgs('git', ['tag', '-a', tag, '-m', `Daybook ${ver}`]);
-  }
+  checkTagFree(tag, commit);
+  if (localTagCommit(tag)) console.log(`Tag ${tag} is already at ${commit.slice(0, 9)}.`);
+  else runArgs('git', ['tag', '-a', tag, '-m', `Daybook ${ver}`, commit]);
   // Starts the image workflow. Pushing a tag that is already there changes nothing.
   runArgs('git', ['push', 'origin', `refs/tags/${tag}`]);
 
@@ -285,33 +307,46 @@ if (noGithub) checkReleaseText(notes);
 else releaseNotes(`v${version}`, version, notes, '0'.repeat(64));
 if (!dry && !githubOnly) checkReadyToRelease(`v${version}`);
 
-// Re-run of the GitHub half only (the R2 upload already worked): uses out/Daybook-X.Y.Z.apk as it is.
+// Re-run of the GitHub half only (the R2 upload already worked): uses out/Daybook-X.Y.Z.apk as it is,
+// which must be the APK of this commit: the tag goes on it.
 if (githubOnly) {
   const apkName = `Daybook-${version}.apk`;
   const file = join('out', apkName);
   if (!existsSync(file)) throw new Error(`${file} is missing; run the publish without --github-only`);
   verifyApkVersion(file, null, { versionCode, versionName: version });
-  const sha = createHash('sha256').update(readFileSync(file)).digest('hex');
+  const sha = sha256Of(file);
+  const commit = checkBuiltFromHead(file, sha);
   if (dry) {
     console.log(releaseNotes(`v${version}`, version, notes, sha));
     console.log('Dry run: no tag, no GitHub Release.');
   } else {
-    publishGithub(`v${version}`, version, file, apkName, sha);
+    publishGithub(`v${version}`, version, file, apkName, sha, commit);
   }
   process.exit(0);
 }
 
 // What is live now: the same version again would not reach any phone.
-const live = await fetch(`${BASE_URL}latest.json`, { cache: 'no-store' })
-  .then((r) => (r.ok ? r.json() : null))
-  .catch(() => null);
-if (live && live.versionCode >= versionCode && !dry) throw new Error(`Version ${version} (${versionCode}) is not newer than the published ${live.versionName} (${live.versionCode}); bump package.json`);
+// No clear answer stops the publish (publishedVersion); a dry run uploads nothing and does not ask.
+let live = null;
+if (!dry) {
+  let answer;
+  try {
+    const r = await fetch(`${BASE_URL}latest.json`, { cache: 'no-store', signal: AbortSignal.timeout(30_000) });
+    answer = { status: r.status, text: await r.text() };
+  } catch (err) {
+    throw new Error(`Cannot tell which version is published now: ${BASE_URL}latest.json is out of reach (${err?.cause?.code ?? err?.message ?? err}). Not publishing; try again later.`);
+  }
+  live = publishedVersion(answer.status, answer.text);
+}
+if (live && live.versionCode >= versionCode) throw new Error(`Version ${version} (${versionCode}) is not newer than the published ${live.versionName} (${live.versionCode}); bump package.json`);
 // The notices carry the version and CI checks them: a release from a commit whose notices are stale
 // would leave the tagged commit failing its checks.
 if (!dry && spawnSync('node', ['scripts/third-party-notices.mjs', '--check'], { stdio: 'inherit' }).status !== 0) {
   throw new Error('public/THIRD-PARTY-NOTICES.txt is out of date: run `npm run licenses`, commit it, then publish again.');
 }
 
+// What the APK is made from, noted before the build starts.
+const source = noBuild ? null : { commit: headCommit(), clean: capture('git', ['status', '--porcelain']).out === '' };
 if (!noBuild) {
   // The web bundle is made with no VITE_* from the shell or from .env files; only the repo decides what ships.
   withoutEnvFiles(() => run('node scripts/android-sync.mjs', process.cwd(), cleanBuildEnv(process.env)));
@@ -325,10 +360,12 @@ const built = 'android/app/build/outputs/apk/release/app-release.apk';
 verifyApkVersion(built, 'android/app/build/outputs/apk/release/output-metadata.json', { versionCode, versionName: version });
 const name = `Daybook-${version}.apk`;
 mkdirSync('out', { recursive: true });
+const sha256 = sha256Of(built);
+if (source) writeFileSync(BUILD_RECORD, buildRecord({ ...source, sha256 }));
+// After a build too: HEAD may have moved while it ran.
+const builtFrom = checkBuiltFromHead(built, sha256);
 const apk = join('out', name);
 copyFileSync(built, apk);
-const bytes = readFileSync(apk);
-const sha256 = createHash('sha256').update(bytes).digest('hex');
 const manifest = {
   versionCode,
   versionName: version,
@@ -359,5 +396,5 @@ if (dry) {
   run(`${wrangler} r2 object put ${BUCKET}/${FOLDER}/latest.json --file out/latest.json --content-type application/json --cache-control no-cache --remote`);
   console.log(`Published Daybook ${version}: ${manifest.url}`);
   if (noGithub) console.log('--no-github: no tag, no GitHub Release.');
-  else publishGithub(`v${version}`, version, apk, name, sha256);
+  else publishGithub(`v${version}`, version, apk, name, sha256, builtFrom);
 }

@@ -1,10 +1,10 @@
 import { readdirSync, readFileSync } from 'node:fs';
-import { mkdir, mkdtemp, rm, symlink, writeFile } from 'node:fs/promises';
+import { mkdir, mkdtemp, open, rm, stat, symlink, utimes, writeFile, type FileHandle } from 'node:fs/promises';
 import { request, type IncomingHttpHeaders, type Server } from 'node:http';
 import type { AddressInfo } from 'node:net';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
-import { afterAll, beforeAll, describe, expect, it, vi } from 'vitest';
+import { afterAll, afterEach, beforeAll, describe, expect, it, vi } from 'vitest';
 import { appUrl, resolveLinks, resolvePublicConfig } from './publicConfig.mjs';
 import { contentSecurityPolicy, hstsFromEnv, PERMISSIONS_POLICY, securityHeaders } from './securityHeaders.mjs';
 import { LINKS_META, STOP_GRACE, createAppServer, createRequestHandler, handleRequest, isInsideRoot, linksInjector, stopGracefully } from './server.mjs';
@@ -367,6 +367,80 @@ describe('server', () => {
     });
   });
 
+  describe('the cache of static files', () => {
+    let reads: { mock: { calls: unknown[] }; mockRestore: () => void };
+    let cached: Server;
+
+    /** A server of its own over a new folder with these files, and a count of the files it reads. */
+    async function serve(files: Record<string, string>, options: { cacheBytes?: number } = {}) {
+      const root = await mkdtemp(join(dir, 'cache-'));
+      for (const [name, text] of Object.entries(files)) await writeFile(join(root, name), text);
+      const probe = await open(join(root, Object.keys(files)[0]));
+      reads = vi.spyOn(Object.getPrototypeOf(probe) as FileHandle, 'readFile');
+      await probe.close();
+      cached = createAppServer({ root, ...options });
+      const at = await listen(cached);
+      return { root, fetch: (path: string) => get(path, { port: at }), count: () => reads.mock.calls.length };
+    }
+    afterEach(() => {
+      reads.mockRestore();
+      cached.closeAllConnections();
+      cached.close();
+    });
+
+    it('reads a file once for every connection, also when they all ask at the same time', async () => {
+      const { fetch, count } = await serve({ 'index.html': SHELL, 'app.js': 'x'.repeat(300_000) });
+      const answers = await Promise.all(Array.from({ length: 25 }, () => fetch('/app.js')));
+      for (const res of answers) {
+        expect(res.status).toBe(200);
+        expect(res.body).toHaveLength(300_000);
+        expect(res.headers.etag).toBe(answers[0].headers.etag);
+      }
+      expect(count()).toBe(1);
+      expect((await fetch('/app.js')).body).toHaveLength(300_000);
+      expect(count()).toBe(1);
+    });
+
+    it('reads a changed file again, even one that kept its size and time, and forgets a removed one', async () => {
+      const { root, fetch } = await serve({ 'index.html': SHELL, 'sw.js': 'version 1' });
+      const first = await fetch('/sw.js');
+      const file = join(root, 'sw.js');
+      const before = await stat(file);
+      await new Promise((resolve) => setTimeout(resolve, 20));
+      await writeFile(file, 'version 2');
+      await utimes(file, before.atime, before.mtime);
+      const second = await fetch('/sw.js');
+      expect(second.body).toBe('version 2');
+      expect(second.headers.etag).not.toBe(first.headers.etag);
+      await writeFile(file, 'version 3, longer');
+      expect((await fetch('/sw.js')).body).toBe('version 3, longer');
+      await rm(file);
+      expect((await fetch('/sw.js')).status).toBe(404);
+    });
+
+    it('keeps no more than it may, the files asked for last', async () => {
+      const { fetch, count } = await serve({ 'a.txt': 'aaaaaa', 'b.txt': 'bbbbbb', 'c.txt': 'cccc', 'big.txt': 'x'.repeat(50) }, { cacheBytes: 10 });
+      await fetch('/a.txt');
+      await fetch('/c.txt');
+      await fetch('/a.txt');
+      expect(count()).toBe(2);
+      // Larger than all the room there is: served, not kept, and nothing makes way for it.
+      expect((await fetch('/big.txt')).body).toBe('x'.repeat(50));
+      expect((await fetch('/big.txt')).body).toBe('x'.repeat(50));
+      expect(count()).toBe(4);
+      await fetch('/a.txt');
+      await fetch('/c.txt');
+      expect(count()).toBe(4);
+      // a.txt was used longest ago, so it goes.
+      await fetch('/b.txt');
+      expect(count()).toBe(5);
+      await fetch('/c.txt');
+      expect(count()).toBe(5);
+      expect((await fetch('/a.txt')).body).toBe('aaaaaa');
+      expect(count()).toBe(6);
+    });
+  });
+
   describe('routing', () => {
     it('hands /dav-proxy to the proxy and nothing else', async () => {
       const calls: string[] = [];
@@ -579,6 +653,23 @@ describe('deployment kit', () => {
       expect(compose).toMatch(/^\s+# {3}- fastmail_app_password$/m);
     });
 
+    it('hands the sealing key from .env to the container, and a blank host list as blank', () => {
+      expect(compose).toMatch(/^\s+DAYBOOK_ENCRYPTION_KEY: \$\{DAYBOOK_ENCRYPTION_KEY:-\}$/m);
+      expect(compose).toMatch(/^\s+DAYBOOK_ENCRYPTION_KEY_FILE: \$\{DAYBOOK_ENCRYPTION_KEY_FILE:-\}$/m);
+      expect(example).toMatch(/^# DAYBOOK_ENCRYPTION_KEY=$/m);
+      // "-", not ":-": compose then falls back only when the variable is not set at all.
+      expect(compose).toMatch(/^\s+CALENDAR_PROXY_ALLOW: \$\{CALENDAR_PROXY_ALLOW-caldav\.fastmail\.com,carddav\.fastmail\.com\}$/m);
+    });
+
+    it('names no release before 1.0.29 where somebody may pick one to go back to', () => {
+      // 1.0.28 and older rewrite auth.json without renewing its integrity check, which newer versions then refuse.
+      for (const file of ['docker/docker-compose.yml', 'docker/example.env']) {
+        for (const [, patch] of read(file).matchAll(/v1\.0\.(\d+)/g)) expect(Number(patch), file).toBeGreaterThanOrEqual(29);
+      }
+      expect(read('docs/RELEASING.md')).toMatch(/Never go back past `?v1\.0\.29/);
+      expect(read('docs/install.md')).toMatch(/not to a version older than `?v1\.0\.29/);
+    });
+
     it('rolls back with the content type and cache control the publish script sets', () => {
       const doc = read('docs/RELEASING.md');
       expect(doc).toMatch(/r2 object put airwave-updates\/daybook\/latest\.json[^\n]*--content-type application\/json --cache-control no-cache/);
@@ -595,9 +686,10 @@ describe('deployment kit', () => {
       for (const action of uses) expect(action).toMatch(/^[\w.-]+\/[\w.-]+@[0-9a-f]{40}$/);
     });
 
-    it('only writes packages in the image job, and only builds release tags', () => {
+    it('may write packages in its two jobs and nothing else, and only builds release tags', () => {
       expect(workflow).toMatch(/^permissions:\n {2}contents: read$/m);
-      expect(workflow).toMatch(/^ {4}permissions:\n {6}contents: read\n {6}packages: write$/m);
+      expect(workflow.match(/^ {4}permissions:\n {6}contents: read\n {6}packages: write$/gm)).toHaveLength(2);
+      expect(workflow.match(/: write$/gm)).toHaveLength(2);
       expect(workflow).toContain("tags: ['v*.*.*']");
       expect(workflow).toContain('persist-credentials: false');
     });
@@ -618,20 +710,36 @@ describe('deployment kit', () => {
       expect(steps).toContain('git merge-base --is-ancestor "refs/tags/$TAG" refs/remotes/origin/main');
     });
 
-    it('moves release, latest and X.Y only to the newest release, unless a rollback is asked for', () => {
+    const [build, floating] = steps.split(/^ {2}floating:$/m);
+
+    it('pushes only vX.Y.Z with the build', () => {
       const tags = [...steps.matchAll(/^\s+type=(.+)$/gm)].map((m) => m[1]);
-      expect(tags).toHaveLength(4);
-      // Only vX.Y.Z itself is set on every run.
-      expect(tags.filter((t) => !t.includes(',enable='))).toEqual(['semver,pattern=v{{version}},value=${{ env.TAG }}']);
-      expect(steps).toContain("type=raw,value=release,enable=${{ steps.tag.outputs.floating == 'true' }}");
-      expect(steps).toContain("type=raw,value=latest,enable=${{ steps.tag.outputs.floating == 'true' }}");
-      expect(steps).toContain("type=semver,pattern={{major}}.{{minor}},value=${{ env.TAG }},enable=${{ steps.tag.outputs.line == 'true' }}");
+      expect(tags).toEqual(['semver,pattern=v{{version}},value=${{ env.TAG }}']);
+      expect(build).not.toMatch(/imagetools create|newest/);
+    });
+
+    it('moves release, latest and X.Y one run at a time, after the build, with the tags fetched again', () => {
+      expect(floating).toMatch(/^ {4}needs: image$/m);
+      // One group for every release, and each waits its turn: neither stopped nor replaced by a later one.
+      expect(floating).toMatch(/^ {4}concurrency:\n {6}group: floating-tags\n {6}queue: max$/m);
+      const checkout = floating.indexOf('uses: actions/checkout@');
+      expect(checkout).toBeGreaterThan(0);
+      expect(floating.slice(checkout)).toMatch(/^\s+fetch-depth: 0$/m);
+      expect(floating.indexOf('newest=$(releases')).toBeGreaterThan(checkout);
+      // The very image that was pushed, by its digest: every platform and the attestations stay with it.
+      expect(build).toContain('digest: ${{ steps.build.outputs.digest }}');
+      expect(floating).toContain('DIGEST: ${{ needs.image.outputs.digest }}');
+      expect(floating).toContain('docker buildx imagetools create "${args[@]}" "$IMAGE@$DIGEST"');
+    });
+
+    it('moves release, latest and X.Y only to the newest release, unless a rollback is asked for', () => {
       // metadata-action would otherwise add "latest" by itself for any pushed semver tag.
       expect(steps).toMatch(/flavor: \|\n\s+latest=false\n/);
       // The newest vX.Y.Z tag on main decides (a stray higher tag elsewhere must not freeze them);
       // a rollback is a box to tick on a manual run, off by default.
       expect(steps).toContain("git tag --list \"$1\" --merged refs/remotes/origin/main | grep -E '^v[0-9]+\\.[0-9]+\\.[0-9]+$' | sort -V | tail -n 1");
-      expect(steps).toContain('if [ "$TAG" = "$newest" ] || [ "$ROLLBACK" = true ]; then floating=true; fi');
+      expect(steps).toContain('if [ "$TAG" = "$newest" ] || [ "$ROLLBACK" = true ]; then names="release latest $line"');
+      expect(steps).toContain('elif [ "$TAG" = "$newest_in_line" ]; then names="$line"; fi');
       expect(steps).toContain("ROLLBACK: ${{ github.event_name == 'workflow_dispatch' && inputs.rollback }}");
       expect(steps).toMatch(/rollback:\n(\s+\w+: .+\n)*?\s+type: boolean\n\s+default: false/);
     });

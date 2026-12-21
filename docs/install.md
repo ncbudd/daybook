@@ -57,6 +57,8 @@ Read what changed on the [releases page](https://github.com/ncbudd/daybook/relea
 docker compose pull && docker compose up -d
 ```
 
+To go back to an earlier release, put its tag there the same way, but not to a version older than `v1.0.29`: 1.0.28 and older change the login file without renewing its integrity check, and a newer version then refuses every sign-in (error 503, `auth-integrity`).
+
 Your data is in the `/data` volume and stays. Nothing is updated until you change `DAYBOOK_VERSION`. `DAYBOOK_VERSION=release` follows every new release instead, but then an image you never looked at arrives with the next pull.
 
 ### Back up

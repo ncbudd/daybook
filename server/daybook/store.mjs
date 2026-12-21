@@ -14,11 +14,11 @@
 //                  DAYBOOK_ENCRYPTION_KEY_FILE keep the key out of this folder, and
 //                  remove this file at the next start)
 //
-// Writes go to a temporary file that is then renamed over the old one, so a
-// crash or a full disk never leaves half a file. Files are readable by the
-// server's user only.
+// Writes go to a temporary file that is flushed to the disk and then renamed
+// over the old one, so a crash, a power cut or a full disk never leaves half a
+// file. Files are readable by the server's user only.
 import { randomBytes } from 'node:crypto';
-import { chmod, mkdir, readFile, rename, rm, stat, writeFile } from 'node:fs/promises';
+import { chmod, mkdir, open as openFile, readFile, rename, rm, stat } from 'node:fs/promises';
 import { join } from 'node:path';
 import { checkAuthMac, checkSessionMac, open, seal, sealAuthSecret, withAuthMac, withSessionMac } from './crypto.mjs';
 
@@ -39,6 +39,30 @@ export function createStore(dir) {
     return ready;
   }
 
+  /** Writes a new file and flushes it to the disk. `flag` as for open(). */
+  async function writeFlushed(file, data, flag) {
+    const handle = await openFile(file, flag, 0o600);
+    try {
+      await handle.writeFile(data);
+      await handle.sync();
+    } finally {
+      await handle.close();
+    }
+  }
+
+  /** Flushes the folder itself, which holds the names a rename changed. Windows and some mounts cannot, and need not. */
+  async function flushDir() {
+    let handle;
+    try {
+      handle = await openFile(dir, 'r');
+      await handle.sync();
+    } catch {
+      /* not supported here */
+    } finally {
+      await handle?.close().catch(() => {});
+    }
+  }
+
   /** The parsed file, or `fallback` when it does not exist. A damaged file is an error, not an empty one. */
   async function read(name, fallback = null) {
     let text;
@@ -51,7 +75,28 @@ export function createStore(dir) {
     try {
       return JSON.parse(text);
     } catch {
-      throw new Error(`Daybook data file ${name} is damaged; fix or remove it`);
+      throw Object.assign(new Error(`Daybook data file ${name} is damaged; fix or remove it`), { code: 'EDAMAGED' });
+    }
+  }
+
+  /**
+   * Like read, but a damaged file counts as one that does not exist: it is
+   * renamed to `<name>.damaged-<time>`, and that is logged. Only for a file
+   * that Daybook can do without (sessions.json); never for auth.json, which
+   * has to keep failing closed.
+   */
+  async function readOrSetAside(name, fallback = null) {
+    try {
+      return await read(name, fallback);
+    } catch (err) {
+      if (err?.code !== 'EDAMAGED') throw err;
+      const aside = `${name}.damaged-${new Date().toISOString().replace(/[:.]/g, '-')}`;
+      const kept = await rename(path(name), path(aside)).then(
+        () => `kept as ${aside}`,
+        (cause) => `it could not be renamed: ${cause?.code ?? cause}`,
+      );
+      console.error(`daybook: ${name} is damaged, so it counts as empty (${kept})`);
+      return fallback;
     }
   }
 
@@ -64,9 +109,11 @@ export function createStore(dir) {
       await ensureDir();
       const tmp = path(`${name}.${process.pid}.${randomBytes(4).toString('hex')}.tmp`);
       try {
-        await writeFile(tmp, `${JSON.stringify(value, null, 2)}\n`, { mode: 0o600 });
+        // On the disk before it takes the old file's place: otherwise a power cut could leave an empty file under the name.
+        await writeFlushed(tmp, `${JSON.stringify(value, null, 2)}\n`, 'w');
         const written = stampOf(await stat(tmp));
         await rename(tmp, path(name));
+        await flushDir();
         return written;
       } catch (err) {
         await rm(tmp, { force: true }).catch(() => {});
@@ -179,6 +226,8 @@ export function createStore(dir) {
         writes.push(['sessions.json', moved]);
       }
       for (const [name, value] of writes) await write(name, value);
+      // The old key goes only once the files under the new one are on the disk, those of an interrupted start included.
+      await flushDir();
       await rm(path('secret.key'));
     } catch (err) {
       throw new Error(`Daybook could not move its secrets to the key from DAYBOOK_ENCRYPTION_KEY(_FILE): ${err?.message ?? err}. Nothing was lost: secret.key is kept. Fix the key (or unset it) and start again.`);
@@ -208,7 +257,9 @@ export function createStore(dir) {
     const key = randomBytes(32);
     try {
       // 'wx': if two starts race, the second one fails instead of replacing the key.
-      await writeFile(path('secret.key'), key, { mode: 0o600, flag: 'wx' });
+      // On the disk before anything is sealed with it.
+      await writeFlushed(path('secret.key'), key, 'wx');
+      await flushDir();
     } catch (err) {
       if (err?.code === 'EEXIST') return readFile(path('secret.key'));
       throw err;
@@ -241,5 +292,5 @@ export function createStore(dir) {
     }
   }
 
-  return { dir, read, write, encryptionKey, currentKey, changedAt };
+  return { dir, read, readOrSetAside, write, encryptionKey, currentKey, changedAt };
 }

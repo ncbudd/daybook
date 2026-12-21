@@ -7,7 +7,7 @@
 // itself, only for requests to the Fastmail CalDAV origin, only for a
 // signed-in session.
 //
-// Configuration (environment variables):
+// Configuration (environment variables; a blank one counts as not set):
 //
 //   DAYBOOK_DATA_DIR               Folder for auth, sessions and the sealed
 //                                  Fastmail password. Default /data.
@@ -121,9 +121,10 @@ const MAX_IN_LINE = 20;
 /**
  * A failed check takes at least this long (real time, from its start), so a
  * wrong code with the right password (which writes the account's code count)
- * answers no later than a wrong password (which writes nothing).
+ * answers no later than a wrong password (which writes nothing). Long enough
+ * for that write on a slow disk: it is flushed before the answer (store.mjs).
  */
-const FAILED_CHECK_MS = 500;
+const FAILED_CHECK_MS = 1000;
 
 const envFlag = (env, name, fallback) => {
   const value = (env[name] ?? '').trim();
@@ -134,6 +135,8 @@ const envNumber = (env, name, fallback) => {
   const value = Number((env[name] ?? '').trim());
   return Number.isFinite(value) && value > 0 ? value : fallback;
 };
+/** The value as it is set; one that is missing or blank (an empty line in .env) means `fallback`. */
+const envText = (env, name, fallback) => ((env[name] ?? '').trim() ? env[name] : fallback);
 const envList = (env, name) =>
   (env[name] ?? '')
     .split(',')
@@ -374,11 +377,11 @@ export function isSessionActive(session, auth, nowMs, maxSessionMs) {
 export function createDaybook(options = {}) {
   const env = options.env ?? process.env;
   const now = options.now ?? Date.now;
-  const store = createStore(options.dataDir ?? env.DAYBOOK_DATA_DIR ?? '/data');
-  const davOrigin = new URL(options.davOrigin ?? env.DAYBOOK_DAV_ORIGIN ?? DEFAULT_DAV_ORIGIN).origin;
+  const store = createStore(options.dataDir ?? envText(env, 'DAYBOOK_DATA_DIR', '/data'));
+  const davOrigin = new URL(options.davOrigin ?? envText(env, 'DAYBOOK_DAV_ORIGIN', DEFAULT_DAV_ORIGIN)).origin;
   if (!davOrigin.startsWith('https://')) throw new Error('DAYBOOK_DAV_ORIGIN must be an https:// address');
   const davHost = new URL(davOrigin).hostname.toLowerCase();
-  const carddavOrigin = new URL(options.carddavOrigin ?? env.DAYBOOK_CARDDAV_ORIGIN ?? DEFAULT_CARDDAV_ORIGIN).origin;
+  const carddavOrigin = new URL(options.carddavOrigin ?? envText(env, 'DAYBOOK_CARDDAV_ORIGIN', DEFAULT_CARDDAV_ORIGIN)).origin;
   if (!carddavOrigin.startsWith('https://')) throw new Error('DAYBOOK_CARDDAV_ORIGIN must be an https:// address');
   const carddavHost = new URL(carddavOrigin).hostname.toLowerCase();
   const feedHosts = options.feedHosts ?? envList(env, 'DAYBOOK_FEED_HOSTS');
@@ -420,10 +423,10 @@ export function createDaybook(options = {}) {
   const sessionActive = (session, auth, t = now()) => isSessionActive(session, auth, t, maxSessionMs);
   const testCredentials = options.testCredentials ?? ((username, password) => testDavCredentials(davOrigin, username, password));
   const attemptGapMs = options.attemptGapMs ?? ATTEMPT_GAP_MS;
-  const placesUrl = validateHttpsOrOff((options.placesUrl ?? env.DAYBOOK_PLACES_URL ?? 'https://photon.komoot.io/api/').trim(), 'DAYBOOK_PLACES_URL');
-  const addressUrl = validateHttpsOrOff((options.addressUrl ?? env.DAYBOOK_ADDRESS_URL ?? 'https://geocoding.geo.census.gov/geocoder/locations/onelineaddress').trim(), 'DAYBOOK_ADDRESS_URL');
+  const placesUrl = validateHttpsOrOff((options.placesUrl ?? envText(env, 'DAYBOOK_PLACES_URL', 'https://photon.komoot.io/api/')).trim(), 'DAYBOOK_PLACES_URL');
+  const addressUrl = validateHttpsOrOff((options.addressUrl ?? envText(env, 'DAYBOOK_ADDRESS_URL', 'https://geocoding.geo.census.gov/geocoder/locations/onelineaddress')).trim(), 'DAYBOOK_ADDRESS_URL');
   const fetchPlaces = options.fetchPlaces ?? fetchJsonCapped;
-  const weatherUrl = validateHttpsOrOff((options.weatherUrl ?? env.DAYBOOK_WEATHER_URL ?? 'https://api.open-meteo.com/v1/forecast').trim(), 'DAYBOOK_WEATHER_URL');
+  const weatherUrl = validateHttpsOrOff((options.weatherUrl ?? envText(env, 'DAYBOOK_WEATHER_URL', 'https://api.open-meteo.com/v1/forecast')).trim(), 'DAYBOOK_WEATHER_URL');
   /** Forecasts by rounded position, kept 3 hours. */
   const weatherCache = new Map();
   /** Forecast requests per session per minute. */
@@ -504,7 +507,8 @@ export function createDaybook(options = {}) {
     const at = await store.changedAt('sessions.json');
     if (sessions && at === sessionsAt) return sessions;
     const key = await encryptionKey();
-    const list = at ? await store.read('sessions.json', []) : [];
+    // A damaged list only signs everybody out; failing here would refuse every sign-in, after it had spent its code.
+    const list = at ? await store.readOrSetAside('sessions.json', []) : [];
     let unchecked = 0;
     let refused = 0;
     // Each entry carries its own integrity check: one added or changed outside Daybook is not a session.
