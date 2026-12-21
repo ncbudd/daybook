@@ -37,6 +37,54 @@ export interface OutboxEntry {
   stalled?: boolean;
   /** For a conflict: the server's version now; null when it was deleted there. */
   server?: { etag: string; data: string } | null;
+  /**
+   * The edits (by an id of their own) this change brings an item into being
+   * for: the copy of a move, the series that goes on after a split. Until the
+   * server has it, the changes that take the original away (`awaits`) are held,
+   * or a refused copy would leave the item nowhere.
+   */
+  gives?: string[];
+  /** The edits this change takes something away for: held while any change `gives` for one of them. */
+  awaits?: string[];
+  /** The original of a move whose server allows a UID once, deleted there before this copy could be stored: discarding the copy puts it back. */
+  original?: { calendarId: string; data: string };
+}
+
+/** The edits a change belongs to (see OutboxEntry). */
+export type Links = Pick<OutboxEntry, 'gives' | 'awaits'>;
+
+const union = (a: string[] | undefined, b: string[] | undefined): string[] | undefined => {
+  const all = [...new Set([...(a ?? []), ...(b ?? [])])];
+  return all.length ? all : undefined;
+};
+
+const shares = (a: string[] | undefined, b: string[] | undefined): boolean => !!a && !!b && a.some((x) => b.includes(x));
+
+/** `entry` belonging to the edits of `links` as well. Deleting what an entry was to bring gives nothing any more. */
+export function withLinks(entry: OutboxEntry, links: Links): OutboxEntry {
+  const gives = entry.kind === 'delete' ? undefined : union(entry.gives, links.gives);
+  const awaits = union(entry.awaits, links.awaits)?.filter((g) => !gives?.includes(g));
+  const { gives: _g, awaits: _a, ...rest } = entry;
+  return { ...rest, ...(gives ? { gives } : {}), ...(awaits?.length ? { awaits } : {}) };
+}
+
+/** The changes `entry` has to wait for: those that bring what it takes away from elsewhere. */
+export function heldBy(entry: OutboxEntry, entries: OutboxEntry[]): OutboxEntry[] {
+  return entries.filter((e) => e.id !== entry.id && shares(entry.awaits, e.gives));
+}
+
+/** The changes that fall with `entry` when it is given up: those that only take away what it was to bring, and so on from them. */
+export function fallWith(entry: OutboxEntry, entries: OutboxEntry[]): OutboxEntry[] {
+  const out: OutboxEntry[] = [];
+  const next = [entry];
+  for (let e = next.pop(); e; e = next.pop()) {
+    for (const x of entries) {
+      if (x.id === entry.id || out.includes(x) || !shares(x.awaits, e.gives)) continue;
+      out.push(x);
+      next.push(x);
+    }
+  }
+  return out;
 }
 
 export type QueuedChange = { type: 'create' | 'update'; data: string; etag?: string } | { type: 'delete'; etag?: string };
@@ -80,7 +128,7 @@ function mergeStored(stored: OutboxEntry[], current: OutboxEntry[]): OutboxEntry
     if (folded) {
       const keepConflict = folded.state === 'conflict' && x.state !== 'conflict';
       out.push({
-        ...folded,
+        ...withLinks(folded, x),
         id: x.id,
         state: keepConflict ? folded.state : x.state,
         error: keepConflict ? folded.error : x.error,

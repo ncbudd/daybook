@@ -415,6 +415,8 @@ describe('outbox: changes made while sending', () => {
     await app.state().discardChange(app.entries()[0].id);
     expect(app.cal().ctag).toBeUndefined();
     expect(app.cal().syncToken).toBeUndefined();
+    // The sync the discard asked for ran into the lost connection; a sync asked for meanwhile joins it.
+    await app.sync().catch(() => {});
     app.online();
     await app.sync();
     expect(app.titles()).toEqual(['Server V1']);
