@@ -27,11 +27,15 @@ export interface RemoteCalendar {
   ctag?: string;
   syncToken?: string;
   readOnly: boolean;
+  /** The server failed on this one while listing: it exists as far as anyone knows, and nothing else here is known. */
+  unavailable?: boolean;
 }
 
 export interface RemoteObjectRef {
   url: string;
   etag: string;
+  /** The server failed on this one while listing: it is not gone, and its etag is not known. */
+  unavailable?: boolean;
 }
 
 export interface RemoteObject extends RemoteObjectRef {
@@ -213,7 +217,7 @@ export class CalDavClient {
     }
     // The URL may itself be a calendar home (e.g. Radicale user collection).
     try {
-      const cals = await this.listCalendars(base.toString());
+      const cals = (await this.listCalendars(base.toString())).filter((c) => !c.unavailable);
       if (cals.length) return { principalUrl: base.toString(), homeUrl: base.toString() };
     } catch (err) {
       if ((err instanceof DavHttpError && err.status === 401) || err instanceof DavAddressRefused) throw err;
@@ -332,6 +336,7 @@ export class CalDavClient {
       if (okProp(r, key(NS.DAV, 'resourcetype'))?.children.length) continue; // sub-collection
       const etag = normalizeEtag(text(okProp(r, key(NS.DAV, 'getetag'))));
       if (etag) out.push({ url: url.toString(), etag });
+      else if (failedFor(r)) out.push({ url: url.toString(), etag: '', unavailable: true });
     }
     return out;
   }
@@ -371,6 +376,7 @@ export class CalDavClient {
       }
       const etag = normalizeEtag(text(okProp(r, key(NS.DAV, 'getetag'))));
       if (etag) changed.push({ url, etag });
+      else if (failedFor(r)) changed.push({ url, etag: '', unavailable: true });
     }
     return { changed, deleted, syncToken: ms.syncToken };
   }
@@ -497,8 +503,22 @@ function nameFromUrl(url: string): string {
   }
 }
 
+/**
+ * Whether the server failed on this item (a 5xx or 429 of its own inside an
+ * answer that is otherwise fine). That says nothing about whether it exists.
+ */
+function failedFor(r: DavResponse): boolean {
+  const passing = (status: number | undefined) => status !== undefined && (status >= 500 || status === 429);
+  return passing(r.status) || r.propstats.some((p) => passing(p.status));
+}
+
 function toCalendar(r: DavResponse, base: string): RemoteCalendar | undefined {
   const rt = okProp(r, key(NS.DAV, 'resourcetype'));
+  if (!rt && failedFor(r)) {
+    // Which kind of collection it is, is not known either: the store only keeps a calendar it has already.
+    const failed = hrefWithin(r.href, base);
+    return failed ? { url: failed, displayName: nameFromUrl(failed), components: [], readOnly: true, unavailable: true } : undefined;
+  }
   if (!rt || !child(rt, NS.CALDAV, 'calendar')) return undefined;
 
   const compSet = okProp(r, key(NS.CALDAV, 'supported-calendar-component-set'));

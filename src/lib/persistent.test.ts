@@ -140,10 +140,10 @@ describe('reminders of persistent items', () => {
       calendars: [calendar('c1')],
       objects: { c1: { task: raw(createTaskIcs(emptyTask({ uid: 'sw-task', title: 'From SW', due, dueAllDay: false })), 'task', 'c1') } },
     });
-    const entries = new Map<string, string>([['/__pending/1', JSON.stringify({ cal: 'c1', uid: 'sw-task', due: due.getTime() })]]);
+    const entries = new Map<string, string>([['https://x.test/__pending/1', JSON.stringify({ cal: 'c1', uid: 'sw-task', due: due.getTime() })]]);
     const fakeCache = {
-      keys: vi.fn(async () => [...entries.keys()]),
-      match: vi.fn(async (k: string) => (entries.has(k) ? { json: async () => JSON.parse(entries.get(k)!) } : undefined)),
+      keys: vi.fn(async () => [...entries.keys()].map((url) => ({ url }))),
+      match: vi.fn(async ({ url }: { url: string }) => (entries.has(url) ? { json: async () => JSON.parse(entries.get(url)!) } : undefined)),
       delete: vi.fn(async (k: string) => entries.delete(k)),
     };
     vi.stubGlobal('caches', {
@@ -153,6 +153,36 @@ describe('reminders of persistent items', () => {
     try {
       await drainSwPendingDone();
       await vi.waitFor(() => expect(actions.toggleTask).toHaveBeenCalledTimes(1));
+      expect(entries.size).toBe(0);
+    } finally {
+      vi.unstubAllGlobals();
+    }
+  });
+
+  it('keeps a Done from Cache Storage that could not be carried out', async () => {
+    actions.toggleTask.mockClear();
+    actions.toggleTask.mockResolvedValueOnce(false);
+    const due = new Date(2026, 10, 20, 9);
+    useData.setState({
+      hydrated: true,
+      calendars: [calendar('c1')],
+      objects: { c1: { task: raw(createTaskIcs(emptyTask({ uid: 'sw-task', title: 'From SW', due, dueAllDay: false })), 'task', 'c1') } },
+    });
+    const entries = new Map([['https://x.test/_pending-done/1', JSON.stringify({ cal: 'c1', uid: 'sw-task', due: due.getTime(), at: 1 })]]);
+    vi.stubGlobal('caches', {
+      has: async () => true,
+      open: async () => ({
+        keys: async () => [...entries.keys()].map((url) => ({ url })),
+        match: async (k: { url: string }) => ({ json: async () => JSON.parse(entries.get(k.url)!) }),
+        delete: async (k: string) => entries.delete(k),
+      }),
+    });
+    try {
+      await drainSwPendingDone();
+      expect(actions.toggleTask).toHaveBeenCalledTimes(1);
+      expect(entries.size).toBe(1);
+      await drainSwPendingDone();
+      expect(actions.toggleTask).toHaveBeenCalledTimes(2);
       expect(entries.size).toBe(0);
     } finally {
       vi.unstubAllGlobals();

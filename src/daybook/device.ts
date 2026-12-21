@@ -145,6 +145,8 @@ export async function wipeLocalData(): Promise<void> {
       await fn();
     }),
   );
+  // A Done the service worker kept for the app (public/sw.js) names a task of the account that goes.
+  if (typeof caches !== 'undefined') await caches.delete('daybook-pending-done').catch(() => false);
   if (typeof indexedDB === 'undefined') return;
   let names = APP_DATABASES;
   try {

@@ -35,17 +35,20 @@ export async function drainPendingDone(deps: PendingDoneDeps): Promise<void> {
   }
 }
 
+/** Marks one waiting task done; also for the Dones the browser's worker kept (drainSwPendingDone). */
+export const finishPendingDone: PendingDoneDeps['done'] = async (cal, uid, due, at) => {
+  const [{ taskDoneOutcome }, { useData }] = await Promise.all([import('@/daybook/incoming'), import('@/store/data')]);
+  const { hydrated, calendars, accounts, syncing } = useData.getState();
+  const calendar = calendars.find((c) => c.id === cal);
+  const account = accounts.find((a) => a.id === (calendar?.accountId ?? cal.split('|')[0]));
+  const synced = hydrated && !!account && !syncing[account.id] && (account.kind !== 'caldav' || (account.lastSync ?? 0) > 0);
+  return taskDoneOutcome(cal, uid, due, synced ? SYNCED_WAIT_MS : undefined, at);
+};
+
 const nativeDeps: PendingDoneDeps = {
   take: () => NativeReminders.takePendingDone(),
   ack: (ids) => NativeReminders.ackPendingDone({ ids }),
-  done: async (cal, uid, due, at) => {
-    const [{ taskDoneOutcome }, { useData }] = await Promise.all([import('@/daybook/incoming'), import('@/store/data')]);
-    const { hydrated, calendars, accounts, syncing } = useData.getState();
-    const calendar = calendars.find((c) => c.id === cal);
-    const account = accounts.find((a) => a.id === (calendar?.accountId ?? cal.split('|')[0]));
-    const synced = hydrated && !!account && !syncing[account.id] && (account.kind !== 'caldav' || (account.lastSync ?? 0) > 0);
-    return taskDoneOutcome(cal, uid, due, synced ? SYNCED_WAIT_MS : undefined, at);
-  },
+  done: finishPendingDone,
 };
 
 let running: Promise<void> | null = null;

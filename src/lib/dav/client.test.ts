@@ -535,3 +535,24 @@ describe('messages', () => {
     await expect(failing.multiget('https://x.test/c/', ['https://x.test/c/missing.ics'])).rejects.toMatchObject({ status: 503 });
   });
 });
+
+describe('items the server failed on inside a listing', () => {
+  const answer = (items: string) => `<?xml version="1.0"?><d:multistatus xmlns:d="DAV:" xmlns:c="urn:ietf:params:xml:ns:caldav">${items}</d:multistatus>`;
+  const client = (items: string) =>
+    new CalDavClient(async () => ({ status: 207, body: answer(items), headers: new Headers() }) as never, { username: 'me', password: 'x' });
+  const failed = (href: string, status = '503 Service Unavailable') => `<d:response><d:href>${href}</d:href><d:status>HTTP/1.1 ${status}</d:status></d:response>`;
+
+  it('are marked unavailable, not left out', async () => {
+    const calendars = await client(failed('/c/work/')).listCalendars('https://dav.example.org/c/');
+    expect(calendars).toEqual([expect.objectContaining({ url: 'https://dav.example.org/c/work/', unavailable: true })]);
+    const objects = await client(failed('/c/work/a.ics')).listObjects('https://dav.example.org/c/work/');
+    expect(objects).toEqual([{ url: 'https://dav.example.org/c/work/a.ics', etag: '', unavailable: true }]);
+    const changes = await client(failed('/c/work/a.ics')).syncCollection('https://dav.example.org/c/work/', 't1');
+    expect(changes).toMatchObject({ changed: [{ unavailable: true }], deleted: [] });
+  });
+
+  it('that are gone or refused stay left out', async () => {
+    expect(await client(failed('/c/work/', '404 Not Found')).listCalendars('https://dav.example.org/c/')).toEqual([]);
+    expect(await client(failed('/c/work/a.ics', '403 Forbidden')).listObjects('https://dav.example.org/c/work/')).toEqual([]);
+  });
+});

@@ -165,29 +165,36 @@ self.addEventListener('fetch', (event) => {
   }
 });
 
-// Daybook: web task notifications carry a Done action; clicking it tells open
-// Daybook tabs to mark the task completed without stealing focus (or saves it
-// and opens the app when no tab is open).
+/**
+ * Writes a Done down before anybody is told: an open window may be the sign-in
+ * or the "open in another tab" screen, which cannot carry it out. The app takes
+ * it off once the task is done (drainSwPendingDone, src/lib/reminders.ts).
+ * False when it could not be kept.
+ */
+async function keepDone({ cal, uid, due }) {
+  try {
+    const cache = await caches.open(PENDING_DONE_CACHE);
+    const key = `/_pending-done/${encodeURIComponent(`${cal}|${uid}|${due ?? ''}`)}`;
+    await cache.put(key, new Response(JSON.stringify({ cal, uid, due, at: Date.now() }), { headers: { 'content-type': 'application/json' } }));
+    return true;
+  } catch {
+    return false;
+  }
+}
+
+// Daybook: web task notifications carry a Done action; clicking it keeps the
+// Done and tells open Daybook tabs, without stealing focus, or opens the app
+// when no tab is open.
 self.addEventListener('notificationclick', (event) => {
   const data = event.notification?.data;
   event.notification?.close();
   if (event.action === 'done' && data && typeof data.cal === 'string' && typeof data.uid === 'string') {
     event.waitUntil(
-      self.clients.matchAll({ type: 'window', includeUncontrolled: true }).then(async (list) => {
-        if (list.length > 0) {
-          const msg = { type: 'daybook:task-done', cal: data.cal, uid: data.uid, due: data.due };
-          for (const client of list) client.postMessage(msg);
-          return;
-        }
-        const cache = await caches.open(PENDING_DONE_CACHE);
-        const key = `/_pending-done/${encodeURIComponent(`${data.cal}|${data.uid}|${data.due ?? ''}`)}`;
-        await cache.put(
-          key,
-          new Response(JSON.stringify({ cal: data.cal, uid: data.uid, due: data.due }), {
-            headers: { 'content-type': 'application/json' },
-          }),
-        );
-        if (typeof self.clients.openWindow === 'function') return self.clients.openWindow(SHELL);
+      keepDone(data).then(async (stored) => {
+        const list = await self.clients.matchAll({ type: 'window', includeUncontrolled: true });
+        const msg = { type: 'daybook:task-done', cal: data.cal, uid: data.uid, due: data.due, stored };
+        for (const client of list) client.postMessage(msg);
+        if (!list.length && typeof self.clients.openWindow === 'function') return self.clients.openWindow(SHELL);
       }),
     );
     return;

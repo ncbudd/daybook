@@ -30,6 +30,11 @@ export interface RemoteCalendar {
    * out a fresh cursor here (a timestamp taken before listing, for example).
    */
   syncToken?: string;
+  /**
+   * The server failed on this calendar while listing. One the store has stays
+   * as it is until a later listing; one it does not have is not added.
+   */
+  unavailable?: boolean;
 }
 
 export interface NewRemoteCalendar {

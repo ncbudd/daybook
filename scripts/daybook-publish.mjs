@@ -2,7 +2,7 @@
 // (bucket airwave-updates, folder daybook/ at https://updates.ncbudd.org/daybook/),
 // where the app's updater (AppUpdatePlugin) finds it.
 //
-//   node scripts/daybook-publish.mjs [--notes "What changed"] [--dry-run] [--no-build] [--no-github | --github-only] [--allow-dirty]
+//   node scripts/daybook-publish.mjs [--notes "What changed"] [--dry-run] [--no-build] [--no-github | --github-only] [--allow-dirty] [--skip-ci-check]
 //
 // After the R2 upload it also tags HEAD vX.Y.Z, pushes the tag (which starts the
 // Docker image workflow, .github/workflows/release.yml) and creates the GitHub
@@ -21,13 +21,14 @@ import { basename, join } from 'node:path';
 const BUCKET = 'airwave-updates';
 const FOLDER = 'daybook';
 const BASE_URL = `https://updates.ncbudd.org/${FOLDER}/`;
-const KNOWN_FLAGS = new Set(['--dry-run', '--no-build', '--no-github', '--github-only', '--allow-dirty']);
+const KNOWN_FLAGS = new Set(['--dry-run', '--no-build', '--no-github', '--github-only', '--allow-dirty', '--skip-ci-check']);
 const args = process.argv.slice(2);
 let dry = false;
 let noBuild = false;
 let noGithub = false;
 let githubOnly = false;
 let allowDirty = false;
+let skipCiCheck = false;
 let notes = '';
 for (let i = 0; i < args.length; i++) {
   const arg = args[i];
@@ -42,6 +43,7 @@ for (let i = 0; i < args.length; i++) {
     else if (arg === '--no-github') noGithub = true;
     else if (arg === '--github-only') githubOnly = true;
     else if (arg === '--allow-dirty') allowDirty = true;
+    else if (arg === '--skip-ci-check') skipCiCheck = true;
   } else {
     throw new Error(`Unknown option: ${arg}`);
   }
@@ -186,6 +188,32 @@ function withoutEnvFiles(build) {
   }
 }
 
+/**
+ * Phones are offered the update before the tag and the image exist, so what would stop those later
+ * is looked for first: HEAD must be on GitHub's main (release.yml refuses any other tag), the tag must
+ * not stand on another commit, and the Tests workflow must have passed for exactly this commit.
+ */
+function checkReadyToRelease(tag) {
+  runArgs('git', ['fetch', '--quiet', 'origin', 'main']);
+  const head = capture('git', ['rev-parse', 'HEAD']).out;
+  if (capture('git', ['merge-base', '--is-ancestor', head, 'origin/main'], { allowFail: true }).status !== 0) {
+    throw new Error('HEAD is not on origin/main: push main first, then publish.');
+  }
+  const remoteTag = capture('git', ['ls-remote', 'origin', `refs/tags/${tag}`, `refs/tags/${tag}^{}`]).out;
+  if (remoteTag && !remoteTag.includes(head)) throw new Error(`Tag ${tag} already exists on GitHub on another commit; bump the version.`);
+  if (skipCiCheck) {
+    console.warn('--skip-ci-check: not looking at the Tests workflow.');
+    return;
+  }
+  const runs = JSON.parse(capture('gh', ['run', 'list', '--workflow', 'test.yml', '--commit', head, '--json', 'status,conclusion']).out || '[]');
+  if (runs.some((r) => r.conclusion === 'success')) {
+    console.log(`Tests passed on GitHub for ${head.slice(0, 9)}.`);
+    return;
+  }
+  const state = runs.length ? runs.map((r) => r.conclusion || r.status).join(', ') : 'no run found';
+  throw new Error(`The Tests workflow has not passed for ${head.slice(0, 9)} (${state}): wait for it or fix it (--skip-ci-check publishes anyway).`);
+}
+
 function checkReleaseText(text) {
   if (/\b(claude|anthropic)\b/i.test(text) || /\bAI\b/.test(text)) {
     throw new Error('The release notes mention Claude or AI; reword the --notes text or the commit subjects.');
@@ -255,6 +283,7 @@ if (!dry && !allowDirty && capture('git', ['status', '--porcelain']).out) {
 // Fail fast before building, uploading, or tagging if --notes or commit subjects fail the release-notes check.
 if (noGithub) checkReleaseText(notes);
 else releaseNotes(`v${version}`, version, notes, '0'.repeat(64));
+if (!dry && !githubOnly) checkReadyToRelease(`v${version}`);
 
 // Re-run of the GitHub half only (the R2 upload already worked): uses out/Daybook-X.Y.Z.apk as it is.
 if (githubOnly) {

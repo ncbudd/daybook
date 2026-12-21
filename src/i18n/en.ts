@@ -547,6 +547,8 @@ export const en = {
   'data.accountMissing': 'This account is no longer on this device.',
   'data.calendarMissing': 'The calendar could not be found. It may have been removed.',
   'data.itemMissing': 'The item could not be found. It may have been deleted on the server.',
+  'data.calendarUnavailable': 'The server could not read this calendar just now.',
+  'data.calendarGoneUnsent': 'The server does not list this calendar any more. It stays here because it has changes that were not sent.',
   'data.calendarNotListed': 'The calendar was created, but the server does not list it.',
 
   'reminders.blocked': 'Notifications are blocked, so reminders cannot be shown.',

@@ -12,7 +12,19 @@ updates:
     directory: /
     schedule:
       interval: weekly
+    # Major versions apart from the rest, so that one that needs work (a new
+    # Capacitor) does not hold the others up.
     groups:
       npm:
         patterns: ["*"]
+        update-types: [minor, patch]
+      capacitor-major:
+        patterns: ["@capacitor/*"]
+        update-types: [major]
+    labels: [dependencies]
+  # The base image pinned in the Dockerfile: Node's security releases come this way.
+  - package-ecosystem: docker
+    directory: /
+    schedule:
+      interval: weekly
     labels: [dependencies]

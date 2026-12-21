@@ -702,7 +702,7 @@ export const useData = create<DataState>()(
         const merged: Calendar[] = usable.flatMap((rc, i) => {
           const id = calendarId(account.id, rc.remoteId);
           const prev = existing.find((c) => c.remoteId === rc.remoteId);
-          if (newer(id)) return prev ? [prev] : [];
+          if (newer(id) || rc.unavailable) return prev ? [prev] : [];
           // A change made here that is still on its way is newer than this listing.
           const mine = patching.has(id) ? prev : undefined;
           return {
@@ -721,6 +721,10 @@ export const useData = create<DataState>()(
             order: mine?.order ?? rc.order ?? prev?.order ?? 100 + i,
           } satisfies Calendar;
         });
+        // Daybook: a calendar the listing leaves out (deleted elsewhere, or a server's bad moment) stays while
+        // changes of it wait here, conflicts and refused ones too: only the user may throw those away.
+        const unsent = new Set(outboxEntries().map((e) => e.calendarId));
+        for (const c of existing) if (unsent.has(c.id) && !merged.some((m) => m.id === c.id)) merged.push(c);
         const removed = existing.filter((c) => !merged.some((m) => m.id === c.id));
         set((s) => ({
           calendars: [...s.calendars.filter((c) => c.accountId !== account.id), ...merged],
@@ -731,9 +735,6 @@ export const useData = create<DataState>()(
           const gone = new Set(removedIds);
           for (const id of removedIds) clearParseCache(id, true);
           dropCalendarAlarms((calId) => gone.has(calId));
-          if (outboxEntries().some((e) => gone.has(e.calendarId))) {
-            void setOutbox(outboxEntries().filter((e) => !gone.has(e.calendarId))).catch(() => {});
-          }
         }
         // The account's first calendars (it was just added): new items may go there now.
         if (!existing.length && merged.length) fillDefaultCalendars();
@@ -772,6 +773,9 @@ export const useData = create<DataState>()(
           changed = refs.filter((r) => snapshot[r.url]?.etag !== r.etag);
           deleted = Object.keys(snapshot).filter((u) => !seen.has(u));
         }
+        // Daybook: items the server failed on are neither changed nor gone; the cursor stays, so the next sync asks again.
+        const unavailable = changed.some((c) => c.unavailable);
+        changed = changed.filter((c) => !c.unavailable);
         const fetched = changed.length ? await backend.getObjects(remote.remoteId, changed.map((c) => c.url)) : [];
         if (!alive()) return;
 
@@ -786,7 +790,7 @@ export const useData = create<DataState>()(
         // refused change does not hold up the rest of the calendar.
         const queued = new Map(outboxEntries().filter((e) => e.calendarId === cal.id).map((e) => [e.url, e.state]));
         const untouched = (url: string) => now[url] === snapshot[url] && !writing.has(url) && !queued.has(url);
-        let raced = false;
+        let raced = unavailable;
         // A conflict's server copy is kept as the server has it now: the
         // cursor moves past this change, and "keep theirs" shows that copy.
         const theirs = new Map<string, { etag: string; data: string } | null>();
@@ -896,7 +900,15 @@ export const useData = create<DataState>()(
           stale.set(accountId, failed);
           await Promise.all(
             merged.map(async (cal) => {
-              const rc = remote.find((r) => r.remoteId === cal.remoteId)!;
+              const rc = remote.find((r) => r.remoteId === cal.remoteId);
+              if (!rc || rc.unavailable) {
+                // Not `failed` alone: the account says which calendar is behind, and why.
+                if (!calendarById(cal.id)) return;
+                failed.add(cal.id);
+                errors.push(`${cal.name}: ${t(rc ? 'data.calendarUnavailable' : 'data.calendarGoneUnsent')}`);
+                errorCode ??= 'other';
+                return;
+              }
               try {
                 await syncCalendarObjects(backend, cal, rc, () => alive() && !!calendarById(cal.id), full);
               } catch (err) {

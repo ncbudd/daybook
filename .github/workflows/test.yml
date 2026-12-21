@@ -36,7 +36,9 @@ jobs:
         run: npm run typecheck
       - name: Unit tests
         run: npx vitest run
+      # Dependabot cannot write the notices; after merging its pull request, run `npm run licenses` and commit.
       - name: Third-party notices are up to date
+        if: github.event.pull_request.user.login != 'dependabot[bot]'
         run: node scripts/third-party-notices.mjs --check
       - name: Production build
         run: npm run build

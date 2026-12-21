@@ -420,7 +420,7 @@ describe('outbox: changes made while sending', () => {
     expect(app.titles()).toEqual(['Server V1']);
   });
 
-  it('mergeRemoteCalendars removes orphaned outbox entries when a calendar is deleted remotely', async () => {
+  it('a refused change of a calendar deleted remotely stays until it is discarded, and is never left without its calendar', async () => {
     const app = await ready();
     const url = app.fake.seed('work', 'a', ics('a', 'V1'));
     await app.sync();
@@ -437,7 +437,12 @@ describe('outbox: changes made while sending', () => {
     app.fake.calendars.delete('work');
     app.online();
     await app.sync();
+    expect(app.entries().map((e) => e.state)).toEqual(['failed']);
+    expect(app.cal()).toBeDefined();
+    await app.state().discardChange(app.entries()[0].id);
+    await app.sync();
     expect(app.entries()).toEqual([]);
+    expect(app.cal()).toBeUndefined();
   });
 
   it('loadOutbox mergeStored preserves conflict state and server copy when folding a pending edit', async () => {
@@ -483,5 +488,65 @@ describe('outbox: changes made while sending', () => {
     expect(outbox.outboxEntries()).toHaveLength(1);
     expect(outbox.outboxEntries()[0]).toMatchObject({ state: 'conflict', server: serverCopy });
     expect(title(outbox.outboxEntries()[0].data)).toBe('Local Newer');
+  });
+});
+
+describe('outbox: a calendar the server does not list', () => {
+  /** An edit of an item that changed on the server meanwhile: a conflict for the user to settle. */
+  async function conflicted() {
+    const app = await ready();
+    app.fake.addCalendar('home');
+    const url = app.fake.seed('work', 'a', ics('a', 'Base'));
+    await app.sync();
+    app.offline();
+    await app.state().applyOps([{ type: 'update', url, etag: app.state().objects[app.cal().id][url].etag, data: ics('a', 'Mine') }]);
+    app.online();
+    app.fake.seed('work', 'a', ics('a', 'Theirs'));
+    await app.sync();
+    expect(app.entries().map((e) => e.state)).toEqual(['conflict']);
+    return app;
+  }
+  const accountError = (app: Awaited<ReturnType<typeof boot>>) => app.state().accounts.find((a) => a.id === USER)!.error;
+
+  it('keeps the conflict, and the calendar, through a listing that leaves it out', async () => {
+    const app = await conflicted();
+    const stored = app.fake.calendars.get('work')!;
+    app.fake.calendars.delete('work');
+    await app.sync();
+    expect(app.entries().map((e) => e.state)).toEqual(['conflict']);
+    expect(app.titles()).toEqual(['Mine']);
+    expect(accountError(app)).toContain('does not list this calendar');
+    app.fake.calendars.set('work', stored);
+    await app.sync();
+    expect(app.entries()).toHaveLength(1);
+    expect(accountError(app)).toBeUndefined();
+  });
+
+  it('lets the calendar go once the change is discarded', async () => {
+    const app = await conflicted();
+    app.fake.calendars.delete('work');
+    await app.sync();
+    await app.state().discardChange(app.entries()[0].id);
+    await app.sync();
+    expect(app.state().calendars.some((c) => c.remoteId === 'work')).toBe(false);
+    expect(app.entries()).toEqual([]);
+  });
+
+  it('leaves a calendar and items alone that the server failed on', async () => {
+    const app = await ready();
+    const url = app.fake.seed('work', 'a', ics('a', 'Kept'));
+    app.fake.seed('work', 'b', ics('b', 'Other'));
+    await app.sync();
+    const list = app.fake.listCalendars.bind(app.fake);
+    app.fake.listCalendars = async () => (await list()).map((c) => ({ ...c, unavailable: true }));
+    await app.sync();
+    expect(app.titles()).toEqual(['Kept', 'Other']);
+    expect(accountError(app)).toContain('could not read this calendar');
+    app.fake.listCalendars = list;
+    const objects = app.fake.listObjects.bind(app.fake);
+    app.fake.listObjects = async (id) => (await objects(id)).map((o) => (o.url === url ? { ...o, etag: '', unavailable: true } : o));
+    app.fake.seed('work', 'b', ics('b', 'Changed'));
+    await app.state().syncAccount(USER, { full: true });
+    expect(app.titles()).toEqual(['Changed', 'Kept']);
   });
 });

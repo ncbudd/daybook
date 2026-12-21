@@ -28,14 +28,14 @@ import { readTask } from './ical/tasks';
 import { selfEmailsByAccount } from './identity';
 import { isNative } from './platform';
 import { App as CapApp } from '@capacitor/app';
-import { NativeReminders, type NativeReminder } from './nativeReminders';
+import { NativeReminders, type NativeReminder, type PendingDoneItem } from './nativeReminders';
 import { SUMMARY_SET, agendaCalendars, computeAgenda, summaryReminders } from '@/daybook/agenda';
 import { standingToken } from './persistent';
 import { leaveKeySuffix, leaveNowAt } from './travel';
 import type { Occurrence } from './ical/types';
 import { dealtWith, type StandingRecord } from './standing';
 // Daybook: marks done the tasks whose notification's Done the phone could not finish itself.
-import { takePendingDone } from './pendingDone';
+import { finishPendingDone, takePendingDone } from './pendingDone';
 
 export interface Reminder {
   id: number;
@@ -353,31 +353,36 @@ let webEnabled = true;
 
 const SW_PENDING_DONE_CACHE = 'daybook-pending-done';
 
-/** Daybook: drains any 0-tab SW Done completions persisted in Cache Storage by public/sw.js. */
+/**
+ * Daybook: carries out the Dones public/sw.js kept, one by one, like the
+ * phone's queue (lib/pendingDone.ts): each is taken off only once its task is
+ * done, or turned out done already; the others wait for the next start.
+ */
 export async function drainSwPendingDone(): Promise<void> {
   if (typeof caches === 'undefined') return;
   try {
     if (typeof caches.has === 'function' && !(await caches.has(SW_PENDING_DONE_CACHE))) return;
     const cache = await caches.open(SW_PENDING_DONE_CACHE);
-    const requests = await cache.keys();
-    if (!requests.length) return;
-    const { taskDone } = await import('@/daybook/incoming');
-    for (const req of requests) {
-      const res = await cache.match(req);
-      let item: { cal?: unknown; uid?: unknown; due?: unknown } | null = null;
-      if (res) {
-        try {
-          item = (await res.json()) as { cal?: unknown; uid?: unknown; due?: unknown } | null;
-        } catch {
-          /* malformed entry */
+    const take = async () => {
+      const items: PendingDoneItem[] = [];
+      for (const req of await cache.keys()) {
+        const item = (await cache
+          .match(req)
+          .then((res) => res?.json())
+          .catch(() => null)) as { cal?: unknown; uid?: unknown; due?: unknown; at?: unknown } | null | undefined;
+        if (typeof item?.cal !== 'string' || typeof item.uid !== 'string') {
+          await cache.delete(req).catch(() => {});
+          continue;
         }
+        const number = (value: unknown) => (typeof value === 'number' && Number.isFinite(value) ? value : undefined);
+        items.push({ id: req.url, cal: item.cal, uid: item.uid, due: number(item.due), at: number(item.at) });
       }
-      await cache.delete(req).catch(() => {});
-      if (item && typeof item.cal === 'string' && typeof item.uid === 'string') {
-        const due = typeof item.due === 'number' && Number.isFinite(item.due) ? item.due : undefined;
-        void taskDone(item.cal, item.uid, due);
-      }
-    }
+      return { items };
+    };
+    const ack = async (ids: string[]) => {
+      for (const id of ids) await cache.delete(id);
+    };
+    await takePendingDone({ take, ack, done: finishPendingDone });
   } catch {
     /* cache unavailable */
   }
@@ -735,8 +740,10 @@ export function startReminders(): () => void {
     );
   }
   const onSwMessage = (event: MessageEvent) => {
-    const msg = event.data as { type?: string; cal?: unknown; uid?: unknown; due?: unknown } | null;
+    const msg = event.data as { type?: string; cal?: unknown; uid?: unknown; due?: unknown; stored?: unknown } | null;
     if (msg?.type !== 'daybook:task-done' || typeof msg.cal !== 'string' || typeof msg.uid !== 'string') return;
+    // Kept by the worker as well: done from there, so that it is taken off once it is through.
+    if (msg.stored === true) return void drainSwPendingDone();
     const due = typeof msg.due === 'number' && Number.isFinite(msg.due) ? msg.due : undefined;
     void import('@/daybook/incoming').then((m) => m.taskDone(msg.cal as string, msg.uid as string, due));
   };

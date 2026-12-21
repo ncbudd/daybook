@@ -15,7 +15,7 @@ The signing keys stay on the maintainer's PC. They are never in the repository o
 - The update signing key at `../daybook-keys/update-signing-key.pem` (or set `DAYBOOK_UPDATE_KEY`).
 - `npx wrangler@4 whoami` works (Cloudflare login).
 - `gh auth status` shows you logged in to GitHub.
-- The tests pass: `npm run typecheck` and `npx vitest run`.
+- The tests pass: `npm run typecheck` and `npx vitest run`. The script also asks GitHub: it stops before building unless the commit is on `origin/main` and the `Tests` workflow passed for it.
 
 ## Steps
 
@@ -43,6 +43,7 @@ Useful flags:
 | `--dry-run` | Builds and signs, uploads nothing, creates no tag and no release. |
 | `--no-build` | Uses the APK built last time. |
 | `--no-github` | Publishes to R2 only: no tag, no GitHub Release. |
+| `--skip-ci-check` | Publishes although the `Tests` workflow has not passed (GitHub Actions is down, say). |
 | `--github-only` | Runs only the tag, push and GitHub Release, using `out/Daybook-X.Y.Z.apk`. For retrying after a failure. |
 
 ## If a step fails
