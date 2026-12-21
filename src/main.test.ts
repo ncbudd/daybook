@@ -28,3 +28,15 @@ describe('main.tsx', () => {
     expect(loaded).toContain('components/ui/OtherTabScreen.tsx');
   });
 });
+
+describe('App.tsx', () => {
+  it('leaves the screens over the calendar to a file that loads after it', () => {
+    const loaded = [...loadedWith(join(SRC, 'App.tsx'))].map((p) => p.slice(SRC.length + 1).replaceAll('\\', '/'));
+    const later = readFileSync(join(SRC, 'LaterScreens.tsx'), 'utf8');
+    const screens = [...later.matchAll(/from '@\/([^']+)'/g)].map((m) => `${m[1]}.tsx`);
+    expect(screens.length).toBeGreaterThan(10);
+    // One of them loaded with the app again would undo the split without anything else failing.
+    expect(loaded.filter((p) => screens.includes(p) || p === 'LaterScreens.tsx' || p === 'components/onboarding/Onboarding.tsx')).toEqual([]);
+    expect(loaded).toContain('components/Later.tsx');
+  });
+});

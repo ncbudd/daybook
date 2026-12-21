@@ -21,6 +21,9 @@ export const en = {
   'app.failure.code': 'Error code:',
   'app.failure.reload': 'Reload',
 
+  // A file of the app did not arrive after the calendar was already up
+  'app.laterFailed': 'Part of Daybook could not load. Check the connection, then reload.',
+
   // Under the spinner when the start takes long
   'app.slowStart': 'Daybook is taking longer than usual to start',
 

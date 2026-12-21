@@ -187,6 +187,13 @@ describe('service worker', () => {
       expect(sw.fetched.some((path) => path.includes('cdn.example'))).toBe(false);
     });
 
+    it('stores the files the page names for later (the screens over the calendar), so they open without a network', async () => {
+      const page = SHELL_V1.replace('</head>', '<link rel="daybook-later" crossorigin href="/assets/LaterScreens-1.js"></head>');
+      const sw = boot((path) => (path === '/' ? html(page) : path === '/assets/LaterScreens-1.js' ? file('', 'text/javascript') : network(path)));
+      await sw.install();
+      expect(sw.cached()).toContain('/assets/LaterScreens-1.js');
+    });
+
     it('fails rather than keep an error page as the shell', async () => {
       site['/'] = () => html('<h1>Bad gateway</h1>', 502);
       const sw = boot(network);

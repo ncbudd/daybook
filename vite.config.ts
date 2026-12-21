@@ -78,6 +78,12 @@ function cspMeta(policy: string): Plugin {
  * service worker keeps it for starts without a network like the rest of the
  * shell. A build where the app is no chunk of its own (something loads it
  * before the claim) fails here.
+ *
+ * What the app loads later (the screens over the calendar, the welcome
+ * screen) is named as `daybook-later`, which means nothing to a browser: only
+ * the service worker reads it, and keeps those files with the rest, so they
+ * open without a network too. Not `prefetch`: Chrome fetches that at once,
+ * next to the app itself, and the first screen came no sooner than before.
  */
 function preloadApp(): Plugin {
   return {
@@ -90,17 +96,24 @@ function preloadApp(): Plugin {
         if (!bundle) return;
         const app = Object.values(bundle).find((c) => c.type === 'chunk' && c.isDynamicEntry && /[\\/]src[\\/]App\.tsx$/.test(c.facadeModuleId ?? ''));
         if (!app) throw new Error('src/App.tsx is not loaded on its own: it must load only after the instance claim in main.tsx');
-        const files = new Set<string>();
-        const add = (fileName: string) => {
+        // Everything `fileName` needs to run and, with `later`, what it loads afterwards.
+        const reach = (files: Set<string>, fileName: string, later: boolean) => {
           const chunk = bundle[fileName];
-          if (files.has(fileName) || chunk?.type !== 'chunk') return;
+          if (files.has(fileName) || chunk?.type !== 'chunk') return files;
           files.add(fileName);
-          chunk.imports.forEach(add);
+          for (const next of later ? [...chunk.imports, ...chunk.dynamicImports] : chunk.imports) reach(files, next, later);
+          return files;
         };
-        add(app.fileName);
-        return [...files]
-          .filter((file) => !html.includes(`"/${file}"`))
-          .map((file) => ({ tag: 'link', attrs: { rel: 'modulepreload', crossorigin: true, href: `/${file}` }, injectTo: 'head' as const }));
+        const now = reach(new Set(), app.fileName, false);
+        if ([...now].some((file) => Object.keys((bundle[file] as { modules?: object }).modules ?? {}).some((id) => /[\\/]src[\\/]LaterScreens\.tsx$/.test(id)))) {
+          throw new Error('src/LaterScreens.tsx is part of the first load: only components/Later.tsx may load it');
+        }
+        const link = (rel: string) => (file: string) => ({ tag: 'link', attrs: { rel, crossorigin: true, href: `/${file}` }, injectTo: 'head' as const });
+        const named = (file: string) => html.includes(`"/${file}"`);
+        return [
+          ...[...now].filter((file) => !named(file)).map(link('modulepreload')),
+          ...[...reach(new Set(), app.fileName, true)].filter((file) => !now.has(file) && !named(file)).map(link('daybook-later')),
+        ];
       },
     },
   };

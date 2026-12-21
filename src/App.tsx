@@ -1,4 +1,4 @@
-import { useEffect, useRef, useState } from 'react';
+import { lazy, Suspense, useEffect, useRef, useState } from 'react';
 import { App as CapApp } from '@capacitor/app';
 import { useApp } from '@/store/app';
 import { useData } from '@/store/data';
@@ -24,23 +24,10 @@ import { ViewBar } from '@/components/layout/ViewBar';
 import { PermissionNotice } from '@/components/settings/PermissionNotice';
 import { CalendarView } from '@/components/views/CalendarView';
 import { SyncActivity } from '@/components/views/SyncActivity';
-import { EventPopover } from '@/components/events/EventPopover';
 import { TaskCardHost } from '@/daybook/TaskCard';
-import { AddFromFileHost } from '@/daybook/AddFromFile';
 import { useIncomingLinks } from '@/daybook/useIncomingLinks';
 import { PullToRefresh } from '@/daybook/PullToRefresh';
-import { QuickCreate } from '@/components/events/QuickCreate';
-import { EventEditor } from '@/components/events/EventEditor';
 import { TasksPanel } from '@/components/tasks/TasksPanel';
-import { TaskEditor } from '@/components/tasks/TaskEditor';
-import { SettingsPage } from '@/components/settings/SettingsPage';
-import { AccountDialog } from '@/components/settings/AccountDialog';
-import { CalendarDialog } from '@/components/settings/CalendarDialog';
-import { SubscriptionDialog } from '@/components/settings/SubscriptionDialog';
-import { HolidaysDialog } from '@/components/settings/HolidaysDialog';
-import { SearchOverlay } from '@/components/SearchOverlay';
-import { ShortcutsDialog } from '@/components/ShortcutsDialog';
-import { EventToolDialogs } from '@/daybook/EventToolDialogs';
 import { Toasts } from '@/components/ui/Toasts';
 import { ErrorBoundary, ErrorScreen, errorCode, logFailure } from '@/components/ui/ErrorScreen';
 // For `main.tsx`, which loads this file only once the page may run the app.
@@ -50,7 +37,7 @@ import { StartingScreen } from '@/components/ui/StartingScreen';
 import { closeTopModal, isModalOpen } from '@/components/ui/Modal';
 import { closeTopFloating } from '@/components/ui/Menu';
 import { BACK_DEPTH, handleBackButton, useBackButtonLayer } from '@/components/onboarding/back';
-import { Onboarding } from '@/components/onboarding/Onboarding';
+import { Later } from '@/components/Later';
 import { DaybookSignedOutBar, useDaybookStart } from '@/daybook/DaybookRuntime';
 import { daybookMode } from '@/daybook/mode';
 import { OutboxNotice, useQueuedNotice } from '@/daybook/OutboxUi';
@@ -59,6 +46,9 @@ import { loadContacts } from '@/daybook/contacts';
 import { QuickAddEventHost } from '@/daybook/QuickAddEvent';
 import { CommandPaletteHost } from '@/components/CommandPalette';
 import { useNextEvent } from '@/hooks/useNextEvent';
+
+// The welcome screen shows once, on a first run without the Daybook server: a file of its own.
+const Onboarding = lazy(() => import('@/components/onboarding/Onboarding').then((m) => ({ default: m.Onboarding })));
 
 /** Tab title: the month being shown, then the app's name ("October 2026 | Calendar"). */
 function useTabTitle() {
@@ -223,7 +213,11 @@ function Root() {
         <div className="min-h-0 flex-1" style={{ contain: 'layout' }}>
           {screen === 'failed' && failed && <ErrorScreen kind="start" code={failed} />}
           {screen === 'loading' && <StartingScreen since={startedAt} />}
-          {screen === 'onboarding' && <Onboarding />}
+          {screen === 'onboarding' && (
+            <Suspense fallback={<StartingScreen since={startedAt} />}>
+              <Onboarding />
+            </Suspense>
+          )}
           {screen === 'shell' && <Shell />}
         </div>
         <DaybookSignedOutBar />
@@ -288,20 +282,8 @@ function Shell() {
 
       <Fab />
 
-      <EventPopover />
       <TaskCardHost />
-      <AddFromFileHost />
-      <QuickCreate />
-      <EventEditor />
-      <TaskEditor />
-      <SettingsPage />
-      <AccountDialog />
-      <CalendarDialog />
-      <SubscriptionDialog />
-      <HolidaysDialog />
-      <SearchOverlay />
-      <ShortcutsDialog />
-      <EventToolDialogs />
+      <Later />
       <QuickAddEventHost />
       <CommandPaletteHost />
     </div>
