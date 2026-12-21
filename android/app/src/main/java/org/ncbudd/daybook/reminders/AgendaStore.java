@@ -33,6 +33,8 @@ public final class AgendaStore {
     private static final String VAULT_CALENDARS = "daybook.agendaCalendars";
     private static final Object LOCK = new Object();
     private static List<Item> cached;
+    /** When the app last wrote the agenda, in this process (one that ended took its refresh with it). */
+    private static long appWroteAt;
 
     private AgendaStore() {}
 
@@ -208,9 +210,23 @@ public final class AgendaStore {
     /** Replaces everything (the app, which knows every calendar). */
     public static void write(Context context, List<Item> items) {
         synchronized (LOCK) {
+            noteAppWrite(System.currentTimeMillis());
             store(context, items);
         }
         AgendaWidgetProvider.refresh(context);
+    }
+
+    static void noteAppWrite(long at) {
+        synchronized (LOCK) {
+            appWroteAt = at;
+        }
+    }
+
+    /** Whether the app wrote the agenda after {@code since}: it knows more than a download begun then (a task just ticked off). */
+    static boolean appWroteAfter(long since) {
+        synchronized (LOCK) {
+            return appWroteAt > since;
+        }
     }
 
     /**
@@ -218,9 +234,11 @@ public final class AgendaStore {
      * replace theirs; those of any other calendar (one that failed, one only
      * on the device) stay as the app last wrote them, and so do the items in
      * {@code waiting} (UIDs by calendar): their changes are not on the server yet.
+     * Nothing changes when the app wrote after {@code since}, when the refresh began.
      */
-    static void replaceCalendars(Context context, Map<String, List<Item>> fresh, Map<String, Set<String>> waiting) {
+    static void replaceCalendars(Context context, Map<String, List<Item>> fresh, Map<String, Set<String>> waiting, long since) {
         synchronized (LOCK) {
+            if (appWroteAfter(since)) return;
             store(context, merged(read(context), fresh, waiting));
         }
         AgendaWidgetProvider.refresh(context);

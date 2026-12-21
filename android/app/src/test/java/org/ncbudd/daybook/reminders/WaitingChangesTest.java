@@ -126,6 +126,43 @@ public class WaitingChangesTest {
     }
 
     @Test
+    public void aDownloadTheAppOvertookSaysNothingAboutNotifications() throws Exception {
+        JSONObject cal = new JSONObject().put("key", "cal").put("name", "cal").put("url", "https://dav.example.org/cal/").put("components", new JSONArray().put("VEVENT"));
+        ReminderSyncWorker.CalendarSource overtaken = new ReminderSyncWorker.CalendarSource() {
+            @Override
+            public List<String> events(String url, long from, long to) {
+                // The user makes the event while the older list is on its way.
+                try {
+                    Thread.sleep(5);
+                    appWrites(app("new", 30));
+                } catch (Exception e) {
+                    throw new IllegalStateException(e);
+                }
+                return Collections.emptyList();
+            }
+
+            @Override
+            public List<String> tasks(String url) {
+                return Collections.emptyList();
+            }
+        };
+        Map<String, ReminderSyncWorker.StandingFindings> standing = new HashMap<>();
+        Map<String, List<AgendaStore.Item>> agenda = new HashMap<>();
+        ReminderSyncWorker.refreshCalDav(store, new JSONArray().put(cal), (u, p) -> overtaken, now, 45 * 24 * HOUR, "", "", "", () -> false,
+            new ArrayList<>(), new ArrayList<>(), agenda, standing);
+        assertEquals(Collections.singletonList("App new"), titles(store.getSets().get("cal").items));
+        assertTrue(standing.isEmpty());
+        assertTrue(agenda.isEmpty());
+    }
+
+    @Test
+    public void theAgendaKnowsWhenTheAppWroteIt() {
+        AgendaStore.noteAppWrite(now);
+        assertTrue(AgendaStore.appWroteAfter(now - 1));
+        assertFalse(AgendaStore.appWroteAfter(now));
+    }
+
+    @Test
     public void theAgendaKeepsItemsWithUnsentChanges() {
         AgendaStore.Item mine = new AgendaStore.Item("New", start, start + HOUR, false, false, "", "", "cal", "new", false);
         AgendaStore.Item old = new AgendaStore.Item("Old", start, start + HOUR, false, false, "", "", "cal", "sent", false);

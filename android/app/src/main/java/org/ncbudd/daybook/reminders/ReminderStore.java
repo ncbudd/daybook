@@ -285,8 +285,8 @@ public class ReminderStore {
         synchronized (LOCK) {
             rezone(TimeZone.getDefault());
             Map<String, ReminderSet> current = loadSets();
+            if (appWroteAfter(calendarKey, since)) return false;
             ReminderSet old = current.get(calendarKey);
-            if (old != null && "app".equals(old.source) && old.updatedAt > since) return false;
             long now = System.currentTimeMillis();
             if (!waiting.isEmpty()) {
                 List<Reminder> next = new ArrayList<>();
@@ -300,6 +300,14 @@ public class ReminderStore {
             next.put(calendarKey, new ReminderSet(source, now, new ArrayList<>(items)));
             writeSets(next);
             return true;
+        }
+    }
+
+    /** Whether the app wrote the calendar's set after {@code since}. */
+    boolean appWroteAfter(String calendarKey, long since) throws VaultException {
+        synchronized (LOCK) {
+            ReminderSet set = loadSets().get(calendarKey);
+            return set != null && "app".equals(set.source) && set.updatedAt > since;
         }
     }
 

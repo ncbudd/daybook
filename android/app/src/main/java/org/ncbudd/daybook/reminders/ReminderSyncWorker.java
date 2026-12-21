@@ -208,7 +208,7 @@ public class ReminderSyncWorker extends Worker {
             if (!agenda.isEmpty()) {
                 Map<String, Set<String>> waiting = new HashMap<>();
                 for (Map.Entry<String, StandingFindings> e : standing.entrySet()) waiting.put(e.getKey(), e.getValue().waiting);
-                AgendaStore.replaceCalendars(context, agenda, waiting);
+                AgendaStore.replaceCalendars(context, agenda, waiting, now);
             }
             JSONObject summary = config.optJSONObject("summary");
             if (remindersOn) try {
@@ -429,10 +429,10 @@ public class ReminderSyncWorker extends Worker {
                     }
                     found.tasksListed = true;
                 }
-                if (standing != null) standing.put(key, found);
+                // What the app wrote meanwhile is newer than this download, for the agenda and the notifications on screen as well.
+                boolean current = store == null || (expanded ? store.replaceSet(key, reminders, "worker", found.waiting, since) : !store.appWroteAfter(key, since));
+                if (standing != null && current) standing.put(key, found);
                 if (expanded) {
-                    // What the app wrote meanwhile is newer than this download, for the agenda as well.
-                    boolean current = store == null || store.replaceSet(key, reminders, "worker", found.waiting, since);
                     if (items != null && current) agenda.put(key, items);
                     refreshed++;
                 } else {
