@@ -1,12 +1,12 @@
 # The base image by digest, so that a moved tag changes nothing unnoticed;
-# bump both together (node:24-alpine, multi-platform index, Node 24.24.0, 2026-12-16).
-ARG NODE_IMAGE=node:24-alpine@sha256:deb5d6677935319519001805859a80efb24b45a7e9e291f574809f3b938eba6f
+# written out in both FROM lines, which Dependabot reads (it does not follow an ARG).
+# Keep the two the same (multi-platform index, Node 24.24.0, 2026-12-16).
 
 # --- build ---------------------------------------------------------------
 # The bundle is the same for every platform, so it is built once on the
 # builder's own platform; only the small runtime stage below is per platform
 # (a multi-platform build needs no emulated npm install).
-FROM --platform=$BUILDPLATFORM ${NODE_IMAGE} AS build
+FROM --platform=$BUILDPLATFORM node:24-alpine@sha256:deb5d6677935319519001805859a80efb24b45a7e9e291f574809f3b938eba6f AS build
 WORKDIR /app
 COPY package.json package-lock.json ./
 # No dependency needs an install script (the lockfile has none outside
@@ -27,7 +27,7 @@ RUN npm run build
 
 # --- runtime -------------------------------------------------------------
 # Zero-dependency Node server: serves dist/ and the /dav-proxy endpoint.
-FROM ${NODE_IMAGE}
+FROM node:24-alpine@sha256:deb5d6677935319519001805859a80efb24b45a7e9e291f574809f3b938eba6f
 LABEL org.opencontainers.image.title="Daybook" \
       org.opencontainers.image.description="Daybook: calendar and tasks for Fastmail (a fork of Calendar CE by patryk.pro)" \
       org.opencontainers.image.source="https://github.com/ncbudd/daybook" \

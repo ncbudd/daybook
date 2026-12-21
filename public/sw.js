@@ -192,7 +192,9 @@ self.addEventListener('notificationclick', (event) => {
     event.waitUntil(
       keepDone(data).then(async (stored) => {
         const list = await self.clients.matchAll({ type: 'window', includeUncontrolled: true });
-        const msg = { type: 'daybook:task-done', cal: data.cal, uid: data.uid, due: data.due, stored };
+        // A name of its own for one that was kept: a page of an older release, still open while this worker
+        // is new, would carry it out without taking it off, and the next start would do it again.
+        const msg = stored ? { type: 'daybook:done-kept' } : { type: 'daybook:task-done', cal: data.cal, uid: data.uid, due: data.due };
         for (const client of list) client.postMessage(msg);
         if (!list.length && typeof self.clients.openWindow === 'function') return self.clients.openWindow(SHELL);
       }),

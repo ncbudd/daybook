@@ -458,7 +458,7 @@ describe('service worker', () => {
     ]);
     const res = await sw.clickNotification('done', { cal: 'c1', uid: 't1', due: 12345 });
     expect(res.closed).toBe(true);
-    expect(receivedA).toEqual([{ type: 'daybook:task-done', cal: 'c1', uid: 't1', due: 12345, stored: true }]);
+    expect(receivedA).toEqual([{ type: 'daybook:done-kept' }]);
     expect(receivedB).toEqual(receivedA);
     // Kept too: the open windows may be ones that cannot carry it out (the sign-in, "open in another tab").
     expect([...sw.store('daybook-pending-done').entries.keys()]).toEqual([`/_pending-done/${encodeURIComponent('c1|t1|12345')}`]);

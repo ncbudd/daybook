@@ -740,10 +740,10 @@ export function startReminders(): () => void {
     );
   }
   const onSwMessage = (event: MessageEvent) => {
-    const msg = event.data as { type?: string; cal?: unknown; uid?: unknown; due?: unknown; stored?: unknown } | null;
+    const msg = event.data as { type?: string; cal?: unknown; uid?: unknown; due?: unknown } | null;
+    // Kept by the worker: done from there, so that it is taken off once it is through.
+    if (msg?.type === 'daybook:done-kept') return void drainSwPendingDone();
     if (msg?.type !== 'daybook:task-done' || typeof msg.cal !== 'string' || typeof msg.uid !== 'string') return;
-    // Kept by the worker as well: done from there, so that it is taken off once it is through.
-    if (msg.stored === true) return void drainSwPendingDone();
     const due = typeof msg.due === 'number' && Number.isFinite(msg.due) ? msg.due : undefined;
     void import('@/daybook/incoming').then((m) => m.taskDone(msg.cal as string, msg.uid as string, due));
   };

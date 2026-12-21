@@ -548,5 +548,31 @@ describe('outbox: a calendar the server does not list', () => {
     app.fake.seed('work', 'b', ics('b', 'Changed'));
     await app.state().syncAccount(USER, { full: true });
     expect(app.titles()).toEqual(['Changed', 'Kept']);
+    // Said, and counted as behind: a move to another account must not take the calendar as complete.
+    expect(accountError(app)).toContain('could not read some items');
+    expect(app.staleCalendars(USER)).toEqual([app.cal().id]);
+    app.fake.listObjects = objects;
+    await app.sync();
+    expect(app.staleCalendars(USER)).toEqual([]);
+    expect(accountError(app)).toBeUndefined();
+  });
+
+  it('shows the server version in the end when it failed on an item whose change was discarded', async () => {
+    const app = await ready();
+    const url = app.fake.seed('work', 'a', ics('a', 'Server'));
+    await app.sync();
+    app.offline();
+    await app.state().applyOps([{ type: 'update', url, etag: app.state().objects[app.cal().id][url].etag, data: ics('a', 'Mine') }]);
+    const objects = app.fake.listObjects.bind(app.fake);
+    app.fake.listObjects = async (id) => (await objects(id)).map((o) => ({ ...o, etag: '', unavailable: true }));
+    app.fake.before = (call) => {
+      if (call.startsWith('getObjects')) throw new app.BackendError('other', 'HTTP 500');
+    };
+    await app.state().discardChange(app.entries()[0].id);
+    await app.state().syncAccount(USER, { full: true });
+    app.online();
+    app.fake.listObjects = objects;
+    await app.sync();
+    expect(app.titles()).toEqual(['Server']);
   });
 });

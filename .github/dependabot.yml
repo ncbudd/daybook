@@ -28,3 +28,7 @@ updates:
     schedule:
       interval: weekly
     labels: [dependencies]
+    # A new major Node is a decision of its own: no workflow on a pull request builds the image.
+    ignore:
+      - dependency-name: node
+        update-types: ["version-update:semver-major"]

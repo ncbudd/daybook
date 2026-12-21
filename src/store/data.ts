@@ -723,8 +723,9 @@ export const useData = create<DataState>()(
         });
         // Daybook: a calendar the listing leaves out (deleted elsewhere, or a server's bad moment) stays while
         // changes of it wait here, conflicts and refused ones too: only the user may throw those away.
+        // With the waiting changes unreadable it is not known which have any, so all stay.
         const unsent = new Set(outboxEntries().map((e) => e.calendarId));
-        for (const c of existing) if (unsent.has(c.id) && !merged.some((m) => m.id === c.id)) merged.push(c);
+        for (const c of existing) if ((unsent.has(c.id) || outboxUnread()) && !merged.some((m) => m.id === c.id)) merged.push(c);
         const removed = existing.filter((c) => !merged.some((m) => m.id === c.id));
         set((s) => ({
           calendars: [...s.calendars.filter((c) => c.accountId !== account.id), ...merged],
@@ -741,12 +742,13 @@ export const useData = create<DataState>()(
         return merged;
       };
 
-      const syncCalendarObjects = async (backend: CalendarBackend, cal: Calendar, remote: RemoteCalendar, alive: () => boolean, full = false) => {
+      /** Resolves to whether the server could answer for every item: false means the calendar here may be incomplete. */
+      const syncCalendarObjects = async (backend: CalendarBackend, cal: Calendar, remote: RemoteCalendar, alive: () => boolean, full = false): Promise<boolean> => {
         const snapshot = get().objects[cal.id] ?? {};
         // A full sync compares the whole listing with what is held, as if nothing were.
         const hasData = cal.id in get().objects && !full;
-        if (hasData && cal.ctag && remote.ctag && cal.ctag === remote.ctag) return;
-        if (hasData && cal.syncToken && remote.syncToken && cal.syncToken === remote.syncToken) return;
+        if (hasData && cal.ctag && remote.ctag && cal.ctag === remote.ctag) return true;
+        if (hasData && cal.syncToken && remote.syncToken && cal.syncToken === remote.syncToken) return true;
 
         let changed: RemoteObjectRef[] = [];
         let deleted: string[] = [];
@@ -758,7 +760,7 @@ export const useData = create<DataState>()(
             const r = await backend.changesSince(remote.remoteId, cal.syncToken);
             if (r) {
               incremental = true;
-              changed = r.changed.filter((c) => snapshot[c.url]?.etag !== c.etag);
+              changed = r.changed.filter((c) => c.unavailable || snapshot[c.url]?.etag !== c.etag);
               deleted = r.deleted.filter((u) => snapshot[u]);
               token = r.token ?? remote.syncToken;
             }
@@ -770,14 +772,14 @@ export const useData = create<DataState>()(
         if (!incremental) {
           const refs = await backend.listObjects(remote.remoteId);
           const seen = new Set(refs.map((r) => r.url));
-          changed = refs.filter((r) => snapshot[r.url]?.etag !== r.etag);
+          changed = refs.filter((r) => r.unavailable || snapshot[r.url]?.etag !== r.etag);
           deleted = Object.keys(snapshot).filter((u) => !seen.has(u));
         }
         // Daybook: items the server failed on are neither changed nor gone; the cursor stays, so the next sync asks again.
         const unavailable = changed.some((c) => c.unavailable);
         changed = changed.filter((c) => !c.unavailable);
         const fetched = changed.length ? await backend.getObjects(remote.remoteId, changed.map((c) => c.url)) : [];
-        if (!alive()) return;
+        if (!alive()) return true;
 
         // Applied to the objects as they are now, not as they were when the
         // requests went out: anything written here in the meantime is newer
@@ -819,10 +821,11 @@ export const useData = create<DataState>()(
           if (entry) await replaceEntry(entry.id, { ...entry, server });
         }
         // Something was skipped: keep the old cursor so the next sync looks again.
-        if (raced) return;
+        if (raced) return !unavailable;
         set((s) => ({
           calendars: s.calendars.map((c) => (c.id === cal.id ? { ...c, ctag: keyOrNothing(remote.ctag), syncToken: keyOrNothing(token) } : c)),
         }));
+        return true;
       };
 
       /** Changes the list of items waiting to be put back; one change at a time. */
@@ -910,7 +913,12 @@ export const useData = create<DataState>()(
                 return;
               }
               try {
-                await syncCalendarObjects(backend, cal, rc, () => alive() && !!calendarById(cal.id), full);
+                if (!(await syncCalendarObjects(backend, cal, rc, () => alive() && !!calendarById(cal.id), full))) {
+                  // Counts as behind (`staleCalendars`): a move to another account must not delete it as fully copied.
+                  failed.add(cal.id);
+                  errors.push(`${cal.name}: ${t('data.itemsUnavailable')}`);
+                  errorCode ??= 'other';
+                }
               } catch (err) {
                 failed.add(cal.id);
                 if (isBackendError(err, 'auth', 'locked')) throw err;
