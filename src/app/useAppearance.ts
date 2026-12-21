@@ -1,5 +1,6 @@
 import { useEffect } from 'react';
 import { App as CapApp } from '@capacitor/app';
+import { SystemBars, SystemBarsStyle } from '@capacitor/core';
 import { StatusBar, Style } from '@capacitor/status-bar';
 import { useData } from '@/store/data';
 import { useSettings } from '@/store/settings';
@@ -26,6 +27,10 @@ export function useAppearance() {
       // The system bars take the frame's colour: light icons on a dark theme, dark ones on a light theme
       // (every light theme has a light frame). Until the page gets here, the window's theme keeps them
       // light (android/app/src/main/res/values/styles.xml).
+      // Both have to know: SystemBars sets the icons again whenever the phone's own dark mode or the
+      // rotation changes, by the phone's mode if nobody told it (dark icons on a dark theme then).
+      // Before `tellBackground`: it also paints the window in the theme's light colour.
+      void SystemBars.setStyle({ style: def.dark ? SystemBarsStyle.Dark : SystemBarsStyle.Light }).catch(() => {});
       void StatusBar.setStyle({ style: def.dark ? Style.Dark : Style.Light }).catch(() => {});
       void StatusBar.setBackgroundColor({ color: def.tokens.frameBg }).catch(() => {});
       // And the app paints the frame colour behind the page, so that no light window shows below it

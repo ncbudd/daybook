@@ -12,6 +12,8 @@ import { useAppearance } from './useAppearance';
 const native = vi.hoisted(() => ({
   scale: 1,
   styles: [] as string[],
+  /** What Capacitor's own system bars were told, and when the background was, in order. */
+  bars: [] as string[],
   colors: [] as string[],
   /** What the page told the app to paint behind it. */
   backgrounds: [] as string[],
@@ -24,7 +26,14 @@ vi.mock('@/lib/platform', async (original) => ({ ...(await original<typeof impor
 vi.mock('@/lib/display', async (original) => ({
   ...(await original<typeof import('@/lib/display')>()),
   systemFontScale: () => Promise.resolve(native.scale),
-  tellBackground: (color: string) => void native.backgrounds.push(color),
+  tellBackground: (color: string) => {
+    native.backgrounds.push(color);
+    native.bars.push('background');
+  },
+}));
+vi.mock('@capacitor/core', async (original) => ({
+  ...(await original<typeof import('@capacitor/core')>()),
+  SystemBars: { setStyle: async ({ style }: { style: string }) => void native.bars.push(style) },
 }));
 vi.mock('@capacitor/status-bar', () => ({
   Style: { Dark: 'DARK', Light: 'LIGHT', Default: 'DEFAULT' },
@@ -54,6 +63,7 @@ beforeAll(() => {
 beforeEach(() => {
   native.scale = 1;
   native.styles = [];
+  native.bars = [];
   native.colors = [];
   native.backgrounds = [];
   native.dark = false;
@@ -95,6 +105,13 @@ describe('useAppearance in the app', () => {
     useSettings.setState({ theme: 'evergreen' });
     await vi.waitFor(() => expect(native.styles.at(-1)).toBe('LIGHT'));
     expect(native.colors.at(-1)).toBe('#e3e9df');
+  });
+
+  it("tells Capacitor's own system bars too, which set the icons again when the phone's mode changes, and before the background they paint over", async () => {
+    await mount();
+    await vi.waitFor(() => expect(native.bars).toEqual(['LIGHT', 'background']));
+    useSettings.setState({ theme: 'lamplight' });
+    await vi.waitFor(() => expect(native.bars).toEqual(['LIGHT', 'background', 'DARK', 'background']));
   });
 
   it('paints the frame colour of the theme behind the page, and again whenever the theme changes', async () => {
