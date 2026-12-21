@@ -12,7 +12,7 @@
 // notes its commit and the APK's SHA-256 in out/build.json.
 // Every step can be re-run after a failure. Needs `gh` logged in. See docs/RELEASING.md.
 //
-// Needs: the signing key (android/keystore.properties, git-ignored), JDK 21,
+// Needs: Node.js 24, the signing key (android/keystore.properties, git-ignored), JDK 21,
 // the Android SDK, and wrangler logged in (`npx wrangler@4 whoami`).
 // The version is package.json's; bump it first (the versionCode follows from it).
 import { spawnSync } from 'node:child_process';

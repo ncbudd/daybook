@@ -6,10 +6,16 @@
   ],
   "libraries": [
     {
-      "id": "androidx.activity:activity:1.11.0",
+      "id": "androidx.activity:activity-ktx:1.13.0",
+      "name": "Activity Kotlin Extensions",
+      "license": "Apache-2.0",
+      "url": "https://developer.android.com/jetpack/androidx/releases/activity#1.13.0"
+    },
+    {
+      "id": "androidx.activity:activity:1.13.0",
       "name": "Activity",
       "license": "Apache-2.0",
-      "url": "https://developer.android.com/jetpack/androidx/releases/activity#1.11.0"
+      "url": "https://developer.android.com/jetpack/androidx/releases/activity#1.13.0"
     },
     {
       "id": "androidx.annotation:annotation-experimental:1.4.1",
@@ -30,16 +36,16 @@
       "url": "https://developer.android.com/jetpack/androidx/releases/annotation#1.10.0"
     },
     {
-      "id": "androidx.appcompat:appcompat-resources:1.7.1",
+      "id": "androidx.appcompat:appcompat-resources:1.8.0",
       "name": "AppCompat Resources",
       "license": "Apache-2.0",
-      "url": "https://developer.android.com/jetpack/androidx/releases/appcompat#1.7.1"
+      "url": "https://developer.android.com/jetpack/androidx/releases/appcompat#1.8.0"
     },
     {
-      "id": "androidx.appcompat:appcompat:1.7.1",
+      "id": "androidx.appcompat:appcompat:1.8.0",
       "name": "AppCompat",
       "license": "Apache-2.0",
-      "url": "https://developer.android.com/jetpack/androidx/releases/appcompat#1.7.1"
+      "url": "https://developer.android.com/jetpack/androidx/releases/appcompat#1.8.0"
     },
     {
       "id": "androidx.arch.core:core-common:2.2.0",
@@ -54,16 +60,28 @@
       "url": "https://developer.android.com/jetpack/androidx/releases/arch-core#2.2.0"
     },
     {
-      "id": "androidx.collection:collection-jvm:1.4.2",
+      "id": "androidx.collection:collection-jvm:1.6.0",
       "name": "collections",
       "license": "Apache-2.0",
-      "url": "https://developer.android.com/jetpack/androidx/releases/collection#1.4.2"
+      "url": "https://developer.android.com/jetpack/androidx/releases/collection#1.6.0"
     },
     {
-      "id": "androidx.collection:collection:1.4.2",
+      "id": "androidx.collection:collection:1.6.0",
       "name": "collections",
       "license": "Apache-2.0",
-      "url": "https://developer.android.com/jetpack/androidx/releases/collection#1.4.2"
+      "url": "https://developer.android.com/jetpack/androidx/releases/collection#1.6.0"
+    },
+    {
+      "id": "androidx.compose.runtime:runtime-annotation-android:1.9.0",
+      "name": "Compose Runtime Annotation",
+      "license": "Apache-2.0",
+      "url": "https://developer.android.com/jetpack/androidx/releases/compose-runtime#1.9.0"
+    },
+    {
+      "id": "androidx.compose.runtime:runtime-annotation:1.9.0",
+      "name": "Compose Runtime Annotation",
+      "license": "Apache-2.0",
+      "url": "https://developer.android.com/jetpack/androidx/releases/compose-runtime#1.9.0"
     },
     {
       "id": "androidx.concurrent:concurrent-futures-ktx:1.1.0",
@@ -84,10 +102,10 @@
       "url": "https://developer.android.com/jetpack/androidx/releases/coordinatorlayout#1.3.0"
     },
     {
-      "id": "androidx.core:core-ktx:1.17.0",
+      "id": "androidx.core:core-ktx:1.19.1",
       "name": "Core Kotlin Extensions",
       "license": "Apache-2.0",
-      "url": "https://developer.android.com/jetpack/androidx/releases/core#1.17.0"
+      "url": "https://developer.android.com/jetpack/androidx/releases/core#1.19.1"
     },
     {
       "id": "androidx.core:core-splashscreen:1.2.0",
@@ -102,10 +120,10 @@
       "url": "https://developer.android.com/jetpack/androidx/releases/core#1.0.0"
     },
     {
-      "id": "androidx.core:core:1.17.0",
+      "id": "androidx.core:core:1.19.1",
       "name": "Core",
       "license": "Apache-2.0",
-      "url": "https://developer.android.com/jetpack/androidx/releases/core#1.17.0"
+      "url": "https://developer.android.com/jetpack/androidx/releases/core#1.19.1"
     },
     {
       "id": "androidx.cursoradapter:cursoradapter:1.0.0",
@@ -138,10 +156,10 @@
       "url": "https://developer.android.com/jetpack/androidx/releases/emoji2#1.3.0"
     },
     {
-      "id": "androidx.fragment:fragment:1.8.9",
+      "id": "androidx.fragment:fragment:1.9.1",
       "name": "fragment",
       "license": "Apache-2.0",
-      "url": "https://developer.android.com/jetpack/androidx/releases/fragment#1.8.9"
+      "url": "https://developer.android.com/jetpack/androidx/releases/fragment#1.9.1"
     },
     {
       "id": "androidx.interpolator:interpolator:1.0.0",
@@ -150,58 +168,118 @@
       "url": "http://developer.android.com/tools/extras/support-library.html"
     },
     {
-      "id": "androidx.lifecycle:lifecycle-common:2.6.2",
-      "name": "Android Lifecycle-Common",
+      "id": "androidx.lifecycle:lifecycle-common-jvm:2.10.0",
+      "name": "Lifecycle-Common",
       "license": "Apache-2.0",
-      "url": "https://developer.android.com/jetpack/androidx/releases/lifecycle#2.6.2"
+      "url": "https://developer.android.com/jetpack/androidx/releases/lifecycle#2.10.0"
     },
     {
-      "id": "androidx.lifecycle:lifecycle-livedata-core:2.6.2",
-      "name": "Android Lifecycle LiveData Core",
+      "id": "androidx.lifecycle:lifecycle-common:2.10.0",
+      "name": "Lifecycle-Common",
       "license": "Apache-2.0",
-      "url": "https://developer.android.com/jetpack/androidx/releases/lifecycle#2.6.2"
+      "url": "https://developer.android.com/jetpack/androidx/releases/lifecycle#2.10.0"
     },
     {
-      "id": "androidx.lifecycle:lifecycle-livedata:2.6.2",
-      "name": "Android Lifecycle LiveData",
+      "id": "androidx.lifecycle:lifecycle-livedata-core-ktx:2.10.0",
+      "name": "LiveData Core Kotlin Extensions",
       "license": "Apache-2.0",
-      "url": "https://developer.android.com/jetpack/androidx/releases/lifecycle#2.6.2"
+      "url": "https://developer.android.com/jetpack/androidx/releases/lifecycle#2.10.0"
     },
     {
-      "id": "androidx.lifecycle:lifecycle-process:2.6.2",
-      "name": "Android Lifecycle Process",
+      "id": "androidx.lifecycle:lifecycle-livedata-core:2.10.0",
+      "name": "Lifecycle LiveData Core",
       "license": "Apache-2.0",
-      "url": "https://developer.android.com/jetpack/androidx/releases/lifecycle#2.6.2"
+      "url": "https://developer.android.com/jetpack/androidx/releases/lifecycle#2.10.0"
     },
     {
-      "id": "androidx.lifecycle:lifecycle-runtime:2.6.2",
-      "name": "Android Lifecycle Runtime",
+      "id": "androidx.lifecycle:lifecycle-livedata:2.10.0",
+      "name": "Lifecycle LiveData",
       "license": "Apache-2.0",
-      "url": "https://developer.android.com/jetpack/androidx/releases/lifecycle#2.6.2"
+      "url": "https://developer.android.com/jetpack/androidx/releases/lifecycle#2.10.0"
     },
     {
-      "id": "androidx.lifecycle:lifecycle-service:2.6.2",
-      "name": "Android Lifecycle Service",
+      "id": "androidx.lifecycle:lifecycle-process:2.10.0",
+      "name": "Lifecycle Process",
       "license": "Apache-2.0",
-      "url": "https://developer.android.com/jetpack/androidx/releases/lifecycle#2.6.2"
+      "url": "https://developer.android.com/jetpack/androidx/releases/lifecycle#2.10.0"
     },
     {
-      "id": "androidx.lifecycle:lifecycle-viewmodel-savedstate:2.6.2",
-      "name": "Android Lifecycle ViewModel with SavedState",
+      "id": "androidx.lifecycle:lifecycle-runtime-android:2.10.0",
+      "name": "Lifecycle Runtime",
       "license": "Apache-2.0",
-      "url": "https://developer.android.com/jetpack/androidx/releases/lifecycle#2.6.2"
+      "url": "https://developer.android.com/jetpack/androidx/releases/lifecycle#2.10.0"
     },
     {
-      "id": "androidx.lifecycle:lifecycle-viewmodel:2.6.2",
-      "name": "Android Lifecycle ViewModel",
+      "id": "androidx.lifecycle:lifecycle-runtime-ktx-android:2.10.0",
+      "name": "Lifecycle Kotlin Extensions",
       "license": "Apache-2.0",
-      "url": "https://developer.android.com/jetpack/androidx/releases/lifecycle#2.6.2"
+      "url": "https://developer.android.com/jetpack/androidx/releases/lifecycle#2.10.0"
+    },
+    {
+      "id": "androidx.lifecycle:lifecycle-runtime-ktx:2.10.0",
+      "name": "Lifecycle Kotlin Extensions",
+      "license": "Apache-2.0",
+      "url": "https://developer.android.com/jetpack/androidx/releases/lifecycle#2.10.0"
+    },
+    {
+      "id": "androidx.lifecycle:lifecycle-runtime:2.10.0",
+      "name": "Lifecycle Runtime",
+      "license": "Apache-2.0",
+      "url": "https://developer.android.com/jetpack/androidx/releases/lifecycle#2.10.0"
+    },
+    {
+      "id": "androidx.lifecycle:lifecycle-service:2.10.0",
+      "name": "Lifecycle Service",
+      "license": "Apache-2.0",
+      "url": "https://developer.android.com/jetpack/androidx/releases/lifecycle#2.10.0"
+    },
+    {
+      "id": "androidx.lifecycle:lifecycle-viewmodel-android:2.10.0",
+      "name": "Lifecycle ViewModel",
+      "license": "Apache-2.0",
+      "url": "https://developer.android.com/jetpack/androidx/releases/lifecycle#2.10.0"
+    },
+    {
+      "id": "androidx.lifecycle:lifecycle-viewmodel-ktx:2.10.0",
+      "name": "Lifecycle ViewModel Kotlin Extensions",
+      "license": "Apache-2.0",
+      "url": "https://developer.android.com/jetpack/androidx/releases/lifecycle#2.10.0"
+    },
+    {
+      "id": "androidx.lifecycle:lifecycle-viewmodel-savedstate-android:2.10.0",
+      "name": "Lifecycle ViewModel with SavedState",
+      "license": "Apache-2.0",
+      "url": "https://developer.android.com/jetpack/androidx/releases/lifecycle#2.10.0"
+    },
+    {
+      "id": "androidx.lifecycle:lifecycle-viewmodel-savedstate:2.10.0",
+      "name": "Lifecycle ViewModel with SavedState",
+      "license": "Apache-2.0",
+      "url": "https://developer.android.com/jetpack/androidx/releases/lifecycle#2.10.0"
+    },
+    {
+      "id": "androidx.lifecycle:lifecycle-viewmodel:2.10.0",
+      "name": "Lifecycle ViewModel",
+      "license": "Apache-2.0",
+      "url": "https://developer.android.com/jetpack/androidx/releases/lifecycle#2.10.0"
     },
     {
       "id": "androidx.loader:loader:1.0.0",
       "name": "Android Support Library loader",
       "license": "Apache-2.0",
       "url": "http://developer.android.com/tools/extras/support-library.html"
+    },
+    {
+      "id": "androidx.navigationevent:navigationevent-android:1.0.0",
+      "name": "Navigation Event",
+      "license": "Apache-2.0",
+      "url": "https://developer.android.com/jetpack/androidx/releases/navigationevent#1.0.0"
+    },
+    {
+      "id": "androidx.navigationevent:navigationevent:1.0.0",
+      "name": "Navigation Event",
+      "license": "Apache-2.0",
+      "url": "https://developer.android.com/jetpack/androidx/releases/navigationevent#1.0.0"
     },
     {
       "id": "androidx.profileinstaller:profileinstaller:1.4.0",
@@ -240,10 +318,22 @@
       "url": "https://developer.android.com/jetpack/androidx/releases/room#2.7.0"
     },
     {
-      "id": "androidx.savedstate:savedstate:1.2.1",
+      "id": "androidx.savedstate:savedstate-android:1.4.0",
       "name": "Saved State",
       "license": "Apache-2.0",
-      "url": "https://developer.android.com/jetpack/androidx/releases/savedstate#1.2.1"
+      "url": "https://developer.android.com/jetpack/androidx/releases/savedstate#1.4.0"
+    },
+    {
+      "id": "androidx.savedstate:savedstate-ktx:1.4.0",
+      "name": "SavedState Kotlin Extensions",
+      "license": "Apache-2.0",
+      "url": "https://developer.android.com/jetpack/androidx/releases/savedstate#1.4.0"
+    },
+    {
+      "id": "androidx.savedstate:savedstate:1.4.0",
+      "name": "Saved State",
+      "license": "Apache-2.0",
+      "url": "https://developer.android.com/jetpack/androidx/releases/savedstate#1.4.0"
     },
     {
       "id": "androidx.sqlite:sqlite-android:2.5.0",
@@ -276,16 +366,22 @@
       "url": "https://developer.android.com/jetpack/androidx/releases/startup#1.2.0"
     },
     {
-      "id": "androidx.tracing:tracing-ktx:1.2.0",
-      "name": "Android Tracing Runtime Kotlin Extensions",
+      "id": "androidx.tracing:tracing-android:2.0.0",
+      "name": "Tracing",
       "license": "Apache-2.0",
-      "url": "https://developer.android.com/jetpack/androidx/releases/tracing#1.2.0"
+      "url": "https://developer.android.com/jetpack/androidx/releases/tracing#2.0.0"
     },
     {
-      "id": "androidx.tracing:tracing:1.2.0",
-      "name": "Android Tracing",
+      "id": "androidx.tracing:tracing-ktx:2.0.0",
+      "name": "Tracing Kotlin Extensions",
       "license": "Apache-2.0",
-      "url": "https://developer.android.com/jetpack/androidx/releases/tracing#1.2.0"
+      "url": "https://developer.android.com/jetpack/androidx/releases/tracing#2.0.0"
+    },
+    {
+      "id": "androidx.tracing:tracing:2.0.0",
+      "name": "Tracing",
+      "license": "Apache-2.0",
+      "url": "https://developer.android.com/jetpack/androidx/releases/tracing#2.0.0"
     },
     {
       "id": "androidx.vectordrawable:vectordrawable-animated:1.1.0",
@@ -312,10 +408,34 @@
       "url": "http://developer.android.com/tools/extras/support-library.html"
     },
     {
-      "id": "androidx.webkit:webkit:1.14.0",
-      "name": "WebKit",
+      "id": "androidx.webkit:webkit:1.17.1",
+      "name": "Webkit",
       "license": "Apache-2.0",
-      "url": "https://developer.android.com/jetpack/androidx/releases/webkit#1.14.0"
+      "url": "https://developer.android.com/jetpack/androidx/releases/webkit#1.17.1"
+    },
+    {
+      "id": "androidx.window:window-core-android:1.5.1",
+      "name": "WindowManager Core",
+      "license": "Apache-2.0",
+      "url": "https://developer.android.com/jetpack/androidx/releases/window#1.5.1"
+    },
+    {
+      "id": "androidx.window:window-core:1.5.1",
+      "name": "WindowManager Core",
+      "license": "Apache-2.0",
+      "url": "https://developer.android.com/jetpack/androidx/releases/window#1.5.1"
+    },
+    {
+      "id": "androidx.window:window-java:1.5.1",
+      "name": "WindowManager Java",
+      "license": "Apache-2.0",
+      "url": "https://developer.android.com/jetpack/androidx/releases/window#1.5.1"
+    },
+    {
+      "id": "androidx.window:window:1.5.1",
+      "name": "WindowManager",
+      "license": "Apache-2.0",
+      "url": "https://developer.android.com/jetpack/androidx/releases/window#1.5.1"
     },
     {
       "id": "androidx.work:work-runtime:2.12.0",
@@ -360,12 +480,6 @@
       "url": "https://github.com/square/okio/"
     },
     {
-      "id": "org.apache.cordova:framework:14.0.1",
-      "name": "Cordova",
-      "license": "Apache-2.0",
-      "url": "https://cordova.apache.org"
-    },
-    {
       "id": "org.jetbrains.kotlin:kotlin-stdlib:2.2.21",
       "name": "Kotlin Stdlib",
       "license": "Apache-2.0",
@@ -394,6 +508,24 @@
       "name": "kotlinx-coroutines-core",
       "license": "Apache-2.0",
       "url": "https://github.com/Kotlin/kotlinx.coroutines"
+    },
+    {
+      "id": "org.jetbrains.kotlinx:kotlinx-serialization-bom:1.7.3",
+      "name": "kotlinx-serialization-bom",
+      "license": "Apache-2.0",
+      "url": "https://github.com/Kotlin/kotlinx.serialization"
+    },
+    {
+      "id": "org.jetbrains.kotlinx:kotlinx-serialization-core-jvm:1.7.3",
+      "name": "kotlinx-serialization-core",
+      "license": "Apache-2.0",
+      "url": "https://github.com/Kotlin/kotlinx.serialization"
+    },
+    {
+      "id": "org.jetbrains.kotlinx:kotlinx-serialization-core:1.7.3",
+      "name": "kotlinx-serialization-core",
+      "license": "Apache-2.0",
+      "url": "https://github.com/Kotlin/kotlinx.serialization"
     },
     {
       "id": "org.jetbrains:annotations:23.0.0",

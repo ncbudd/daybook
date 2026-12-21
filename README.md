@@ -158,7 +158,8 @@ npm run build        # production bundle in dist/
 `window.__calendarSeed()` in the dev server's console fills the calendar with sample data, and
 `node scripts/screenshot.mjs http://localhost:5173` retakes the screenshots in `docs/images/` from it.
 
-For Android you need JDK 21 and the Android SDK (Android Studio brings both):
+For Android you need Node.js 24, JDK 21 and the Android SDK with platform 37 (Android Studio brings the last two).
+The app runs on Android 8 and newer:
 
 ```sh
 npm run android:sync              # builds the web bundle and copies it into android/

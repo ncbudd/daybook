@@ -11,7 +11,7 @@ The signing keys stay on the maintainer's PC. They are never in the repository o
 
 ## Before you start
 
-- JDK 21, the Android SDK, and `android/keystore.properties` (git-ignored).
+- Node.js 24 (Capacitor's command line refuses older ones), JDK 21, the Android SDK with platform 37, and `android/keystore.properties` (git-ignored).
 - The update signing key at `../daybook-keys/update-signing-key.pem` (or set `DAYBOOK_UPDATE_KEY`).
 - `npx wrangler@4 whoami` works (Cloudflare login).
 - `gh auth status` shows you logged in to GitHub.
@@ -78,10 +78,10 @@ If the image build fails, fix the cause and run the workflow again from the Acti
 
 - **Android:** a phone only installs a version newer than its own. To stop a bad release, publish a fixed one with a higher version. To pull it at once, upload the previous `latest.json` and APK to R2 again (`npx wrangler@4 r2 object put airwave-updates/daybook/latest.json --file <old latest.json> --content-type application/json --cache-control no-cache --remote`; the APK takes `--content-type application/vnd.android.package-archive`). Phones that already updated keep the bad version until the fix is out.
 - **Docker:** users go back with an earlier tag in `.env` (`DAYBOOK_VERSION=v1.0.30`, say), then `docker compose pull && docker compose up -d`. Never go back past `v1.0.29`: 1.0.28 and older rewrite `auth.json` without renewing its integrity check, and every newer version then refuses to sign in (503 `auth-integrity`) until `auth.json` is put back from a backup made before, or the login is made anew with `cli.mjs setup --force`. The better fix is a new release with the bad change reverted. To move `release` and `latest` back at once, run the `Release image` workflow for the older tag (`v1.0.29` or newer, as above) with **rollback** ticked; without it a rebuild of an older tag leaves them alone. They return to the newest release with its next run or the next release.
-- **GitHub Release:** mark a bad one as a pre-release or delete it with `gh release delete vX.Y.Z`. Delete the tag only if nobody pulled it: `git push origin :refs/tags/vX.Y.Z` and `git tag -d vX.Y.Z`.
+- **GitHub Release:** mark a bad one as a pre-release or delete it with `gh release delete vX.Y.Z`. Its tag stays: the repository's rules refuse to delete or move a `v*` tag, so a fix is always a new version.
 
 ## Going public
 
 - In the repository's package settings, set the `daybook` package to public once. After that, `docker pull` needs no login.
 - Turn on private vulnerability reporting (Settings, Code security), which `SECURITY.md` points to.
-- Add a tag ruleset (Settings, Rules, Rulesets) for `refs/tags/v*` that lets only you create, move or delete those tags. The workflow already refuses a tag that is not on `main`; the ruleset stops a leaked token from making one at all.
+- Two rulesets are on (Settings, Rules, Rulesets): `main` cannot be deleted or force-pushed, and `v*` tags cannot be moved or deleted, by anyone. The release workflow also refuses a tag that is not on `main`.

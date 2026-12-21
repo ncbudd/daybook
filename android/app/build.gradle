@@ -1,5 +1,12 @@
 apply plugin: 'com.android.application'
 
+def androidxAppCompatVersion = rootProject.ext.androidxAppCompatVersion
+def androidxCoordinatorLayoutVersion = rootProject.ext.androidxCoordinatorLayoutVersion
+def coreSplashScreenVersion = rootProject.ext.coreSplashScreenVersion
+def junitVersion = rootProject.ext.junitVersion
+def androidxJunitVersion = rootProject.ext.androidxJunitVersion
+def androidxEspressoCoreVersion = rootProject.ext.androidxEspressoCoreVersion
+
 // The app version is the one in package.json.
 def appVersion = new groovy.json.JsonSlurper().parse(rootProject.file('../package.json')).version
 def (major, minor, patch) = (appVersion =~ /^(\d+)\.(\d+)\.(\d+)/)[0].tail()*.toInteger()
@@ -58,12 +65,6 @@ android {
     }
 }
 
-repositories {
-    flatDir{
-        dirs '../capacitor-cordova-android-plugins/src/main/libs', 'libs'
-    }
-}
-
 dependencies {
     implementation fileTree(include: ['*.jar'], dir: 'libs')
     implementation "androidx.appcompat:appcompat:$androidxAppCompatVersion"
@@ -71,7 +72,6 @@ dependencies {
     implementation "androidx.core:core-splashscreen:$coreSplashScreenVersion"
     implementation project(':capacitor-android')
     // WebDAV-capable HTTP client for the DavHttp plugin.
-    // 5.5+ needs compileSdk 37, which Capacitor 8's Android Gradle plugin does not support yet.
     implementation "com.squareup.okhttp3:okhttp:5.4.0"
     // Background refresh of reminders.
     implementation "androidx.work:work-runtime:2.12.0"
@@ -82,7 +82,6 @@ dependencies {
     testImplementation "net.sf.kxml:kxml2:2.3.0"
     androidTestImplementation "androidx.test.ext:junit:$androidxJunitVersion"
     androidTestImplementation "androidx.test.espresso:espresso-core:$androidxEspressoCoreVersion"
-    implementation project(':capacitor-cordova-android-plugins')
 }
 
 apply from: 'capacitor.build.gradle'

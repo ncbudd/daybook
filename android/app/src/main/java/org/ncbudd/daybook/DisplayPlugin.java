@@ -153,15 +153,18 @@ public class DisplayPlugin extends Plugin {
 
     /**
      * Capacitor's SystemBars sets the decor view back to the theme's window colour on every
-     * configuration change (night mode, rotation, a keyboard attached). Painted again once every
-     * plugin has had the change: posted, so it runs after SystemBars' own handler.
+     * configuration change (night mode, rotation, a keyboard attached), posted to the main thread
+     * by its own handler. The plugins are told in no fixed order, so painting again is posted
+     * twice over: the second post is made once every handler has run, and comes after what they
+     * posted.
      */
     @Override
     protected void handleOnConfigurationChanged(Configuration newConfig) {
         super.handleOnConfigurationChanged(newConfig);
         Integer color = background;
         Bridge bridge = getBridge();
-        if (color != null && bridge != null) bridge.executeOnMainThread(() -> paint(getActivity(), bridge.getWebView(), color));
+        if (color == null || bridge == null) return;
+        bridge.executeOnMainThread(() -> bridge.executeOnMainThread(() -> paint(getActivity(), bridge.getWebView(), color)));
     }
 
     /** Main thread only. */

@@ -11,7 +11,7 @@ Contents
   1. Packages in the web and Android app (19)
   2. Fonts (12)
   3. Code added by the build tools (3)
-  4. Android libraries (67)
+  4. Android libraries (89)
   5. Credits
   6. Licence texts: Apache License 2.0, SIL Open Font License 1.1
 
@@ -21,7 +21,7 @@ Contents
 ==============================================================================
 
 ------------------------------------------------------------------------------
-@capacitor/android 8.7.1
+@capacitor/android 9.2.0
 Licence: MIT
 Copyright (c) 2017-present Drifty Co.
 Source: https://github.com/ionic-team/capacitor
@@ -143,7 +143,7 @@ See the License for the specific language governing permissions and
 limitations under the License.
 
 ------------------------------------------------------------------------------
-@capacitor/app 8.1.3
+@capacitor/app 9.0.3
 Licence: MIT
 Copyright 2020-present Ionic
 Source: https://github.com/ionic-team/capacitor-plugins
@@ -173,7 +173,7 @@ OF CONTRACT, TORT OR OTHERWISE, ARISING FROM, OUT OF OR IN CONNECTION
 WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE SOFTWARE.
 
 ------------------------------------------------------------------------------
-@capacitor/core 8.7.1
+@capacitor/core 9.2.0
 Licence: MIT
 Copyright (c) 2017-present Drifty Co.
 Source: https://github.com/ionic-team/capacitor
@@ -201,7 +201,7 @@ OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE
 SOFTWARE.
 
 ------------------------------------------------------------------------------
-@capacitor/status-bar 8.0.5
+@capacitor/status-bar 9.0.3
 Licence: MIT
 Copyright 2020-present Ionic
 Source: https://github.com/ionic-team/capacitor-plugins
@@ -1794,73 +1794,95 @@ The Android app also contains these libraries. Each is licensed under the
 Apache License 2.0 (text in part 6) unless another licence is named.
 Capacitor's Android runtime and plugins are listed in part 1.
 
-androidx.activity:activity:1.11.0                                Activity
-androidx.annotation:annotation-experimental:1.4.1                Experimental annotation
-androidx.annotation:annotation-jvm:1.10.0                        Annotation
-androidx.annotation:annotation:1.10.0                            Annotation
-androidx.appcompat:appcompat-resources:1.7.1                     AppCompat Resources
-androidx.appcompat:appcompat:1.7.1                               AppCompat
-androidx.arch.core:core-common:2.2.0                             Android Arch-Common
-androidx.arch.core:core-runtime:2.2.0                            Android Arch-Runtime
-androidx.collection:collection-jvm:1.4.2                         collections
-androidx.collection:collection:1.4.2                             collections
-androidx.concurrent:concurrent-futures-ktx:1.1.0                 AndroidX Futures Kotlin Extensions
-androidx.concurrent:concurrent-futures:1.1.0                     AndroidX Futures
-androidx.coordinatorlayout:coordinatorlayout:1.3.0               Coordinator Layout
-androidx.core:core-ktx:1.17.0                                    Core Kotlin Extensions
-androidx.core:core-splashscreen:1.2.0                            SplashScreen
-androidx.core:core-viewtree:1.0.0                                androidx.core:core-viewtree
-androidx.core:core:1.17.0                                        Core
-androidx.cursoradapter:cursoradapter:1.0.0                       Android Support Library Cursor Adapter
-androidx.customview:customview:1.0.0                             Android Support Library Custom View
-androidx.drawerlayout:drawerlayout:1.0.0                         Android Support Library Drawer Layout
-androidx.emoji2:emoji2-views-helper:1.3.0                        Android Emoji2 Compat view helpers
-androidx.emoji2:emoji2:1.3.0                                     Android Emoji2 Compat
-androidx.fragment:fragment:1.8.9                                 fragment
-androidx.interpolator:interpolator:1.0.0                         Android Support Library Interpolators
-androidx.lifecycle:lifecycle-common:2.6.2                        Android Lifecycle-Common
-androidx.lifecycle:lifecycle-livedata-core:2.6.2                 Android Lifecycle LiveData Core
-androidx.lifecycle:lifecycle-livedata:2.6.2                      Android Lifecycle LiveData
-androidx.lifecycle:lifecycle-process:2.6.2                       Android Lifecycle Process
-androidx.lifecycle:lifecycle-runtime:2.6.2                       Android Lifecycle Runtime
-androidx.lifecycle:lifecycle-service:2.6.2                       Android Lifecycle Service
-androidx.lifecycle:lifecycle-viewmodel-savedstate:2.6.2          Android Lifecycle ViewModel with SavedState
-androidx.lifecycle:lifecycle-viewmodel:2.6.2                     Android Lifecycle ViewModel
-androidx.loader:loader:1.0.0                                     Android Support Library loader
-androidx.profileinstaller:profileinstaller:1.4.0                 Profile Installer
-androidx.resourceinspection:resourceinspection-annotation:1.0.1  Android Resource Inspection - Annotations
-androidx.room:room-common-jvm:2.7.0                              Room-Common
-androidx.room:room-common:2.7.0                                  Room-Common
-androidx.room:room-runtime-android:2.7.0                         Room-Runtime
-androidx.room:room-runtime:2.7.0                                 Room-Runtime
-androidx.savedstate:savedstate:1.2.1                             Saved State
-androidx.sqlite:sqlite-android:2.5.0                             SQLite
-androidx.sqlite:sqlite-framework-android:2.5.0                   SQLite Framework Integration
-androidx.sqlite:sqlite-framework:2.5.0                           SQLite Framework Integration
-androidx.sqlite:sqlite:2.5.0                                     SQLite
-androidx.startup:startup-runtime:1.2.0                           Startup Runtime
-androidx.tracing:tracing-ktx:1.2.0                               Android Tracing Runtime Kotlin Extensions
-androidx.tracing:tracing:1.2.0                                   Android Tracing
-androidx.vectordrawable:vectordrawable-animated:1.1.0            Android Support AnimatedVectorDrawable
-androidx.vectordrawable:vectordrawable:1.1.0                     Android Support VectorDrawable
-androidx.versionedparcelable:versionedparcelable:1.1.1           VersionedParcelable
-androidx.viewpager:viewpager:1.0.0                               Android Support Library View Pager
-androidx.webkit:webkit:1.14.0                                    WebKit
-androidx.work:work-runtime:2.12.0                                WorkManager Runtime
-com.google.guava:listenablefuture:1.0                            Guava ListenableFuture only
-com.squareup.okhttp3:okhttp-android:5.4.0                        okhttp
-com.squareup.okhttp3:okhttp:5.4.0                                okhttp
-com.squareup.okio:okio-jvm:3.17.0                                okio
-com.squareup.okio:okio:3.17.0                                    okio
-org.apache.cordova:framework:14.0.1                              Cordova
-org.jetbrains.kotlin:kotlin-stdlib:2.2.21                        Kotlin Stdlib
-org.jetbrains.kotlinx:kotlinx-coroutines-android:1.9.0           kotlinx-coroutines-android
-org.jetbrains.kotlinx:kotlinx-coroutines-bom:1.9.0               kotlinx-coroutines-bom
-org.jetbrains.kotlinx:kotlinx-coroutines-core-jvm:1.9.0          kotlinx-coroutines-core
-org.jetbrains.kotlinx:kotlinx-coroutines-core:1.9.0              kotlinx-coroutines-core
-org.jetbrains:annotations:23.0.0                                 JetBrains Java Annotations
-org.jspecify:jspecify:1.0.0                                      JSpecify annotations
-org.publicsuffix:list (in okhttp-android)                        Public Suffix List, assets/PublicSuffixDatabase.list; source: https://publicsuffix.org/list/  [MPL-2.0, text below]
+androidx.activity:activity-ktx:1.13.0                             Activity Kotlin Extensions
+androidx.activity:activity:1.13.0                                 Activity
+androidx.annotation:annotation-experimental:1.4.1                 Experimental annotation
+androidx.annotation:annotation-jvm:1.10.0                         Annotation
+androidx.annotation:annotation:1.10.0                             Annotation
+androidx.appcompat:appcompat-resources:1.8.0                      AppCompat Resources
+androidx.appcompat:appcompat:1.8.0                                AppCompat
+androidx.arch.core:core-common:2.2.0                              Android Arch-Common
+androidx.arch.core:core-runtime:2.2.0                             Android Arch-Runtime
+androidx.collection:collection-jvm:1.6.0                          collections
+androidx.collection:collection:1.6.0                              collections
+androidx.compose.runtime:runtime-annotation-android:1.9.0         Compose Runtime Annotation
+androidx.compose.runtime:runtime-annotation:1.9.0                 Compose Runtime Annotation
+androidx.concurrent:concurrent-futures-ktx:1.1.0                  AndroidX Futures Kotlin Extensions
+androidx.concurrent:concurrent-futures:1.1.0                      AndroidX Futures
+androidx.coordinatorlayout:coordinatorlayout:1.3.0                Coordinator Layout
+androidx.core:core-ktx:1.19.1                                     Core Kotlin Extensions
+androidx.core:core-splashscreen:1.2.0                             SplashScreen
+androidx.core:core-viewtree:1.0.0                                 androidx.core:core-viewtree
+androidx.core:core:1.19.1                                         Core
+androidx.cursoradapter:cursoradapter:1.0.0                        Android Support Library Cursor Adapter
+androidx.customview:customview:1.0.0                              Android Support Library Custom View
+androidx.drawerlayout:drawerlayout:1.0.0                          Android Support Library Drawer Layout
+androidx.emoji2:emoji2-views-helper:1.3.0                         Android Emoji2 Compat view helpers
+androidx.emoji2:emoji2:1.3.0                                      Android Emoji2 Compat
+androidx.fragment:fragment:1.9.1                                  fragment
+androidx.interpolator:interpolator:1.0.0                          Android Support Library Interpolators
+androidx.lifecycle:lifecycle-common-jvm:2.10.0                    Lifecycle-Common
+androidx.lifecycle:lifecycle-common:2.10.0                        Lifecycle-Common
+androidx.lifecycle:lifecycle-livedata-core-ktx:2.10.0             LiveData Core Kotlin Extensions
+androidx.lifecycle:lifecycle-livedata-core:2.10.0                 Lifecycle LiveData Core
+androidx.lifecycle:lifecycle-livedata:2.10.0                      Lifecycle LiveData
+androidx.lifecycle:lifecycle-process:2.10.0                       Lifecycle Process
+androidx.lifecycle:lifecycle-runtime-android:2.10.0               Lifecycle Runtime
+androidx.lifecycle:lifecycle-runtime-ktx-android:2.10.0           Lifecycle Kotlin Extensions
+androidx.lifecycle:lifecycle-runtime-ktx:2.10.0                   Lifecycle Kotlin Extensions
+androidx.lifecycle:lifecycle-runtime:2.10.0                       Lifecycle Runtime
+androidx.lifecycle:lifecycle-service:2.10.0                       Lifecycle Service
+androidx.lifecycle:lifecycle-viewmodel-android:2.10.0             Lifecycle ViewModel
+androidx.lifecycle:lifecycle-viewmodel-ktx:2.10.0                 Lifecycle ViewModel Kotlin Extensions
+androidx.lifecycle:lifecycle-viewmodel-savedstate-android:2.10.0  Lifecycle ViewModel with SavedState
+androidx.lifecycle:lifecycle-viewmodel-savedstate:2.10.0          Lifecycle ViewModel with SavedState
+androidx.lifecycle:lifecycle-viewmodel:2.10.0                     Lifecycle ViewModel
+androidx.loader:loader:1.0.0                                      Android Support Library loader
+androidx.navigationevent:navigationevent-android:1.0.0            Navigation Event
+androidx.navigationevent:navigationevent:1.0.0                    Navigation Event
+androidx.profileinstaller:profileinstaller:1.4.0                  Profile Installer
+androidx.resourceinspection:resourceinspection-annotation:1.0.1   Android Resource Inspection - Annotations
+androidx.room:room-common-jvm:2.7.0                               Room-Common
+androidx.room:room-common:2.7.0                                   Room-Common
+androidx.room:room-runtime-android:2.7.0                          Room-Runtime
+androidx.room:room-runtime:2.7.0                                  Room-Runtime
+androidx.savedstate:savedstate-android:1.4.0                      Saved State
+androidx.savedstate:savedstate-ktx:1.4.0                          SavedState Kotlin Extensions
+androidx.savedstate:savedstate:1.4.0                              Saved State
+androidx.sqlite:sqlite-android:2.5.0                              SQLite
+androidx.sqlite:sqlite-framework-android:2.5.0                    SQLite Framework Integration
+androidx.sqlite:sqlite-framework:2.5.0                            SQLite Framework Integration
+androidx.sqlite:sqlite:2.5.0                                      SQLite
+androidx.startup:startup-runtime:1.2.0                            Startup Runtime
+androidx.tracing:tracing-android:2.0.0                            Tracing
+androidx.tracing:tracing-ktx:2.0.0                                Tracing Kotlin Extensions
+androidx.tracing:tracing:2.0.0                                    Tracing
+androidx.vectordrawable:vectordrawable-animated:1.1.0             Android Support AnimatedVectorDrawable
+androidx.vectordrawable:vectordrawable:1.1.0                      Android Support VectorDrawable
+androidx.versionedparcelable:versionedparcelable:1.1.1            VersionedParcelable
+androidx.viewpager:viewpager:1.0.0                                Android Support Library View Pager
+androidx.webkit:webkit:1.17.1                                     Webkit
+androidx.window:window-core-android:1.5.1                         WindowManager Core
+androidx.window:window-core:1.5.1                                 WindowManager Core
+androidx.window:window-java:1.5.1                                 WindowManager Java
+androidx.window:window:1.5.1                                      WindowManager
+androidx.work:work-runtime:2.12.0                                 WorkManager Runtime
+com.google.guava:listenablefuture:1.0                             Guava ListenableFuture only
+com.squareup.okhttp3:okhttp-android:5.4.0                         okhttp
+com.squareup.okhttp3:okhttp:5.4.0                                 okhttp
+com.squareup.okio:okio-jvm:3.17.0                                 okio
+com.squareup.okio:okio:3.17.0                                     okio
+org.jetbrains.kotlin:kotlin-stdlib:2.2.21                         Kotlin Stdlib
+org.jetbrains.kotlinx:kotlinx-coroutines-android:1.9.0            kotlinx-coroutines-android
+org.jetbrains.kotlinx:kotlinx-coroutines-bom:1.9.0                kotlinx-coroutines-bom
+org.jetbrains.kotlinx:kotlinx-coroutines-core-jvm:1.9.0           kotlinx-coroutines-core
+org.jetbrains.kotlinx:kotlinx-coroutines-core:1.9.0               kotlinx-coroutines-core
+org.jetbrains.kotlinx:kotlinx-serialization-bom:1.7.3             kotlinx-serialization-bom
+org.jetbrains.kotlinx:kotlinx-serialization-core-jvm:1.7.3        kotlinx-serialization-core
+org.jetbrains.kotlinx:kotlinx-serialization-core:1.7.3            kotlinx-serialization-core
+org.jetbrains:annotations:23.0.0                                  JetBrains Java Annotations
+org.jspecify:jspecify:1.0.0                                       JSpecify annotations
+org.publicsuffix:list (in okhttp-android)                         Public Suffix List, assets/PublicSuffixDatabase.list; source: https://publicsuffix.org/list/  [MPL-2.0, text below]
 
 ------------------------------------------------------------------------------
 MPL-2.0: org.publicsuffix:list (in okhttp-android)

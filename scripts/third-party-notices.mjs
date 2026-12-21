@@ -409,7 +409,7 @@ function gradleDirectDependencies() {
   const vars = {};
   const variables = join(android, 'variables.gradle');
   if (existsSync(variables)) for (const m of readText(variables).matchAll(/(\w+)\s*=\s*['"]([^'"]+)['"]/g)) vars[m[1]] = m[2];
-  const modules = [join(android, 'app', 'build.gradle'), join(android, 'capacitor-cordova-android-plugins', 'build.gradle')];
+  const modules = [join(android, 'app', 'build.gradle')];
   if (existsSync(settings)) {
     for (const m of readText(settings).matchAll(/new File\('([^']+)'\)/g)) modules.push(join(android, m[1], 'build.gradle'));
   }
@@ -419,7 +419,7 @@ function gradleDirectDependencies() {
     const source = readText(file);
     // A module's own default applies only where variables.gradle sets nothing.
     const local = { ...vars };
-    for (const m of source.matchAll(/(\w+)\s*=\s*project\.hasProperty\('\w+'\)\s*\?\s*rootProject\.ext\.\w+\s*:\s*'([^']+)'/g)) local[m[1]] ??= m[2];
+    for (const m of source.matchAll(/(\w+)\s*=\s*(?:rootProject|project)\.hasProperty\('\w+'\)\s*\?\s*rootProject\.ext\.\w+\s*:\s*'([^']+)'/g)) local[m[1]] ??= m[2];
     // Also what one build type or flavour alone asks for (e.g. `releaseImplementation`).
     for (const m of source.matchAll(/^\s*(?:\w*[iI]mplementation|api|runtimeOnly)\s*\(?\s*["']([^"']+)["']/gm)) {
       const coord = m[1].replace(/\$\{?(\w+)\}?/g, (_, name) => local[name] ?? `$${name}`);
