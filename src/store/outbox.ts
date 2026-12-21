@@ -24,6 +24,8 @@ export interface OutboxEntry {
   kind: 'create' | 'update' | 'delete';
   /** The item as saved here (create, update). */
   data?: string;
+  /** The UID of a deleted item, which has no `data` to read it from. */
+  uid?: string;
   /** The version on the server this change started from; empty for a create. */
   etag: string;
   /** When the change was last made. */

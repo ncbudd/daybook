@@ -254,7 +254,7 @@ END:VCALENDAR`;
 
     const native = Object.fromEntries(reminders.map((r) => [r.title, toNativeReminder(r)]));
     // The item's time goes over as it is, for the notification to word when it is shown; no text is made here.
-    expect(native['local-time']).toEqual({ key: reminders.find((r) => r.title === 'local-time')!.key, at: start.getTime() - 15 * 60000, title: 'local-time', body: '', start: start.getTime(), floating: true });
+    expect(native['local-time']).toEqual({ key: reminders.find((r) => r.title === 'local-time')!.key, at: start.getTime() - 15 * 60000, title: 'local-time', body: '', start: start.getTime(), floating: true, uid: expect.any(String) });
     expect(native['all-day']).toMatchObject({ start: tomorrow.getTime(), allDay: true, floating: true });
     expect(native['task-local-time']).toMatchObject({ start: start.getTime(), body: '' });
     expect('allDay' in native['task-local-time']).toBe(false);

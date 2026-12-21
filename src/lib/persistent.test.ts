@@ -6,9 +6,10 @@ import { createTaskIcs, emptyTask, readTask, setTaskCompleted, updateTaskIcs } f
 import type { EventData } from './ical/types';
 import { useData, type Calendar } from '@/store/data';
 import { useSettings } from '@/store/settings';
-import { computeReminders, drainSwPendingDone, rescheduleReminders, toNativeReminder } from './reminders';
+import { computeReminders, drainSwPendingDone, rescheduleReminders, toNativeReminder, waitingItems } from './reminders';
 import { readPersistent, standingToken } from './persistent';
-import { dealtWith, type StandingRecord } from './standing';
+import { dealtWith, snoozedDealtWith, type SnoozedRecord, type StandingRecord } from './standing';
+import { useOutbox } from '@/store/outbox';
 import { taskDone, taskDoneOutcome } from '@/daybook/incoming';
 
 const actions = vi.hoisted(() => ({ toggleTask: vi.fn(async () => true), startNewEvent: vi.fn() }));
@@ -107,7 +108,8 @@ describe('reminders of persistent items', () => {
     const native = computeReminders(new Date(), 3 * 3600_000).map(toNativeReminder);
     expect(native.find((r) => r.uid === 'ordinary-task')).toMatchObject({ uid: 'ordinary-task', task: true });
     expect(native.find((r) => r.uid === 'ordinary-task')?.persistent).toBeUndefined();
-    expect(native.find((r) => r.title === 'Shared task')?.uid).toBeUndefined();
+    // Named, so that the phone knows the background refresh's reminder of it as the same one, but no task to it.
+    expect(native.find((r) => r.title === 'Shared task')?.uid).toBe('ro-task');
     expect(native.find((r) => r.title === 'Shared task')?.task).toBeUndefined();
   });
 
@@ -303,5 +305,49 @@ describe('Done on a persistent notification', () => {
       objects: { c1: { task: raw(createTaskIcs(emptyTask({ uid: 'task', title: 'Read-only', due: new Date() })), 'task', 'c1') } },
     });
     await expect(taskDoneOutcome('c1', 'task')).resolves.toBe('failed');
+  });
+});
+
+describe('snoozed reminders', () => {
+  const due = new Date(2026, 10, 20, 9);
+  const task = (over = {}) => raw(createTaskIcs(emptyTask({ uid: 't', title: 'Pay rent', due, dueAllDay: false, ...over })), 't', 'c1');
+  const record = (over: Partial<SnoozedRecord> = {}): SnoozedRecord => ({ key: 'k', cal: 'c1', uid: 't', start: due.getTime(), task: true, floating: false, snoozedAt: 100, ...over });
+  const gone = (objects: Record<string, RawObject>, r = record(), lastSync = 200) => {
+    useData.setState({ hydrated: true, accounts: [{ id: 'acc', kind: 'caldav', name: 'x', useProxy: false, lastSync }], calendars: [calendar('c1')], objects: { c1: objects } });
+    return snoozedDealtWith([r]).length === 1;
+  };
+
+  it('go once the task is done, moved or deleted, and stay while it is open', () => {
+    expect(gone({ t: task() })).toBe(false);
+    expect(gone({ t: raw(setTaskCompleted(parseObject(task())!, true), 't', 'c1') })).toBe(true);
+    expect(gone({ t: task({ due: new Date(2026, 10, 21, 9) }) })).toBe(true);
+    expect(gone({})).toBe(true);
+    // Not downloaded yet, perhaps.
+    expect(gone({}, record(), 50)).toBe(false);
+    // The clock moved, not the task.
+    expect(gone({ t: task({ due: new Date(2026, 10, 20, 14) }) }, record({ floating: true }))).toBe(false);
+  });
+
+  it('of an event go once it is moved or cancelled', () => {
+    const event = (over: Partial<EventData> = {}) => raw(createEventIcs(eventData({ start: due, end: new Date(2026, 10, 20, 10), ...over })), 'e', 'c1');
+    const r = record({ uid: 'ev', task: false });
+    expect(gone({ e: event() }, r)).toBe(false);
+    expect(gone({ e: event({ start: new Date(2026, 10, 20, 11), end: new Date(2026, 10, 20, 12) }) }, r)).toBe(true);
+    expect(gone({ e: { ...event(), data: event().data.replace('BEGIN:VEVENT\r\n', 'BEGIN:VEVENT\r\nSTATUS:CANCELLED\r\n') } }, r)).toBe(true);
+  });
+});
+
+describe('waitingItems', () => {
+  it('names the items with changes not sent yet, deleted ones too', () => {
+    const entry = { accountId: 'acc', calendarId: 'c1', etag: '', at: 1, state: 'pending' as const };
+    useOutbox.setState({
+      entries: [
+        { ...entry, id: '1', url: 'a', kind: 'create', data: createEventIcs(eventData({ uid: 'new' })) },
+        { ...entry, id: '2', url: 'b', kind: 'delete', uid: 'deleted' },
+        { ...entry, id: '3', url: 'c', kind: 'delete', calendarId: 'c2' },
+      ],
+    });
+    expect([...waitingItems()]).toEqual([['c1', new Set(['new', 'deleted'])], ['c2', new Set()]]);
+    useOutbox.setState({ entries: [] });
   });
 });

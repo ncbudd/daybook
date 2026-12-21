@@ -3,7 +3,7 @@
 // (RemindersPlugin.listStanding / clearStanding) and for the browser's.
 import { useData } from '@/store/data';
 import { useSettings } from '@/store/settings';
-import { selfStatusOf } from './ical/events';
+import { expandEvent, selfStatusOf } from './ical/events';
 import { parseObject, type ParsedObject } from './ical/parse';
 import { readTask } from './ical/tasks';
 import { selfEmailsByAccount } from './identity';
@@ -21,6 +21,51 @@ export interface StandingRecord {
   task: boolean;
   /** When it was first shown (ms). */
   shownAt: number;
+}
+
+/** A snoozed reminder still to ring (Android: RemindersPlugin.listSnoozed). */
+export interface SnoozedRecord {
+  key: string;
+  cal: string;
+  uid: string;
+  /** The event's start or the task's due time when it was snoozed (ms). */
+  start: number;
+  task: boolean;
+  /** That time follows the wall clock, so another one may only mean another time zone. */
+  floating: boolean;
+  snoozedAt: number;
+}
+
+/** The keys of the snoozed reminders whose item is done, cancelled, declined, moved or deleted. As `dealtWith` for what is missing. */
+export function snoozedDealtWith(records: readonly SnoozedRecord[]): string[] {
+  const { accounts, calendars, objects, hydrated } = useData.getState();
+  if (!hydrated || !records.length) return [];
+  const self = selfEmailsByAccount(accounts, useSettings.getState().myEmails);
+  const wanted = (r: SnoozedRecord, obj: ParsedObject, own: ReadonlySet<string> | undefined): boolean => {
+    try {
+      if (obj.kind === 'task') {
+        const task = readTask(obj);
+        return !!task && !task.completed && task.status !== 'CANCELLED' && !!task.due && (r.floating || task.due.getTime() === r.start);
+      }
+      // A day either way covers every change of time zone.
+      const margin = r.floating ? 86_400_000 : 60_000;
+      return expandEvent(obj, new Date(r.start - margin), new Date(r.start + margin), own).some(
+        (o) => (r.floating || o.start.getTime() === r.start) && o.status !== 'CANCELLED' && o.selfStatus !== 'DECLINED',
+      );
+    } catch {
+      return true;
+    }
+  };
+  return records
+    .filter((r) => {
+      const cal = calendars.find((c) => c.id === r.cal);
+      if (!cal) return true;
+      const items = Object.values(objects[cal.id] ?? {}).flatMap((raw) => parseObject(raw) ?? []).filter((o) => o.uid === r.uid);
+      if (items.length) return !items.some((o) => wanted(r, o, self.get(cal.accountId)));
+      const account = accounts.find((a) => a.id === cal.accountId);
+      return account?.kind !== 'caldav' || (account.lastSync ?? 0) > r.snoozedAt;
+    })
+    .map((r) => r.key);
 }
 
 function masterOf(obj: ParsedObject) {

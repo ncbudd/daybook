@@ -1,0 +1,168 @@
+package org.ncbudd.daybook.reminders;
+
+import static org.junit.Assert.assertEquals;
+import static org.junit.Assert.assertFalse;
+import static org.junit.Assert.assertTrue;
+
+import org.json.JSONArray;
+import org.json.JSONObject;
+import org.junit.Test;
+
+import java.util.ArrayList;
+import java.util.Arrays;
+import java.util.Collections;
+import java.util.HashMap;
+import java.util.HashSet;
+import java.util.List;
+import java.util.Map;
+import java.util.Set;
+import java.util.TimeZone;
+
+import org.ncbudd.daybook.vault.MemoryValues;
+import org.ncbudd.daybook.vault.SecretVault;
+import org.ncbudd.daybook.vault.TestKeys;
+
+/**
+ * The app and the background refresh write the same reminders in turn: what was shown or dismissed under
+ * the one's key stays so under the other's, and what the app has not sent yet is not undone by the server's copy.
+ */
+public class WaitingChangesTest {
+    private static final long HOUR = 3600_000L;
+
+    private final ReminderStore store = new ReminderStore(new MemoryValues(), new SecretVault(new MemoryValues(), new TestKeys()));
+    private final long now = System.currentTimeMillis();
+    private final long start = now + 2 * HOUR;
+
+    private Reminder app(String uid, long minutes) {
+        return new Reminder(uid + ".ics|" + start + "|" + minutes, start - minutes * 60000, "App " + uid, "", false, start, false, true, false, uid, "cal");
+    }
+
+    private Reminder worker(String uid, long minutes) {
+        return new Reminder("cal|" + uid + "|" + start + "|" + -minutes * 60000, start - minutes * 60000, "Server " + uid, "", false, start, false, true, false, uid, "cal");
+    }
+
+    private void appWrites(Reminder... items) throws Exception {
+        store.replaceAllSets(Collections.singletonMap("cal", Arrays.asList(items)), "app");
+    }
+
+    private static List<String> titles(List<Reminder> list) {
+        List<String> out = new ArrayList<>();
+        for (Reminder r : list) out.add(r.title);
+        Collections.sort(out);
+        return out;
+    }
+
+    @Test
+    public void whatWasDismissedUnderTheAppsKeysStaysQuietUnderTheWorkers() throws Exception {
+        appWrites(app("e", 60), app("e", 10), app("other", 10));
+        store.markItemFired(app("e", 60).key, "e", "cal", start, now);
+        store.replaceSet("cal", Arrays.asList(worker("e", 60), worker("e", 10), worker("other", 10)), "worker");
+        assertEquals(Collections.singletonList("Server other"), titles(store.nextUnfired(now, 10)));
+        // And back again when the app starts.
+        appWrites(app("e", 60), app("e", 10), app("other", 10));
+        assertEquals(Collections.singletonList("App other"), titles(store.nextUnfired(now, 10)));
+    }
+
+    @Test
+    public void aReminderShownUnderOneKeyIsNotShownUnderTheOther() throws Exception {
+        store.markFired(app("e", 60));
+        assertTrue(store.wasFired(worker("e", 60), now));
+        assertFalse(store.wasFired(worker("e", 10), now));
+        // A moved event reminds again.
+        Reminder moved = new Reminder("cal|e|x|0", start - HOUR, "", "", false, start + HOUR, false, true, false, "e", "cal");
+        assertFalse(store.wasFired(moved, now));
+    }
+
+    @Test
+    public void itemsWithUnsentChangesKeepWhatTheAppSet() throws Exception {
+        appWrites(app("new", 30), app("sent", 30));
+        Set<String> waiting = new HashSet<>(Arrays.asList("new", "deleted"));
+        // The server has never heard of "new", and still has "deleted".
+        assertTrue(store.replaceSet("cal", Arrays.asList(worker("sent", 30), worker("deleted", 30)), "worker", waiting, Long.MAX_VALUE));
+        assertEquals(Arrays.asList("App new", "Server sent"), titles(store.getSets().get("cal").items));
+        // The next run finds them in the worker's own set.
+        assertTrue(store.replaceSet("cal", Collections.singletonList(worker("sent", 30)), "worker", waiting, Long.MAX_VALUE));
+        assertEquals(Arrays.asList("App new", "Server sent"), titles(store.getSets().get("cal").items));
+        // Sent: the server's word counts again.
+        assertTrue(store.replaceSet("cal", Collections.singletonList(worker("new", 30)), "worker"  , Collections.emptySet(), Long.MAX_VALUE));
+        assertEquals(Collections.singletonList("Server new"), titles(store.getSets().get("cal").items));
+    }
+
+    @Test
+    public void aDownloadOlderThanWhatTheAppWroteIsLeftOut() throws Exception {
+        appWrites(app("e", 30));
+        assertFalse(store.replaceSet("cal", Collections.emptyList(), "worker", Collections.emptySet(), now - 60000));
+        assertEquals(1, store.getSets().get("cal").items.size());
+        assertTrue(store.replaceSet("cal", Collections.emptyList(), "worker", Collections.emptySet(), System.currentTimeMillis() + 1));
+        assertEquals(0, store.getSets().get("cal").items.size());
+    }
+
+    @Test
+    public void theRefreshReadsTheWaitingItemsFromTheConfiguration() throws Exception {
+        appWrites(app("new", 30));
+        JSONObject cal = new JSONObject().put("key", "cal").put("name", "cal").put("url", "https://dav.example.org/cal/").put("components", new JSONArray().put("VEVENT"))
+            .put("pending", true).put("pendingSince", now - 3 * HOUR).put("waiting", new JSONArray().put("new"));
+        ReminderSyncWorker.CalendarSource empty = new ReminderSyncWorker.CalendarSource() {
+            @Override
+            public List<String> events(String url, long from, long to) {
+                return Collections.emptyList();
+            }
+
+            @Override
+            public List<String> tasks(String url) {
+                return Collections.emptyList();
+            }
+        };
+        Thread.sleep(2);
+        Map<String, ReminderSyncWorker.StandingFindings> standing = new HashMap<>();
+        assertEquals(1, ReminderSyncWorker.refreshCalDav(store, new JSONArray().put(cal), (u, p) -> empty, now, 45 * 24 * HOUR, "", "", "", () -> false,
+            new ArrayList<>(), new ArrayList<>(), new HashMap<>(), standing));
+        assertEquals(Collections.singletonList("App new"), titles(store.getSets().get("cal").items));
+        // Nor is its notification taken for that of a deleted event.
+        StandingStore.Record shown = new StandingStore.Record(app("new", 30), now, "");
+        assertFalse(ReminderSyncWorker.dealtWith(standing, shown));
+        standing.get("cal").waiting.clear();
+        assertTrue(ReminderSyncWorker.dealtWith(standing, shown));
+    }
+
+    @Test
+    public void theAgendaKeepsItemsWithUnsentChanges() {
+        AgendaStore.Item mine = new AgendaStore.Item("New", start, start + HOUR, false, false, "", "", "cal", "new", false);
+        AgendaStore.Item old = new AgendaStore.Item("Old", start, start + HOUR, false, false, "", "", "cal", "sent", false);
+        AgendaStore.Item deleted = new AgendaStore.Item("Deleted", start, start + HOUR, false, false, "", "", "cal", "deleted", false);
+        AgendaStore.Item fresh = new AgendaStore.Item("Fresh", start, start + HOUR, false, false, "", "", "cal", "sent", false);
+        List<AgendaStore.Item> next = AgendaStore.merged(Arrays.asList(mine, old), Collections.singletonMap("cal", Arrays.asList(fresh, deleted)),
+            Collections.singletonMap("cal", new HashSet<>(Arrays.asList("new", "deleted"))));
+        assertEquals(2, next.size());
+        assertEquals("Fresh", next.get(0).title);
+        assertEquals("New", next.get(1).title);
+    }
+
+    @Test
+    public void aSnoozedReminderCanBeTakenBack() throws Exception {
+        Reminder snoozed = app("e", 60).snoozed(app("e", 60).key + "|snooze" + (now + 600000), now + 600000);
+        store.addExtra(snoozed);
+        store.addExtra(new Reminder("test|1", now + 5000, "Test", ""));
+        assertEquals(1, store.snoozed(now).size());
+        store.removeExtras(Collections.singleton(snoozed.key));
+        assertEquals(Collections.singletonList("Test"), titles(store.allUpcoming(now)));
+    }
+
+    @Test
+    public void anAllDayEventStaysOnItsDayAfterAFlight() {
+        TimeZone before = TimeZone.getDefault();
+        try {
+            TimeZone.setDefault(TimeZone.getTimeZone("America/New_York"));
+            long day = ReminderSyncWorker.startOfDay(1791788400000L);
+            AgendaStore.Item item = new AgendaStore.Item("Holiday", day, ReminderSyncWorker.addDays(day, 1), true, false, "", "", "cal", "h", true);
+            TimeZone.setDefault(TimeZone.getTimeZone("Europe/London"));
+            long here = ReminderSyncWorker.startOfDay(item.startNow());
+            assertEquals(here, item.startNow());
+            long next = ReminderSyncWorker.addDays(here, 1);
+            assertEquals("Today: 1 event", MorningSummary.build(Collections.singletonList(item), here, next, String::valueOf).title);
+            assertEquals("Nothing on the calendar today", MorningSummary.build(Collections.singletonList(item), next, ReminderSyncWorker.addDays(here, 2), String::valueOf).title);
+        } finally {
+            TimeZone.setDefault(before);
+        }
+    }
+}

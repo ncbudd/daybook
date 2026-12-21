@@ -142,11 +142,13 @@ public final class MorningSummary {
                 else unsplit.add(line);
                 continue;
             }
-            boolean overlaps = item.start < dayEnd && (item.end > dayStart || item.start >= dayStart);
+            long start = item.startNow();
+            long end = item.endNow();
+            boolean overlaps = start < dayEnd && (end > dayStart || start >= dayStart);
             if (!overlaps) continue;
             events++;
-            if (item.allDay || (item.start < dayStart && item.end >= dayEnd)) allDay.add("All day · " + title);
-            else timed.add((item.start < dayStart ? "Until " + fmt.time(item.end) : fmt.time(item.start)) + " · " + title + (item.place.isEmpty() ? "" : " — " + shortPlace(item.place)));
+            if (item.allDay || (start < dayStart && end >= dayEnd)) allDay.add("All day · " + title);
+            else timed.add((start < dayStart ? "Until " + fmt.time(end) : fmt.time(start)) + " · " + title + (item.place.isEmpty() ? "" : " — " + shortPlace(item.place)));
         }
         List<String> lines = new ArrayList<>(allDay);
         lines.addAll(timed);

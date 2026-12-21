@@ -392,6 +392,55 @@ public class RemindersPlugin extends Plugin {
         });
     }
 
+    /**
+     * Daybook: the snoozed reminders still to come, for the app to check against its data:
+     * {@code snoozed}, each {key, cal, uid, start, task, floating, snoozedAt}.
+     */
+    @PluginMethod
+    public void listSnoozed(PluginCall call) {
+        Context context = getContext();
+        getBridge().execute(() -> {
+            JSArray arr = new JSArray();
+            try {
+                for (Reminder r : ReminderStore.get(context).snoozed(System.currentTimeMillis())) {
+                    JSObject o = new JSObject();
+                    o.put("key", r.key);
+                    o.put("cal", r.calendar);
+                    o.put("uid", r.uid);
+                    o.put("start", r.start);
+                    o.put("task", r.task);
+                    o.put("floating", r.startFloating);
+                    o.put("snoozedAt", r.at - ReminderNotifier.SNOOZE_MS);
+                    arr.put(o);
+                }
+            } catch (VaultException e) {
+                call.reject(e.getMessage());
+                return;
+            }
+            JSObject res = new JSObject();
+            res.put("snoozed", arr);
+            call.resolve(res);
+        });
+    }
+
+    /** Daybook: takes back the snoozed reminders ({@code keys}) whose items the app found done, deleted or moved. */
+    @PluginMethod
+    public void clearSnoozed(PluginCall call) {
+        JSArray keys = call.getArray("keys", new JSArray());
+        Context context = getContext();
+        getBridge().execute(() -> {
+            try {
+                java.util.Set<String> gone = new java.util.HashSet<>();
+                for (int i = 0; i < keys.length(); i++) gone.add(keys.getString(i));
+                ReminderStore.get(context).removeExtras(gone);
+                ReminderScheduler.rescheduleAll(context);
+                call.resolve();
+            } catch (Exception e) {
+                call.reject(e.getMessage());
+            }
+        });
+    }
+
     @PluginMethod
     public void listUpcoming(PluginCall call) {
         List<Reminder> upcoming = upcoming(ReminderStore.get(getContext()));

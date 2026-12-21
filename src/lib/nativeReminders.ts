@@ -1,7 +1,7 @@
 // Bridge to the native reminder engine (android/app/src/main/java/org/ncbudd/daybook/reminders).
 import { registerPlugin } from '@capacitor/core';
 import type { AgendaItem } from '@/daybook/agenda';
-import type { StandingRecord } from './standing';
+import type { SnoozedRecord, StandingRecord } from './standing';
 
 export interface NativeReminder {
   key: string;
@@ -29,7 +29,7 @@ export interface NativeReminder {
   persistent?: boolean;
   /** Daybook: a task's (its persistent notification offers Done). */
   task?: boolean;
-  /** Daybook: the item's UID, which a persistent notification is checked by. */
+  /** Daybook: the item's UID: tells the phone which of its own reminders (from the background refresh) is the same one. */
   uid?: string;
   /** Daybook: calendar cannot be written to, so a persistent task notification must not offer Done. */
   readOnly?: boolean;
@@ -49,6 +49,8 @@ export interface SyncCalendarConfig {
   shown?: boolean;
   /** Daybook: calendar cannot be written to, so notifications/widgets must not offer Done. */
   readOnly?: boolean;
+  /** Daybook: the UIDs of items with changes not sent yet: the background refresh leaves what the app set for them. */
+  waiting?: string[];
 }
 
 export interface ReminderStatus {
@@ -105,6 +107,9 @@ interface RemindersPlugin {
   listStanding(): Promise<{ standing: StandingRecord[] }>;
   /** Daybook: takes down those whose items are dealt with. */
   clearStanding(options: { notices: number[] }): Promise<void>;
+  /** Daybook: snoozed reminders still to come, and taking back those whose items are dealt with (src/lib/standing.ts). */
+  listSnoozed(): Promise<{ snoozed: SnoozedRecord[] }>;
+  clearSnoozed(options: { keys: string[] }): Promise<void>;
   /**
    * Daybook: tasks marked done on notifications that the phone left to the app (repeating, kept on
    * the device). They stay queued until acknowledged with `ackPendingDone` (src/lib/pendingDone.ts).

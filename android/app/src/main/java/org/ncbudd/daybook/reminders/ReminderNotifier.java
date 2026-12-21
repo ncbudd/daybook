@@ -281,7 +281,7 @@ public final class ReminderNotifier {
                 String uid = extras.getString(EXTRA_UID);
                 if (!DoneRequest.named(cal, uid)) continue;
                 ReminderSyncWorker.StandingFindings f = standing.get(cal);
-                if (f == null || !f.tasksListed || f.unresolvedOpenTaskUids.contains(uid)) continue;
+                if (f == null || !f.tasksListed || f.waiting.contains(uid) || f.unresolvedOpenTaskUids.contains(uid)) continue;
                 long currentDue = extras.containsKey(EXTRA_START)
                     ? ReminderStore.inZone(extras.getLong(EXTRA_START), extras.getBoolean(EXTRA_FLOATING, false), extras.getString(EXTRA_ZONE, ""), now)
                     : Reminder.NO_START;

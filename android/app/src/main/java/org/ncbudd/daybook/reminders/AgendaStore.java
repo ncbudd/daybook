@@ -48,14 +48,14 @@ public final class AgendaStore {
         public final String place;
         /** The calendar it comes from: what a refresh of that calendar replaces. */
         public final String calendar;
-        /** Daybook: a task's UID (what the widget's check marks done); empty for an event or a row stored by an earlier version. */
+        /** Daybook: the item's UID (for a task, what the widget's check marks done); empty in a row stored by an earlier version. */
         public final String uid;
-        /** Daybook: a task's due time follows the wall clock (it names no zone). */
+        /** Daybook: its times follow the wall clock (a day, or a time that names no zone). */
         public final boolean floating;
         /**
-         * Daybook: the time zone a floating task's due time was worked out in (the device's when it was
+         * Daybook: the time zone a floating item's times were worked out in (the device's when it was
          * written): Done must name that one, not the zone the device has when the check is tapped.
-         * Empty when the task is not floating.
+         * Empty when the item is not floating.
          */
         public final String zone;
 
@@ -76,9 +76,18 @@ public final class AgendaStore {
             this.color = color == null ? "" : color;
             this.place = place == null ? "" : Reminder.clip(place, Reminder.MAX_TITLE);
             this.calendar = calendar == null ? "" : calendar;
-            this.uid = !task || uid == null || uid.length() > Reminder.MAX_KEY ? "" : uid;
-            this.floating = task && floating;
+            this.uid = uid == null || uid.length() > Reminder.MAX_KEY ? "" : uid;
+            this.floating = floating;
             this.zone = !this.floating ? "" : zone == null || zone.isEmpty() ? java.util.TimeZone.getDefault().getID() : zone;
+        }
+
+        /** The start (a task's due time) and the end on today's clock, after a change of time zone too. */
+        long startNow() {
+            return ReminderStore.inZone(start, floating, zone, java.util.TimeZone.getDefault());
+        }
+
+        long endNow() {
+            return ReminderStore.inZone(end, floating, zone, java.util.TimeZone.getDefault());
         }
 
         /** Whether the widget can offer a check for it: a task that says which task it is. */
@@ -207,22 +216,32 @@ public final class AgendaStore {
     /**
      * The background refresh: the items of the calendars in {@code fresh}
      * replace theirs; those of any other calendar (one that failed, one only
-     * on the device) stay as the app last wrote them.
+     * on the device) stay as the app last wrote them, and so do the items in
+     * {@code waiting} (UIDs by calendar): their changes are not on the server yet.
      */
-    public static void replaceCalendars(Context context, Map<String, List<Item>> fresh) {
+    static void replaceCalendars(Context context, Map<String, List<Item>> fresh, Map<String, Set<String>> waiting) {
         synchronized (LOCK) {
-            store(context, merged(read(context), fresh));
+            store(context, merged(read(context), fresh, waiting));
         }
         AgendaWidgetProvider.refresh(context);
     }
 
     static List<Item> merged(List<Item> current, Map<String, List<Item>> fresh) {
+        return merged(current, fresh, Collections.emptyMap());
+    }
+
+    static List<Item> merged(List<Item> current, Map<String, List<Item>> fresh, Map<String, Set<String>> waiting) {
         Set<String> replaced = fresh.keySet();
         List<Item> next = new ArrayList<>();
-        for (Item item : current) if (!replaced.contains(item.calendar)) next.add(item);
-        for (Collection<Item> items : fresh.values()) next.addAll(items);
+        for (Item item : current) if (!replaced.contains(item.calendar) || waits(item, waiting)) next.add(item);
+        for (Collection<Item> items : fresh.values()) for (Item item : items) if (!waits(item, waiting)) next.add(item);
         sort(next);
         return next.size() > MAX_ITEMS ? new ArrayList<>(next.subList(0, MAX_ITEMS)) : next;
+    }
+
+    private static boolean waits(Item item, Map<String, Set<String>> waiting) {
+        Set<String> uids = waiting.get(item.calendar);
+        return uids != null && !item.uid.isEmpty() && uids.contains(item.uid);
     }
 
     /** Daybook: a calendar the app shows, for the widget's choice of calendars. */

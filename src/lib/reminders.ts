@@ -33,7 +33,7 @@ import { SUMMARY_SET, agendaCalendars, computeAgenda, summaryReminders } from '@
 import { standingToken } from './persistent';
 import { leaveKeySuffix, leaveNowAt } from './travel';
 import type { Occurrence } from './ical/types';
-import { dealtWith, type StandingRecord } from './standing';
+import { dealtWith, snoozedDealtWith, type StandingRecord } from './standing';
 // Daybook: marks done the tasks whose notification's Done the phone could not finish itself.
 import { finishPendingDone, takePendingDone } from './pendingDone';
 
@@ -307,9 +307,10 @@ export function toNativeReminder(r: Reminder): NativeReminder {
   const item: NativeReminder = { key: r.key, at: r.at.getTime(), title: r.title, body: r.location ?? '', start: r.start.getTime() };
   if (r.allDay) item.allDay = true;
   if (r.floating) item.floating = true;
-  // Daybook: persistent notifications (StandingStore) and task Done actions need the UID.
+  // Daybook: the phone knows by the UID that a reminder of the background refresh is this one (ReminderStore.itemKey).
+  if (r.uid) item.uid = r.uid;
+  // Daybook: persistent notifications (StandingStore) and task Done actions.
   if (r.uid && (r.persistent || (r.task && !r.readOnly))) {
-    item.uid = r.uid;
     if (r.persistent) item.persistent = true;
     if (r.task && (!r.readOnly || r.persistent)) item.task = true;
     if (r.readOnly) item.readOnly = true;
@@ -553,6 +554,13 @@ async function sweepNativeStanding() {
   if (notices.length) await NativeReminders.clearStanding({ notices });
 }
 
+/** Daybook: a snoozed reminder of an item done, deleted or moved meanwhile does not ring again. */
+async function sweepSnoozed() {
+  const { snoozed } = await NativeReminders.listSnoozed();
+  const keys = snoozedDealtWith(snoozed);
+  if (keys.length) await NativeReminders.clearSnoozed({ keys });
+}
+
 export async function showTestNotification() {
   if (isNative) {
     await NativeReminders.testNotification({ delaySeconds: 5, title: t('app.name'), body: t('settings.testNotification') });
@@ -613,8 +621,21 @@ async function scheduleNative(enabled: boolean) {
   await NativeReminders.setReminders({ sets, enabled });
   // Daybook: persistent notifications of items dealt with here (done, deleted, turned off) go.
   if (enabled) await sweepNativeStanding().catch(() => {});
+  if (enabled) await sweepSnoozed().catch(() => {});
   // Daybook: and the coming days, for the home-screen widget and the summary's text.
   await NativeReminders.setAgenda({ items: computeAgenda(new Date()), calendars: agendaCalendars() });
+}
+
+/** Daybook: the calendars with changes waiting to be sent, each with the UIDs of the changed items. */
+export function waitingItems(): Map<string, Set<string>> {
+  const out = new Map<string, Set<string>>();
+  for (const e of useOutbox.getState().entries) {
+    const uids = out.get(e.calendarId) ?? new Set<string>();
+    out.set(e.calendarId, uids);
+    const uid = e.uid ?? (e.data ? parseObject({ url: e.url, etag: e.etag, calendarId: e.calendarId, data: e.data })?.uid : undefined);
+    if (uid) uids.add(uid);
+  }
+  return out;
 }
 
 /** Gives the native background worker what it needs to refresh server calendars. */
@@ -631,7 +652,7 @@ async function pushSyncConfig() {
   // and the calendars with changes still waiting to be sent: there the worker keeps
   // what the app set, as the server does not have those changes yet.
   const self = selfEmailsByAccount(accounts, myEmails);
-  const waiting = new Set(useOutbox.getState().entries.map((e) => e.calendarId));
+  const waiting = waitingItems();
   await NativeReminders.setSyncConfig({
     config: {
       enabled,
@@ -660,6 +681,8 @@ async function pushSyncConfig() {
             pending: waiting.has(c.id),
             // When the flag was set: the worker ignores one older than 10 minutes (a page that stopped before its outbox emptied).
             pendingSince: waiting.has(c.id) ? Date.now() : 0,
+            // After that these items alone are left as the app set them, however long their changes wait.
+            waiting: [...(waiting.get(c.id) ?? [])],
           },
         ];
       }),
@@ -718,7 +741,7 @@ export function startReminders(): () => void {
   let waitingKey = '';
   const unsubOutbox = useOutbox.subscribe((s) => {
     if (!isNative) return;
-    const key = [...new Set(s.entries.map((e) => e.calendarId))].sort().join(' ');
+    const key = [...new Set(s.entries.map((e) => `${e.calendarId} ${e.url}`))].sort().join('\n');
     if (key === waitingKey) return;
     waitingKey = key;
     void pushSyncConfig().catch(() => {});

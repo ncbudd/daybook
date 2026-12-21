@@ -133,11 +133,13 @@ public class AgendaWidgetService extends RemoteViewsService {
                     }
                     continue;
                 }
-                boolean inDay = item.start < to && (item.end > from || (item.end == item.start && item.start >= from));
+                long start = item.startNow();
+                long end = item.endNow();
+                boolean inDay = start < to && (end > from || (end == start && start >= from));
                 if (!inDay) continue;
-                if (d == 0 && !item.allDay && item.end <= now && item.end > item.start) continue;
-                boolean wholeDay = item.allDay || (item.start <= from && item.end >= to);
-                String time = wholeDay ? "All day" : item.start < from ? "until " + words.time(item.end) : words.time(item.start);
+                if (d == 0 && !item.allDay && end <= now && end > start) continue;
+                boolean wholeDay = item.allDay || (start <= from && end >= to);
+                String time = wholeDay ? "All day" : start < from ? "until " + words.time(end) : words.time(start);
                 day.add(Row.item(time, title, item.color, false, false, options.places ? item.place : "", from));
             }
             if (day.isEmpty() && d > 0) continue;

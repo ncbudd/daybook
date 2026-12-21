@@ -77,6 +77,41 @@ describe('Quick Create with something typed', () => {
   });
 });
 
+describe('Quick Create over the grid', () => {
+  /** A press on an event in the grid; what the grid saw of it. */
+  async function press() {
+    const grid = document.body.appendChild(document.createElement('div'));
+    grid.className = 'time-grid-bg';
+    const chip = grid.appendChild(document.createElement('button'));
+    const seen: string[] = [];
+    for (const type of ['pointerdown', 'click']) grid.addEventListener(type, () => seen.push(type));
+    await act(async () => {
+      chip.dispatchEvent(new PointerEvent('pointerdown', { bubbles: true, cancelable: true }));
+      chip.dispatchEvent(new PointerEvent('pointerup', { bubbles: true }));
+      chip.dispatchEvent(new MouseEvent('click', { bubbles: true, cancelable: true, detail: 1 }));
+    });
+    return { seen, chip };
+  }
+
+  it('asks before a press on the grid throws away what was typed, and keeps the press from it', async () => {
+    await open();
+    await type('Dentist');
+    const { seen, chip } = await press();
+    expect(seen).toEqual([]);
+    expect(useUi.getState().confirmPrompt).not.toBeNull();
+    expect(useUi.getState().quickCreate).not.toBeNull();
+    // Only that click: the next one goes through.
+    chip.dispatchEvent(new MouseEvent('click', { bubbles: true, detail: 1 }));
+    expect(seen).toEqual(['click']);
+  });
+
+  it('leaves the press to the grid while nothing was typed', async () => {
+    await open();
+    expect((await press()).seen).toEqual(['pointerdown', 'click']);
+    expect(useUi.getState().confirmPrompt).toBeNull();
+  });
+});
+
 describe('Quick Create left empty', () => {
   it('closes at once on a press outside', async () => {
     await open();

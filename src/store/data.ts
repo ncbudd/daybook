@@ -1099,8 +1099,10 @@ export const useData = create<DataState>()(
         const at = Date.now();
         const waiting = entryForUrl(url);
         let entry: OutboxEntry | null;
+        // The phone's background refresh leaves items with waiting changes alone, by UID (lib/reminders.ts).
+        const uid = change.type === 'delete' && previous ? uidOf(previous) : undefined;
         // A send that found the server out of reach is marked: only then may the banner show with a connection.
-        const mark = <E extends OutboxEntry | null>(e: E): E => (e && !trySoon ? { ...e, stalled: true } : e);
+        const mark = <E extends OutboxEntry | null>(e: E): E => (e ? { ...e, ...(uid ? { uid } : {}), ...(trySoon ? {} : { stalled: true }) } : e);
         if (waiting) {
           // A create on its way to the server cannot be called back: deleting it
           // again waits as a delete, sent once the create has arrived.

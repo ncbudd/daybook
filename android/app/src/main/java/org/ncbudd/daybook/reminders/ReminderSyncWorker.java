@@ -101,6 +101,17 @@ public class ReminderSyncWorker extends Worker {
         return since > 0 && now - since < PENDING_MAX_AGE_MS;
     }
 
+    /**
+     * The UIDs of the calendar's items with changes the app has not sent yet. However long they wait (the
+     * page that sends them may be gone), the server's version of these items is the older one.
+     */
+    static Set<String> waitingUids(JSONObject cal) {
+        Set<String> out = new HashSet<>();
+        JSONArray uids = cal.optJSONArray("waiting");
+        for (int i = 0; uids != null && i < uids.length(); i++) if (!uids.optString(i).isEmpty()) out.add(uids.optString(i));
+        return out;
+    }
+
     public static void ensurePeriodic(Context context) {
         Constraints constraints = new Constraints.Builder().setRequiredNetworkType(NetworkType.CONNECTED).build();
         // Daybook: every 30 minutes (was hourly), so the phone calendar copy Android Auto reads stays fresh.
@@ -194,7 +205,11 @@ public class ReminderSyncWorker extends Worker {
                 }
                 ReminderNotifier.cancelCompletedTasks(context, standing);
             }
-            if (!agenda.isEmpty()) AgendaStore.replaceCalendars(context, agenda);
+            if (!agenda.isEmpty()) {
+                Map<String, Set<String>> waiting = new HashMap<>();
+                for (Map.Entry<String, StandingFindings> e : standing.entrySet()) waiting.put(e.getKey(), e.getValue().waiting);
+                AgendaStore.replaceCalendars(context, agenda, waiting);
+            }
             JSONObject summary = config.optJSONObject("summary");
             if (remindersOn) try {
                 store.replaceSet(MorningSummary.SET, MorningSummary.reminders(summary != null && summary.optBoolean("enabled"), summary == null ? 420 : summary.optInt("minutes", 420), now), "worker");
@@ -278,6 +293,8 @@ public class ReminderSyncWorker extends Worker {
         final Set<String> openTasks = new HashSet<>();
         /** Daybook: open tasks whose DUE has an unresolved TZID (kept so background sync does not falsely cancel them). */
         final Set<String> unresolvedOpenTaskUids = new HashSet<>();
+        /** Daybook: items with changes not sent yet: the server's word on them does not count. */
+        final Set<String> waiting = new HashSet<>();
         boolean tasksListed;
         /**
          * Daybook: the range [eventsFrom, eventsTo) the events were fetched for,
@@ -291,7 +308,7 @@ public class ReminderSyncWorker extends Worker {
 
     static boolean dealtWith(Map<String, StandingFindings> findings, StandingStore.Record r) {
         StandingFindings f = findings.get(r.reminder.calendar);
-        if (f == null) return false;
+        if (f == null || f.waiting.contains(r.reminder.uid)) return false;
         if (r.reminder.task) return f.tasksListed && !f.tasksOutstanding.contains(r.token());
         if (!f.eventsSeen.contains(r.reminder.uid)) {
             // Absent: deleted, if it starts where the server was asked (one under way or past says nothing).
@@ -373,6 +390,8 @@ public class ReminderSyncWorker extends Worker {
         long agendaEnd = addDays(dayStart, AgendaStore.DAYS);
         // Look past the horizon by the longest common lead time (4 weeks).
         long to = now + horizon + 28L * 86400000L;
+        // The clock the store stamps its sets with, not {@code now}.
+        long since = System.currentTimeMillis();
         int refreshed = 0;
         for (int i = 0; i < calendars.length() && !stopped.getAsBoolean(); i++) {
             JSONObject cal = calendars.optJSONObject(i);
@@ -390,6 +409,7 @@ public class ReminderSyncWorker extends Worker {
                 boolean events = comps == null || comps.toString().contains("VEVENT");
                 boolean tasks = comps == null || comps.toString().contains("VTODO");
                 StandingFindings found = new StandingFindings();
+                found.waiting.addAll(waitingUids(cal));
                 if (events) {
                     for (String ics : source.events(cal.optString("url"), eventsQueryFrom(now), to)) {
                         if (!collectEvents(key, ics, now, now + horizon, untitled, hiddenTitle, self, leaveNow, reminders)) expanded = false;
@@ -411,8 +431,9 @@ public class ReminderSyncWorker extends Worker {
                 }
                 if (standing != null) standing.put(key, found);
                 if (expanded) {
-                    if (store != null) store.replaceSet(key, reminders, "worker");
-                    if (items != null) agenda.put(key, items);
+                    // What the app wrote meanwhile is newer than this download, for the agenda as well.
+                    boolean current = store == null || store.replaceSet(key, reminders, "worker", found.waiting, since);
+                    if (items != null && current) agenda.put(key, items);
                     refreshed++;
                 } else {
                     // Server ignored <expand>: keep the app's (fully expanded) reminders.
@@ -703,7 +724,7 @@ public class ReminderSyncWorker extends Worker {
                     if (title == null || title.isEmpty() || title.length() > MAX_REMINDER_TEXT) title = untitled;
                     String place = ev.text("LOCATION");
                     if (place == null || place.length() > MAX_REMINDER_TEXT) place = "";
-                    out.add(new AgendaStore.Item(isHidden ? hiddenTitle : title, start.millis, end, start.allDay, false, color, isHidden ? "" : place, calendarKey));
+                    out.add(new AgendaStore.Item(isHidden ? hiddenTitle : title, start.millis, end, start.allDay, false, color, isHidden ? "" : place, calendarKey, uid == null ? "" : uid, start.floating));
                 } catch (RuntimeException e) {
                     // One odd event is left out.
                 }

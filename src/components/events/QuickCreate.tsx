@@ -28,6 +28,28 @@ import { useTitleAutofill } from '@/daybook/titleSuggest';
  * grid: title, dates, calendar and colour, guests,
  * location and description, with "More options" for the full editor.
  */
+/** Keeps the click that ends the press under way (never a keyboard's, or a later one's) from what it is on. */
+function swallowClick() {
+  const stop = (e: MouseEvent) => {
+    if (e.detail === 0) return;
+    e.stopPropagation();
+    e.preventDefault();
+    done();
+  };
+  const released = () => setTimeout(done, 100);
+  const done = () => {
+    window.removeEventListener('click', stop, true);
+    window.removeEventListener('pointerdown', done, true);
+    window.removeEventListener('pointerup', released, true);
+    window.removeEventListener('pointercancel', done, true);
+  };
+  window.addEventListener('click', stop, true);
+  window.addEventListener('pointerup', released, true);
+  window.addEventListener('pointercancel', done, true);
+  // Not the press being handled now.
+  setTimeout(() => window.addEventListener('pointerdown', done, { capture: true, once: true }));
+}
+
 export function QuickCreate() {
   const qc = useUi((s) => s.quickCreate);
   // Keyed, so every opening starts with a fresh form.
@@ -54,6 +76,8 @@ function QuickCreateForm({ qc }: { qc: QuickCreateState }) {
   // Anything typed or changed is asked about before it is thrown away, as in the full editor.
   const dirty = !!draft && !!data && (JSON.stringify(data) !== JSON.stringify(draft.data) || repeat !== 'none' || calendarId !== draft.calendarId);
   const dismiss = useDiscardGuard(dirty, close);
+  const dirtyRef = useRef(dirty);
+  dirtyRef.current = dirty;
   const dismissRef = useRef(dismiss);
   dismissRef.current = dismiss;
   const backdrop = useBackdropDismiss(() => void dismiss());
@@ -117,11 +141,16 @@ function QuickCreateForm({ qc }: { qc: QuickCreateState }) {
     const onDown = (e: PointerEvent) => {
       const target = e.target as HTMLElement;
       if (dialog.current?.contains(target) || target.closest('[role="menu"],[role="dialog"],[role="listbox"]')) return;
-      // Clicking the grid again is handled by the grid itself.
-      if (!target.closest('.time-grid-bg,[data-day]')) {
-        markDismissedPointer(e);
-        void dismissRef.current();
+      const grid = !!target.closest('.time-grid-bg,[data-day]');
+      // Clicking the grid again is handled by the grid itself, unless there is something to lose:
+      // then the press only asks, and neither it nor its click reaches what is under it.
+      if (grid && !dirtyRef.current) return;
+      markDismissedPointer(e);
+      if (grid) {
+        e.stopPropagation();
+        swallowClick();
       }
+      void dismissRef.current();
     };
     window.addEventListener('keydown', onKey);
     window.addEventListener('pointerdown', onDown, true);

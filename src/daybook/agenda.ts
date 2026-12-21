@@ -25,7 +25,7 @@ export interface AgendaItem {
   task?: true;
   color?: string;
   place?: string;
-  /** A task's UID and whether its due time names no zone: what the widget's check marks done (AgendaStore.Item). */
+  /** The item's UID and whether its times name no zone (AgendaStore.Item); none for a read-only task, whose row offers no Done. */
   uid?: string;
   floating?: true;
   /** The calendar's id: what a refresh of that calendar on the phone replaces. */
@@ -72,6 +72,8 @@ export function computeAgenda(now: Date): AgendaItem[] {
           if (occ.status === 'CANCELLED' || occ.selfStatus === 'DECLINED') continue;
           const item: AgendaItem = { title: clip(shownTitle(occ, t)), start: occ.start.getTime(), end: occ.end.getTime(), cal: cal.id };
           if (occ.allDay) item.allDay = true;
+          if (occ.uid) item.uid = occ.uid;
+          if (occ.floating) item.floating = true;
           if (cal.color) item.color = cal.color;
           if (!occ.hidden && occ.location && occ.location.length <= MAX_TEXT) item.place = occ.location;
           out.push(item);

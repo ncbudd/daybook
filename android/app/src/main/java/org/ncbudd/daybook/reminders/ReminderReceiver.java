@@ -85,7 +85,7 @@ public class ReminderReceiver extends BroadcastReceiver {
             // set (event deleted or changed), and there is nothing to show.
             if (r != null) {
                 ReminderNotifier.show(app, r, false);
-                store.markFired(key);
+                store.markFired(r);
             }
         }
         // Top up the alarm queue (only the nearest reminders are scheduled).

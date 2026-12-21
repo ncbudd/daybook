@@ -491,6 +491,17 @@ describe('outbox: changes made while sending', () => {
   });
 });
 
+describe('outbox: a deleted item', () => {
+  it('keeps its UID while the delete waits', async () => {
+    const app = await ready();
+    const url = app.fake.seed('work', 'a', ics('a', 'Base'));
+    await app.sync();
+    app.offline();
+    await app.state().applyOps([{ type: 'delete', url, etag: app.state().objects[app.cal().id][url].etag }]);
+    expect(app.entries()).toMatchObject([{ kind: 'delete', uid: 'a' }]);
+  });
+});
+
 describe('outbox: a calendar the server does not list', () => {
   /** An edit of an item that changed on the server meanwhile: a conflict for the user to settle. */
   async function conflicted() {

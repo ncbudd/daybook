@@ -273,14 +273,33 @@ public class ReminderStore {
 
     /** Replaces one calendar's set (used by the background worker). */
     public void replaceSet(String calendarKey, List<Reminder> items, String source) throws VaultException {
+        replaceSet(calendarKey, items, source, Collections.emptySet(), Long.MAX_VALUE);
+    }
+
+    /**
+     * As above; Daybook: the reminders of the items in {@code waiting} (UIDs whose changes the app has not
+     * sent yet) stay as they are, since the server does not know those changes. A set the app wrote after
+     * {@code since}, when the refresh began, is newer than what was downloaded and stays whole: false then.
+     */
+    boolean replaceSet(String calendarKey, List<Reminder> items, String source, Set<String> waiting, long since) throws VaultException {
         synchronized (LOCK) {
             rezone(TimeZone.getDefault());
             Map<String, ReminderSet> current = loadSets();
-            items = withLate(current.get(calendarKey), items, System.currentTimeMillis());
-            if (same(current.get(calendarKey), items, source)) return;
+            ReminderSet old = current.get(calendarKey);
+            if (old != null && "app".equals(old.source) && old.updatedAt > since) return false;
+            long now = System.currentTimeMillis();
+            if (!waiting.isEmpty()) {
+                List<Reminder> next = new ArrayList<>();
+                for (Reminder r : items) if (!waiting.contains(r.uid)) next.add(r);
+                if (old != null) for (Reminder r : old.items) if (r.at >= now && waiting.contains(r.uid)) next.add(r);
+                items = next;
+            }
+            items = withLate(old, items, now);
+            if (same(old, items, source)) return true;
             Map<String, ReminderSet> next = new HashMap<>(current);
-            next.put(calendarKey, new ReminderSet(source, System.currentTimeMillis(), new ArrayList<>(items)));
+            next.put(calendarKey, new ReminderSet(source, now, new ArrayList<>(items)));
             writeSets(next);
+            return true;
         }
     }
 
@@ -360,6 +379,30 @@ public class ReminderStore {
         }
         extras = out;
         return out;
+    }
+
+    /** Daybook: the snoozed reminders still to come that say which item they are about. */
+    List<Reminder> snoozed(long now) throws VaultException {
+        synchronized (LOCK) {
+            List<Reminder> out = new ArrayList<>();
+            for (Reminder r : loadExtras()) if (r.at > now && itemKey(r) != null) out.add(r);
+            return out;
+        }
+    }
+
+    /** Daybook: forgets the snoozed reminders with these keys (their items were dealt with). */
+    void removeExtras(Set<String> keys) throws VaultException {
+        synchronized (LOCK) {
+            List<Reminder> next = new ArrayList<>();
+            for (Reminder r : loadExtras()) if (!keys.contains(r.key)) next.add(r);
+            if (next.size() == loadExtras().size()) return;
+            try {
+                vault.putString(VAULT_EXTRA, itemsJson(next).toString());
+            } catch (JSONException e) {
+                return;
+            }
+            extras = next;
+        }
     }
 
     public void addExtra(Reminder reminder) throws VaultException {
@@ -547,16 +590,37 @@ public class ReminderStore {
      */
     private static boolean shown(Map<String, Long> fired, Reminder r, long now) {
         if (fired.containsKey(firedId(r.key))) return true;
+        String item = itemKey(r);
+        if (item != null && fired.containsKey(firedId(item))) return true;
         if (r.at > now) return false;
         String earlier = earlierKey(r.key);
         return earlier != null && fired.containsKey(firedId(earlier));
     }
 
+    /**
+     * Daybook: what a reminder is, whoever made it: the app and the worker key the same one differently,
+     * and each replaces the other's set. Null when it does not say which item it is about.
+     */
+    static String itemKey(Reminder r) {
+        if (r.uid.isEmpty() || r.calendar.isEmpty() || !r.hasStart()) return null;
+        return "item|" + r.calendar + "|" + r.uid + "|" + r.start + "|" + r.at;
+    }
+
+    /** Marks a reminder shown, under its key and as the item's reminder at that time. */
+    public void markFired(Reminder r) {
+        markFired(r.key, itemKey(r));
+    }
+
     public void markFired(String key) {
+        markFired(key, null);
+    }
+
+    private void markFired(String key, String itemKey) {
         synchronized (LOCK) {
             Map<String, Long> all = loadFired();
             long now = System.currentTimeMillis();
             all.put(firedId(key), now);
+            if (itemKey != null) all.put(firedId(itemKey), now);
             // Forget entries older than 3 days to keep the map small.
             Iterator<Map.Entry<String, Long>> it = all.entrySet().iterator();
             while (it.hasNext()) {
@@ -586,6 +650,8 @@ public class ReminderStore {
                 if (!same) continue;
                 // Kept past its own time: a reminder weeks ahead must still be found shown then.
                 all.put(firedId(r.key), Math.max(now, r.at));
+                String item = itemKey(r);
+                if (item != null) all.put(firedId(item), Math.max(now, r.at));
                 marked++;
             }
             if (marked > 0) writeFired();

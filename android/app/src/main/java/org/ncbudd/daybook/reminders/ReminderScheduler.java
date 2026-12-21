@@ -162,7 +162,7 @@ public final class ReminderScheduler {
             Reminder r = missed.get(i);
             // The older ones are only marked, or they would come up at the next check.
             if (i >= skip) ReminderNotifier.show(app, r, now - r.at > MISSED_GRACE_MS);
-            store.markFired(r.key);
+            store.markFired(r);
         }
     }
 
