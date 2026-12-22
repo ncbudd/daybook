@@ -480,3 +480,126 @@ describe('outbox: moves and splits given up (review 2026-12-21)', () => {
     expect(app.onServer()).toEqual(['After 2', 'Record 2']);
   });
 });
+
+describe('outbox: a copy given up while its answer was lost (2026-12-21)', () => {
+  /** A move whose copy arrives while the connection drops: here it still waits. */
+  async function halfArrived() {
+    const app = await boot();
+    Object.assign((app.fake as unknown as { options: object }).options, { uniqueUids: false });
+    app.fake.addCalendar('work', { components: ['VEVENT', 'VTODO'] });
+    app.fake.addCalendar('home', { components: ['VEVENT', 'VTODO'] });
+    const url = app.fake.seed('work', 'a', ics('a', 'Dentist'));
+    await app.sync();
+    app.fake.after = (call) => {
+      if (!call.startsWith('putObject create')) return;
+      app.offline();
+      throw new app.BackendError('network', 'The answer is lost');
+    };
+    await app.state().moveObject(url, app.cal('home').id, ics('a', 'Dentist'), 'a');
+    await app.sync().catch(() => {});
+    app.fake.after = undefined;
+    expect(app.onServer('home')).toEqual(['Dentist']);
+    expect(app.onServer('work')).toEqual(['Dentist']);
+    return { ...app, url, copy: app.entries().find((e) => e.kind === 'create')! };
+  }
+
+  /** Discards the copy with no connection; the sync that asks for then has failed when this ends. */
+  const discard = async (app: Awaited<ReturnType<typeof halfArrived>>) => {
+    await app.state().discardChange(app.copy.id);
+    await app.sync().catch(() => {});
+  };
+
+  /** The item is where it was, there only, and nothing waits. */
+  const onceIn = (app: Awaited<ReturnType<typeof boot>>) => {
+    expect(app.entries()).toEqual([]);
+    expect([app.onServer('work'), app.onServer('home')]).toEqual([['Dentist'], []]);
+    expect([app.titles('work'), app.titles('home')]).toEqual([['Dentist'], []]);
+  };
+
+  it('discarded without a connection: the copy goes with the next sync, the original stays', async () => {
+    const app = await halfArrived();
+    await discard(app);
+    expect(app.entries()).toEqual([]);
+    expect(app.titles('home')).toEqual([]);
+    app.online();
+    await app.sync();
+    onceIn(app);
+    await app.sync();
+    onceIn(app);
+  });
+
+  it('also after the app was closed in between', async () => {
+    const app = await halfArrived();
+    await discard(app);
+    const again = await boot(app.fake);
+    app.online();
+    await again.sync();
+    await again.sync();
+    onceIn(again);
+  });
+
+  it('stays when the original is gone by then: it is the only one', async () => {
+    const app = await halfArrived();
+    await discard(app);
+    app.online();
+    await app.fake.deleteObject(app.url);
+    await app.sync();
+    await app.sync();
+    expect(app.onServer('home')).toEqual(['Dentist']);
+    expect(app.titles('home')).toEqual(['Dentist']);
+  });
+
+  it('stays when it was changed there meanwhile', async () => {
+    const app = await halfArrived();
+    await discard(app);
+    app.online();
+    app.fake.seed('home', 'a', ics('a', 'Dentist on Friday'));
+    await app.sync();
+    await app.sync();
+    expect(app.onServer('home')).toEqual(['Dentist on Friday']);
+    expect(app.onServer('work')).toEqual(['Dentist']);
+  });
+
+  it('stays when the item was moved there again', async () => {
+    const app = await halfArrived();
+    await discard(app);
+    app.online();
+    await app.fake.deleteObject(app.copy.url);
+    await app.sync();
+    await app.state().moveObject(app.url, app.cal('home').id, ics('a', 'Dentist'), 'a');
+    await app.sync();
+    await app.sync();
+    expect(app.onServer('home')).toEqual(['Dentist']);
+    expect(app.onServer('work')).toEqual([]);
+  });
+
+  it('a new item given up before it arrived, then made again, stays', async () => {
+    const app = await ready();
+    await app.sync();
+    app.offline();
+    const create = { type: 'create' as const, calendarId: app.cal().id, uid: 'n', data: ics('n', 'Lunch') };
+    await app.state().applyOps([create]);
+    await app.sync().catch(() => {});
+    await app.state().discardChange(app.entries()[0].id);
+    await app.sync().catch(() => {});
+    app.online();
+    await app.state().applyOps([create]);
+    await app.sync();
+    await app.sync();
+    expect(app.onServer()).toEqual(['Lunch']);
+    expect(app.titles()).toEqual(['Lunch']);
+  });
+
+  it('a refused removal is tried again with the next sync', async () => {
+    const app = await halfArrived();
+    await discard(app);
+    app.fake.before = (call) => {
+      if (call.startsWith('deleteObject')) throw new app.BackendError('other', 'Busy', { status: 503 });
+    };
+    await app.sync();
+    expect(app.onServer('home')).toEqual(['Dentist']);
+    app.online();
+    await app.sync();
+    onceIn(app);
+  });
+});

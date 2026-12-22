@@ -491,6 +491,15 @@ let initializing: Promise<void> | undefined;
  */
 const RESTORE_KEY = 'pending-restore';
 let restoreQueue: Promise<unknown> = Promise.resolve();
+/**
+ * New items given up after they were sent without an answer, while the server
+ * could not be asked (a move discarded with no connection, say): should one
+ * turn up there after all, it goes. `keeps`: the items it was made from, one
+ * of which has to be there still. A key like RESTORE_KEY.
+ */
+const GIVEN_UP_KEY = 'pending-given-up';
+type GivenUp = RawObject & { keeps: string[] };
+let givenUpQueue: Promise<unknown> = Promise.resolve();
 
 function hold(counts: Map<string, number>, key: string) {
   counts.set(key, (counts.get(key) ?? 0) + 1);
@@ -846,6 +855,54 @@ export const useData = create<DataState>()(
         return next;
       };
 
+      const editGivenUp = (edit: (list: GivenUp[]) => GivenUp[] | Promise<GivenUp[]>): Promise<void> => {
+        const next = givenUpQueue.then(async () => {
+          const list = (await loadObjects(GIVEN_UP_KEY)) as GivenUp[] | null;
+          if (!Array.isArray(list)) throw new Error(t('data.storageRead'));
+          const now = await edit(list);
+          if (now.length || list.length) await saveObjects(GIVEN_UP_KEY, now);
+        });
+        givenUpQueue = next.catch(() => {});
+        return next;
+      };
+
+      /**
+       * After a sync of the account: a new item that was given up while the
+       * server was out of reach goes, if it had arrived there. Not once it was
+       * made again or changed, nor when what it was made from is gone: it may
+       * be the only one then.
+       */
+      const removeGivenUp = (accountId: string) =>
+        editGivenUp(async (list) => {
+          const left: GivenUp[] = [];
+          for (const item of list) {
+            const cal = calendarById(item.calendarId);
+            if (!item.calendarId.startsWith(`${accountId}|`)) {
+              left.push(item);
+              continue;
+            }
+            // Its calendar is gone, or the item was made again.
+            if (!cal || entryForUrl(item.url)) continue;
+            // This sync could not read the calendar, or one it was made from may be in: looked at again after the next.
+            if (stale.get(accountId)?.size) {
+              left.push(item);
+              continue;
+            }
+            const objects = get().objects;
+            const there = objects[cal.id]?.[item.url];
+            if (!there || !saysTheSame(there.data, item.data)) continue;
+            if (item.keeps.length && !item.keeps.some((url) => Object.values(objects).some((o) => o[url]))) continue;
+            try {
+              await writable(cal, 'data.calendarMissing').backend.deleteObject(item.url, there.etag || undefined);
+              showServerVersion(cal.id, item.url, null);
+              notifyServerWrite(cal.id);
+            } catch (err) {
+              if (!isBackendError(err, 'not-found')) left.push(item);
+            }
+          }
+          return left;
+        });
+
       /**
        * After a sync of the account: what a move left nowhere goes back to
        * its calendar, unless it turned up in one after all (a write whose
@@ -939,6 +996,7 @@ export const useData = create<DataState>()(
           );
           if (alive()) patchAccount(accountId, { lastSync: Date.now(), error: errors.length ? errors.join('\n') : undefined, errorCode: errors.length ? errorCode : undefined });
           if (alive()) void putBack(accountId).catch((err) => console.warn('Could not put back moved items', errorKind(err)));
+          if (alive()) await removeGivenUp(accountId).catch((err) => console.warn('Could not remove given up items yet', errorKind(err)));
         } catch (err) {
           if (alive()) patchAccount(accountId, { error: errorText(err), errorCode: errorCodeOf(err) });
           throw err;
@@ -977,6 +1035,9 @@ export const useData = create<DataState>()(
           else delete map[url];
           setObjects(cal.id, map);
         };
+
+        // Made again: no longer given up.
+        if (change.type === 'create') await editGivenUp((list) => list.filter((o) => o.url !== url)).catch(() => {});
 
         // Optimistic, and in memory only: what is not confirmed must not
         // survive a restart as if it were (unless it goes to the outbox below).
@@ -1110,10 +1171,11 @@ export const useData = create<DataState>()(
 
       /**
        * After a change was given up: shows what the server has, asked for, or
-       * nothing when it never had the item. With `arrived`, a new item that got
-       * there all the same is deleted: it was given up.
+       * nothing when it never had the item. With `keeps`, a new item that got
+       * there all the same is deleted: it was given up, and those are the items
+       * it was made from. Out of reach, that is left for the next sync.
        */
-      const showServerAgain = async (entry: OutboxEntry, arrived = false) => {
+      const showServerAgain = async (entry: OutboxEntry, keeps?: string[]) => {
         const cal = calendarById(entry.calendarId);
         const account = cal && accountById(cal.accountId);
         if (!cal || !account) return;
@@ -1126,7 +1188,7 @@ export const useData = create<DataState>()(
           if (knownOffline()) throw new BackendError('network', 'offline');
           const backend = backendFor(account);
           const got = cal.remoteId ? await backend.getObjects(cal.remoteId, [entry.url]) : [];
-          if (arrived && got[0] && entry.kind === 'create' && entry.data !== undefined && saysTheSame(got[0].data, entry.data)) {
+          if (keeps && got[0] && entry.kind === 'create' && entry.data !== undefined && saysTheSame(got[0].data, entry.data)) {
             await backend.deleteObject(entry.url, got[0].etag || undefined);
             got.length = 0;
           }
@@ -1137,8 +1199,13 @@ export const useData = create<DataState>()(
           // Out of reach: clear cursors (and the stale item's etag) so the next online sync refetches the server's version.
           clearSyncCursor(cal.id);
           const cur = get().objects[cal.id]?.[entry.url];
-          if (entry.kind === 'create') showServerVersion(cal.id, entry.url, null);
-          else if (cur && cur.etag) {
+          if (entry.kind === 'create') {
+            showServerVersion(cal.id, entry.url, null);
+            if (keeps && entry.data !== undefined) {
+              const item: GivenUp = { url: entry.url, etag: '', calendarId: cal.id, data: entry.data, keeps };
+              await editGivenUp((list) => [...list.filter((o) => o.url !== item.url), item]).catch((err) => console.warn('Could not note a given up item', errorKind(err)));
+            }
+          } else if (cur && cur.etag) {
             setObjects(cal.id, { ...get().objects[cal.id], [entry.url]: { ...cur, etag: '' } });
             cacheObjects(cal.id);
           }
@@ -1664,6 +1731,7 @@ export const useData = create<DataState>()(
             await editRestores((list) => list.filter((o) => !o.calendarId?.startsWith(`${id}|`))).catch((err) =>
               console.warn('Could not update the items to put back', err),
             );
+            await editGivenUp((list) => list.filter((o) => !o.calendarId.startsWith(`${id}|`))).catch((err) => console.warn('Could not update the given up items', errorKind(err)));
           });
         },
 
@@ -1840,7 +1908,9 @@ export const useData = create<DataState>()(
             return;
           }
           // The copy of a move goes only when the original is known to have stayed.
-          await giveUp([entry], (dropped, sent) => showServerAgain(sent ? { ...entry, stalled: true } : entry, !entry.original && (!entry.gives || dropped.length > 0)));
+          await giveUp([entry], (dropped, sent) =>
+            showServerAgain(sent ? { ...entry, stalled: true } : entry, !entry.original && (!entry.gives || dropped.length > 0) ? dropped.map((e) => e.url) : undefined),
+          );
         },
 
         moveObject: async (url, targetCalendarId, data, uid) => {
