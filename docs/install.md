@@ -75,6 +75,8 @@ For development, `docker compose up -d --build` in the repository builds the ima
 2. Open the file. When Android asks, allow installing apps from that source (your browser or file manager).
 3. Open Daybook and add your calendar account.
 
+A CalDAV server on your home network also works. From Android 17 on, the phone asks once whether Daybook may use "nearby devices": allow it, or Daybook cannot reach that server. With Fastmail the question never comes.
+
 After that, the app finds new versions itself. It checks `https://updates.ncbudd.org/daybook/` and installs only updates signed with Daybook's key. You do not need to download the APK again.
 
 To check the download, compare its SHA-256 with `SHA256SUMS.txt` from the same release.
