@@ -391,6 +391,112 @@ export function ensureTimezone(tzid: string): string | undefined {
   return zone;
 }
 
+// -----------------------------------------------------------------------------
+// The night the clocks change, where ical.js is an hour off
+//
+// It reads a time in the hour the clocks skip (02:30, when they go from 02:00
+// to 03:00) an hour too early. RFC 5545 (3.3.5) counts it with the offset
+// before the change: 03:30 on the clock, as browsers, Android and other
+// calendars do. And it looks up a moment in UTC as if it were a time on the
+// zone's own clock, which is an hour off for the hours around a change.
+
+/** A change of a zone's clocks as ical.js keeps it: the moment in UTC, and the offsets around it in seconds. */
+interface ClockChange {
+  year: number;
+  month: number;
+  day: number;
+  hour: number;
+  minute: number;
+  second: number;
+  utcOffset: number;
+  prevUtcOffset: number;
+}
+
+type Clock = Pick<ClockChange, 'year' | 'month' | 'day' | 'hour' | 'minute' | 'second'>;
+
+/** A time on the clock in seconds, counted as if no clock ever changed. */
+export const clockSeconds = (t: Clock) => Date.UTC(t.year, t.month - 1, t.day, t.hour, t.minute, t.second) / 1000;
+
+interface ChangeTable {
+  /** The moments, as UTC seconds, in order, with the offset from then on. */
+  at: { utc: number; after: number }[];
+  /** The skipped hours, by each day (counted from 1970) they touch: from and until on the clock. */
+  skipped: Map<number, { from: number; until: number }>;
+}
+
+const tables = new WeakMap<object, ChangeTable>();
+
+/** The changes of a zone, known up to the year of `t` at least. */
+function changesOf(zone: ICAL.Timezone, t: ICAL.Time): ChangeTable {
+  // Asking for an offset makes ical.js work them out that far; the list grows when it has to go on.
+  zone.utcOffset(t);
+  const changes = (zone as unknown as { changes: ClockChange[] }).changes;
+  let table = tables.get(changes);
+  if (table && table.at.length === changes.length) return table;
+  table = { at: [], skipped: new Map() };
+  for (const c of changes) {
+    const utc = clockSeconds(c);
+    table.at.push({ utc, after: c.utcOffset });
+    if (c.utcOffset <= c.prevUtcOffset) continue;
+    const hour = { from: utc + c.prevUtcOffset, until: utc + c.utcOffset };
+    for (const s of [hour.from, hour.until - 1]) table.skipped.set(Math.floor(s / 86400), hour);
+  }
+  table.at.sort((a, b) => a.utc - b.utc);
+  tables.set(changes, table);
+  return table;
+}
+
+const changesClocks = (zone: ICAL.Timezone | undefined): zone is ICAL.Timezone => !!zone && zone !== ICAL.Timezone.utcTimezone && zone !== ICAL.Timezone.localTimezone;
+
+function skippedIn(zone: ICAL.Timezone, t: ICAL.Time): number {
+  const s = clockSeconds(t);
+  const hour = changesOf(zone, t).skipped.get(Math.floor(s / 86400));
+  return hour && s >= hour.from && s < hour.until ? hour.until - hour.from : 0;
+}
+
+/** For a time in the hour the clocks skip, how many seconds they skip: it is that much later on the clock. 0 for any other. */
+export function skippedSeconds(t: ICAL.Time): number {
+  if (t.isDate || t.zone === ICAL.Timezone.utcTimezone) return 0;
+  if (changesClocks(t.zone)) return skippedIn(t.zone, t);
+  // Floating: on the device's clock.
+  const d = new Date(t.year, t.month - 1, t.day, t.hour, t.minute, t.second);
+  return Math.max(0, Date.UTC(d.getFullYear(), d.getMonth(), d.getDate(), d.getHours(), d.getMinutes(), d.getSeconds()) / 1000 - clockSeconds(t));
+}
+
+/** The offset a time on the clock of `zone` counts with. */
+const offsetOnClock = (zone: ICAL.Timezone, t: ICAL.Time) => (changesClocks(zone) ? zone.utcOffset(t) - skippedIn(zone, t) : 0);
+
+/** The offset of `zone` at a moment written in UTC. */
+function offsetAtMoment(zone: ICAL.Timezone, t: ICAL.Time): number {
+  if (!changesClocks(zone)) return 0;
+  const { at } = changesOf(zone, t);
+  const s = clockSeconds(t);
+  let low = 0;
+  let high = at.length;
+  while (low < high) {
+    const mid = (low + high) >> 1;
+    if (at[mid].utc <= s) low = mid + 1;
+    else high = mid;
+  }
+  // Before the first change ical.js knows no offset for a time on the clock either.
+  return low ? at[low - 1].after : 0;
+}
+
+ICAL.Time.prototype.utcOffset = function (this: ICAL.Time) {
+  return this.zone ? offsetOnClock(this.zone, this) : 0;
+};
+
+(ICAL.Timezone as unknown as { convert_time: (t: ICAL.Time, from: ICAL.Timezone, to: ICAL.Timezone) => ICAL.Time | null }).convert_time = (t, from, to) => {
+  const local = ICAL.Timezone.localTimezone;
+  if (t.isDate || from.tzid === to.tzid || from === local || to === local) {
+    t.zone = to;
+    return t;
+  }
+  t.adjust(0, 0, 0, -offsetOnClock(from, t));
+  t.adjust(0, 0, 0, offsetAtMoment(to, t));
+  return null;
+};
+
 /** Zones one object may have made up for it; real data names two or three. */
 const MAX_NEW_ZONES = 32;
 

@@ -9,7 +9,7 @@ import { readTravel, writeTravel } from '../travel';
 import { cloneRoot, newUid, parseIcs, wrapCalendar, type ParsedObject } from './parse';
 import { applyRecurrence, budgetExpansion, budgetRecurrence, floatingTime, keepsRule, readRecurrence, recurToIcal } from './recurrence';
 import { dateToIcal, nowUtc, setTextProp, setTimeProp, zoneOf } from './time';
-import { buildVTimezone } from './timezone';
+import { buildVTimezone, clockSeconds, skippedSeconds } from './timezone';
 import type { Attendee, EditScope, EventData, EventStatus, Occurrence, PartStat, RecurrenceRule } from './types';
 
 const MAX_ITERATIONS = 20000;
@@ -33,6 +33,32 @@ function textValue(comp: ICAL.Component, name: string): string {
 /** A moment as the device's clock shows it, counted as if no clock ever changed. */
 function onTheClock(date: Date): number {
   return Date.UTC(date.getFullYear(), date.getMonth(), date.getDate(), date.getHours(), date.getMinutes(), date.getSeconds());
+}
+
+/** How long an event or an instance of a series is. */
+function lengthIn(comp: ICAL.Component): ICAL.Duration {
+  const ev = new ICAL.Event(comp);
+  const length = ev.duration;
+  // Written from 02:30 to 03:30 in the night the clocks skip 02:30: both are the same moment, but an hour was meant.
+  if (comp.hasProperty('dtend') && !ev.endDate.isDate && skippedSeconds(ev.startDate) && zoneOf(ev.startDate) === zoneOf(ev.endDate)) {
+    return ICAL.Duration.fromSeconds(Math.max(0, clockSeconds(ev.endDate) - clockSeconds(ev.startDate)));
+  }
+  return length;
+}
+
+/** The end of an instance that starts at `start`. One in the hour the clocks skip starts later on the clock, and so it ends later. */
+function endAfter(start: ICAL.Time, length: ICAL.Duration): ICAL.Time {
+  const end = start.clone();
+  const skipped = skippedSeconds(start);
+  if (skipped) end.adjust(0, 0, 0, skipped);
+  end.addDuration(length);
+  return end;
+}
+
+/** When an event ends. */
+function endIn(comp: ICAL.Component): ICAL.Time {
+  const ev = new ICAL.Event(comp);
+  return skippedSeconds(ev.startDate) ? endAfter(ev.startDate, lengthIn(comp)) : ev.endDate;
 }
 
 /** A trigger relative to the end of its event or the due time of its task (RELATED=END). */
@@ -143,7 +169,7 @@ export function selfStatusOf(comp: ICAL.Component, self?: ReadonlySet<string>): 
 export function readEventData(comp: ICAL.Component, start?: ICAL.Time, end?: ICAL.Time): EventData {
   const ev = new ICAL.Event(comp);
   const s = start ?? ev.startDate;
-  const e = end ?? ev.endDate;
+  const e = end ?? endIn(comp);
   const organizer = comp.getFirstProperty('organizer');
   const colorText = textValue(comp, 'color');
   const color = normalizeItemColor(colorText);
@@ -394,7 +420,7 @@ export function expandEvent(obj: ParsedObject, rangeStart: Date, rangeEnd: Date,
     for (const c of vevents) {
       if (!c.getFirstPropertyValue('dtstart')) continue;
       const ev = new ICAL.Event(c);
-      const occ = toOccurrence(obj, c, ev.startDate, ev.endDate, c.getFirstPropertyValue('recurrence-id') as ICAL.Time, true, self);
+      const occ = toOccurrence(obj, c, ev.startDate, endIn(c), c.getFirstPropertyValue('recurrence-id') as ICAL.Time, true, self);
       if (overlaps(occ.start, occ.end, occ.allDay)) out.push(occ);
     }
     return out;
@@ -403,7 +429,7 @@ export function expandEvent(obj: ParsedObject, rangeStart: Date, rangeEnd: Date,
   if (!master.getFirstPropertyValue('dtstart')) return out;
   const single = new ICAL.Event(master);
   if (!single.isRecurring()) {
-    const occ = toOccurrence(obj, master, single.startDate, single.endDate, undefined, false, self);
+    const occ = toOccurrence(obj, master, single.startDate, endIn(master), undefined, false, self);
     singles.set(obj, { self, zone, occ });
     if (overlaps(occ.start, occ.end, occ.allDay)) out.push(occ);
     return out;
@@ -451,7 +477,8 @@ function seriesOccurrences(obj: ParsedObject, master: ICAL.Component, vevents: I
     }
   }
 
-  const durationMs = Math.max(0, event.endDate.toJSDate().getTime() - event.startDate.toJSDate().getTime());
+  const length = lengthIn(master);
+  const durationMs = Math.max(0, length.toSeconds() * 1000);
   const iterator = event.iterator();
   const budget = budgetExpansion(iterator);
   const stop = exhausted.get(obj) ?? Infinity;
@@ -469,7 +496,7 @@ function seriesOccurrences(obj: ParsedObject, master: ICAL.Component, vevents: I
     const details = event.getOccurrenceDetails(next);
     let comp = details.item.component;
     let start = details.startDate;
-    let end = details.endDate;
+    let end = comp === master ? endAfter(start, length) : skippedSeconds(start) ? endAfter(start, lengthIn(comp)) : details.endDate;
     let rid = details.recurrenceId;
     if (comp === master) {
       const matched = exceptionsById.get(idOf(next)) ?? (next.isDate ? undefined : exceptionsById.get(dayOf(next)));
@@ -478,7 +505,7 @@ function seriesOccurrences(obj: ParsedObject, master: ICAL.Component, vevents: I
         if (matched.getFirstPropertyValue('dtstart')) {
           const excEv = new ICAL.Event(matched);
           start = excEv.startDate;
-          end = excEv.endDate;
+          end = endIn(matched);
         }
         const excRid = matched.getFirstPropertyValue('recurrence-id');
         if (excRid instanceof ICAL.Time) rid = excRid;
@@ -501,7 +528,7 @@ function seriesOccurrences(obj: ParsedObject, master: ICAL.Component, vevents: I
     const rid = c.getFirstPropertyValue('recurrence-id') as ICAL.Time | null;
     if (!rid || !c.getFirstPropertyValue('dtstart')) continue;
     const ev = new ICAL.Event(c);
-    const occ = toOccurrence(obj, c, ev.startDate, ev.endDate, rid, true, self, master);
+    const occ = toOccurrence(obj, c, ev.startDate, endIn(c), rid, true, self, master);
     if (!seen.has(idOf(rid)) && !seen.has(dayOf(rid)) && occ.status !== 'CANCELLED' && overlaps(occ.start, occ.end, occ.allDay)) {
       // Only if the RRULE actually produces this instance (not EXDATE'd).
       out.push(occ);
@@ -645,8 +672,13 @@ function touch(comp: ICAL.Component, bumpSequence = true) {
   }
 }
 
-/** Copies EventData onto a VEVENT, keeping properties we do not model. */
-export function applyEventData(comp: ICAL.Component, data: EventData, opts: { rrule: boolean }) {
+/**
+ * Copies EventData onto a VEVENT, keeping properties we do not model. `first`:
+ * the first instance of a series and how long its instances are. When it is in
+ * the hour the clocks skip, that is written instead of the times in `data`: a
+ * night at 02:30 starts at 03:30 that once, and at 02:30 all the others.
+ */
+export function applyEventData(comp: ICAL.Component, data: EventData, opts: { rrule: boolean; first?: { start: ICAL.Time; length: ICAL.Duration } }) {
   setTextProp(comp, 'summary', data.title.trim());
   setTextProp(comp, 'description', data.description);
   setTextProp(comp, 'location', data.location);
@@ -661,12 +693,17 @@ export function applyEventData(comp: ICAL.Component, data: EventData, opts: { rr
   // Read before the times change.
   const alarms = shownAlarms(comp);
   const was = comp.getFirstPropertyValue('dtstart');
+  const first = opts.first && !data.allDay && zoneOf(opts.first.start) === tz && skippedSeconds(opts.first.start) ? opts.first : undefined;
   const wasAllDay = was instanceof ICAL.Time ? was.isDate : data.allDay;
-  setTimeProp(comp, 'dtstart', dateToIcal(data.start, tz, data.allDay, was));
+  setTimeProp(comp, 'dtstart', first?.start.clone() ?? dateToIcal(data.start, tz, data.allDay, was));
   comp.removeAllProperties('duration');
   let end = data.end;
   if (data.allDay && end <= data.start) end = new Date(data.start.getFullYear(), data.start.getMonth(), data.start.getDate() + 1);
-  setTimeProp(comp, 'dtend', dateToIcal(end, tz, data.allDay, was));
+  if (first) {
+    const until = first.start.clone();
+    until.addDuration(first.length);
+    setTimeProp(comp, 'dtend', until);
+  } else setTimeProp(comp, 'dtend', dateToIcal(end, tz, data.allDay, was));
 
   // An unchanged rule, or one the editor could only show, stays as written.
   if (opts.rrule) applyRecurrence(comp, data, data.allDay, !data.allDay && data.timezone === 'floating', wasAllDay);
@@ -752,7 +789,7 @@ function ensureException(root: ICAL.Component, master: ICAL.Component, rid: ICAL
     exc.removeAllProperties('exdate');
     setTimeProp(exc, 'recurrence-id', rid);
     // The copy still carries the master's dates: move it onto this instance.
-    const duration = new ICAL.Event(master).duration;
+    const duration = lengthIn(master);
     setTimeProp(exc, 'dtstart', rid.clone());
     if (exc.hasProperty('dtend')) {
       const end = rid.clone();
@@ -1017,7 +1054,7 @@ interface SeriesSnapshot {
 function snapshotSeries(master: ICAL.Component): SeriesSnapshot {
   const props = new Map<string, string>();
   for (const p of master.getAllProperties()) if (!OWN_PROPERTIES.has(p.name) && !props.has(p.name)) props.set(p.name, propertiesText(master, p.name));
-  return { props, alarms: alarmsText(master), seconds: new ICAL.Event(master).duration.toSeconds() };
+  return { props, alarms: alarmsText(master), seconds: lengthIn(master).toSeconds() };
 }
 
 /**
@@ -1055,11 +1092,11 @@ function followSeries(o: ICAL.Component, before: SeriesSnapshot, master: ICAL.Co
   if (move && rid instanceof ICAL.Time) {
     const start = o.getFirstPropertyValue('dtstart');
     const unmoved =
-      start instanceof ICAL.Time && start.isDate === rid.isDate && sameRecurrenceId(start, rid) && new ICAL.Event(o).duration.toSeconds() === before.seconds;
+      start instanceof ICAL.Time && start.isDate === rid.isDate && sameRecurrenceId(start, rid) && lengthIn(o).toSeconds() === before.seconds;
     const moved = move(rid);
     setTimeProp(o, 'recurrence-id', moved);
     if (unmoved) {
-      const duration = new ICAL.Event(master).duration;
+      const duration = lengthIn(master);
       setTimeProp(o, 'dtstart', moved.clone());
       if (o.hasProperty('dtend')) {
         const end = moved.clone();
@@ -1157,10 +1194,9 @@ function lengthOf(data: Pick<EventData, 'start' | 'end' | 'allDay' | 'timezone'>
  * new one on the clock.
  */
 function seriesLength(master: ICAL.Component, rid: ICAL.Time, data: EventData, own: ICAL.Time): ICAL.Duration {
-  const length = new ICAL.Event(master).duration;
+  const length = lengthIn(master);
   if (data.allDay === own.isDate) {
-    const end = rid.clone();
-    end.addDuration(length);
+    const end = endAfter(rid, length);
     if (end.toJSDate().getTime() - rid.toJSDate().getTime() === data.end.getTime() - data.start.getTime()) return length;
   }
   return lengthOf(data, own);
@@ -1184,12 +1220,8 @@ function seriesEnd(start: Date, length: ICAL.Duration, allDay: boolean): Date {
  */
 function onSeriesOwn(master: ICAL.Component, exc: ICAL.Component, rid: ICAL.Time, start: Date, data: EventData): { data: EventData; start: Date } {
   const own = readEventData(master);
-  const length = new ICAL.Event(master).duration;
-  const endOf = (t: ICAL.Time, by = length) => {
-    const end = t.clone();
-    end.addDuration(by);
-    return end.toJSDate();
-  };
+  const length = lengthIn(master);
+  const endOf = (t: ICAL.Time, by = length) => endAfter(t, by).toJSDate();
   const base: EventData = { ...own, start: rid.toJSDate(), end: endOf(rid) };
   // As eventDataFor shows it: what belongs to the series is the series'.
   const { rrule, ruleAsWritten, since, hidden, persistent } = own;
@@ -1274,17 +1306,21 @@ export function updateEvent(
     // Counted on the clock of the series (its zone), as its instances are.
     // So is its length: a night the clocks change in has an hour more or less than the others.
     const length = seriesLength(master, rid, data, masterStart);
-    const to = dateToIcal(data.start, data.allDay ? 'floating' : data.timezone, data.allDay, masterStart);
+    const zone = data.allDay ? 'floating' : data.timezone;
+    // An instance in the hour the clocks skip is shown later than the series has it: it moved from where the series has it, if at all.
+    const own = skippedSeconds(rid) && occ.start.getTime() === rid.toJSDate().getTime() ? rid : undefined;
+    const from = own ?? dateToIcal(occ.start, zoneOf(masterStart), masterStart.isDate, masterStart);
+    const to = own && zone === zoneOf(own) && data.start.getTime() === occ.start.getTime() ? own : dateToIcal(data.start, zone, data.allDay, masterStart);
     const rule = data.rrule ? recurToIcal(data.rrule, data.allDay) : master.getFirstPropertyValue('rrule');
-    const shift = seriesMover(dateToIcal(occ.start, zoneOf(masterStart), masterStart.isDate, masterStart), to, rule);
+    const shift = seriesMover(from, to, rule);
     const newStart = (shift ? shift(masterStart) : masterStart).clone();
     const before = snapshotSeries(master);
-    const from = masterStart.clone();
+    const was = masterStart.clone();
     const first = newStart.toJSDate();
-    applyEventData(master, { ...data, start: first, end: seriesEnd(first, length, data.allDay) }, { rrule: true });
+    applyEventData(master, { ...data, start: first, end: seriesEnd(first, length, data.allDay) }, { rrule: true, first: { start: newStart, length } });
     // Excluded and added dates, and the overrides' instances, move with the
     // series; the overrides take on what the edit changed and they did not.
-    const move = seriesMover(from, master.getFirstPropertyValue('dtstart') as ICAL.Time, master.getFirstPropertyValue('rrule'));
+    const move = seriesMover(was, master.getFirstPropertyValue('dtstart') as ICAL.Time, master.getFirstPropertyValue('rrule'));
     if (move) moveListed(master, move);
     for (const c of root.getAllSubcomponents('vevent')) {
       if (c !== master && c.hasProperty('recurrence-id') && followSeries(c, before, master, move)) touch(c);
@@ -1305,7 +1341,11 @@ export function updateEvent(
     model = undefined;
   }
   // One that goes on as a series; a single event ends when the form says.
-  if (data.rrule || data.ruleAsWritten) data = { ...data, end: seriesEnd(data.start, seriesLength(master, rid, data, masterStart), data.allDay) };
+  const goesOn = !!(data.rrule || data.ruleAsWritten);
+  const length = seriesLength(master, rid, data, masterStart);
+  if (goesOn) data = { ...data, end: seriesEnd(data.start, length, data.allDay) };
+  // Split where the clocks skip the series' hour: it goes on at its own time, not at the one shown that night.
+  const first = goesOn && data.start.getTime() === rid.toJSDate().getTime() ? { start: rid, length } : undefined;
   const counted = rulesFrom(master, rid);
   const rules = [...counted, ...master.getAllProperties('exrule').map((p) => copyProperty(p))];
   const before = snapshotSeries(master);
@@ -1330,7 +1370,7 @@ export function updateEvent(
   const series = masterOf(created)!;
   series.updatePropertyWithValue('created', nowUtc());
   for (const prop of [...rules, ...later]) series.addProperty(prop);
-  applyEventData(series, { ...carried, uid }, { rrule: true });
+  applyEventData(series, { ...carried, uid }, { rrule: true, first });
   series.updatePropertyWithValue('sequence', 0);
   const occStart = dateToIcal(occ.start, zoneOf(masterStart), masterStart.isDate, masterStart);
   const moveFrom = rid.isDate
