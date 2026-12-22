@@ -423,6 +423,14 @@ function show(title: string, body: string, r?: Reminder) {
     const showWindowNotification = () => {
       try {
         const note = new Notification(title, { body, icon: NOTIFICATION_ICON, badge: NOTIFICATION_BADGE, tag, requireInteraction: !!standing });
+        if (r?.uid) {
+          const ref = { cal: r.calendarId, uid: r.uid, start: r.start.getTime() };
+          note.onclick = () => {
+            window.focus();
+            note.close();
+            void import('@/daybook/openItem').then((m) => m.openItem(ref));
+          };
+        }
         recordStanding(note);
         return true;
       } catch {
@@ -769,6 +777,13 @@ export function startReminders(): () => void {
     const msg = event.data as { type?: string; cal?: unknown; uid?: unknown; due?: unknown } | null;
     // Kept by the worker: done from there, so that it is taken off once it is through.
     if (msg?.type === 'daybook:done-kept') return void drainSwPendingDone();
+    if (msg?.type === 'daybook:open-item') {
+      void import('@/daybook/openItem').then((m) => {
+        const ref = m.itemRef({ ...msg, start: msg.due });
+        if (ref) m.openItem(ref);
+      });
+      return;
+    }
     if (msg?.type !== 'daybook:task-done' || typeof msg.cal !== 'string' || typeof msg.uid !== 'string') return;
     const due = typeof msg.due === 'number' && Number.isFinite(msg.due) ? msg.due : undefined;
     void import('@/daybook/incoming').then((m) => m.taskDone(msg.cal as string, msg.uid as string, due));

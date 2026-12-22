@@ -204,7 +204,11 @@ self.addEventListener('notificationclick', (event) => {
   event.waitUntil(
     self.clients.matchAll({ type: 'window', includeUncontrolled: true }).then((list) => {
       const target = list.find((c) => 'focus' in c);
-      if (target) return target.focus();
+      if (target) {
+        // The task it is about opens in the page (src/daybook/openItem.ts).
+        if (data && typeof data.cal === 'string' && typeof data.uid === 'string') target.postMessage({ type: 'daybook:open-item', cal: data.cal, uid: data.uid, due: data.due });
+        return target.focus();
+      }
       if (typeof self.clients.openWindow === 'function') return self.clients.openWindow(SHELL);
     }),
   );

@@ -14,6 +14,7 @@ import com.getcapacitor.PluginMethod;
 import com.getcapacitor.annotation.CapacitorPlugin;
 
 import org.ncbudd.daybook.reminders.AgendaWidgetProvider;
+import org.ncbudd.daybook.reminders.OpenItem;
 
 import java.io.ByteArrayOutputStream;
 import java.io.InputStream;
@@ -63,6 +64,9 @@ public class IncomingPlugin extends Plugin {
     /** Reads what {@code intent} carries, if anything; true when there is something new. */
     private boolean take(Intent intent) {
         if (intent == null) return false;
+        // Daybook: opened again from the recent apps, the system hands over what the app was first
+        // started with: that was dealt with then.
+        if ((intent.getFlags() & Intent.FLAG_ACTIVITY_LAUNCHED_FROM_HISTORY) != 0) return false;
         String action = intent.getAction();
         JSObject item = null;
         Uri file = null;
@@ -82,6 +86,9 @@ public class IncomingPlugin extends Plugin {
                 item.put("day", intent.getLongExtra(AgendaWidgetProvider.EXTRA_DAY, 0));
                 intent.removeExtra(AgendaWidgetProvider.EXTRA_ACTION);
                 intent.removeExtra(AgendaWidgetProvider.EXTRA_DAY);
+            } else if (OpenItem.ACTION.equals(widgetAction)) {
+                // Daybook: a tapped reminder: its event or task.
+                item = OpenItem.take(intent);
             } else if (Intent.ACTION_INSERT.equals(action) || Intent.ACTION_EDIT.equals(action)) {
                 // Daybook: "Add to calendar" for a date tapped in a message or an email (and any app's
                 // INSERT/EDIT of a calendar event): a new event filled in from the extras, which the

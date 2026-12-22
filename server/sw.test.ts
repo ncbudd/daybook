@@ -475,6 +475,9 @@ describe('service worker', () => {
     const bodyClick = await sw.clickNotification('', { cal: 'c1', uid: 't1', due: 12345 });
     expect(bodyClick.closed).toBe(true);
     expect(focused).toBe(1);
+    // The page that comes forward opens the task; the other one stays as it is.
+    expect(receivedA.slice(1)).toEqual([{ type: 'daybook:open-item', cal: 'c1', uid: 't1', due: 12345 }]);
+    expect(receivedB).toHaveLength(1);
   });
 
   it('persists Done notification actions and opens the shell when no tab is open', async () => {

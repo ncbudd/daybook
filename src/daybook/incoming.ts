@@ -15,6 +15,7 @@ import { parseObject } from '@/lib/ical/parse';
 import { readTask } from '@/lib/ical/tasks';
 import type { Task } from '@/lib/ical/types';
 import type { DoneOutcome } from '@/lib/pendingDone';
+import { itemRef, openItem } from './openItem';
 
 export type Incoming =
   | { kind: 'ics'; text: string; name?: string }
@@ -22,6 +23,8 @@ export type Incoming =
   | { kind: 'action'; action: 'new-event' | 'new-task' }
   /** A day tapped in the widget (its local midnight, ms), or content://com.android.calendar/time/<ms>. */
   | { kind: 'action'; action: 'open-day'; day: number }
+  /** A tapped reminder: its event or task (openItem.ts). */
+  | { kind: 'action'; action: 'open-item'; cal: string; uid: string; start: number }
   /** Another app's new calendar event ("Add to calendar" on a date in a message): the editor, filled in. */
   | ({ kind: 'new-event' } & EventPrefill);
 
@@ -150,6 +153,10 @@ export function handleIncoming(item: Incoming): void {
     if (item.action === 'new-event') startNewEvent();
     else if (item.action === 'new-task') openNewTask();
     else if (item.action === 'open-day' && typeof item.day === 'number' && Number.isFinite(item.day)) openDay(new Date(item.day));
+    else if (item.action === 'open-item') {
+      const ref = itemRef(item);
+      if (ref) openItem(ref);
+    }
     return;
   }
   if (item.kind === 'new-event') {

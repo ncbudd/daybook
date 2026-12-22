@@ -137,6 +137,8 @@ public final class ReminderNotifier {
 
         Intent open = new Intent(context, MainActivity.class)
             .setFlags(Intent.FLAG_ACTIVITY_NEW_TASK | Intent.FLAG_ACTIVITY_CLEAR_TOP | Intent.FLAG_ACTIVITY_SINGLE_TOP);
+        // Daybook: a tap opens the event or task itself.
+        OpenItem.put(open, r);
         PendingIntent contentIntent = PendingIntent.getActivity(context, r.id(), open, PendingIntent.FLAG_IMMUTABLE | PendingIntent.FLAG_UPDATE_CURRENT);
 
         boolean textMissing = r.title.isEmpty();
