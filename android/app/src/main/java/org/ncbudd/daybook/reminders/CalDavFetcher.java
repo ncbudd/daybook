@@ -185,7 +185,7 @@ final class CalDavFetcher implements ReminderSyncWorker.CalendarSource {
     static boolean hasDoctype(String xml) {
         int i = 0;
         int n = xml.length();
-        if (i < n && xml.charAt(i) == '﻿') i++;
+        if (i < n && xml.charAt(i) == '\uFEFF') i++;
         while (true) {
             while (i < n && Character.isWhitespace(xml.charAt(i))) i++;
             if (xml.startsWith("<?", i)) {
