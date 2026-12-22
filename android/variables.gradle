@@ -1,9 +1,8 @@
 ext {
     minSdkVersion = 26
     compileSdkVersion = 37
-    // Held at Android 16: from 37 on, an app must ask the user before it may reach a server on the
-    // local network (ACCESS_LOCAL_NETWORK), which many CalDAV servers are.
-    targetSdkVersion = 36
+    // From 37 on, the user has to allow a server on the local network (DavHttpPlugin asks).
+    targetSdkVersion = 37
     androidxActivityVersion = '1.13.0'
     androidxAppCompatVersion = '1.8.0'
     androidxCoordinatorLayoutVersion = '1.3.0'

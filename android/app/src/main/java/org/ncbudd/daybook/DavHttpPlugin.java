@@ -1,15 +1,25 @@
 package org.ncbudd.daybook;
 
+import android.Manifest;
+import android.annotation.SuppressLint;
+import android.os.Build;
+import android.os.SystemClock;
+
 import com.getcapacitor.JSObject;
+import com.getcapacitor.PermissionState;
 import com.getcapacitor.Plugin;
 import com.getcapacitor.PluginCall;
 import com.getcapacitor.PluginMethod;
 import com.getcapacitor.annotation.CapacitorPlugin;
+import com.getcapacitor.annotation.Permission;
+import com.getcapacitor.annotation.PermissionCallback;
 
 import java.nio.charset.StandardCharsets;
+import java.util.ArrayList;
 import java.util.Arrays;
 import java.util.HashSet;
 import java.util.Iterator;
+import java.util.List;
 import java.util.Locale;
 import java.util.Set;
 import java.util.concurrent.ExecutorService;
@@ -22,6 +32,7 @@ import okhttp3.Request;
 import okhttp3.RequestBody;
 import okhttp3.Response;
 import org.ncbudd.daybook.util.BoundedBody;
+import org.ncbudd.daybook.util.LocalNetwork;
 import org.ncbudd.daybook.util.NoCredentials;
 
 /**
@@ -33,9 +44,25 @@ import org.ncbudd.daybook.util.NoCredentials;
  * re-issue the request itself without losing the Authorization header.
  * Over plain http an Authorization header goes only to a server on the
  * private network (CleartextPassword, built into DavHttpClient).
+ *
+ * From Android 17 on the user has to allow an app to reach the local network,
+ * where many CalDAV servers are. The first request to one asks; those made
+ * meanwhile wait for the answer. A server on the internet never asks.
  */
-@CapacitorPlugin(name = "DavHttp")
+@SuppressLint("InlinedApi") // Only looked at on Android 17 and newer.
+@CapacitorPlugin(name = "DavHttp", permissions = {@Permission(alias = DavHttpPlugin.LOCAL_NETWORK, strings = {Manifest.permission.ACCESS_LOCAL_NETWORK})})
 public class DavHttpPlugin extends Plugin {
+
+    static final String LOCAL_NETWORK = "localNetwork";
+    /** The rejection of a request the user does not allow; the web layer says what to do (src/lib/nativeHttp.ts). */
+    static final String NOT_ALLOWED = "LOCAL_NETWORK";
+    /** After a refusal, syncs go on failing for this long before one asks again (the system itself stops asking after the second). */
+    private static final long ASK_AGAIN_MS = 10 * 60_000L;
+
+    /** Requests that wait for the user's answer, besides the one that asked. Guarded by itself. */
+    private final List<PluginCall> waiting = new ArrayList<>();
+    private boolean asking;
+    private long refusedAt = -ASK_AGAIN_MS;
 
     private final ExecutorService executor = Executors.newFixedThreadPool(4);
 
@@ -77,6 +104,10 @@ public class DavHttpPlugin extends Plugin {
         try {
             executor.execute(() -> {
                 try {
+                    if (!mayReach(target)) {
+                        askFirst(call);
+                        return;
+                    }
                     Request.Builder builder = new Request.Builder().url(target);
                     String contentType = null;
                     Iterator<String> keys = headers.keys();
@@ -122,6 +153,48 @@ public class DavHttpPlugin extends Plugin {
         } catch (RejectedExecutionException e) {
             call.reject(NO_MESSAGE, e);
         }
+    }
+
+    private boolean mayReach(HttpUrl target) {
+        return Build.VERSION.SDK_INT < 37 || getPermissionState(LOCAL_NETWORK) == PermissionState.GRANTED || !LocalNetwork.has(target, DavHttpClient.READS.dns());
+    }
+
+    /** Asks for the local network and sends `call` after it; one question for all the requests of a sync. */
+    private void askFirst(PluginCall call) {
+        synchronized (waiting) {
+            if (asking) {
+                waiting.add(call);
+                return;
+            }
+            // In the background there is nobody to ask.
+            if (SystemClock.elapsedRealtime() - refusedAt < ASK_AGAIN_MS || !bridge.getApp().isActive()) {
+                notAllowed(call);
+                return;
+            }
+            asking = true;
+        }
+        bridge.executeOnMainThread(() -> requestPermissionForAlias(LOCAL_NETWORK, call, "localNetworkAnswered"));
+    }
+
+    @PermissionCallback
+    private void localNetworkAnswered(PluginCall call) {
+        boolean granted = getPermissionState(LOCAL_NETWORK) == PermissionState.GRANTED;
+        List<PluginCall> all;
+        synchronized (waiting) {
+            all = new ArrayList<>(waiting);
+            waiting.clear();
+            asking = false;
+            if (!granted) refusedAt = SystemClock.elapsedRealtime();
+        }
+        if (call != null) all.add(0, call);
+        for (PluginCall c : all) {
+            if (granted) request(c);
+            else notAllowed(c);
+        }
+    }
+
+    private static void notAllowed(PluginCall call) {
+        call.reject("The local network is not allowed", NOT_ALLOWED);
     }
 
     /** A redirect's target, resolved against the request's address, without a user name and password in it; null when there is none. */

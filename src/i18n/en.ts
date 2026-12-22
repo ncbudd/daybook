@@ -504,6 +504,8 @@ export const en = {
   'dav.proxy.misdirected': 'The app’s server does not relay requests for the address this page was opened at. Open the app at its usual address.',
   'dav.direct.unreachable': 'Could not reach {host} ({detail}). The server probably does not accept requests from a browser. Turn on the built-in proxy in the account settings.',
   'dav.native.unreachable': 'Could not reach {host} ({detail}).',
+  'dav.native.localNetwork':
+    '{host} is on your home network, which this phone does not let Daybook use. In the phone’s settings, open Apps, Daybook, Permissions, allow “Nearby devices”, then sync again.',
   'dav.redirect.invalid': '{host} sent an invalid redirect.',
   'dav.redirect.unsupported': '{host} redirected to an unsupported address.',
   'dav.redirect.downgrade': '{host} redirected to an unencrypted (http) address. The redirect is not followed.',
