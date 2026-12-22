@@ -145,6 +145,14 @@ describe('The header account card', () => {
     await vi.waitFor(() => expect(document.querySelector('[role="dialog"]')).not.toBeNull());
   });
 
+  it('says in full what went wrong, on a phone as well', async () => {
+    phone = true;
+    useData.setState({ accounts: [local, { ...dav, error: 'nas.local is on your home network. Allow it.', errorCode: 'network' }] });
+    await render(h(HeaderAccount));
+    document.querySelector('button')!.click();
+    await vi.waitFor(() => expect(document.body.textContent).toContain('nas.local is on your home network. Allow it.'));
+  });
+
   it('shows on a phone only when something needs attention', async () => {
     phone = true;
     root = createRoot(document.getElementById('root')!);

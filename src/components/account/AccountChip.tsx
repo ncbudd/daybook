@@ -170,11 +170,11 @@ export function HeaderAccount() {
               <dl className="mt-3 grid grid-cols-[auto_1fr] gap-x-3 gap-y-1 text-[0.8125rem]">
                 <Row label={t('storage.chip.storage')}>{summary.kindLabel}</Row>
                 <Row label={t('status.label')}>
-                  <span className={ATTENTION.includes(summary.state) ? 'text-text font-medium' : ''} title={summary.errorDetail}>
-                    {summary.stateText}
-                  </span>
+                  <span className={ATTENTION.includes(summary.state) ? 'text-text font-medium' : ''}>{summary.stateText}</span>
                 </Row>
               </dl>
+              {/* In full: it may say what to do, and a phone shows no tooltips. */}
+              {summary.errorDetail && <p className="text-text-weak mt-2 max-h-40 overflow-y-auto text-[0.8125rem] break-words whitespace-pre-wrap">{summary.errorDetail}</p>}
               <div className="mt-4 flex flex-col gap-2">
                 {action && (
                   <Button
