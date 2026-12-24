@@ -401,3 +401,34 @@ describe('a start without the copy of a calendar on disk', () => {
     expect(app.titles()).toEqual(['Cinema', 'Dentist', 'Dinner']);
   });
 });
+
+describe('an item moved right after it was edited', () => {
+  it('moves, the edit still on its way: that is no change made elsewhere', async () => {
+    const app = await ready();
+    app.fake.addCalendar('home', { components: ['VEVENT', 'VTODO'] });
+    const url = app.fake.seed('work', 'a', ics('a', 'Dentist'));
+    await app.sync();
+    const edit = app.state().applyOps([{ type: 'update', url, etag: etagOf(app, url), data: ics('a', 'Later') }]);
+    const move = app.state().moveObject(url, app.cal('home').id, ics('a', 'Later'), 'a');
+    await edit;
+    await move;
+    await app.sync();
+    expect([app.onServer('work'), app.onServer('home')]).toEqual([[], ['Later']]);
+    expect([app.titles('work'), app.titles('home')]).toEqual([[], ['Later']]);
+  });
+
+  it('but not over a change another device made meanwhile', async () => {
+    const app = await ready();
+    app.fake.addCalendar('home', { components: ['VEVENT', 'VTODO'] });
+    const url = app.fake.seed('work', 'a', ics('a', 'Dentist'));
+    await app.sync();
+    app.fake.after = (call) => {
+      if (!call.startsWith('putObject create')) return;
+      app.fake.after = undefined;
+      app.fake.seed('work', 'a', ics('a', 'Theirs'));
+    };
+    await expect(app.state().moveObject(url, app.cal('home').id, ics('a', 'Dentist'), 'a')).rejects.toMatchObject({ code: 'conflict' });
+    await app.sync();
+    expect([app.titles('work'), app.titles('home')]).toEqual([['Theirs'], []]);
+  });
+});

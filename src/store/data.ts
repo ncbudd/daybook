@@ -2183,7 +2183,10 @@ export const useData = create<DataState>()(
             // A calendar on the device has no delete to hold: the original goes at once, and is kept with the copy that waits.
             const queued = source.accountId === LOCAL_ACCOUNT_ID ? entryForUrl(copied) : undefined;
             if (queued) await replaceEntry(queued.id, { ...queued, original });
-            await applyAll([remove], edit, both?.slice(1));
+            // An edit made just before the move may have arrived since: the same item, under a new etag.
+            const cur = get().objects[source.id]?.[url];
+            const etag = (cur && isWhatWasSent(obj.data, cur.data) && cur.etag) || obj.etag;
+            await applyAll([{ ...remove, etag }], edit, both?.slice(1));
           } catch (err) {
             // Otherwise the item would now be in both calendars.
             const stray = get().objects[targetCalendarId]?.[copied];
