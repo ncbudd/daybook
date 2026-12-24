@@ -7,7 +7,7 @@ import { PERSISTENT_PROPERTY, readPersistent, writePersistent } from '../persist
 import { readSince, SINCE_PROPERTY, writeSince } from '../milestone';
 import { readTravel, writeTravel } from '../travel';
 import { cloneRoot, newUid, parseIcs, wrapCalendar, type ParsedObject } from './parse';
-import { applyRecurrence, budgetExpansion, budgetRecurrence, EXPANSION_STEPS, floatingTime, keepsRule, readRecurrence, recurToIcal, skipAhead } from './recurrence';
+import { applyRecurrence, budgetExpansion, budgetRecurrence, EXPANSION_STEPS, floatingTime, keepsRule, readRecurrence, recurToIcal, skipAhead, untilOf } from './recurrence';
 import { dateToIcal, nowUtc, setTextProp, setTimeProp, zoneOf } from './time';
 import { buildVTimezone, clockSeconds, skippedSeconds } from './timezone';
 import type { Attendee, EditScope, EventData, EventStatus, Occurrence, PartStat, RecurrenceRule } from './types';
@@ -844,7 +844,7 @@ function copyProperty(prop: ICAL.Property, values?: unknown[]): ICAL.Property {
 
 /** Whether the last instance of a rule comes before `rid`, by its own UNTIL or COUNT. */
 function endsBefore(recur: ICAL.Recur, master: ICAL.Component, rid: ICAL.Time): boolean {
-  if (recur.until) return recur.until.compare(rid) < 0;
+  if (recur.until) return untilOf(recur, rid)!.compare(rid) < 0;
   const start = master.getFirstPropertyValue('dtstart');
   if (!recur.count || !(start instanceof ICAL.Time)) return false;
   const iter = recur.iterator(start);

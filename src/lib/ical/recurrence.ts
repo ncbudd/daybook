@@ -36,6 +36,8 @@ const BUDGET = Symbol('budget');
 const INSTALLED = Symbol.for('calendar.recurGuard');
 
 interface Guarded {
+  rule: ICAL.Recur;
+  dtstart: ICAL.Time;
   init(): void;
   next(again?: boolean): ICAL.Time | null;
   check_contracting_rules(): boolean;
@@ -46,6 +48,13 @@ interface Guarded {
   [BUDGET]?: RecurBudget;
 }
 
+/** UNTIL of a rule that starts at `start`. A day alone on a timed series, as some apps write it, is all of that day; ical.js ends it at its midnight. */
+export function untilOf(rule: ICAL.Recur, start: ICAL.Time): ICAL.Time | null {
+  const { until } = rule;
+  if (!until?.isDate || start.isDate) return until;
+  return ICAL.Time.fromData({ year: until.year, month: until.month, day: until.day, hour: 23, minute: 59, second: 59, isDate: false }, start.zone);
+}
+
 function installGuard(proto: Guarded) {
   const init = proto.init;
   const next = proto.next;
@@ -54,6 +63,11 @@ function installGuard(proto: Guarded) {
   const cut = new Error('The recurrence rule takes too long to expand');
   proto.init = function (this: Guarded) {
     this[YEARS] = 0;
+    const until = untilOf(this.rule, this.dtstart);
+    if (until !== this.rule.until) {
+      this.rule = this.rule.clone();
+      this.rule.until = until;
+    }
     try {
       init.call(this);
     } catch (err) {
@@ -185,10 +199,11 @@ const FREQS: RecurrenceFreq[] = ['DAILY', 'WEEKLY', 'MONTHLY', 'YEARLY'];
  * series, at the time of day of `start` (its DTSTART), can be at: one that ends
  * at 8:59:59, the second before the 9:00 it was split at, ends the day before.
  */
-function untilDate(until: ICAL.Time, allDay: boolean, start?: ICAL.Time): Date {
+function untilDate(rule: ICAL.Recur, allDay: boolean, start?: ICAL.Time): Date {
+  const until = rule.until!;
   if (allDay) return new Date(until.year, until.month - 1, until.day);
-  const end = until.toJSDate();
-  if (!start || start.isDate) return end;
+  if (!start || start.isDate) return until.toJSDate();
+  const end = untilOf(rule, start)!.toJSDate();
   const last = dateToIcal(end, zoneOf(start), false, start);
   last.hour = start.hour;
   last.minute = start.minute;
@@ -214,7 +229,7 @@ export function recurFromIcal(recur: ICAL.Recur, allDay = false, start?: ICAL.Ti
     byMonthDay: parts.BYMONTHDAY?.map(Number),
     byMonth: parts.BYMONTH?.map(Number),
     count: recur.count ?? undefined,
-    until: recur.until ? untilDate(recur.until, allDay, timeOfDay(recur, start)) : undefined,
+    until: recur.until ? untilDate(recur, allDay, timeOfDay(recur, start)) : undefined,
   };
 }
 
@@ -446,7 +461,7 @@ function writtenRule(recur: ICAL.Recur, start: ICAL.Time | undefined): WrittenRu
     freq: recur.freq as WrittenFreq,
     interval: recur.interval || 1,
     count: recur.count ?? undefined,
-    until: recur.until ? untilDate(recur.until, !!start?.isDate, timeOfDay(recur, start)) : undefined,
+    until: recur.until ? untilDate(recur, !!start?.isDate, timeOfDay(recur, start)) : undefined,
     by,
   };
 }
@@ -480,7 +495,7 @@ function leavesRule(comp: ICAL.Component, rule: RecurrenceRule | undefined, was?
   }
   if (model?.until && was) {
     const recur = comp.getFirstPropertyValue('rrule') as ICAL.Recur;
-    model = { ...model, until: untilDate(recur.until!, was.isDate, timeOfDay(recur, was)) };
+    model = { ...model, until: untilDate(recur, was.isDate, timeOfDay(recur, was)) };
   }
   return !!model && sameRule(model, rule);
 }
@@ -522,7 +537,7 @@ export function fitUntil(comp: ICAL.Component, now: ICAL.Time | undefined, was: 
     const { until } = recur;
     // The last day on the calendar of `now`, for a series that starts at `start`.
     const lastDay = (start: ICAL.Time) => {
-      const t = dateToIcal(untilDate(until, start.isDate, timeOfDay(recur, start)), start.isDate ? 'floating' : zoneOf(now), false, now);
+      const t = dateToIcal(untilDate(recur, start.isDate, timeOfDay(recur, start)), start.isDate ? 'floating' : zoneOf(now), false, now);
       return { year: t.year, month: t.month, day: t.day };
     };
     const last = lastDay(was ?? now);

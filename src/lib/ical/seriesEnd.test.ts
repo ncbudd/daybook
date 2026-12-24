@@ -1,7 +1,7 @@
 // A series that ends on a day (UNTIL) and is moved to another time of day: it ends on the same day as before. The
 // tests run on Europe/Berlin clocks.
 import { expect, it } from 'vitest';
-import { eventDataFor, expandEvent, updateEvent, type WriteOp } from './events';
+import { deleteEvent, eventDataFor, expandEvent, updateEvent, type WriteOp } from './events';
 import { parseObject, type ParsedObject } from './parse';
 import type { EditScope, EventData } from './types';
 
@@ -46,4 +46,15 @@ it('the day it ends on is one of its own zone, not of this device', () => {
   const obj = series('FREQ=WEEKLY;BYDAY=MO,WE;UNTIL=20260114T120000Z', ';TZID=Pacific/Honolulu', '14');
   expect(times(obj)).toEqual(['1/6 1', '1/8 1', '1/13 1']);
   expect(move(obj, 0, -2, 'all').map(times)).toEqual([['1/5 23', '1/7 23', '1/12 23']]);
+});
+
+it('an end written as a day only is that whole day, before and after an edit', () => {
+  const obj = series('FREQ=WEEKLY;UNTIL=20260119');
+  expect(times(obj)).toEqual(['1/5 9', '1/12 9', '1/19 9']);
+  expect(eventDataFor(obj, expandEvent(obj, ...Q1)[0]).rrule?.until?.toDateString()).toBe('Mon Jan 19 2026');
+  const [renamed] = move(obj, 0, 0, 'all', { title: 'Diving' });
+  expect(times(renamed)).toEqual(['1/5 9', '1/12 9', '1/19 9']);
+  expect(renamed.data).toContain('UNTIL=20260119T225959Z');
+  const [cut] = deleteEvent(obj, expandEvent(obj, ...Q1)[2], 'future');
+  expect(times(parse((cut as WriteOp & { data: string }).data))).toEqual(['1/5 9', '1/12 9']);
 });
