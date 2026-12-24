@@ -198,7 +198,7 @@ public class AgendaWidgetService extends RemoteViewsService {
 
         @Override
         public void onDataSetChanged() {
-            DateFormat timeFormat = android.text.format.DateFormat.getTimeFormat(context);
+            DateFormat timeFormat = Clock.times(context);
             SimpleDateFormat dayFormat = new SimpleDateFormat("EEEE, MMM d", Locale.getDefault());
             WidgetOptions options = WidgetOptions.load(context, widgetId);
             WidgetLook look = WidgetLook.of(context, options);

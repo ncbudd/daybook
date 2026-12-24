@@ -151,14 +151,16 @@ public class RemindersPlugin extends Plugin {
     /**
      * Daybook: the agenda of the coming days (the widget, the morning summary),
      * as the app sees it: {@code items}, each {title, start, end, allDay?,
-     * task?, color?, place?, cal}.
+     * task?, color?, place?, cal}; and {@code clock}, the app's 12/24-hour setting.
      */
     @PluginMethod
     public void setAgenda(PluginCall call) {
         JSONArray items = call.getArray("items", new JSArray());
         JSONArray calendars = call.getArray("calendars", null);
+        String clock = call.getString("clock");
         Context context = getContext();
         getBridge().execute(() -> {
+            if (clock != null) Clock.save(context, clock);
             // Daybook: the calendars first, for the widgets' choice of them.
             if (calendars != null) AgendaStore.writeCalendars(context, AgendaStore.parseCalendars(calendars));
             AgendaStore.write(context, AgendaStore.parse(items));

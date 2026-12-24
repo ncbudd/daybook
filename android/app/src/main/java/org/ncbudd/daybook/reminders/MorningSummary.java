@@ -204,7 +204,7 @@ public final class MorningSummary {
         ensureChannel(context);
         NotificationManagerCompat nm = NotificationManagerCompat.from(context);
         if (!nm.areNotificationsEnabled()) return false;
-        DateFormat timeFormat = android.text.format.DateFormat.getTimeFormat(context);
+        DateFormat timeFormat = Clock.times(context);
         Content content = build(AgendaStore.read(context), dayStart, dayEnd, millis -> timeFormat.format(new Date(millis)));
 
         Intent open = new Intent(context, MainActivity.class)

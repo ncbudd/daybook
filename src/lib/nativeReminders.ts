@@ -89,7 +89,7 @@ interface RemindersPlugin {
     config: { enabled: boolean; horizonDays: number; calendars: SyncCalendarConfig[]; phoneCalendar?: boolean; summary?: { enabled: boolean; minutes: number } };
   }): Promise<void>;
   /** Daybook: the coming days, for the home-screen widget and the morning summary (src/daybook/agenda.ts). */
-  setAgenda(options: { items: AgendaItem[]; calendars?: { id: string; name: string; color: string }[] }): Promise<void>;
+  setAgenda(options: { items: AgendaItem[]; calendars?: { id: string; name: string; color: string }[]; /** The 12/24-hour setting, for the times Android writes. */ clock?: '12h' | '24h' | 'auto' }): Promise<void>;
   runBackgroundSync(): Promise<void>;
   getStatus(): Promise<ReminderStatus>;
   /**

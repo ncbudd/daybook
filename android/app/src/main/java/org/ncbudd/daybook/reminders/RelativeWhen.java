@@ -1,7 +1,6 @@
 package org.ncbudd.daybook.reminders;
 
 import android.content.Context;
-import android.os.Build;
 
 import java.text.SimpleDateFormat;
 import java.util.Calendar;
@@ -63,11 +62,8 @@ public final class RelativeWhen implements WhenFormat {
 
     /** As the device has it now: its language, zone, clock and the app's words in its language. */
     public static RelativeWhen forDevice(Context context) {
-        Locale locale = Build.VERSION.SDK_INT >= Build.VERSION_CODES.N
-            ? context.getResources().getConfiguration().getLocales().get(0)
-            : Locale.getDefault();
-        boolean clock24 = android.text.format.DateFormat.is24HourFormat(context);
-        String time = unpadded(android.text.format.DateFormat.getBestDateTimePattern(locale, clock24 ? "Hm" : "hm"));
+        Locale locale = Clock.locale(context);
+        String time = Clock.pattern(context, locale);
         String date = android.text.format.DateFormat.getBestDateTimePattern(locale, "dMMM");
         String dateYear = android.text.format.DateFormat.getBestDateTimePattern(locale, "dMMMy");
         Words words = new Words(

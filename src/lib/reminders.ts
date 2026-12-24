@@ -631,7 +631,7 @@ async function scheduleNative(enabled: boolean) {
   if (enabled) await sweepNativeStanding().catch(() => {});
   if (enabled) await sweepSnoozed().catch(() => {});
   // Daybook: and the coming days, for the home-screen widget and the summary's text.
-  await NativeReminders.setAgenda({ items: computeAgenda(new Date()), calendars: agendaCalendars() });
+  await NativeReminders.setAgenda({ items: computeAgenda(new Date()), calendars: agendaCalendars(), clock: s.timeFormat });
 }
 
 /** Daybook: the calendars with changes waiting to be sent, each with the UIDs of the changed items. */

@@ -3,6 +3,7 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
 const calls = vi.hoisted(() => [] as string[]);
+const agendas = vi.hoisted(() => [] as { clock?: string }[]);
 vi.mock('@/lib/platform', () => ({ isNative: true, transportFor: () => ({}) }));
 vi.mock('./platform', () => ({ isNative: true, transportFor: () => ({}) }));
 vi.mock('@capacitor/app', () => ({ App: { addListener: () => Promise.resolve({ remove: () => Promise.resolve() }) } }));
@@ -10,7 +11,7 @@ vi.mock('./nativeReminders', () => ({
   NativeReminders: new Proxy(
     {},
     {
-      get: (_t, name: string) => (name === 'addListener' ? () => Promise.resolve({ remove: () => Promise.resolve() }) : () => (calls.push(name), Promise.resolve({ permission: true, standing: [], snoozed: [], items: [], scheduled: 0 }))),
+      get: (_t, name: string) => (name === 'addListener' ? () => Promise.resolve({ remove: () => Promise.resolve() }) : (options: object) => (calls.push(name), name === 'setAgenda' && agendas.push(options), Promise.resolve({ permission: true, standing: [], snoozed: [], items: [], scheduled: 0 }))),
     },
   ),
 }));
@@ -55,6 +56,13 @@ describe('a poll that brought nothing', () => {
     expect(count('setAgenda')).toBe(0);
     expect(count('setSyncConfig')).toBe(0);
     expect(count('listStanding')).toBeGreaterThan(0);
+  });
+
+  it('gives Android the 12/24-hour setting when it changes', async () => {
+    useSettings.setState({ timeFormat: '24h' });
+    await vi.advanceTimersByTimeAsync(5000);
+    expect(count('setAgenda')).toBe(1);
+    expect(agendas.at(-1)!.clock).toBe('24h');
   });
 
   it('sends them when something did change', async () => {
