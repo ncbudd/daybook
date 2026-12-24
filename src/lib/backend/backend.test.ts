@@ -259,6 +259,15 @@ describe('CalDavBackend', () => {
     expect(await backendFor(account()).putObject(calendar(), 'https://dav.example.com/alice/work/a.ics', 'DATA', 'create')).toBeNull();
   });
 
+  it("knows Fastmail's word for a UID that another calendar has, and leaves events with guests where they are", async () => {
+    // Cyrus names the precondition of RFC 6638 for every item, not only for those with an organizer.
+    const body = '<?xml version="1.0"?><D:error xmlns:D="DAV:" xmlns:C="urn:ietf:params:xml:ns:caldav"><C:unique-scheduling-object-resource><D:href>/dav/calendars/user/sam/home/x.ics</D:href></C:unique-scheduling-object-resource></D:error>';
+    const { backendFor } = await load(() => ({ status: 403, body }));
+    const put = (data: string) => backendFor(account()).putObject(calendar(), 'https://dav.example.com/alice/work/x.ics', data, 'create').catch((err: unknown) => err);
+    expect(await put('BEGIN:VEVENT\r\nUID:x\r\nEND:VEVENT')).toMatchObject({ code: 'forbidden', uidConflict: true });
+    expect(((await put('BEGIN:VEVENT\r\nUID:x\r\nORGANIZER;CN=Alex:mailto:alex@example.org\r\nEND:VEVENT')) as { uidConflict?: boolean }).uidConflict).toBeUndefined();
+  });
+
   it('counts a write as stored when only reading it back fails', async () => {
     for (const reading of [{ status: 503 }, { status: 429 }, 'cut'] as const) {
       const { backendFor, DavNetworkError } = await load((req) => {

@@ -17,22 +17,33 @@ function codeFor(status: number): BackendErrorCode {
   return 'other';
 }
 
-/** Turns the DAV layer's errors into what the store understands; anything else passes through. */
-export function toBackendError(err: unknown): unknown {
+/**
+ * Whether the answer says that the UID is taken elsewhere in the account.
+ * Cyrus (Fastmail) says so with the precondition for scheduling objects, about
+ * any item. For an event with guests the answer stays a refusal: moving that by
+ * deleting it first would send them a cancellation.
+ */
+function namesUidConflict(answer: string, sent: string | undefined): boolean {
+  if (/no-uid-conflict/i.test(answer)) return true;
+  return sent !== undefined && /unique-scheduling-object-resource/i.test(answer) && !/^ORGANIZER[;:]/im.test(sent);
+}
+
+/** Turns the DAV layer's errors into what the store understands; anything else passes through. `sent`: the item a save was for. */
+export function toBackendError(err: unknown, sent?: string): unknown {
   if (err instanceof DavNetworkError) return new BackendError('network', err.message, { cause: err });
   if (!(err instanceof DavHttpError)) return err;
   // Servers that allow a UID only once per account name the precondition in
   // the answer. Only the answer counts: the message quotes the request URL,
   // and a path may well contain "uid".
-  const uidConflict = [403, 409, 412].includes(err.status) && /no-uid-conflict/i.test(err.body);
+  const uidConflict = [403, 409, 412].includes(err.status) && namesUidConflict(err.body, sent);
   return new BackendError(codeFor(err.status), err.message, { status: err.status, uidConflict, cause: err });
 }
 
-async function mapped<T>(run: () => Promise<T>): Promise<T> {
+async function mapped<T>(run: () => Promise<T>, sent?: string): Promise<T> {
   try {
     return await run();
   } catch (err) {
-    throw toBackendError(err);
+    throw toBackendError(err, sent);
   }
 }
 
@@ -118,7 +129,7 @@ export class CalDavBackend implements CalendarBackend {
       // whatever becomes of this request: a failure here must not read as a failed save.
       const fresh = await this.client.getObject(url).catch(() => undefined);
       return fresh ? { url, etag: fresh.etag, data: fresh.data } : null;
-    });
+    }, data);
   }
 
   deleteObject(url: string, etag?: string): Promise<void> {
