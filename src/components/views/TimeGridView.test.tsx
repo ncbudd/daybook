@@ -335,3 +335,13 @@ describe('the days beside these during a swipe', () => {
     expect(hours.querySelector('[data-occ]')).toBeNull();
   });
 });
+
+describe('an event of no length', () => {
+  it('at midnight is drawn at the top of its day', () => {
+    data.occurrences = [occurrence('launch', 'work', new Date(2026, 9, 14), new Date(2026, 9, 14))];
+    const host = grid();
+    expect(host.querySelectorAll('[data-occ="launch"]')).toHaveLength(1);
+    const column = chip(host, 'launch').parentElement!;
+    expect([...column.parentElement!.children].indexOf(column)).toBe(2);
+  });
+});

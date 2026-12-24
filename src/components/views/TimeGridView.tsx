@@ -87,7 +87,8 @@ function layoutDays(occurrences: Occurrence[], tasks: Task[], days: Date[], show
     const dayEnd = startOfDay(addDays(day, 1)).getTime();
     return layoutTimed(
       timed
-        .filter((x) => x.start.getTime() < dayEnd && x.end.getTime() > dayStart)
+        // One of no length at midnight ends where its day starts, and is still that day's.
+        .filter((x) => x.start.getTime() < dayEnd && (x.end.getTime() > dayStart || x.start.getTime() === dayStart))
         .map((x) => ({ item: x.item, start: wallMinutes(x.start, day), end: wallMinutes(x.end, day) })),
     );
   });
