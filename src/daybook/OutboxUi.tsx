@@ -15,6 +15,7 @@ import { Modal } from '@/components/ui/Modal';
 import { useData } from '@/store/data';
 import { contactsAccount } from '@/daybook/contacts';
 import { parseIcs } from '@/lib/ical/parse';
+import { itemDifferences } from '@/daybook/itemDifferences';
 import { onQueued, outboxCounts, useOutbox, type OutboxEntry } from '@/store/outbox';
 import { useUi } from '@/store/ui';
 import { useFormat, type Formatter } from '@/hooks/useFormat';
@@ -209,6 +210,7 @@ function EntryRow({ entry, server }: { entry: OutboxEntry; server: string }) {
   }
 
   const both = mine !== undefined && theirs !== undefined;
+  const differ = both ? itemDifferences(mine, theirs) : [];
   return (
     <li className="flex flex-col gap-3 py-4">
       <p className="text-[0.8125rem]">
@@ -218,6 +220,7 @@ function EntryRow({ entry, server }: { entry: OutboxEntry; server: string }) {
         <VersionCard label="This device" data={mine} />
         <VersionCard label={`${server === 'the server' ? 'Server' : server} (changed elsewhere)`} data={theirs} />
       </div>
+      {differ.length > 0 && <p className="text-text-weak text-[0.8125rem]">Also different: {differ.join(', ')}.</p>}
       {/* The safe choice first; the one that overwrites what changed elsewhere last. */}
       <div className="flex flex-wrap gap-2">
         {both && (
