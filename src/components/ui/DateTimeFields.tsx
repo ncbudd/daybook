@@ -179,7 +179,11 @@ export function TimeField({
               e.preventDefault();
               if (!open) return setOpen(true);
               if (!options.length) return;
-              const next = Math.max(0, Math.min(options.length - 1, active + (e.key === 'ArrowDown' ? 1 : -1)));
+              // With none highlighted (10:15, or a time being typed), from the options either side of the time there is.
+              const at = (text === null ? undefined : parseTime(text)) ?? current;
+              const later = options.findIndex((m) => m > at);
+              const place = active >= 0 ? active : e.key === 'ArrowDown' ? (later < 0 ? options.length : later) - 1 : options.filter((m) => m < at).length;
+              const next = Math.max(0, Math.min(options.length - 1, place + (e.key === 'ArrowDown' ? 1 : -1)));
               setActive(next);
               list.current?.children[next]?.scrollIntoView({ block: 'nearest' });
             } else if (e.key === 'Enter' && (text !== null || (open && active >= 0))) {

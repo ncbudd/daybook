@@ -70,6 +70,27 @@ describe('the date and time fields for assistive technology', () => {
     expect(document.getElementById(active!)!.getAttribute('role')).toBe('option');
   });
 
+  it('steps from a time between two half hours, set or typed, to the ones beside it', () => {
+    act(() => root!.render(h(TimeField, { label: 'Start', value: new Date(2026, 11, 9, 10, 15), onChange: () => {} })));
+    const input = document.querySelector('input')!;
+    const press = (key: string) => act(() => void input.dispatchEvent(new KeyboardEvent('keydown', { key, bubbles: true, cancelable: true })));
+    const highlighted = () => document.getElementById(input.getAttribute('aria-activedescendant') ?? '')?.textContent;
+    const type = (value: string) =>
+      act(() => {
+        Object.getOwnPropertyDescriptor(HTMLInputElement.prototype, 'value')!.set!.call(input, value);
+        input.dispatchEvent(new Event('input', { bubbles: true }));
+      });
+    act(() => input.focus());
+    press('ArrowDown');
+    expect(highlighted()).toBe('10:30');
+    type('14:10');
+    press('ArrowUp');
+    expect(highlighted()).toBe('14:00');
+    type('14:10');
+    press('ArrowDown');
+    expect(highlighted()).toBe('14:30');
+  });
+
   it('does not crash on ArrowDown/ArrowUp/Enter when start is >= 23:30 and options are empty', () => {
     const onChange = vi.fn();
     act(() =>
