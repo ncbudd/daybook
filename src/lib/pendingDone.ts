@@ -41,7 +41,7 @@ export const finishPendingDone: PendingDoneDeps['done'] = async (cal, uid, due, 
   const { hydrated, calendars, accounts, syncing } = useData.getState();
   const calendar = calendars.find((c) => c.id === cal);
   const account = accounts.find((a) => a.id === (calendar?.accountId ?? cal.split('|')[0]));
-  const synced = hydrated && !!account && !syncing[account.id] && (account.kind !== 'caldav' || (account.lastSync ?? 0) > 0);
+  const synced = hydrated && !!account && !syncing[account.id] && (account.kind !== 'caldav' || (account.lastSync ?? 0) > (at ?? 0));
   return taskDoneOutcome(cal, uid, due, synced ? SYNCED_WAIT_MS : undefined, at);
 };
 

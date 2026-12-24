@@ -315,6 +315,23 @@ describe('Done on a persistent notification', () => {
     await expect(taskDone('c1', 'never', undefined, 50)).resolves.toBe(false);
   });
 
+  it('waits for the sync when a repeating task moved on elsewhere after the last one', async () => {
+    // Ticked on another device yesterday: the notification is today's, the app still has yesterday's date.
+    const today = new Date(2026, 10, 20, 9);
+    const task = (due: Date) => ({ c1: { daily: raw(createTaskIcs(emptyTask({ uid: 'daily', title: 'Water plants', due, dueAllDay: false })), 'daily', 'c1') } });
+    const account = (lastSync: number) => ({ accounts: [{ id: 'acc', kind: 'caldav', name: 'Fastmail', useProxy: false, lastSync } as never] });
+    useData.setState({ hydrated: true, syncing: {}, calendars: [calendar('c1')], ...account(1000), objects: task(new Date(2026, 10, 19, 9)) });
+    const tapped = taskDoneOutcome('c1', 'daily', today.getTime(), 2000, 5000);
+    useData.setState({ ...account(6000), objects: task(today) });
+    await expect(tapped).resolves.toBe('done');
+    // Without a network it stays queued.
+    useData.setState({ ...account(1000), objects: task(new Date(2026, 10, 19, 9)) });
+    await expect(taskDoneOutcome('c1', 'daily', today.getTime(), 50, 5000)).resolves.toBe('missing');
+    // Synced since the tap and still another date: it has moved on.
+    useData.setState(account(6000));
+    await expect(taskDoneOutcome('c1', 'daily', today.getTime(), 50, 5000)).resolves.toBe('already');
+  });
+
   it('reports failed when toggleTask returns false', async () => {
     actions.toggleTask.mockResolvedValueOnce(false);
     useData.setState({

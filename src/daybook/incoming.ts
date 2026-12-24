@@ -91,6 +91,12 @@ export function taskDoneOutcome(cal: string, uid: string, due?: number, wait = D
       if (at !== undefined && !syncing[account.id] && (account.lastSync ?? 0) > at) return true;
       return false;
     };
+    /** Not synced since the tap: the notification may show a date the task has been given elsewhere, which the app has yet to download. */
+    const behind = () => {
+      const { calendars, accounts } = useData.getState();
+      const account = accounts.find((a) => a.id === calendars.find((c) => c.id === cal)?.accountId);
+      return at !== undefined && account?.kind === 'caldav' && (account.lastSync ?? 0) <= at;
+    };
     const attempt = () => {
       if (!useData.getState().hydrated) return;
       const task = findTask(cal, uid);
@@ -98,7 +104,9 @@ export function taskDoneOutcome(cal: string, uid: string, due?: number, wait = D
         if (isGoneForGood()) return finish('already');
         return;
       }
-      if (task.completed || (due !== undefined && task.due?.getTime() !== due)) {
+      const otherDate = due !== undefined && task.due?.getTime() !== due;
+      if (!task.completed && otherDate && behind()) return;
+      if (task.completed || otherDate) {
         useUi.getState().toast('That task is already done.', 'info');
         return finish('already');
       }
@@ -113,7 +121,8 @@ export function taskDoneOutcome(cal: string, uid: string, due?: number, wait = D
     };
     timer = setTimeout(() => {
       if (finished) return;
-      useUi.getState().toast('Daybook could not find that task to mark it done.', 'error');
+      // One that is there but waits for a sync stays queued, and is no error.
+      if (!findTask(cal, uid)) useUi.getState().toast('Daybook could not find that task to mark it done.', 'error');
       finish('missing');
     }, wait);
     unsubscribe = useData.subscribe((s, prev) => {
