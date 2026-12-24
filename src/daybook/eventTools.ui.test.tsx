@@ -338,6 +338,20 @@ describe('the templates in Settings', () => {
     expect(currentTemplates().map((x) => x.id)).toEqual(['a', 'b']);
   });
 
+  it('keeps a new name when Settings closes while it is typed, and one given on another device', () => {
+    saveTemplates([templateFrom(event(), 'home', [], 'a')]);
+    let host = draw(h(TemplatesGroup));
+    const field = () => host.querySelector<HTMLInputElement>('input[aria-label="Rename template"]')!;
+    type(field(), 'Morning gym');
+    act(() => root!.unmount());
+    expect(currentTemplates().map((x) => x.name)).toEqual(['Morning gym']);
+    host = draw(h(TemplatesGroup));
+    act(() => saveTemplates(currentTemplates().map((x) => ({ ...x, name: 'Evening gym' }))));
+    expect(field().value).toBe('Evening gym');
+    act(() => field().dispatchEvent(new FocusEvent('focusout', { bubbles: true })));
+    expect(currentTemplates().map((x) => x.name)).toEqual(['Evening gym']);
+  });
+
   it('says how to make one when there is none', () => {
     const host = draw(h(TemplatesGroup));
     expect(host.textContent).toContain('No templates yet.');

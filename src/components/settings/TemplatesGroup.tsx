@@ -1,7 +1,7 @@
 // Daybook: Settings > General > Event templates (src/daybook/templates.ts):
 // each template's name, which can be changed in place, and a way to delete
 // it (with Undo). Saving one is in an event's More menu.
-import { useState } from 'react';
+import { useEffect, useRef, useState } from 'react';
 import { Trash2 } from 'lucide-react';
 import { useT } from '@/i18n';
 import { useSettings } from '@/store/settings';
@@ -33,11 +33,21 @@ export function TemplatesGroup() {
 
 function TemplateRow({ tpl }: { tpl: EventTemplate }) {
   const t = useT();
-  const [name, setName] = useState(tpl.name);
-  const commit = () => {
-    if (name.trim() && name.trim() !== tpl.name) renameTemplate(tpl.id, name);
-    else setName(tpl.name);
+  // The name being typed; otherwise the saved one shows, also when it changes elsewhere.
+  const [draft, setDraft] = useState<string | null>(null);
+  const typed = useRef<string | null>(null);
+  const edit = (name: string | null) => {
+    typed.current = name;
+    setDraft(name);
   };
+  const commit = () => {
+    const name = typed.current;
+    edit(null);
+    const saved = currentTemplates().find((x) => x.id === tpl.id);
+    if (name !== null && saved && name.trim() !== saved.name) renameTemplate(tpl.id, name);
+  };
+  // Settings closed while typing: what was typed is kept.
+  useEffect(() => commit, []); // eslint-disable-line react-hooks/exhaustive-deps
   const remove = () => {
     const before = currentTemplates();
     deleteTemplate(tpl.id);
@@ -48,10 +58,10 @@ function TemplateRow({ tpl }: { tpl: EventTemplate }) {
       <div className="min-w-0 flex-1">
         <input
           className="field w-full font-semibold"
-          value={name}
+          value={draft ?? tpl.name}
           maxLength={200}
           aria-label={t('template.rename')}
-          onChange={(e) => setName(e.target.value)}
+          onChange={(e) => edit(e.target.value)}
           onBlur={commit}
           onKeyDown={(e) => {
             if (e.key === 'Enter') {
@@ -62,7 +72,7 @@ function TemplateRow({ tpl }: { tpl: EventTemplate }) {
               e.preventDefault();
               e.stopPropagation();
               e.nativeEvent.stopPropagation();
-              setName(tpl.name);
+              edit(null);
             }
           }}
         />
