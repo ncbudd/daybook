@@ -543,6 +543,34 @@ public class ReminderStoreTest {
     }
 
     @Test
+    public void aSnoozedDayStaysThatDayAfterAFlight() throws Exception {
+        long day = at(BERLIN, 2040, 6, 12, 0, 0);
+        long nine = at(BERLIN, 2040, 6, 12, 9, 0);
+        Reminder holiday = new Reminder("holiday|-540", nine, "Holiday", "", true, day, true, false, false, "holiday", "a");
+        // An alarm at a set instant, for a day all the same.
+        Reminder fixed = new Reminder("fixed|0", nine, "Fair", "", false, day, true, false, false, "fixed", "a");
+        store.replaceAllSets(sets("a", fixed), "app");
+        store.addExtra(holiday.snoozed("holiday|-540|snooze1", nine + 600000));
+        store.addExtra(new Reminder("call|0", nine, "Call", "", false, nine, false).snoozed("call|0|snooze1", nine + 600000));
+
+        TimeZone.setDefault(NEW_YORK);
+        // Whoever notices the zone first: the app's push leaves nothing behind in the old one.
+        store.replaceAllSets(sets("a", fixed.moved(nine, at(NEW_YORK, 2040, 6, 12, 0, 0))), "app");
+        Reminder snoozed = store.find("holiday|-540|snooze1");
+        // It rings when it was asked to, and is still about the 12th.
+        assertEquals(nine + 600000, snoozed.at);
+        assertEquals(at(NEW_YORK, 2040, 6, 12, 0, 0), snoozed.start);
+        assertEquals(nine, store.find("call|0|snooze1").start);
+
+        assertTrue(store.rezone(BERLIN));
+        assertEquals(day, store.find("holiday|-540|snooze1").start);
+        assertEquals(day, store.find("fixed|0").start);
+        assertEquals(nine, store.find("fixed|0").at);
+        restart();
+        assertEquals(day, store.find("holiday|-540|snooze1").start);
+    }
+
+    @Test
     public void aSnoozedCopyKeepsTheItemsTime() {
         long start = at(BERLIN, 2026, 10, 15, 18, 0);
         Reminder r = new Reminder("k|15", start - 900000, "Gas meter", "Hall", true, start, false);

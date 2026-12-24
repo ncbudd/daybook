@@ -439,13 +439,17 @@ public class ReminderStore {
             List<Reminder> next = new ArrayList<>();
             for (Reminder r : loadExtras()) if (!keys.contains(r.key)) next.add(r);
             if (next.size() == loadExtras().size()) return;
-            try {
-                vault.putString(VAULT_EXTRA, itemsJson(next).toString());
-            } catch (JSONException e) {
-                return;
-            }
-            extras = next;
+            writeExtras(next);
         }
+    }
+
+    private void writeExtras(List<Reminder> next) throws VaultException {
+        try {
+            vault.putString(VAULT_EXTRA, itemsJson(next).toString());
+        } catch (JSONException e) {
+            return;
+        }
+        extras = next;
     }
 
     public void addExtra(Reminder reminder) throws VaultException {
@@ -456,12 +460,7 @@ public class ReminderStore {
                 if (r.at >= oldest && !r.key.equals(reminder.key)) next.add(r);
             }
             next.add(reminder);
-            try {
-                vault.putString(VAULT_EXTRA, itemsJson(next).toString());
-            } catch (JSONException e) {
-                return;
-            }
-            extras = next;
+            writeExtras(next);
         }
     }
 
@@ -495,8 +494,9 @@ public class ReminderStore {
      * another. A reminder for an all-day event at 9:00 has to stay at 9:00
      * local time after a flight. Returns true when a zone change was applied.
      *
-     * Only reminders marked as floating are moved, together with the time of
-     * their item; the others name instants, which a zone does not change.
+     * Only reminders marked as floating are moved, and the times of items that
+     * are (a snoozed copy rings at a set moment, but is about the same day);
+     * the others name instants, which a zone does not change.
      */
     public boolean rezone(TimeZone zone) throws VaultException {
         synchronized (LOCK) {
@@ -510,8 +510,7 @@ public class ReminderStore {
                     List<Reminder> items = new ArrayList<>();
                     boolean moved = false;
                     for (Reminder r : e.getValue().items) {
-                        // The item's time moves with the trigger: both are times on the clock.
-                        Reminder shifted = r.floating ? r.moved(sameWallClock(r.at, from, zone), r.hasStart() ? sameWallClock(r.start, from, zone) : r.start) : r;
+                        Reminder shifted = inZone(r, from, zone);
                         moved |= shifted != r;
                         items.add(shifted);
                     }
@@ -519,10 +518,18 @@ public class ReminderStore {
                     changed |= moved;
                 }
                 if (changed) writeSets(next);
+                List<Reminder> copies = new ArrayList<>();
+                for (Reminder r : loadExtras()) copies.add(inZone(r, from, zone));
+                if (!copies.equals(loadExtras())) writeExtras(copies);
             }
             prefs.putString(KEY_ZONE, zone.getID());
             return stored != null;
         }
+    }
+
+    /** The reminder as set in {@code to}: its trigger and its item's time each move if they are times on the clock. */
+    private static Reminder inZone(Reminder r, TimeZone from, TimeZone to) {
+        return r.moved(r.floating ? sameWallClock(r.at, from, to) : r.at, r.startFloating && r.hasStart() ? sameWallClock(r.start, from, to) : r.start);
     }
 
     // ---------------------------------------------------------------------

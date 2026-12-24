@@ -45,7 +45,7 @@ public class Reminder {
      */
     public final boolean floating;
     /**
-     * Daybook: true when the item's start/due time follows the wall clock
+     * Daybook: true when the item's start/due time follows the wall clock, as a day always does
      * (stays true on a snoozed copy even though the snooze alarm itself is a fixed instant).
      */
     public final boolean startFloating;
@@ -95,9 +95,9 @@ public class Reminder {
         this.title = clip(title, MAX_TITLE);
         this.body = clip(body, MAX_BODY);
         this.floating = floating;
-        this.startFloating = startFloating;
         this.start = start;
         this.allDay = start != NO_START && allDay;
+        this.startFloating = startFloating || this.allDay;
         this.persistent = persistent;
         this.task = task;
         this.uid = uid == null || uid.length() > MAX_KEY ? "" : uid;
