@@ -288,6 +288,49 @@ public class ReminderStoreTest {
     }
 
     @Test
+    public void snoozePressedTwiceKeepsTheTextWhenTheSecondPressFindsNothing() throws Exception {
+        long now = System.currentTimeMillis();
+        Reminder dentist = new Reminder("dentist.ics|60", now, "Dentist", "", false, now + 3600000, false);
+        store.addExtra(dentist.snoozed("dentist.ics|60|snooze" + (now + 600000), now + 600000));
+        // The notification is gone by the second tap, and so is the reminder it was made from.
+        String key = "dentist.ics|60|snooze" + (now + 600080);
+        store.addExtra(new Reminder(key, now + 600080, "", ""));
+        assertEquals(Collections.singletonList(key), keysOf(store.allUpcoming(now)));
+        assertEquals("Dentist", store.find(key).title);
+        assertEquals(now + 600080, store.find(key).at);
+        assertEquals(now + 3600000, store.find(key).start);
+    }
+
+    @Test
+    public void aTaskOpenedAgainElsewhereRemindsAgainAfterABackgroundRefresh() throws Exception {
+        long now = System.currentTimeMillis();
+        store.setEnabled(true);
+        Reminder noon = task("water", now + 3600000);
+        Reminder other = task("post", now + 7200000);
+        store.replaceSet("a", Arrays.asList(noon, other), "worker");
+        // Done by mistake on both; one is opened again on another device, the other is still under way to the server.
+        store.markItemFired(noon.key, "water", "a", noon.start, now);
+        store.markItemFired(other.key, "post", "a", other.start, now);
+        store.replaceSet("a", Collections.singletonList(other), "worker");
+        store.replaceSet("a", Arrays.asList(noon, other), "worker");
+        assertFalse(store.wasFired(noon.key));
+        assertTrue(store.wasFired(other.key));
+    }
+
+    @Test
+    public void whatIsDealtWithAlsoCoversAReminderMissedWhileThePhoneWasOff() throws Exception {
+        long now = System.currentTimeMillis();
+        Reminder missed = task("water", now - 5 * 3600000L);
+        store.replaceSet("a", Collections.singletonList(missed), "worker");
+        assertEquals(1, store.markItemFired("widget", "water", "a", missed.start, now));
+        assertTrue(store.wasFired(missed.key));
+    }
+
+    private static Reminder task(String uid, long at) {
+        return new Reminder(uid + "|0", at, uid, "", false, false, at, false, false, true, uid, "a", false);
+    }
+
+    @Test
     public void forgetsFiredRemindersAfterThreeDays() throws Exception {
         long now = System.currentTimeMillis();
         prefs.map.put("firedIds", new JSONObject().put(ReminderStore.firedId("old"), now - 4L * 86400000).put(ReminderStore.firedId("recent"), now - 86400000L).toString());

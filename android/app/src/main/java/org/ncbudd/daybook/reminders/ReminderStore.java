@@ -334,6 +334,8 @@ public class ReminderStore {
             Map<String, ReminderSet> next = new HashMap<>(current);
             next.put(calendarKey, new ReminderSet(source, now, server ? Math.min(now, since) : 0, new ArrayList<>(items)));
             writeSets(next);
+            // Opened again elsewhere after a mistaken Done here, a task reminds again although the app was never opened.
+            if (server && isEnabled()) forgetGone(now);
             return true;
         }
     }
@@ -452,14 +454,21 @@ public class ReminderStore {
         extras = next;
     }
 
-    /** Adds a snoozed or test reminder; a snooze takes the place of an earlier one of the same item (pressed twice, it rings once). */
+    /**
+     * Adds a snoozed or test reminder; a snooze takes the place of an earlier one of the same item (pressed twice, it
+     * rings once). The second press may find neither the reminder nor its notification any more and bring no text: the
+     * earlier copy then gives its own.
+     */
     public void addExtra(Reminder reminder) throws VaultException {
         synchronized (LOCK) {
             long oldest = System.currentTimeMillis() - EXTRA_RETENTION_MS;
             List<Reminder> next = new ArrayList<>();
             for (Reminder r : loadExtras()) {
                 if (r.at < oldest || r.key.equals(reminder.key)) continue;
-                if (Reminder.isSnooze(r.key) && Reminder.isSnooze(reminder.key) && r.noticeId() == reminder.noticeId()) continue;
+                if (Reminder.isSnooze(r.key) && Reminder.isSnooze(reminder.key) && r.noticeId() == reminder.noticeId()) {
+                    if (reminder.title.isEmpty() && reminder.uid.isEmpty()) reminder = r.snoozed(reminder.key, reminder.at);
+                    continue;
+                }
                 next.add(r);
             }
             next.add(reminder);
@@ -520,13 +529,17 @@ public class ReminderStore {
                     next.put(e.getKey(), moved ? new ReminderSet(e.getValue().source, e.getValue().updatedAt, e.getValue().serverAt, items) : e.getValue());
                     changed |= moved;
                 }
-                if (changed) writeSets(next);
+                // Read before anything is written, and the zone noted right after the sets: a key store that fails in
+                // between must not have them moved a second time.
                 List<Reminder> copies = new ArrayList<>();
                 for (Reminder r : loadExtras()) copies.add(inZone(r, from, zone));
+                if (changed) writeSets(next);
+                prefs.putString(KEY_ZONE, zone.getID());
                 if (!copies.equals(loadExtras())) writeExtras(copies);
+                return true;
             }
             prefs.putString(KEY_ZONE, zone.getID());
-            return stored != null;
+            return false;
         }
     }
 
@@ -698,7 +711,8 @@ public class ReminderStore {
             boolean byItem = uid != null && !uid.isEmpty() && calendar != null && !calendar.isEmpty() && start != Reminder.NO_START;
             Map<String, Long> all = loadFired();
             int marked = 0;
-            for (Reminder r : allUpcoming(now - ReminderScheduler.MISSED_GRACE_MS)) {
+            // Also those missed while the phone was off, which the check after a boot would still show.
+            for (Reminder r : allUpcoming(now - ReminderScheduler.MISSED_AFTER_BOOT_MS)) {
                 boolean same = r.noticeId() == notice || (byItem && uid.equals(r.uid) && calendar.equals(r.calendar) && r.start == start);
                 if (!same) continue;
                 // Kept past its own time: a reminder weeks ahead must still be found shown then.
