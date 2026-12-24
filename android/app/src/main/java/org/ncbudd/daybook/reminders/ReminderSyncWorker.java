@@ -317,7 +317,8 @@ public class ReminderSyncWorker extends Worker {
     static boolean dealtWith(Map<String, StandingFindings> findings, StandingStore.Record r) {
         StandingFindings f = findings.get(r.reminder.calendar);
         if (f == null || f.waiting.contains(r.reminder.uid)) return false;
-        if (r.reminder.task) return f.tasksListed && !f.tasksOutstanding.contains(r.token());
+        // A task whose due time the phone cannot tell (an unknown zone) is open, whatever its token says.
+        if (r.reminder.task) return f.tasksListed && !f.tasksOutstanding.contains(r.token()) && !f.unresolvedOpenTaskUids.contains(r.reminder.uid);
         if (!f.eventsSeen.contains(r.reminder.uid)) {
             // Absent: deleted, if it starts where the server was asked (one under way or past says nothing).
             long start = r.currentStart();

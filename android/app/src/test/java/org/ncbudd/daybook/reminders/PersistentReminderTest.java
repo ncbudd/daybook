@@ -209,6 +209,21 @@ public class PersistentReminderTest {
     }
 
     @Test
+    public void aTaskInAZoneThePhoneDoesNotKnowKeepsItsNotificationWhileItIsOpen() {
+        // The app reads the zone from the VTIMEZONE; the phone alone would have another due time for the same task.
+        String open = "BEGIN:VCALENDAR\r\nBEGIN:VTODO\r\nUID:rent\r\nDUE;TZID=Custom Office Time:20261012T090000\r\nX-DAYBOOK-PERSISTENT:TRUE\r\nEND:VTODO\r\nEND:VCALENDAR\r\n";
+        StandingStore.Record shown = new StandingStore.Record(task("rent|1|1", "rent", 1791788400000L - 5 * 3600000L), 1, "");
+        ReminderSyncWorker.StandingFindings f = new ReminderSyncWorker.StandingFindings();
+        ReminderSyncWorker.noteStandingTasks(f, open);
+        f.tasksListed = true;
+        assertFalse(ReminderSyncWorker.dealtWith(Collections.singletonMap("cal", f), shown));
+        // Done: no longer listed among the open ones.
+        ReminderSyncWorker.StandingFindings done = new ReminderSyncWorker.StandingFindings();
+        done.tasksListed = true;
+        assertTrue(ReminderSyncWorker.dealtWith(Collections.singletonMap("cal", done), shown));
+    }
+
+    @Test
     public void noteStandingTasksTracksOpenNonPersistentTasksToo() {
         String tasks = "BEGIN:VCALENDAR\r\n"
             + "BEGIN:VTODO\r\nUID:plain\r\nDUE:20261012T070000Z\r\nEND:VTODO\r\n"
