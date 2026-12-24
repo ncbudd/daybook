@@ -18,7 +18,7 @@ you only.
 | Setting | What it does |
 | --- | --- |
 | `VITE_APP_URL` | The public address of the app, e.g. `https://calendar.example.com`. The DAV proxy answers only requests for its host name. |
-| `DAYBOOK_FASTMAIL_USERNAME`, `DAYBOOK_FASTMAIL_APP_PASSWORD` | The Fastmail login the server adds to requests for `caldav.fastmail.com`. Browsers never see it. A password saved in Settings takes priority. |
+| `DAYBOOK_FASTMAIL_USERNAME`, `DAYBOOK_FASTMAIL_APP_PASSWORD` | The Fastmail login the server adds to requests for `caldav.fastmail.com` and `carddav.fastmail.com`. Browsers never see it. A password saved in Settings takes priority. |
 | `DAYBOOK_COOKIE_SECURE` | `true` for an HTTPS-only cookie. `false` only while testing over plain `http://` on your own network. |
 | `CALENDAR_PROXY_ALLOW` | The CalDAV hosts the proxy may contact (comma separated, wildcards like `*.example.com` allowed). Empty means none, unless `CALENDAR_PROXY_OPEN` is `true`. |
 | `CALENDAR_TRUST_PROXY` | The number of reverse proxies in front of this server. See "Who the client is" below. |
@@ -29,8 +29,8 @@ you only.
 The web app signs in with a password and an authenticator code. Create the login
 once with `docker compose exec daybook node server/daybook/cli.mjs setup`
 (without Docker: `node server/daybook/cli.mjs setup`). The proxy relays only
-signed-in requests and adds the Fastmail login itself, for `DAYBOOK_DAV_ORIGIN`
-only. Browsers never see it.
+signed-in requests and adds the Fastmail login itself, for `DAYBOOK_DAV_ORIGIN` and
+`DAYBOOK_CARDDAV_ORIGIN` only. Browsers never see it.
 
 | Setting | What it does |
 | --- | --- |
