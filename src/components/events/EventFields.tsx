@@ -207,9 +207,10 @@ export function CalendarRow({ data, set, calendars, calendarId, onCalendar }: Ro
             <div className="w-[min(20rem,calc(100vw-2rem))] p-3">
               <ColorPicker
                 value={data.color}
-                onChange={(color) => {
+                onChange={(color, custom) => {
                   set({ color });
-                  close();
+                  // The colour field goes on reporting while it is open, and closes with the popover.
+                  if (!custom) close();
                 }}
                 inherit={{
                   label: t('editor.defaultColor'),

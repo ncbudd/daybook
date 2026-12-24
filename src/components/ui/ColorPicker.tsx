@@ -30,7 +30,8 @@ export function ColorPicker({
   inherit,
 }: {
   value?: string;
-  onChange: (color: string) => void;
+  /** `custom`: from the colour field, which reports every step while a colour is being chosen in it. */
+  onChange: (color: string, custom?: boolean) => void;
   inherit?: { label: string; color?: string; onSelect: () => void };
 }) {
   const t = useT();
@@ -81,7 +82,7 @@ export function ColorPicker({
           aria-label={t('color.custom')}
           // The field takes #rrggbb only, not the short #rgb.
           value={custom ? mixHex(custom, custom, 0) : DEFAULT_CALENDAR_COLOR}
-          onChange={(e) => onChange(e.target.value)}
+          onChange={(e) => onChange(e.target.value, true)}
           className="absolute inset-0 h-full w-full cursor-pointer opacity-0"
         />
       </label>
