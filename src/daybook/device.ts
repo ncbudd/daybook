@@ -99,7 +99,12 @@ export function writeMarker(marker: SessionMarker): void {
   const text = JSON.stringify(marker);
   if (marker.trusted) {
     safeSession()?.removeItem(EPHEMERAL_KEY);
-    safeLocal()?.setItem(MARKER_KEY, text);
+    try {
+      safeLocal()?.setItem(MARKER_KEY, text);
+    } catch {
+      // Storage is full: the app opens all the same. The marker from before stays, unless this one was to end it.
+      if (marker.revoked) safeLocal()?.removeItem(MARKER_KEY);
+    }
   } else {
     safeSession()?.setItem(EPHEMERAL_KEY, '1');
     safeSession()?.setItem(MARKER_KEY, text);

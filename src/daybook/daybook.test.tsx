@@ -336,6 +336,41 @@ describe('unsent changes at sign-in', () => {
   });
 });
 
+describe('a browser whose storage is full', () => {
+  const full = () =>
+    vi.spyOn(Storage.prototype, 'setItem').mockImplementation(() => {
+      throw new DOMException('full', 'QuotaExceededError');
+    });
+  const before = JSON.stringify({ username: 'anna', trusted: true, expires: Date.now() + 20 * 86400000, sessionId: 's1', verifiedAt: Date.now() - 86400000 });
+
+  it('still opens the calendar', async () => {
+    localStorage.setItem('daybook.session', before);
+    routes['/api/daybook/session'] = () => json(200, { setup: true, authenticated: true, username: 'anna', trusted: true, expires: Date.now() + 1e9, sessionId: 's1' });
+    const spy = full();
+    try {
+      expect(await runDaybookGate(container())).toEqual({ enabled: true, offline: false });
+    } finally {
+      spy.mockRestore();
+    }
+    expect(localStorage.getItem('daybook.session')).toBe(before);
+  });
+
+  it('shows the sign-in when the session ended, and does not start offline after that', async () => {
+    queue.entries = [{ id: 'e1' }];
+    localStorage.setItem('daybook.session', before);
+    routes['/api/daybook/session'] = () => json(200, { setup: true, authenticated: false });
+    const spy = full();
+    try {
+      void runDaybookGate(container());
+      await vi.waitFor(() => expect(text()).toContain('1 change you made is kept on this device'));
+    } finally {
+      spy.mockRestore();
+      queue.entries = [];
+    }
+    expect(localStorage.getItem('daybook.session')).toBeNull();
+  });
+});
+
 describe('starting offline (audit SEC-6)', () => {
   const marker = (extra: object) => localStorage.setItem('daybook.session', JSON.stringify({ username: 'anna', trusted: true, expires: Date.now() + 20 * 86400000, sessionId: 's1', ...extra }));
 
