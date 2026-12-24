@@ -64,3 +64,15 @@ it('tells the server at the next start when it could not be reached, also when a
   // Loaded again too early, the old cookie would open the calendar at the next start.
   expect(pendingAtReload).toEqual([true]);
 });
+
+it('takes down the task reminders still on screen', async () => {
+  const notes = [{ close: vi.fn() }, { close: vi.fn() }];
+  Object.defineProperty(navigator, 'serviceWorker', { configurable: true, value: { getRegistration: async () => ({ getNotifications: async () => notes }) } });
+  try {
+    const { wipeLocalData } = await import('./device');
+    await wipeLocalData();
+    for (const note of notes) expect(note.close).toHaveBeenCalledOnce();
+  } finally {
+    Reflect.deleteProperty(navigator, 'serviceWorker');
+  }
+});

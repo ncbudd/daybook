@@ -157,7 +157,7 @@ export function registerWipeHook(fn: () => Promise<void> | void): void {
 
 /**
  * Removes everything the app kept in this browser: settings, accounts,
- * calendar data, keys. The app shell the service worker cached stays; it holds
+ * calendar data, keys, task reminders on screen. The app shell the service worker cached stays; it holds
  * no data. Never rejects.
  */
 export async function wipeLocalData(): Promise<void> {
@@ -178,6 +178,13 @@ export async function wipeLocalData(): Promise<void> {
   );
   // A Done the service worker kept for the app (public/sw.js) names a task of the account that goes.
   if (typeof caches !== 'undefined') await caches.delete('daybook-pending-done').catch(() => false);
+  // So does a task reminder the worker shows: it stays on screen until somebody closes it.
+  try {
+    const reg = await navigator.serviceWorker?.getRegistration();
+    for (const note of (await reg?.getNotifications()) ?? []) note.close();
+  } catch {
+    /* no service worker, or none that shows anything */
+  }
   if (typeof indexedDB === 'undefined') return;
   let names = APP_DATABASES;
   try {
