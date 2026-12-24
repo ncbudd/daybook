@@ -97,6 +97,38 @@ if (!iteratorProto[INSTALLED]) {
   iteratorProto[INSTALLED] = true;
 }
 
+// ical.js leaves out a date of EXDATE by looking at the next one of them only, and moves on by one for each
+// date of the series: behind an EXDATE the series has no date for (the rule was changed since) or one written
+// twice, the next skipped date is shown again. And a date that both the rule and RDATE give comes twice.
+const EXCLUDED = Symbol('excluded');
+const SHOWN = Symbol('shown');
+
+interface Dates {
+  next(): ICAL.Time | null;
+  exDates: ICAL.Time[];
+  [EXCLUDED]?: Set<string>;
+  [SHOWN]?: number;
+}
+
+const dayText = (t: ICAL.Time) => `${t.year}-${t.month}-${t.day}`;
+
+const expansionProto = ICAL.RecurExpansion.prototype as unknown as Dates & { [INSTALLED]?: true };
+if (!expansionProto[INSTALLED]) {
+  const next = expansionProto.next;
+  expansionProto.next = function (this: Dates) {
+    const excluded = (this[EXCLUDED] ??= new Set(this.exDates.map((t) => (t.isDate ? dayText(t) : String(t.toUnixTime())))));
+    for (;;) {
+      const at = next.call(this);
+      if (!(at instanceof ICAL.Time)) return at;
+      const moment = at.toUnixTime();
+      if (moment === this[SHOWN] || excluded.has(dayText(at)) || excluded.has(String(moment))) continue;
+      this[SHOWN] = moment;
+      return at;
+    }
+  };
+  expansionProto[INSTALLED] = true;
+}
+
 /** Budget for walking one series: what a few decades of a daily rule need, a fraction of a second. */
 export const EXPANSION_STEPS = 50_000;
 
