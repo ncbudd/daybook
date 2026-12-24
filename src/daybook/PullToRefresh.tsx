@@ -48,8 +48,17 @@ export function PullToRefresh({ root }: { root: RefObject<HTMLElement | null> })
   useEffect(() => {
     const el = root.current;
     if (!el) return;
+    /** No pull after all: the arrow goes, and nothing is refreshed. */
+    const drop = () => {
+      gesture.current = null;
+      if (!pullRef.current) return;
+      pullRef.current = 0;
+      setPull(0);
+    };
     const start = (e: TouchEvent) => {
-      if (busyRef.current || e.touches.length !== 1) return;
+      if (busyRef.current) return;
+      // A second finger: a pinch.
+      if (e.touches.length !== 1) return drop();
       // Not from inside a dialog or menu laid over the calendar, nor from a scrolled list.
       const target = e.target as Element;
       if (target.closest('[role="dialog"],[role="menu"]') || scrolledAbove(target, el)) return;
@@ -59,14 +68,7 @@ export function PullToRefresh({ root }: { root: RefObject<HTMLElement | null> })
       const g = gesture.current;
       if (!g) return;
       // Something under the finger took the move (an event picked up in the time grid): not a pull.
-      if (e.defaultPrevented) {
-        gesture.current = null;
-        if (pullRef.current) {
-          pullRef.current = 0;
-          setPull(0);
-        }
-        return;
-      }
+      if (e.defaultPrevented) return drop();
       const dx = e.touches[0].clientX - g.x;
       const dy = e.touches[0].clientY - g.y;
       if (!g.decided) {
@@ -101,12 +103,13 @@ export function PullToRefresh({ root }: { root: RefObject<HTMLElement | null> })
     el.addEventListener('touchstart', start, { passive: true });
     el.addEventListener('touchmove', move, { passive: true });
     el.addEventListener('touchend', end);
-    el.addEventListener('touchcancel', end);
+    // The system took the touch (its own gesture, a call): nobody let go.
+    el.addEventListener('touchcancel', drop);
     return () => {
       el.removeEventListener('touchstart', start);
       el.removeEventListener('touchmove', move);
       el.removeEventListener('touchend', end);
-      el.removeEventListener('touchcancel', end);
+      el.removeEventListener('touchcancel', drop);
     };
   }, [root]);
 
