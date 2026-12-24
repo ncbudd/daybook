@@ -454,3 +454,32 @@ describe('a new item the server refuses, deleted here while it was on its way', 
     expect(app.titles()).toEqual([]);
   });
 });
+
+describe('a new item moved while it was still being saved', () => {
+  it.each([false, true])('arrives where it was moved to, once (one UID per account: %s)', async (uniqueUids) => {
+    const app = await ready();
+    Object.assign((app.fake as unknown as { options: object }).options, { uniqueUids });
+    app.fake.addCalendar('home', { components: ['VEVENT', 'VTODO'] });
+    await app.sync();
+    let arrive = () => {};
+    app.fake.before = (call) => {
+      if (!call.startsWith('putObject create fake://work')) return undefined;
+      app.fake.before = undefined;
+      return new Promise<void>((resolve) => (arrive = resolve));
+    };
+    const save = app.state().applyOps([{ type: 'create', calendarId: app.cal().id, uid: 'n', data: ics('n', 'New') }]);
+    await vi.waitFor(() => expect(app.titles()).toEqual(['New']));
+    const [url] = Object.keys(app.state().objects[app.cal().id]);
+    const move = app.state().moveObject(url, app.cal('home').id, ics('n', 'New'), 'n');
+    await vi.waitFor(() => expect([app.titles('work'), app.titles('home')]).toEqual([[], ['New']]));
+    await new Promise((resolve) => setTimeout(resolve, 30));
+    arrive();
+    await save;
+    await move;
+    await app.sync();
+    await app.sync();
+    expect(app.entries()).toEqual([]);
+    expect([app.onServer('work'), app.onServer('home')]).toEqual([[], ['New']]);
+    expect([app.titles('work'), app.titles('home')]).toEqual([[], ['New']]);
+  });
+});

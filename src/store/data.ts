@@ -539,6 +539,14 @@ let restoreQueue: Promise<unknown> = Promise.resolve();
 /** Items a move is taking out of their calendar at this moment: it puts them back itself, a sync ending meanwhile does not. */
 const moving = new Set<string>();
 /**
+ * Moves of an item whose own create is still on its way, by edit: its URL.
+ * The copy waits for that. Ahead of it, a server with one UID per account
+ * would take the copy and refuse the original, and the move would take back
+ * the copy: the item would be gone.
+ */
+const movedEarly = new Map<string, string>();
+const tooEarly = (links: Links) => !!links.gives?.some((edit) => writing.has(movedEarly.get(edit) ?? ''));
+/**
  * New items given up after they were sent without an answer, while the server
  * could not be asked (a move discarded with no connection, say): should one
  * turn up there after all, it goes. `keeps`: the items it was made from, one
@@ -1135,7 +1143,7 @@ export const useData = create<DataState>()(
         // A write of the same item still on its way (an undo right after a save) waits behind it too,
         // instead of racing it to the server.
         // So does one held for a change that waits, or was refused already: the copy of a move must arrive first.
-        const held = outboxEntries().some((e) => e.gives?.some((g) => links.awaits?.includes(g)));
+        const held = outboxEntries().some((e) => e.gives?.some((g) => links.awaits?.includes(g))) || tooEarly(links);
         if (queueable && (held || pendingFor(cal.accountId).length > 0 || entryForUrl(url) || writing.has(url) || knownOffline())) {
           return queueWrite(cal, url, change, previous, true, links, noted);
         }
@@ -1436,8 +1444,9 @@ export const useData = create<DataState>()(
             continue;
           }
           // A direct write of this item is still on its way: this change goes once it has arrived,
-          // in a sync shortly after, not racing it (and never marked as out of reach for it).
-          if (writing.has(sent.url)) {
+          // in a sync shortly after, not racing it (and never marked as out of reach for it). So does the copy of a move
+          // whose original is still on its way.
+          if (writing.has(sent.url) || tooEarly(sent) || outboxEntries().some((e) => writing.has(e.url) && heldBy(e, [sent]).length)) {
             if (!retryTimers.has(accountId)) {
               retryTimers.set(
                 accountId,
@@ -2147,10 +2156,13 @@ export const useData = create<DataState>()(
           // Both steps are noted before the first. From the device, the original goes only once the copy is stored or waits:
           // an app stopped before that takes it away at the next start (`finishMoves`).
           const both = noteOps([copy, remove], edit);
+          const making = unconfirmed.get(url);
+          if (making && !making.previous) movedEarly.set(edit, url);
           let copied: string;
           try {
             [copied] = await applyAll([copy], edit, both ?? noteOps([copy], edit, original));
           } catch (err) {
+            movedEarly.delete(edit);
             // Servers that enforce one UID per account (iCloud, SOGo, ...)
             // reject the copy with a no-uid-conflict precondition. Delete
             // first in that case and restore the original if the copy fails.
@@ -2201,6 +2213,8 @@ export const useData = create<DataState>()(
             const stray = get().objects[targetCalendarId]?.[copied];
             if (stray) await get().applyOps([{ type: 'delete', url: copied, etag: stray.etag }]).catch(() => {});
             throw err;
+          } finally {
+            movedEarly.delete(edit);
           }
         },
 
