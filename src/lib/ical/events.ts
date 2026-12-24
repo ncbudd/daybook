@@ -23,16 +23,17 @@ const DAY_MS = 86400000;
 const exhausted = new WeakMap<ParsedObject, number>();
 
 /**
- * How many series of each calendar ran out of budget. A real calendar has none or a few (a rule that
+ * The series of each calendar that ran out of budget, by address: one that is read again at each refresh counts once. A real calendar has none or a few (a rule that
  * never matches); one made to stall the app has thousands, each of which would cost its full budget.
  * After `FULL_BUDGETS` of them the next ones get half as much each time, down to `LEAST_STEPS`.
  */
-const cutSeries = new Map<string, number>();
+const cutSeries = new Map<string, Set<string>>();
 const FULL_BUDGETS = 10;
 const LEAST_STEPS = 500;
 
-function stepsFor(calendarId: string): number {
-  const over = (cutSeries.get(calendarId) ?? 0) - FULL_BUDGETS;
+function stepsFor(obj: ParsedObject): number {
+  const cut = cutSeries.get(obj.calendarId);
+  const over = (cut ? cut.size - Number(cut.has(obj.url)) : 0) - FULL_BUDGETS;
   return over < 0 ? EXPANSION_STEPS : Math.max(LEAST_STEPS, EXPANSION_STEPS / 2 ** (over + 1));
 }
 
@@ -512,7 +513,7 @@ function seriesOccurrences(obj: ParsedObject, master: ICAL.Component, vevents: I
   const oneRule = master.getAllProperties('rrule').length === 1 && !master.hasProperty('rdate') && !master.hasProperty('exrule');
   const begin = oneRule ? skipAhead(master.getFirstPropertyValue('rrule'), event.startDate, rangeStart.getTime() - durationMs - DAY_MS) : event.startDate;
   const iterator = begin === event.startDate ? event.iterator() : new ICAL.RecurExpansion({ component: master, dtstart: begin });
-  const budget = budgetExpansion(iterator, stepsFor(obj.calendarId));
+  const budget = budgetExpansion(iterator, stepsFor(obj));
   const stop = exhausted.get(obj) ?? Infinity;
   // Nothing is known past `stop`. A range that begins after it would only pay
   // for the walk up to there, which costs as much as it did the first time.
@@ -553,7 +554,7 @@ function seriesOccurrences(obj: ParsedObject, master: ICAL.Component, vevents: I
   // searched past it again. The same goes for one that reached the most
   // instances shown of a series: nothing after them would be shown either.
   if (budget.cut || n > MAX_ITERATIONS) {
-    if (budget.cut && !exhausted.has(obj)) cutSeries.set(obj.calendarId, (cutSeries.get(obj.calendarId) ?? 0) + 1);
+    if (budget.cut) cutSeries.set(obj.calendarId, (cutSeries.get(obj.calendarId) ?? new Set()).add(obj.url));
     exhausted.set(obj, last);
   }
 

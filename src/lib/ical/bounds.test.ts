@@ -28,6 +28,17 @@ describe('a calendar full of rules that never match', () => {
   });
 });
 
+describe('a rule that never matches, read again at every refresh', () => {
+  it('counts once, and leaves the other series of its calendar alone', () => {
+    const of = (rule: string, i: number, start = '20240101T080000Z') =>
+      parseObject({ url: `https://x.test/feed/${rule}.ics`, etag: `"${i}"`, calendarId: 'feed', data: `BEGIN:VCALENDAR\r\nBEGIN:VEVENT\r\nUID:u\r\nDTSTAMP:${20260101 + i}T000000Z\r\nDTSTART:${start}\r\nRRULE:${rule}\r\nSUMMARY:x\r\nEND:VEVENT\r\nEND:VCALENDAR\r\n` })!;
+    const show = (o: ReturnType<typeof of>) => expandEvent(o, new Date(2026, 9, 5), new Date(2026, 9, 10)).length;
+    for (let i = 0; i < 25; i++) expect(show(of('FREQ=DAILY;BYMONTH=2;BYMONTHDAY=30', i))).toBe(0);
+    // Counted from its first date, as a rule with a COUNT is.
+    expect(show(of('FREQ=DAILY;COUNT=2000', 0))).toBe(5);
+  });
+});
+
 const event = (tzid: string, extra = '') => `BEGIN:VEVENT
 UID:zone
 DTSTART;TZID=${tzid}:20261012T090000
