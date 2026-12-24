@@ -18,7 +18,7 @@ import { handleEventKeys } from '@/daybook/eventKeys';
 import { handleKeyMove } from '@/daybook/keyMove';
 import { openTaskCard } from '@/daybook/TaskCard';
 import { byDue, byTime, type Row } from './AgendaView';
-import { EventDot } from './EventChip';
+import { EventDot, OffNote } from './EventChip';
 
 /** Height of the weeks together, in px at the normal text size: the same for five weeks and six, so that nothing below them jumps. */
 const WEEKS_PX = 150;
@@ -158,7 +158,7 @@ function DayList({ day, rows }: { day: Date; rows: Row[] }) {
   const now = useNow();
   const calendars = useCalendarMap();
   const dim = useSettings((s) => s.dimPastEvents);
-  const line = 'flex w-full items-center gap-2 rounded-md px-1.5 py-[3px] text-left text-[0.8125rem] leading-[1.125rem]';
+  const line = 'relative flex w-full items-center gap-2 rounded-md px-1.5 py-[3px] text-left text-[0.8125rem] leading-[1.125rem]';
   const time = 'text-text-weak w-[4.25rem] shrink-0 truncate text-[0.75rem] tabular-nums';
   return (
     <div className="min-h-0 flex-1 overflow-y-auto px-1.5 pt-1 pb-1">
@@ -201,6 +201,7 @@ function DayList({ day, rows }: { day: Date; rows: Row[] }) {
             <span className={time}>{occ.allDay || (before && occ.end >= addDays(startOfDay(day), 1)) ? t('grid.allDay') : before ? `– ${fmt.time(occ.end)}` : fmt.time(occ.start)}</span>
             <EventDot color={eventColor(occ.color, calendars.get(occ.calendarId)?.color)} reply={occ.selfStatus} className="h-2.5 w-2.5" />
             <span className={`truncate ${(dim && occ.end < now) || off ? 'text-text-weak' : ''} ${off ? 'line-through' : ''}`}>{shownTitle(occ, t)}</span>
+            <OffNote cancelled={occ.status === 'CANCELLED'} reply={occ.selfStatus} />
           </button>
         );
       })}

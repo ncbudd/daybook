@@ -2,6 +2,7 @@ import type { CSSProperties, ReactNode } from 'react';
 import { Check, Repeat } from 'lucide-react';
 import { DEFAULT_TASK_COLOR, calendarColor, readableText } from '@/lib/color';
 import type { PartStat } from '@/lib/ical/types';
+import { useT } from '@/i18n';
 import type { EventStyle } from '@/store/settings';
 import { chipColors, type ChipState } from './chipColors';
 
@@ -62,6 +63,13 @@ export function TimedChipContent({ title, time, location, color, eventStyle, hei
   );
 }
 
+/** For a screen reader: why there is a line through the title before it. */
+export function OffNote({ cancelled, reply }: Pick<ChipState, 'cancelled' | 'reply'>) {
+  const t = useT();
+  const why = cancelled ? t('event.cancelled') : reply === 'DECLINED' ? t('rsvp.status.DECLINED') : '';
+  return why ? <span className="sr-only">, {why}</span> : null;
+}
+
 /** Bar used for all-day / multi-day events in month rows and the all-day strip. */
 export function BarChip({
   title,
@@ -91,13 +99,14 @@ export function BarChip({
   const right = continuesAfter ? 'rounded-r-none' : dense ? 'rounded-r-sm' : 'rounded-r-md';
   return (
     <div
-      className={`flex h-full items-center overflow-hidden ${
+      className={`relative flex h-full items-center overflow-hidden ${
         dense ? 'gap-0.5 pr-px pl-1 text-[0.6875rem] leading-tight font-medium tracking-[-0.01em]' : 'gap-1 px-1.5 text-[0.75rem] font-semibold'
       } ${left} ${right}`}
       style={style}
     >
       {prefix}
       <span className={`${dense ? `${CLIP_FADE} flex-1` : 'truncate'} ${textClass}`}>{title}</span>
+      <OffNote {...state} />
     </div>
   );
 }
@@ -118,10 +127,11 @@ export function DotChip({ title, time, color, past, cancelled, reply }: ChipStat
   const declined = reply === 'DECLINED';
   const dim = past || declined;
   return (
-    <div className="hover:bg-bg-weak flex h-full items-center gap-1.5 overflow-hidden rounded-md px-1.5 text-[0.75rem]">
+    <div className="hover:bg-bg-weak relative flex h-full items-center gap-1.5 overflow-hidden rounded-md px-1.5 text-[0.75rem]">
       <EventDot color={color} reply={reply} className="h-2 w-2" />
       <span className={`shrink-0 tabular-nums ${dim ? 'text-text-hint' : 'text-text-weak'}`}>{time}</span>
       <span className={`truncate font-medium ${dim ? 'text-text-weak' : ''} ${cancelled || declined ? 'line-through' : ''}`}>{title}</span>
+      <OffNote cancelled={cancelled} reply={reply} />
     </div>
   );
 }

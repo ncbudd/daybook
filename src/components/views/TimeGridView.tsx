@@ -857,7 +857,7 @@ export function TimeGridView({ days, peers = null }: { days: Date[]; peers?: { b
                           data-occ={occ.key}
                           role="button"
                           tabIndex={0}
-                          aria-label={`${shownTitle(occ, t)}, ${fmt.date(occ.start, { weekday: 'long', month: 'long', day: 'numeric' })}, ${fmt.timeRange(occ.start, occ.end)}${occ.status === 'CANCELLED' ? `, ${t('event.cancelled')}` : ''}${occ.status === 'TENTATIVE' ? `, ${t('event.tentative')}` : ''}${occ.location && !occ.hidden ? `, ${occ.location}` : ''}`}
+                          aria-label={`${shownTitle(occ, t)}, ${fmt.date(occ.start, { weekday: 'long', month: 'long', day: 'numeric' })}, ${fmt.timeRange(occ.start, occ.end)}${occ.status === 'CANCELLED' ? `, ${t('event.cancelled')}` : occ.selfStatus === 'DECLINED' ? `, ${t('rsvp.status.DECLINED')}` : ''}${occ.status === 'TENTATIVE' ? `, ${t('event.tentative')}` : ''}${occ.location && !occ.hidden ? `, ${occ.location}` : ''}`}
                           onKeyDown={(e) => {
                             // Daybook: Alt+arrows move it, Shift+Alt+↑/↓ resize it (src/daybook/keyMove.ts).
                             if (handleKeyMove(e, occ, { resizable }) || handleEventKeys(e, occ)) return;

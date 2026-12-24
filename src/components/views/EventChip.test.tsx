@@ -91,3 +91,10 @@ describe('DotChip', () => {
     expect(title(chip, 'Standup').classList).toContain('text-text-weak');
   });
 });
+
+describe('a chip with a line through its title', () => {
+  it('has the reason in its text for a screen reader', () => {
+    expect(draw(h(BarChip, { title: 'Trip', color: '#0a7268', eventStyle: 'filled', cancelled: true })).textContent).toBe('Trip, Canceled');
+    expect(draw(h(DotChip, { title: 'Lunch', time: '9:00', color: '#0a7268', reply: 'DECLINED' })).textContent).toBe('9:00Lunch, Declined');
+  });
+});

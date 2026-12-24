@@ -15,7 +15,7 @@ import type { Occurrence, Task } from '@/lib/ical/types';
 import { useSettings } from '@/store/settings';
 import { useUi } from '@/store/ui';
 import { useT } from '@/i18n';
-import { EventDot } from './EventChip';
+import { EventDot, OffNote } from './EventChip';
 import { DEFAULT_TASK_COLOR, calendarColor, eventColor, readableText } from '@/lib/color';
 import { shownTitle } from '@/lib/hidden';
 import { DayWeather } from '@/daybook/DayWeather';
@@ -182,6 +182,7 @@ export function AgendaView() {
                         <span className="min-w-0 flex-1 @max-[15rem]:basis-full @max-[15rem]:pl-[1.375rem]">
                           <span className={`block truncate font-semibold @max-[15rem]:line-clamp-2 @max-[15rem]:break-words @max-[15rem]:whitespace-normal ${past ? 'text-text-weak' : ''} ${occ.status === 'CANCELLED' || declined ? 'line-through' : ''}`}>
                             {shownTitle(occ, t)}
+                            <OffNote cancelled={occ.status === 'CANCELLED'} reply={occ.selfStatus} />
                             {occ.isRecurring && <Repeat size={12} className="text-text-hint ml-1.5 inline-block" />}
                           </span>
                           {!occ.hidden && occ.location && (

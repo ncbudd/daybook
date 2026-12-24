@@ -85,3 +85,15 @@ describe('An event of no length', () => {
     expect(time).toBe(makeFormatter('en', '24h').timeRange(midnight, midnight));
   });
 });
+
+describe('An event that is off', () => {
+  it('says so to a screen reader too, not only with a line through its title', async () => {
+    data.occurrences = [{ ...occ('Dentist', 5), status: 'CANCELLED' }, { ...occ('Lunch', 6), selfStatus: 'DECLINED' }, occ('Gym', 6)];
+    root = createRoot(document.getElementById('root')!);
+    await act(async () => root!.render(h(AgendaView)));
+    const name = (key: string) => document.querySelector(`[data-occ="${key}"]`)!.textContent;
+    expect(name('Dentist')).toContain('Dentist, Canceled');
+    expect(name('Lunch')).toContain('Lunch, Declined');
+    expect(name('Gym')).not.toContain(',');
+  });
+});
