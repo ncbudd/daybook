@@ -594,10 +594,10 @@ export function onZoneClock(date: Date, timezone?: string): Date {
   }
 }
 
-/** Days on the calendar of the series (in `timezone`) from `from` to `to`. */
-export function daysMoved(from: Date, to: Date, timezone?: string): number {
+/** Days on the calendar of the series from `from` (in `timezone`) to `to` (in `toZone`, where the series is given another zone too). */
+export function daysMoved(from: Date, to: Date, timezone?: string, toZone = timezone): number {
   const a = onZoneClock(from, timezone);
-  const b = onZoneClock(to, timezone);
+  const b = onZoneClock(to, toZone);
   return Math.round((Date.UTC(b.getFullYear(), b.getMonth(), b.getDate()) - Date.UTC(a.getFullYear(), a.getMonth(), a.getDate())) / 86400000);
 }
 
@@ -609,13 +609,14 @@ export function daysMoved(from: Date, to: Date, timezone?: string): number {
  * one takes the day or the weekday of the month `to` is on (the 6th, the 2nd
  * Tuesday), and a daily or yearly one, which follows its start, stays as it
  * is. Its end (COUNT, UNTIL) and interval stay too. `timezone` is the
- * series' zone, whose calendar the days are counted on.
+ * series' zone, whose calendar the days are counted on, and `toZone` its new
+ * one: 20:00 on Monday in New York is Tuesday in London.
  */
-export function ruleFollowingStart(rule: RecurrenceRule | undefined, from: Date, to: Date, timezone?: string): RecurrenceRule | undefined {
+export function ruleFollowingStart(rule: RecurrenceRule | undefined, from: Date, to: Date, timezone?: string, toZone = timezone): RecurrenceRule | undefined {
   if (!rule) return rule;
-  const days = daysMoved(from, to, timezone);
+  const days = daysMoved(from, to, timezone, toZone);
   if (!days) return rule;
-  const at = onZoneClock(to, timezone);
+  const at = onZoneClock(to, toZone);
   const out: RecurrenceRule = { ...rule };
   if (rule.freq === 'WEEKLY' && rule.byDay?.length && rule.byDay.every((d) => PLAIN_DAY.test(d))) {
     const moved = new Set(rule.byDay.map((d) => WEEK_ORDER[(((WEEK_ORDER.indexOf(d) + days) % 7) + 7) % 7]));

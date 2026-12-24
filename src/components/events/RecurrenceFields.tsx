@@ -93,25 +93,26 @@ export function RecurrenceFields({
   const hintId = useId();
   // What the event had when the editor opened, offered for as long as it is open.
   const [kept] = useState(() => (rule ? undefined : asWritten));
+  // The days a rule names are those of the series' zone, where the day may be another one than on this device's clock.
+  const zoneStart = onZoneClock(start, timezone);
   const [preset, setPreset] = useState<RepeatPreset | 'asWritten'>(() =>
-    kept ? 'asWritten' : initialCustom && rule ? 'custom' : detectPreset(rule, start),
+    kept ? 'asWritten' : initialCustom && rule ? 'custom' : detectPreset(rule, zoneStart),
   );
-  // The day may change in the series' zone and not on this device's clock.
-  const startKey = `${start.toDateString()} ${follow ? onZoneClock(start, timezone).toDateString() : ''}`;
+  const startKey = `${start.toDateString()} ${zoneStart.toDateString()}`;
   const prevStart = useRef(startKey);
   // What the form opened with, and the rule last put on it from here: any other rule is the user's own.
-  const opened = useRef({ rule, start: ruleStart ?? start, own: rule });
+  const opened = useRef({ rule, start: ruleStart ?? start, timezone, own: rule });
   useEffect(() => {
     if (prevStart.current === startKey) return;
     prevStart.current = startKey;
     const { current: was } = opened;
     if (preset === 'custom' && follow && rule && sameRule(rule, was.own)) {
-      was.own = ruleFollowingStart(was.rule, was.start, start, timezone);
+      was.own = ruleFollowingStart(was.rule, was.start, start, was.timezone, timezone);
       onChange(was.own);
       return;
     }
     // Keep weekly presets in sync when the start date moves.
-    if (preset !== 'custom' && preset !== 'none' && preset !== 'asWritten') onChange(presetRule(preset, start));
+    if (preset !== 'custom' && preset !== 'none' && preset !== 'asWritten') onChange(presetRule(preset, zoneStart));
   }, [startKey]); // eslint-disable-line react-hooks/exhaustive-deps
   const keptLabel = kept && (describeAsWritten(kept, start, t, fmt) ?? '');
 
@@ -126,8 +127,8 @@ export function RecurrenceFields({
           const p = e.target.value as RepeatPreset | 'asWritten';
           setPreset(p);
           if (p === 'asWritten') onChange(undefined, kept);
-          else if (p === 'custom') onChange(customStart(rule, kept, start));
-          else onChange(presetRule(p, start));
+          else if (p === 'custom') onChange(customStart(rule, kept, zoneStart));
+          else onChange(presetRule(p, zoneStart));
         }}
       >
         {REPEAT_PRESETS.map((p) => [
@@ -146,7 +147,7 @@ export function RecurrenceFields({
           {t('repeat.asWrittenHint')}
         </p>
       )}
-      {preset === 'custom' && rule && <CustomRule rule={rule} start={start} onChange={onChange} />}
+      {preset === 'custom' && rule && <CustomRule rule={rule} start={zoneStart} onChange={onChange} />}
     </div>
   );
 }

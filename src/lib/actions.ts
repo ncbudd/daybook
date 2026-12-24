@@ -234,7 +234,7 @@ export async function saveEvent(state: EventEditorState, data: EventData, calend
 
     const chosen = await chooseScope(occ, 'edit');
     if (!chosen) return false;
-    const scope = scopeThatFits(occ, data, chosen);
+    const scope = scopeThatFits(occ, state.data, data, chosen);
     await applyWithUndo(updateEvent(obj, occ, data, scope), t(scope === chosen ? 'toast.eventSaved' : 'toast.eventSavedOnce'));
     return true;
   } catch (err) {
@@ -247,9 +247,10 @@ export async function saveEvent(state: EventEditorState, data: EventData, calend
  * Given another day, a series whose repeat the editor only shows (the last weekday of a month, say)
  * stays on its own days: the date edited would then be on none. That date alone moves, as with a drag.
  */
-function scopeThatFits(occ: Occurrence, data: EventData, scope: EditScope): EditScope {
+function scopeThatFits(occ: Occurrence, shown: EventData, data: EventData, scope: EditScope): EditScope {
   if (scope === 'single' || !occ.recurrenceId || data.rrule || !data.ruleAsWritten || !namesDays(data.ruleAsWritten)) return scope;
-  return daysMoved(occ.start, data.start, data.allDay ? 'floating' : data.timezone) ? 'single' : scope;
+  const zone = (d: EventData) => (d.allDay ? 'floating' : d.timezone);
+  return daysMoved(occ.start, data.start, zone(shown), zone(data)) ? 'single' : scope;
 }
 
 /** Moves an object to another calendar as `data`, with an Undo that brings it back as it was. */

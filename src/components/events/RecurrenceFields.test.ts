@@ -302,6 +302,44 @@ describe('event editor with a rule in another form of a preset', () => {
   });
 });
 
+describe('a repeat in a zone where the day is another one than on this device', () => {
+  /** Mondays 20:00 in New York, which are Tuesdays 2:00 on this device's clock (Berlin). */
+  function openNewYork(rule: string, day = '20260105') {
+    const obj = parse(['BEGIN:VEVENT', 'UID:ny', `DTSTART;TZID=America/New_York:${day}T200000`, `DTEND;TZID=America/New_York:${day}T210000`, `RRULE:${rule}`, 'SUMMARY:Call', 'END:VEVENT']);
+    const [occ] = expandEvent(obj, new Date(2026, 0, 1), new Date(2026, 3, 1));
+    store(obj, ['VEVENT']);
+    useUi.setState({ eventEditor: { mode: 'edit', calendarId: 'cal', occurrence: occ, data: eventDataFor(obj, occ) } });
+    root = createRoot(document.body.appendChild(document.createElement('div')));
+    act(() => root.render(h(EventEditor)));
+  }
+  const zoneSelect = () => document.querySelector<HTMLSelectElement>('select[aria-label="Time zone"]')!;
+  const starts = (vevent: string) =>
+    expandEvent(parse([vevent.slice(0, vevent.indexOf('END:VCALENDAR')).trim()]), new Date(2026, 0, 1), new Date(2026, 0, 28)).map((o) => `${o.start.getMonth() + 1}/${o.start.getDate()} ${o.start.getHours()}`);
+
+  it.each([
+    ['every week', 'FREQ=WEEKLY;BYDAY=MO', ['1/6 2', '1/13 2', '1/20 2', '1/27 2']],
+    ['a custom rule', 'FREQ=WEEKLY;BYDAY=MO,WE;COUNT=5', ['1/6 2', '1/8 2', '1/13 2', '1/15 2', '1/20 2']],
+  ])('%s keeps its dates when the event is given another zone', async (_, rule, expected) => {
+    openNewYork(rule);
+    change(zoneSelect(), 'Europe/Berlin');
+    expect(starts(await saveForAll())).toEqual(expected);
+  });
+
+  it('a repeat that is only shown stays on its days, and the date edited moves alone', async () => {
+    openNewYork(LAST_WORK_DAY, '20260130');
+    change(zoneSelect(), 'Europe/Berlin');
+    const written = await saveForAll();
+    expect(written).toMatch(/^DTSTART;TZID=America\/New_York:20260130T200000$/m);
+    expect(written).toMatch(/^RECURRENCE-ID;TZID=America\/New_York:20260130T200000$/m);
+  });
+
+  it('"Every week" chosen for it repeats on the day it is on', async () => {
+    openNewYork('FREQ=DAILY;COUNT=3');
+    change(repeatSelect(), 'weekly');
+    expect(starts(await saveForAll())).toEqual(['1/6 2', '1/13 2', '1/20 2', '1/27 2']);
+  });
+});
+
 describe('task editor with a repeat rule it cannot show', () => {
   function openTask(rule = LAST_WORK_DAY, dates = ['DUE;VALUE=DATE:20261030']) {
     const obj = parse(['BEGIN:VTODO', 'UID:t1', 'SUMMARY:Report', ...dates, `RRULE:${rule}`, 'END:VTODO']);
