@@ -3,6 +3,8 @@ package org.ncbudd.daybook.reminders;
 import org.json.JSONException;
 import org.json.JSONObject;
 
+import java.util.regex.Pattern;
+
 /**
  * A single notification to show at a point in time.
  *
@@ -25,6 +27,7 @@ public class Reminder {
     static final int MAX_KEY = 2048;
     /** Room a snoozed copy adds to its key ("|snooze" and a time in milliseconds). */
     static final int SNOOZE_ROOM = 32;
+    private static final Pattern SNOOZE = Pattern.compile("\\|snooze\\d+$");
     /** {@link #start} of a reminder that carries its whole text in {@link #body}. */
     public static final long NO_START = Long.MIN_VALUE;
 
@@ -206,6 +209,11 @@ public class Reminder {
         String item = key.replaceFirst("\\|snooze\\d+$", "");
         int bar = item.lastIndexOf('|');
         return bar > 0 ? item.substring(0, bar) : item;
+    }
+
+    /** Whether the key is that of a snoozed copy. */
+    static boolean isSnooze(String key) {
+        return SNOOZE.matcher(key).find();
     }
 
     public static int idFor(String key) {

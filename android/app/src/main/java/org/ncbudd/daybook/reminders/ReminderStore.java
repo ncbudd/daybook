@@ -452,12 +452,15 @@ public class ReminderStore {
         extras = next;
     }
 
+    /** Adds a snoozed or test reminder; a snooze takes the place of an earlier one of the same item (pressed twice, it rings once). */
     public void addExtra(Reminder reminder) throws VaultException {
         synchronized (LOCK) {
             long oldest = System.currentTimeMillis() - EXTRA_RETENTION_MS;
             List<Reminder> next = new ArrayList<>();
             for (Reminder r : loadExtras()) {
-                if (r.at >= oldest && !r.key.equals(reminder.key)) next.add(r);
+                if (r.at < oldest || r.key.equals(reminder.key)) continue;
+                if (Reminder.isSnooze(r.key) && Reminder.isSnooze(reminder.key) && r.noticeId() == reminder.noticeId()) continue;
+                next.add(r);
             }
             next.add(reminder);
             writeExtras(next);

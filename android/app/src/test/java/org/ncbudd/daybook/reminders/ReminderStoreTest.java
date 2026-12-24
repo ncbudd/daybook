@@ -272,6 +272,22 @@ public class ReminderStoreTest {
     }
 
     @Test
+    public void snoozePressedTwiceRingsOnce() throws Exception {
+        long now = System.currentTimeMillis();
+        Reminder hour = new Reminder("dentist.ics|60", now, "Dentist", "", false, now + 3600000, false);
+        Reminder other = new Reminder("vet.ics|60", now, "Vet", "", false, now + 3600000, false);
+        store.addExtra(hour.snoozed("dentist.ics|60|snooze" + (now + 600000), now + 600000));
+        store.addExtra(other.snoozed("vet.ics|60|snooze" + (now + 600000), now + 600000));
+        // Both taps of a double tap reach the app, a moment apart.
+        store.addExtra(hour.snoozed("dentist.ics|60|snooze" + (now + 600080), now + 600080));
+        assertEquals(Arrays.asList("vet.ics|60|snooze" + (now + 600000), "dentist.ics|60|snooze" + (now + 600080)), keysOf(store.allUpcoming(now)));
+        // A test notification is no snooze and stays.
+        store.addExtra(new Reminder("test|1", now + 5000, "Calendar", "Test"));
+        store.addExtra(new Reminder("test|2", now + 6000, "Calendar", "Test"));
+        assertEquals(4, store.allUpcoming(now).size());
+    }
+
+    @Test
     public void forgetsFiredRemindersAfterThreeDays() throws Exception {
         long now = System.currentTimeMillis();
         prefs.map.put("firedIds", new JSONObject().put(ReminderStore.firedId("old"), now - 4L * 86400000).put(ReminderStore.firedId("recent"), now - 86400000L).toString());
