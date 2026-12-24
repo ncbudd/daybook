@@ -107,7 +107,7 @@ function SearchPanel() {
     document.getElementById(optionId(current))?.scrollIntoView?.({ block: 'nearest' });
   }, [current, results]); // eslint-disable-line react-hooks/exhaustive-deps
 
-  const choose = (i: number) => {
+  const choose = (i: number, viaKeyboard = false) => {
     const item = flat[i];
     if (!item) return;
     const ui = useUi.getState();
@@ -118,7 +118,7 @@ function SearchPanel() {
     }
     ui.goTo(item.e.start, ui.view === 'year' || ui.view === 'agenda' ? 'week' : ui.view);
     setTimeout(() => {
-      ui.openPopover({ occurrence: item.e, anchor: { x: window.innerWidth / 2 - 190, y: 120, width: 0, height: 0 } });
+      ui.openPopover({ occurrence: item.e, anchor: { x: window.innerWidth / 2 - 190, y: 120, width: 0, height: 0 }, viaKeyboard });
     }, 50);
   };
 
@@ -127,7 +127,7 @@ function SearchPanel() {
   useEffect(() => {
     if (query !== deferredQuery || !enterWaits.current) return;
     enterWaits.current = false;
-    choose(current);
+    choose(current, true);
   }, [query, deferredQuery]); // eslint-disable-line react-hooks/exhaustive-deps
 
   return createPortal(
@@ -169,7 +169,7 @@ function SearchPanel() {
                 e.preventDefault();
                 setActive(Math.max(0, current - 1));
               } else if (e.key === 'Enter' && !e.nativeEvent.isComposing) {
-                if (query === deferredQuery) choose(current);
+                if (query === deferredQuery) choose(current, true);
                 else enterWaits.current = true;
               }
             }}

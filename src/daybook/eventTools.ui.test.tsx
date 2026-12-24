@@ -204,6 +204,8 @@ describe('the search', () => {
       input.dispatchEvent(new KeyboardEvent('keydown', { key: 'Enter', bubbles: true, cancelable: true }));
     });
     await vi.waitFor(() => expect(useUi.getState().popover?.occurrence.title).toBe('Dentist'));
+    // Its details take the focus: E and Delete are for this event, not for the one the focus was on before.
+    expect(useUi.getState().popover?.viaKeyboard).toBe(true);
     act(() => useUi.setState({ popover: null, searchOpen: false }));
   });
 

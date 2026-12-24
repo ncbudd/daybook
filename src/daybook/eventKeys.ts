@@ -8,6 +8,7 @@ import { currentOccurrence } from '@/hooks/useCalendarData';
 import { deleteOccurrence, formOpen, openEditEvent } from '@/lib/actions';
 import type { Occurrence } from '@/lib/ical/types';
 import { useData } from '@/store/data';
+import { useUi } from '@/store/ui';
 import { cancelKeyMove, flushKeyMove, useKeyMovePreview } from './keyMove';
 
 /** What J and K stop at: events, and the titles of tasks. */
@@ -38,6 +39,9 @@ export function handleEventKeys(e: ReactKeyboardEvent, occ: Occurrence): boolean
   if (e.ctrlKey || e.metaKey || e.altKey || e.shiftKey) return false;
   const edit = e.key.toLowerCase() === 'e';
   if (!edit && e.key !== 'Delete' && e.key !== 'Backspace') return false;
+  // The details of another event are open (found with the search, say): the keys are for that one (app/useShortcuts.ts).
+  const shown = useUi.getState().popover;
+  if (shown && shown.occurrence.key !== occ.key) return false;
   if (useData.getState().calendars.find((c) => c.id === occ.calendarId)?.readOnly) return false;
   e.preventDefault();
   // Moved with the arrows a moment ago and not saved yet: saved before it is edited, dropped when it is deleted.

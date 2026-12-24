@@ -8,6 +8,7 @@ vi.mock('@/lib/actions', () => actions);
 import { createEventIcs } from '@/lib/ical/events';
 import type { EventData, Occurrence } from '@/lib/ical/types';
 import { useData, type Calendar } from '@/store/data';
+import { useUi } from '@/store/ui';
 import { handleEventKeys, selectEvent } from './eventKeys';
 import { KEY_MOVE_SETTLE_MS, keyMove, NO_STEPS } from './keyMove';
 
@@ -36,6 +37,19 @@ describe('the keys of the event the keyboard is on', () => {
     expect(handleEventKeys(press('e', { ctrlKey: true }), occ('mine'))).toBe(false);
     expect(actions.deleteOccurrence).not.toHaveBeenCalled();
     expect(actions.openEditEvent).not.toHaveBeenCalled();
+  });
+
+  it('are for the event whose details are open, not for the one the focus stayed on', () => {
+    const named = (key: string) => ({ key, calendarId: 'mine' }) as Occurrence;
+    const anchor = { x: 0, y: 0, width: 0, height: 0 };
+    useUi.setState({ popover: { occurrence: named('found'), anchor } });
+    expect(handleEventKeys(press('e'), named('behind'))).toBe(false);
+    expect(handleEventKeys(press('Delete'), named('behind'))).toBe(false);
+    expect(actions.openEditEvent).not.toHaveBeenCalled();
+    expect(actions.deleteOccurrence).not.toHaveBeenCalled();
+    useUi.setState({ popover: { occurrence: named('behind'), anchor } });
+    expect(handleEventKeys(press('e'), named('behind'))).toBe(true);
+    useUi.setState({ popover: null });
   });
 });
 
