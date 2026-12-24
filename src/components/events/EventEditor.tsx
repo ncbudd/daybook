@@ -97,8 +97,8 @@ function EditorForm({ state }: { state: EventEditorState }) {
   const invalid = isRangeInvalid(data);
   // The fields show the device's own time whatever the zone: said, with the time in that zone, where the two differ.
   const elsewhere = !data.allDay && !invalid && data.timezone !== 'floating' ? timeInZone(data, fmt, t) : '';
-  // Daybook: closing with changes asks first.
-  const dirty = !!state.typed || JSON.stringify(data) !== JSON.stringify(state.data) || calendarId !== state.calendarId || categories !== state.data.categories.join(', ');
+  // Daybook: closing with changes asks first, and so does a form opened again after its save was refused.
+  const dirty = !!state.typed || !!state.draft || JSON.stringify(data) !== JSON.stringify(state.data) || calendarId !== state.calendarId || categories !== state.data.categories.join(', ');
   const requestClose = useDiscardGuard(dirty, close);
 
   const submit = async () => {

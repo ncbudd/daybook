@@ -146,4 +146,9 @@ describe('ParticipantsRow with more than one address in the field', () => {
     expect(emails).toEqual(['sam@example.com', 'alex@example.com']);
     expect(input.value).toBe('');
   });
+
+  it('keeps an address typed before a pasted name with no comma between', () => {
+    enter('alex@example.com Sam <sam@example.com>');
+    expect(emails).toEqual(['alex@example.com', 'sam@example.com']);
+  });
 });

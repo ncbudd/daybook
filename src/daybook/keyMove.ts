@@ -109,17 +109,18 @@ function refocus(key: string) {
   requestAnimationFrame(() => requestAnimationFrame(() => find()?.focus({ preventScroll: false })));
 }
 
-/** Saves the move waiting, if any: one write for the whole burst of presses. */
-export async function flushKeyMove(): Promise<void> {
+/** Saves the move waiting, if any: one write for the whole burst of presses. False when it was not saved (refused, or the question was cancelled). */
+export async function flushKeyMove(): Promise<boolean> {
   const p = pending;
-  if (!p) return;
+  if (!p) return true;
   clearTimeout(p.timer);
   pending = null;
   useKeyMovePreview.setState({ preview: null });
   const { start, end } = movedTimes(p.occ.start, p.occ.end, p.occ.allDay, p.steps);
-  if (start.getTime() === p.occ.start.getTime() && end.getTime() === p.occ.end.getTime()) return;
-  await moveOccurrence(p.occ, start, end, p.occ.allDay);
+  if (start.getTime() === p.occ.start.getTime() && end.getTime() === p.occ.end.getTime()) return true;
+  const moved = await moveOccurrence(p.occ, start, end, p.occ.allDay);
   refocus(p.occ.key);
+  return moved;
 }
 
 /** Drops a move not saved yet (Escape). True when there was one. */

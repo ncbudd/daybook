@@ -5,7 +5,7 @@
 // Alt+arrows move it (keyMove.ts) without anything more to keep in step.
 import type { KeyboardEvent as ReactKeyboardEvent } from 'react';
 import { currentOccurrence } from '@/hooks/useCalendarData';
-import { deleteOccurrence, openEditEvent } from '@/lib/actions';
+import { deleteOccurrence, formOpen, openEditEvent } from '@/lib/actions';
 import type { Occurrence } from '@/lib/ical/types';
 import { useData } from '@/store/data';
 import { cancelKeyMove, flushKeyMove, useKeyMovePreview } from './keyMove';
@@ -44,7 +44,8 @@ export function handleEventKeys(e: ReactKeyboardEvent, occ: Occurrence): boolean
   const { preview } = useKeyMovePreview.getState();
   const moving = preview !== null && preview.key === occ.key;
   if (edit) {
-    if (moving) void flushKeyMove().then(() => openEditEvent(currentOccurrence(occ) ?? occ));
+    // The save may take a while: a form opened meanwhile, with something typed in it perhaps, stays.
+    if (moving) void flushKeyMove().then((moved) => moved && !formOpen() && openEditEvent(currentOccurrence(occ) ?? occ));
     else openEditEvent(occ);
   } else {
     if (moving) cancelKeyMove();

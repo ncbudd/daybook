@@ -55,7 +55,7 @@ function TaskForm({ state }: { state: TaskEditorState }) {
   const set = (patch: Partial<TaskData>) => setData((d) => ({ ...d, ...patch }));
   const list = calendars.find((c) => c.id === calendarId);
   // Daybook: closing with changes asks first.
-  const dirty = JSON.stringify(data) !== JSON.stringify(state.data) || calendarId !== state.calendarId || subtaskInput.trim() !== '';
+  const dirty = !!state.draft || JSON.stringify(data) !== JSON.stringify(state.data) || calendarId !== state.calendarId || subtaskInput.trim() !== '';
   const requestClose = useDiscardGuard(dirty, close);
   const pendingSubtask = useRef<Task | null>(null);
   const confirmOpenSubtask = useDiscardGuard(dirty, () => {

@@ -59,6 +59,18 @@ describe('Quick Create with something typed', () => {
     expect(useUi.getState().quickCreate).toBeNull();
   });
 
+  it('an event opened again after its save was refused is not thrown away without asking', async () => {
+    await open();
+    // As quick add leaves it: what was typed is all there is, nothing changed since.
+    const { newEventDraft } = await import('@/lib/actions');
+    const draft = newEventDraft(new Date(2026, 9, 14, 12))!;
+    draft.data.title = 'Lunch with Sam';
+    await act(async () => useUi.getState().openEventEditor({ ...draft, draft: { data: draft.data, calendarId: draft.calendarId } }));
+    await act(async () => void document.querySelector('[role="dialog"]')!.dispatchEvent(new KeyboardEvent('keydown', { key: 'Escape', bubbles: true, cancelable: true })));
+    expect(useUi.getState().confirmPrompt).not.toBeNull();
+    expect(useUi.getState().eventEditor).not.toBeNull();
+  });
+
   it('stays open when the question is answered no', async () => {
     await open();
     await type('Dentist');

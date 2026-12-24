@@ -262,7 +262,8 @@ export function ParticipantsRow({ data, set, calendarId, hint = false }: RowProp
   const add = (): boolean => {
     // "Sam <sam@example.com>", as pasted from a mail, is its address.
     const parts = input
-      .replace(/[^,;<>]*<([^<>\s]+)>/g, ' $1 ')
+      // An address typed before it, with no comma between, counts too.
+      .replace(/([^,;<>]*)<([^<>\s]+)>/g, (_, name: string, email: string) => ` ${name.split(/\s+/).filter((s) => EMAIL.test(s)).join(' ')} ${email} `)
       .split(/[,;\s]+/)
       .filter(Boolean);
     const emails = parts.filter((s) => EMAIL.test(s));

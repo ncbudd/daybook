@@ -209,15 +209,17 @@ async function chooseScope(occ: Occurrence, kind: 'edit' | 'delete'): Promise<Ed
   return useUi.getState().askScope(kind, true);
 }
 
+/** Whether something may be typed in a form at the moment. */
+export function formOpen(): boolean {
+  const { eventEditor, taskEditor, quickCreate } = useUi.getState();
+  return !!eventEditor || !!taskEditor || !!quickCreate;
+}
+
 /** Runs `open` once no other form is open: what is typed in that one is not thrown away for it. */
 function whenNoForm(open: () => void) {
-  const free = () => {
-    const { eventEditor, taskEditor, quickCreate } = useUi.getState();
-    return !eventEditor && !taskEditor && !quickCreate;
-  };
-  if (free()) return open();
+  if (!formOpen()) return open();
   const stop = useUi.subscribe(() => {
-    if (!free()) return;
+    if (formOpen()) return;
     stop();
     open();
   });
@@ -362,22 +364,24 @@ export function movedEventData(
   return { data, scope };
 }
 
-/** Drag & drop / resize. */
-export async function moveOccurrence(occ: Occurrence, start: Date, end: Date, allDay = occ.allDay) {
+/** Drag & drop / resize. Returns whether it was moved. */
+export async function moveOccurrence(occ: Occurrence, start: Date, end: Date, allDay = occ.allDay): Promise<boolean> {
   const obj = getParsedObject(occ.objectUrl);
-  if (!obj) return;
+  if (!obj) return false;
   const cal = useData.getState().calendars.find((c) => c.id === occ.calendarId);
   if (cal?.readOnly) {
     toast(t('event.readOnly'), 'error');
-    return;
+    return false;
   }
   const chosen = await chooseScope(occ, 'edit');
-  if (!chosen) return;
+  if (!chosen) return false;
   const { data, scope } = movedEventData(eventDataFor(obj, occ), occ, start, end, allDay, chosen);
   try {
     await applyWithUndo(updateEvent(obj, occ, data, scope), t('toast.eventSaved'));
+    return true;
   } catch (err) {
     toast(errorMessage(err), 'error');
+    return false;
   }
 }
 
@@ -494,10 +498,10 @@ export function saveTask(state: TaskEditorState, data: TaskData, calendarId: str
       // Found before the move: its subtasks go with it (a subtask belongs to a task of its own list).
       const below = subtasksOf(obj.uid, state.calendarId);
       await send(useData.getState().moveObject(obj.url, calendarId, ics, obj.uid));
-      // The task itself is moved by now: a subtask that could not follow is said, and the others still go.
+      // The task itself is moved by now: a subtask that could not follow is said, and the others still go. So does the copy of the date done.
       let failure: unknown;
       for (const sub of below) await useData.getState().moveObject(sub.url, calendarId, sub.data, sub.uid).catch((err: unknown) => (failure = err));
-      if (ops.length) await useData.getState().applyOps(ops);
+      if (ops.length) await useData.getState().applyOps(ops).catch((err: unknown) => (failure = err));
       if (failure) toast(errorMessage(failure), 'error');
       else toast(t('toast.taskSaved'), 'success');
     } else {

@@ -2,7 +2,7 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import type { KeyboardEvent as ReactKeyboardEvent } from 'react';
 
-const actions = vi.hoisted(() => ({ deleteOccurrence: vi.fn(() => Promise.resolve()), openEditEvent: vi.fn(), moveOccurrence: vi.fn((..._: unknown[]) => Promise.resolve()) }));
+const actions = vi.hoisted(() => ({ deleteOccurrence: vi.fn(() => Promise.resolve()), openEditEvent: vi.fn(), formOpen: vi.fn(() => false), moveOccurrence: vi.fn((..._: unknown[]) => Promise.resolve(true)) }));
 vi.mock('@/lib/actions', () => actions);
 
 import { createEventIcs } from '@/lib/ical/events';
@@ -61,12 +61,25 @@ describe('the keys right after a move with the arrows, not saved yet', () => {
   });
 
   it('E saves the move first and opens the event where it is then', async () => {
-    actions.moveOccurrence.mockImplementationOnce(async () => void store(at(10)));
+    actions.moveOccurrence.mockImplementationOnce(async () => (store(at(10)), true));
     handleEventKeys(press('e'), gym);
     await vi.advanceTimersByTimeAsync(KEY_MOVE_SETTLE_MS + 10);
     expect(actions.moveOccurrence).toHaveBeenCalledOnce();
     expect(actions.openEditEvent).toHaveBeenCalledOnce();
     expect(actions.openEditEvent.mock.calls[0][0].start).toEqual(at(10).start);
+  });
+
+  it('E opens nothing when the move was not saved, or over a form opened while it was', async () => {
+    actions.moveOccurrence.mockResolvedValueOnce(false);
+    handleEventKeys(press('e'), gym);
+    await vi.advanceTimersByTimeAsync(KEY_MOVE_SETTLE_MS + 10);
+    keyMove(gym, { ...NO_STEPS, minutes: 4 });
+    actions.moveOccurrence.mockResolvedValueOnce(true);
+    actions.formOpen.mockReturnValueOnce(true);
+    handleEventKeys(press('e'), gym);
+    await vi.advanceTimersByTimeAsync(KEY_MOVE_SETTLE_MS + 10);
+    expect(actions.moveOccurrence).toHaveBeenCalledTimes(2);
+    expect(actions.openEditEvent).not.toHaveBeenCalled();
   });
 });
 
