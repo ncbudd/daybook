@@ -297,6 +297,21 @@ describe.each(['before', 'after'] as const)('the app stopped %s the server did w
   });
 });
 
+describe('the copy on disk after such a start', () => {
+  it('knows of a delete that was sent then', async () => {
+    const { app, url } = await start();
+    const hung = hang(app, 'deleteObject', 'before');
+    void app.state().applyOps([{ type: 'delete', url, etag: etagOf(app, url) }]);
+    await hung;
+    const next = await restart(app);
+    await settled(next);
+    const last = await boot(app.fake);
+    expect(last.titles()).toEqual([]);
+    await last.sync();
+    expect(last.titles()).toEqual([]);
+  });
+});
+
 /** The notes on disk of changes on their way. */
 const notes = async (app: App) => (await app.storage.loadSending<{ kind: string; url: string }>()).map((n) => n.kind).sort();
 

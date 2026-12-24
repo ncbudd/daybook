@@ -1751,10 +1751,12 @@ export const useData = create<DataState>()(
         }
       };
 
-      /** The items of a calendar as they are with a change that waits. */
-      const layOver = (map: ObjectMap, e: OutboxEntry) => {
-        if (e.kind === 'delete') delete map[e.url];
-        else if (e.data !== undefined && map[e.url]?.data !== e.data) map[e.url] = { url: e.url, etag: e.etag, calendarId: e.calendarId, data: e.data };
+      /** The items of a calendar as they are with a change that waits; true when they were not yet. */
+      const layOver = (map: ObjectMap, e: OutboxEntry): boolean => {
+        if (e.kind === 'delete') return !!map[e.url] && delete map[e.url];
+        if (e.data === undefined || map[e.url]?.data === e.data) return false;
+        map[e.url] = { url: e.url, etag: e.etag, calendarId: e.calendarId, data: e.data };
+        return true;
       };
 
       const knownNote = (note: OutboxEntry) => !!accountById(note.accountId) && !!calendarById(note.calendarId);
@@ -1776,8 +1778,9 @@ export const useData = create<DataState>()(
           const cutOff = await takeCutOff(knownNote, takeLater);
           for (const e of cutOff) {
             const map = { ...get().objects[e.calendarId] };
-            layOver(map, e);
+            if (!layOver(map, e)) continue;
             setObjects(e.calendarId, map);
+            cacheObjects(e.calendarId);
           }
           await finishMoves(cutOff);
           for (const id of new Set(cutOff.map((e) => e.accountId))) void syncAfresh(id).catch(() => {});
@@ -1815,9 +1818,11 @@ export const useData = create<DataState>()(
           return [];
         });
         // A change that waits is shown whatever the copy on disk says: the app may have been stopped before that was written.
-        for (const e of outboxEntries()) if (calendarById(e.calendarId)) layOver((objects[e.calendarId] ??= {}), e);
+        const changed = new Set(outboxEntries().flatMap((e) => (calendarById(e.calendarId) && layOver((objects[e.calendarId] ??= {}), e) ? [e.calendarId] : [])));
         // Anything written while we were loading wins over the cache.
         set((s) => ({ objects: { ...objects, ...s.objects }, hydrated: true, revision: s.revision + 1 }));
+        // On disk too: once such a change is sent, no sync has a reason to write it there.
+        for (const id of changed) cacheObjects(id);
         await finishMoves(cutOff);
         get().refreshHolidayCalendars();
       };
