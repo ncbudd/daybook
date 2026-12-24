@@ -4,7 +4,7 @@ import { parseObject, type RawObject } from './ical/parse';
 import { emptyTask } from './ical/tasks';
 import type { EventData, Task } from './ical/types';
 import { fold, foldWithMap, splitMatch } from './fold';
-import { filterRange, matchingOccurrence, NO_FILTERS, parseDay, parseQuery, searchable, searchEvents, searchTasks, type SearchFilters } from './searchIndex';
+import { filterRange, foldedData, matchingOccurrence, NO_FILTERS, parseDay, parseQuery, searchable, searchEvents, searchTasks, type SearchFilters } from './searchIndex';
 import type { Calendar } from '@/store/data';
 
 const NOW = new Date(2026, 10, 9, 12);
@@ -111,6 +111,13 @@ describe('searching events', () => {
     expect(search('dentist before:2019-03-01', objs).events).toEqual([]);
   });
 
+  it('reads the title, place and notes, and not what a file calls them', () => {
+    const objs = objects([['home', event({ uid: 'zebra-1', title: 'Choir', location: 'Hall', description: 'bring water' })]]);
+    const text = foldedData('home|x', Object.values(objs.home)[0].data);
+    expect(['choir', 'hall', 'bring water'].every((w) => text.includes(w))).toBe(true);
+    expect(['zebra', 'berlin', 'description', 'vevent'].some((w) => text.includes(w))).toBe(false);
+  });
+
   it('says when there are more than it shows', () => {
     const objs = objects(Array.from({ length: 5 }, (_, i) => ['home', event({ start: new Date(2019, 2, 14 + i, 9), end: new Date(2019, 2, 14 + i, 10) })] as [string, EventData]));
     const { events, more } = search('dentist', objs, NO_FILTERS, 3);
@@ -126,6 +133,18 @@ describe('searching events', () => {
       const occ = matchingOccurrence(o, 'choir', NOW)!;
       expect(occ.start >= NOW).toBe(true);
       expect(occ.start.getTime() - NOW.getTime()).toBeLessThan(7 * 86400000);
+    });
+
+    it('shows one that is on now, or ends this very moment, before the next', () => {
+      for (const end of [new Date(2020, 0, 6, 12), new Date(2020, 0, 6, 13)]) {
+        const o = series({ start: new Date(2020, 0, 6, 11), end, rrule: { freq: 'WEEKLY', interval: 1 } });
+        expect(matchingOccurrence(o, 'choir', NOW)!.start).toEqual(new Date(2026, 10, 9, 11));
+      }
+    });
+
+    it('shows the next date even when that is years away', () => {
+      const o = series({ start: new Date(2020, 0, 6, 19), end: new Date(2020, 0, 6, 20), rrule: { freq: 'YEARLY', interval: 4 } });
+      expect(matchingOccurrence(o, 'choir', NOW)!.start).toEqual(new Date(2028, 0, 6, 19));
     });
 
     it('shows its last date once it ended, and the first of one that ended long ago', () => {

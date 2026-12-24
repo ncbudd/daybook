@@ -11,7 +11,7 @@
 import { addDays, addYears } from 'date-fns';
 import { fold } from './fold';
 import { expandEvent } from './ical/events';
-import { parseObject, type ParsedObject, type RawObject } from './ical/parse';
+import { mayOverlap, parseObject, type ParsedObject, type RawObject } from './ical/parse';
 import type { Occurrence, Task } from './ical/types';
 import type { Calendar } from '@/store/data';
 
@@ -100,9 +100,14 @@ export function filterRange(filters: SearchFilters, parsed: ParsedQuery, now: Da
   return { from, to };
 }
 
-/** The text of an object as a reader sees it: long lines joined again (they are broken anywhere, also within a word), escaped punctuation as itself. */
+/**
+ * The title, place and notes of an object as a reader sees them: long lines joined again (they are broken
+ * anywhere, also within a word), escaped punctuation as itself. Not the rest: "de" is in every DESCRIPTION
+ * and "eu" in every Europe/Berlin, and each object found here is read and, if it repeats, worked out.
+ */
 function plainText(data: string): string {
-  return data.replace(/\r?\n[ \t]/g, '').replace(/\\([nN,;\\])/g, (_, c: string) => (c === 'n' || c === 'N' ? ' ' : c));
+  const lines = data.replace(/\r?\n[ \t]/g, '').match(/^(?:SUMMARY|LOCATION|DESCRIPTION)[;:][^\r\n]*/gim) ?? [];
+  return lines.map((line) => line.slice(line.search(/[;:]/) + 1)).join(' ').replace(/\\([nN,;\\])/g, (_, c: string) => (c === 'n' || c === 'N' ? ' ' : c));
 }
 
 /** The folded text of each stored object, kept while its data is unchanged: typing refolds nothing. */
@@ -185,6 +190,9 @@ export function matchingOccurrence(obj: ParsedObject, query: string, now: Date, 
   if (!repeats(obj)) return match(lo, hi);
   const max = (a: Date, b: Date) => (a > b ? a : b);
   const min = (a: Date, b: Date) => (a < b ? a : b);
+  // Most repeat again soon, which saves working out the years around. A millisecond before now: one ending just now is still on.
+  const soon = match(max(lo, new Date(now.getTime() - 1)), min(hi, addDays(now, 60)));
+  if (soon && soon.end >= now) return soon;
   const around = match(max(lo, addYears(now, -2)), min(hi, addYears(now, 3)));
   if (around) return around;
   const dtstart = obj.root.getAllSubcomponents('vevent').find((c) => !c.hasProperty('recurrence-id'))?.getFirstPropertyValue('dtstart');
@@ -229,6 +237,7 @@ export function searchEvents({ calendars, objects, self, now, query, filters, li
     for (const raw of Object.values(objects[cal.id] ?? {})) {
       const text = foldedData(`${cal.id}|${raw.url}`, raw.data);
       if (!words.every((w) => text.includes(w))) continue; // cheap prefilter
+      if (!mayOverlap(raw, from?.getTime() ?? -Infinity, to?.getTime() ?? Infinity)) continue;
       const obj = parseObject(raw);
       if (obj?.kind !== 'event') continue;
       const occ = matchingOccurrence(obj, query.text, now, self.get(cal.accountId), from, to);
