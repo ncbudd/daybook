@@ -372,3 +372,27 @@ describe('the app stopped half-way', () => {
     expect(writes.indexOf('outbox')).toBeLessThan(writes.indexOf(app.cal().id));
   });
 });
+
+describe('a start without the copy of a calendar on disk', () => {
+  it.each(['is missing', 'cannot be read'])('that %s: an item added before the first sync does not keep the others away', async (how) => {
+    const first = await ready();
+    first.fake.seed('work', 'a', ics('a', 'Dentist'));
+    first.fake.seed('work', 'b', ics('b', 'Dinner'));
+    await first.sync();
+    const id = first.cal().id;
+    await vi.waitFor(async () => expect(await first.storage.loadObjects(id)).toHaveLength(2));
+    if (how === 'is missing') await first.storage.deleteObjects(id);
+    else {
+      const get = IDBObjectStore.prototype.get;
+      vi.spyOn(IDBObjectStore.prototype, 'get').mockImplementation(function (this: IDBObjectStore, key: IDBValidKey | IDBKeyRange) {
+        if (key === id) throw new DOMException('Internal error', 'UnknownError');
+        return get.call(this, key);
+      });
+    }
+    const app = await boot(first.fake);
+    expect(app.titles()).toEqual([]);
+    await app.state().applyOps([{ type: 'create', calendarId: id, uid: 'c', data: ics('c', 'Cinema') }]);
+    await app.sync();
+    expect(app.titles()).toEqual(['Cinema', 'Dentist', 'Dinner']);
+  });
+});

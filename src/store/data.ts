@@ -1698,6 +1698,10 @@ export const useData = create<DataState>()(
           if (remote && !Object.keys(map).length) continue;
           objects[cal.id] = map;
         }
+        // Without its copy a calendar has nothing its cursor could go on from. Left in place, an item added
+        // before the first sync would pass for all there is, and the rest would never be asked for again.
+        const missing = new Set(entries.flatMap(([cal]) => (!objects[cal.id] && (cal.ctag || cal.syncToken) ? [cal.id] : [])));
+        if (missing.size) set((s) => ({ calendars: s.calendars.map((c) => (missing.has(c.id) ? { ...c, ctag: undefined, syncToken: undefined } : c)) }));
         // A change that waits is shown whatever the copy on disk says: the app may have been stopped before that was written.
         for (const e of outboxEntries()) {
           if (!calendarById(e.calendarId)) continue;
