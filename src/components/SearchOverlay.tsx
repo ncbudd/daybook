@@ -11,7 +11,7 @@ import { openEditTask } from '@/lib/actions';
 import { eventColor, normalizeItemColor } from '@/lib/color';
 import { shownTitle } from '@/lib/hidden';
 // Daybook: the whole history, filters, the match marked (ENH-5).
-import { clearSearchCache, NO_FILTERS, parseQuery, searchEvents, searchTasks, type SearchFilters } from '@/lib/searchIndex';
+import { clearSearchCache, NO_FILTERS, parseQuery, searchable, searchEvents, searchTasks, type SearchFilters } from '@/lib/searchIndex';
 import { Highlight, SearchFilterBar } from './SearchFilterBar';
 
 // The folded texts hold every item's words: an account removed takes its own along.
@@ -58,7 +58,8 @@ function SearchPanel() {
   // The views' addresses, so that search and the views share the read of each event.
   const self = useSelfEmails();
   const calendarMap = useCalendarMap();
-  const tasks = useTasks();
+  // The hidden lists too: one of them can be chosen, as a hidden calendar can.
+  const tasks = useTasks({ includeHidden: true });
   const inputRef = useRef<HTMLInputElement>(null);
   const dialogRef = useRef<HTMLDivElement>(null);
   const [active, setActive] = useState(0);
@@ -182,10 +183,10 @@ function SearchPanel() {
           }}
         />
         <div id={listId} role="listbox" aria-label={t('nav.search')} className="min-h-0 flex-1 overflow-y-auto p-2 tiny:p-0.5">
-          {query.trim().length < 2 ? (
+          {!searchable(parsed, filters) ? (
             <p className="text-text-weak px-3 py-6 text-center text-[0.8125rem] tiny:hidden">{t('search.hint')}</p>
           ) : flat.length === 0 ? (
-            <p className="text-text-weak px-3 py-6 text-center">{t('search.noResults', { q: query })}</p>
+            <p className="text-text-weak px-3 py-6 text-center">{query.trim() ? t('search.noResults', { q: query }) : t('search.nothing')}</p>
           ) : (
             <>
               {results.events.length > 0 && (

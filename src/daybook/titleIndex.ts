@@ -91,6 +91,8 @@ export function readEntry(raw: RawObject, now: number): TitleSuggestion | null {
   if (!master?.getFirstPropertyValue('dtstart')) return null;
   try {
     const data = readEventData(master);
+    // The calendar shows "Hidden event" for it: its name is not given away while typing either.
+    if (data.hidden) return null;
     const at = lastTime(master, data.start, now);
     if (at < now - INDEX_YEARS * YEAR_MS) return null;
     return entryOf(data, raw.calendarId, at);

@@ -8,7 +8,7 @@
 // Filters: the kind (events, tasks), a calendar, a stretch of time; the same
 // can be typed: in:work (a calendar by the start of its name), is:event,
 // is:task, before:2024-01-01, after:2019-06-01.
-import { addYears } from 'date-fns';
+import { addDays, addYears } from 'date-fns';
 import { fold } from './fold';
 import { expandEvent } from './ical/events';
 import { parseObject, type ParsedObject, type RawObject } from './ical/parse';
@@ -147,6 +147,12 @@ function repeats(obj: ParsedObject): boolean {
   return !!master && (master.hasProperty('rrule') || master.hasProperty('rdate'));
 }
 
+/** Whether there is anything to search for: two letters, or no words at all but a filter, which lists what it leaves ("is:task", a chosen calendar). */
+export function searchable(query: ParsedQuery, filters: SearchFilters): boolean {
+  if (query.text) return query.text.length >= 2;
+  return !!(query.kind || query.calendarIds || query.after || query.before || filters.calendarId || filters.kind !== 'all' || (filters.when === 'custom' ? filters.from || filters.to : filters.when !== 'any'));
+}
+
 /** The occurrence a result shows: the next one to come, else the most recent. */
 function shown(occs: Occurrence[], now: Date): Occurrence | undefined {
   let next: Occurrence | undefined;
@@ -215,7 +221,7 @@ function searched(calendars: readonly Calendar[], kind: 'VEVENT' | 'VTODO', filt
 /** The events matching, sorted (those to come first, soonest first; then the past, latest first), at most `limit`, and whether there were more. */
 export function searchEvents({ calendars, objects, self, now, query, filters, limit = 50 }: EventSearch): { events: Occurrence[]; more: boolean } {
   const kind = query.kind ?? filters.kind;
-  if (kind === 'tasks' || query.text.length < 2) return { events: [], more: false };
+  if (kind === 'tasks' || !searchable(query, filters)) return { events: [], more: false };
   const { from, to } = filterRange(filters, query, now);
   const words = query.text.split(/\s+/).filter(Boolean);
   const events: Occurrence[] = [];
@@ -238,16 +244,17 @@ export function searchEvents({ calendars, objects, self, now, query, filters, li
   return { events: events.slice(0, limit), more: events.length > limit };
 }
 
-/** The tasks matching: by title and notes, in the calendars searched, due within the stretch of time (one without a date only without one). */
+/** The tasks matching: by title and notes, in the calendars searched, due within the stretch of time (one without a date only without one). `tasks` holds those of hidden lists too. */
 export function searchTasks(tasks: readonly Task[], calendars: readonly Calendar[], query: ParsedQuery, filters: SearchFilters, now: Date, limit = 30): Task[] {
   const kind = query.kind ?? filters.kind;
-  if (kind === 'events' || query.text.length < 2) return [];
+  if (kind === 'events' || !searchable(query, filters)) return [];
   const { from, to } = filterRange(filters, query, now);
-  // Tasks come from the visible lists; a chosen one (or in:…) narrows them.
-  const allowed = filters.calendarId || query.calendarIds ? new Set(searched(calendars, 'VTODO', filters, query).map((c) => c.id)) : undefined;
+  const allowed = new Set(searched(calendars, 'VTODO', filters, query).map((c) => c.id));
+  // One due on a day is due until that day is over.
+  const within = (due: Date, allDay: boolean) => (allDay ? (!from || addDays(due, 1) > from) && (!to || addDays(due, 1) <= to) : (!from || due >= from) && (!to || due < to));
   return tasks
-    .filter((x) => !allowed || allowed.has(x.calendarId))
-    .filter((x) => (from || to ? !!x.due && (!from || x.due >= from) && (!to || x.due < to) : true))
+    .filter((x) => allowed.has(x.calendarId))
+    .filter((x) => (from || to ? !!x.due && within(x.due, x.dueAllDay) : true))
     .filter((x) => matchesAll(fold(`${x.title} ${x.description}`), query.text))
     .slice(0, limit);
 }

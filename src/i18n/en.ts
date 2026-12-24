@@ -371,6 +371,7 @@ export const en = {
   // Search
   'search.placeholder': 'Search events and tasks',
   'search.noResults': 'No results for "{q}"',
+  'search.nothing': 'Nothing here',
   'search.hint': 'Search titles, locations and descriptions in all visible calendars',
   'search.events': 'Events',
   'search.tasks': 'Tasks',

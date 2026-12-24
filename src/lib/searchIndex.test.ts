@@ -4,7 +4,7 @@ import { parseObject, type RawObject } from './ical/parse';
 import { emptyTask } from './ical/tasks';
 import type { EventData, Task } from './ical/types';
 import { fold, foldWithMap, splitMatch } from './fold';
-import { filterRange, matchingOccurrence, NO_FILTERS, parseDay, parseQuery, searchEvents, searchTasks, type SearchFilters } from './searchIndex';
+import { filterRange, matchingOccurrence, NO_FILTERS, parseDay, parseQuery, searchable, searchEvents, searchTasks, type SearchFilters } from './searchIndex';
 import type { Calendar } from '@/store/data';
 
 const NOW = new Date(2026, 10, 9, 12);
@@ -164,5 +164,29 @@ describe('searching tasks', () => {
     expect(searchTasks(tasks, CALENDARS, q, { kind: 'events', when: 'any' }, NOW)).toEqual([]);
     expect(searchTasks(tasks, CALENDARS, parseQuery('pay in:home'), NO_FILTERS, NOW)).toEqual([]);
     expect(searchTasks(tasks, CALENDARS, parseQuery('pay in:home', CALENDARS), NO_FILTERS, NOW).map((x) => x.title)).toEqual(['Pay rent', 'Pay back Ola']);
+  });
+
+  it('looks in a hidden list only when it is chosen', () => {
+    const all = [...tasks, task('Pay the old bill', 'hidden')];
+    const found = (q: string, filters: SearchFilters = NO_FILTERS) => searchTasks(all, CALENDARS, parseQuery(q, CALENDARS), filters, NOW).map((x) => x.title);
+    expect(found('old')).toEqual([]);
+    expect(found('old', { kind: 'all', when: 'any', calendarId: 'hidden' })).toEqual(['Pay the old bill']);
+    expect(found('old in:archive')).toEqual(['Pay the old bill']);
+  });
+
+  it('counts a task due today as not over yet', () => {
+    const today = [task('Pay today', 'home', new Date(2026, 10, 9))];
+    const found = (when: 'upcoming' | 'past') => searchTasks(today, CALENDARS, parseQuery('pay'), { kind: 'all', when }, NOW).length;
+    expect([found('upcoming'), found('past')]).toEqual([1, 0]);
+  });
+
+  it('lists what a filter leaves when no words are given', () => {
+    const q = (text: string) => parseQuery(text, CALENDARS);
+    expect(searchTasks(tasks, CALENDARS, q('is:task'), NO_FILTERS, NOW)).toHaveLength(3);
+    expect(searchTasks(tasks, CALENDARS, q(''), { kind: 'all', when: 'past' }, NOW).map((x) => x.title)).toEqual(['Pay taxes']);
+    expect([searchable(q(''), NO_FILTERS), searchable(q('p'), NO_FILTERS), searchable(q('p in:work'), NO_FILTERS), searchable(q('in:work'), NO_FILTERS), searchable(q(''), { kind: 'all', when: 'custom' })]).toEqual([false, false, false, true, false]);
+    const objs = objects([['home', event()], ['work', event({ title: 'Review' })]]);
+    expect(search('in:work', objs).events).toHaveLength(1);
+    expect(search('', objs).events).toEqual([]);
   });
 });

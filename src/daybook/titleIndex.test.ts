@@ -49,6 +49,11 @@ afterEach(() => {
 });
 
 describe('the title index', () => {
+  it('gives away no hidden event', async () => {
+    store([['home', event({ title: 'Ring for Alex', hidden: true })], ['home', event()]]);
+    expect([...(await titleIndex(sync().idle, NOW)).keys()]).toEqual(['gym']);
+  });
+
   it('keeps what the most recent event of a title had, and counts them', async () => {
     store([
       ['home', event({ start: new Date(2026, 5, 1, 7), end: new Date(2026, 5, 1, 8), location: 'Old gym', alarms: [10] })],
