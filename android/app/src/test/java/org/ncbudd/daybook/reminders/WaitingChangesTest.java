@@ -142,6 +142,25 @@ public class WaitingChangesTest {
     }
 
     @Test
+    public void aSummaryChangedDuringARefreshKeepsItsNewTime() throws Exception {
+        JSONObject config = new JSONObject().put("summary", new JSONObject().put("enabled", true).put("minutes", 420));
+        long since = System.currentTimeMillis();
+        Thread.sleep(2);
+        // Set from 7:00 to 9:30 while the refresh is under way.
+        List<Reminder> later = MorningSummary.reminders(true, 570, now);
+        store.replaceAllSets(Collections.singletonMap(MorningSummary.SET, later), "app");
+        ReminderSyncWorker.refreshSummary(store, config, now, since);
+        assertEquals(later.get(0).at, store.getSets().get(MorningSummary.SET).items.get(0).at);
+        // Turned off: none come back.
+        store.replaceAllSets(Collections.singletonMap(MorningSummary.SET, Collections.emptyList()), "app");
+        ReminderSyncWorker.refreshSummary(store, config, now, since);
+        assertTrue(store.getSets().get(MorningSummary.SET).items.isEmpty());
+        // The next refresh adds the days to come.
+        ReminderSyncWorker.refreshSummary(store, config, now, System.currentTimeMillis() + 1);
+        assertFalse(store.getSets().get(MorningSummary.SET).items.isEmpty());
+    }
+
+    @Test
     public void theRefreshReadsTheWaitingItemsFromTheConfiguration() throws Exception {
         appWrites(app("new", 30));
         JSONObject cal = new JSONObject().put("key", "cal").put("name", "cal").put("url", "https://dav.example.org/cal/").put("components", new JSONArray().put("VEVENT"))

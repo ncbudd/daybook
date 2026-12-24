@@ -19,6 +19,7 @@ import org.json.JSONObject;
 
 import java.io.IOException;
 import java.util.ArrayList;
+import java.util.Collections;
 import java.util.HashMap;
 import java.util.HashSet;
 import java.util.LinkedHashSet;
@@ -152,6 +153,7 @@ public class ReminderSyncWorker extends Worker {
         Context context = getApplicationContext();
         ReminderStore store = ReminderStore.get(context);
         JSONObject config;
+        long began = System.currentTimeMillis();
         try {
             config = store.getConfig();
         } catch (VaultException e) {
@@ -210,9 +212,8 @@ public class ReminderSyncWorker extends Worker {
                 for (Map.Entry<String, StandingFindings> e : standing.entrySet()) waiting.put(e.getKey(), e.getValue().waiting);
                 AgendaStore.replaceCalendars(context, agenda, waiting, now);
             }
-            JSONObject summary = config.optJSONObject("summary");
             if (remindersOn) try {
-                store.replaceSet(MorningSummary.SET, MorningSummary.reminders(summary != null && summary.optBoolean("enabled"), summary == null ? 420 : summary.optInt("minutes", 420), now), "worker");
+                refreshSummary(store, config, now, began);
             } catch (VaultException e) {
                 // The summaries already set stay.
             }
@@ -237,6 +238,13 @@ public class ReminderSyncWorker extends Worker {
         store.recordWorkerRun(errors.isEmpty() ? null : String.join("\n", errors));
         Log.i(TAG, "Background reminder refresh: " + refreshed + " refreshed, " + errors.size() + " errors");
         return errors.isEmpty() || refreshed > 0 ? Result.success() : Result.retry();
+    }
+
+    /** Daybook: the coming morning summaries, unless the app set them (another time, or none) after {@code since}, when {@code config} was read. */
+    static void refreshSummary(ReminderStore store, JSONObject config, long now, long since) throws VaultException {
+        JSONObject summary = config.optJSONObject("summary");
+        List<Reminder> items = MorningSummary.reminders(summary != null && summary.optBoolean("enabled"), summary == null ? 420 : summary.optInt("minutes", 420), now);
+        store.replaceSet(MorningSummary.SET, items, "worker", Collections.emptySet(), since);
     }
 
     /** Where the refresh gets the data of a CalDAV calendar from: the network in the app, a stand-in in tests. */
