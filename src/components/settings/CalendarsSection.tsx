@@ -4,6 +4,7 @@ import { useUi, errorMessage } from '@/store/ui';
 import { useSettings } from '@/store/settings';
 import { useSyncStatus } from '@/store/syncStatus';
 import { calendarsFor, isGeneratedCalendar, passwordInMemoryOnly, useData, type Account } from '@/store/data';
+import { outboxEntries } from '@/store/outbox';
 import { useT } from '@/i18n';
 import { useIsMobile } from '@/hooks/useMediaQuery';
 import { normalizeItemColor } from '@/lib/color';
@@ -63,9 +64,12 @@ export function AccountCard({ account }: { account: Account }) {
   const detail = isLocal ? t('settings.localHint') : `${account.username} · ${account.homeUrl ? new URL(account.homeUrl).host : account.serverUrl}`;
 
   const remove = async () => {
+    // Daybook: changes the server does not have yet go with the account.
+    const unsent = outboxEntries().filter((e) => e.accountId === account.id).length;
+    const lost = !unsent ? '' : ` ${unsent === 1 ? '1 change hasn’t' : `${unsent} changes haven’t`} reached the server yet and will be lost.`;
     const ok = await ui.confirm({
       title: t('confirm.removeAccountTitle'),
-      message: t('confirm.removeAccount', { name: account.name }),
+      message: t('confirm.removeAccount', { name: account.name }) + lost,
       confirmLabel: t('confirm.remove'),
       danger: true,
     });

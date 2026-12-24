@@ -5,6 +5,7 @@ import { afterEach, beforeAll, beforeEach, describe, expect, it, vi } from 'vite
 import { BackendError } from '@/lib/backend';
 import { discoverCalDav } from '@/lib/backend/caldav';
 import { useData, type Account } from '@/store/data';
+import { newEntry, useOutbox } from '@/store/outbox';
 import { useSettings } from '@/store/settings';
 import { useUi } from '@/store/ui';
 import { AccountCard } from './CalendarsSection';
@@ -247,5 +248,27 @@ describe('AccountCard over plain http', () => {
     expect(field.getAttribute('autocomplete')).toBe('new-password');
     expect(field.name).toBe('caldav-password');
     expect(dialog()!.querySelector('[autocomplete="username"]')).toBeNull();
+  });
+});
+
+describe('removing an account', () => {
+  const waiting = (uid: string, accountId = 'acc-1') =>
+    newEntry({ accountId, calendarId: `${accountId}|work`, url: `https://dav.example.com/alice/work/${uid}.ics`, change: { type: 'create', data: uid }, at: 1 });
+
+  it.each([
+    [[], /^(?!.*reached)/],
+    [[waiting('a')], /1 change hasn’t reached the server yet and will be lost\.$/],
+    [[waiting('a'), waiting('b'), waiting('c', 'acc-2')], /2 changes haven’t reached the server yet and will be lost\.$/],
+  ])('says which changes go with it (%#)', async (entries, said) => {
+    const acc = account({ password: 'x' });
+    const confirm = vi.fn(async (_: { message?: string }) => false);
+    useUi.setState({ confirm: confirm as never });
+    useData.setState({ accounts: [acc] });
+    useOutbox.setState({ entries });
+    await card(acc);
+    document.querySelector<HTMLButtonElement>('button[aria-label="Remove account"]')!.click();
+    await vi.waitFor(() => expect(confirm).toHaveBeenCalled());
+    expect(confirm.mock.calls[0][0].message).toMatch(said);
+    useOutbox.setState({ entries: [] });
   });
 });
