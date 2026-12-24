@@ -365,6 +365,20 @@ describe('the note of a change on its way', () => {
     expect(await notes(app)).toEqual([]);
   });
 
+  it('nor does a send that fails after its account was removed wait for ever', async () => {
+    const { app } = await start();
+    let fail = (_: Error) => {};
+    app.fake.before = (call) => (call.startsWith('putObject') ? new Promise<void>((_, reject) => (fail = reject)) : undefined);
+    const save = app.state().applyOps([{ type: 'create', calendarId: app.cal().id, uid: 'n', data: ics('n', 'Cinema') }]);
+    await moment();
+    await app.state().removeAccount(USER);
+    fail(new app.BackendError('network', 'No connection'));
+    await save.catch(() => {});
+    await moment();
+    expect(app.entries()).toEqual([]);
+    expect(await app.storage.loadQueue()).toEqual([]);
+  });
+
   it('goes with a change the user discards while it is on its way', async () => {
     const { app, url } = await start();
     app.fake.before = () => {

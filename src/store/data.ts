@@ -1186,7 +1186,8 @@ export const useData = create<DataState>()(
           unconfirmed.delete(url);
           // Daybook: out of reach, not refused: kept to send later.
           const queued = entryForUrl(url);
-          if (queueable && (isBackendError(err, ...QUEUE_CODES) || isBusy(err))) {
+          // With its account removed meanwhile there is nowhere to send it later.
+          if (queueable && accountById(cal.accountId) && (isBackendError(err, ...QUEUE_CODES) || isBusy(err))) {
             releaseWriting();
             if (queued) {
               // A newer change of this item is already queued behind this direct write.
