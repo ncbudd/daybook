@@ -1441,9 +1441,9 @@ export const useData = create<DataState>()(
               await replaceEntry(sent.id, { ...cur, state: 'failed', error: clip(errorText(err), MAX_ERROR) });
               continue;
             }
-            // A server that is busy or restarting: this change stays as it is for the next sync. The others go on, so an item
-            // the server always fails on does not hold up the account.
-            if (err instanceof BackendError && err.status !== undefined && [502, 503, 504].includes(err.status)) {
+            // A server that is busy or restarting, or an item locked for the moment: this change stays as it is for the
+            // next sync. The others go on, so an item the server always fails on does not hold up the account.
+            if (err instanceof BackendError && err.status !== undefined && [423, 502, 503, 504].includes(err.status)) {
               const cur = outboxEntries().find((e) => e.id === sent.id);
               if (cur && (!cur.stalled || untold(cur, sent))) await replaceEntry(cur.id, { ...withTried(cur, sent), stalled: true }).catch(() => {});
               continue;

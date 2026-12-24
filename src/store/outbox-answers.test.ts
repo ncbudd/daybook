@@ -177,3 +177,21 @@ describe('a save that arrived, but whose answer was lost', () => {
     expect(app.onServer()).toEqual([]);
   });
 });
+
+describe('an item locked on the server for the moment (423)', () => {
+  it('is sent with the next sync, without a question', async () => {
+    const app = await ready();
+    await app.sync();
+    app.offline();
+    await app.state().applyOps([{ type: 'create', calendarId: app.cal().id, uid: 'a', data: ics('a', 'Dentist') }]);
+    app.fake.before = (call) => {
+      if (call.startsWith('putObject')) throw new app.BackendError('other', 'Locked', { status: 423 });
+    };
+    await app.sync();
+    expect(app.entries()).toMatchObject([{ state: 'pending' }]);
+    app.online();
+    await app.sync();
+    expect(app.entries()).toEqual([]);
+    expect(app.onServer()).toEqual(['Dentist']);
+  });
+});
