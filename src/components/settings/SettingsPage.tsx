@@ -219,7 +219,10 @@ function ImportSection() {
       const cal = calendars.find((c) => c.id === effectiveTarget);
       const accepted = items.filter((i) => cal?.components.includes(i.kind === 'task' ? 'VTODO' : 'VEVENT'));
       const n = await useData.getState().importObjects(effectiveTarget, accepted);
-      ui.toast(t('toast.imported', { n }), 'success');
+      const skipped = items.length - accepted.length;
+      // Tasks in a file for a calendar of events, or the other way round: said, not just left out.
+      if (skipped) ui.toast(t(cal?.components.includes('VTODO') ? 'toast.importedNoEvents' : 'toast.importedNoTasks', { n, skipped }), n ? 'info' : 'error');
+      else ui.toast(t('toast.imported', { n }), 'success');
     } catch (err) {
       ui.toast(errorMessage(err), 'error');
     } finally {

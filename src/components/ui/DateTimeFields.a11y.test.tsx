@@ -39,6 +39,24 @@ describe('the date and time fields for assistive technology', () => {
     expect(document.querySelector('button')!.getAttribute('aria-label')).toBe('Due');
   });
 
+  it('stays on the month paged to when the form around it is drawn again', () => {
+    for (const value of [undefined, new Date(2026, 9, 20)]) {
+      const draw = () => act(() => root!.render(h(DateField, { label: 'Due', value: value && new Date(value), onChange: () => {} })));
+      draw();
+      act(() => document.querySelector('button')!.click());
+      const month = () => document.querySelector('.capitalize')!.textContent;
+      const first = month();
+      act(() => document.querySelector<HTMLButtonElement>('button[aria-label="Next"]')!.click());
+      const next = month();
+      expect(next).not.toBe(first);
+      draw();
+      expect(month()).toBe(next);
+      act(() => root!.unmount());
+      document.body.innerHTML = '';
+      root = createRoot(document.body.appendChild(document.createElement('div')));
+    }
+  });
+
   it('takes a colon and am/pm on a phone keypad, and points at the highlighted time', () => {
     act(() => root!.render(h(TimeField, { label: 'Start', value: new Date(2026, 11, 9, 9, 0), onChange: () => {} })));
     const input = document.querySelector('input')!;

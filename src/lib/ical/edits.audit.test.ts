@@ -253,3 +253,15 @@ it('later dates of a repeating task follow a zone only the item defines', () => 
   const later = tasksInRange([task], new Date('2026-10-01T00:00:00Z'), new Date('2026-10-28T00:00:00Z'), true, new Date('2026-10-01T00:00:00Z'));
   expect(later.map((t) => t.due!.toISOString())).toEqual(['2026-10-06T01:00:00.000Z', '2026-10-13T01:00:00.000Z', '2026-10-20T01:00:00.000Z', '2026-10-27T01:00:00.000Z']);
 });
+
+it('a series made a single event keeps no changed dates of the old series', () => {
+  const o = parse(
+    ics(
+      vevent('DTSTART;TZID=Europe/Berlin:20261005T090000', 'DTEND;TZID=Europe/Berlin:20261005T100000', 'RRULE:FREQ=WEEKLY;COUNT=4', 'SUMMARY:x'),
+      vevent('RECURRENCE-ID;TZID=Europe/Berlin:20261012T090000', 'DTSTART;TZID=Europe/Berlin:20261013T140000', 'DTEND;TZID=Europe/Berlin:20261013T160000', 'SUMMARY:moved'),
+    ),
+  );
+  const [after] = edit(o, at(o, '2026-10-05 09:00'), { rrule: undefined }, 'all');
+  expect(after.data).not.toContain('RECURRENCE-ID');
+  expect(list(after)).toEqual(['2026-10-05 09:00-10:00 x']);
+});

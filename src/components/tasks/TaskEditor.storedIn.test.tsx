@@ -98,3 +98,34 @@ describe('TaskEditor storedIn subtasks and parentUid', () => {
     expect(moves[0]).not.toContain('RELATED-TO');
   });
 });
+
+describe('a subtask typed and not entered', () => {
+  const listA: Calendar = { id: 'a', accountId: 'acc', name: 'Work', color: '#0a7268', components: ['VTODO'], readOnly: false, visible: true, order: 0 };
+  async function saveWith(applyOps: () => Promise<string[]>) {
+    const parent = makeRaw('a', 'p1', 'Project');
+    const ops = vi.fn(applyOps);
+    useData.setState({ calendars: [listA], objects: { a: { [parent.url]: parent } }, applyOps: ops as never });
+    useUi.setState({ toasts: [], taskEditor: { mode: 'edit', calendarId: 'a', objectUrl: parent.url, data: readTask(parseObject(parent)!)! } });
+    root = createRoot(document.body.appendChild(document.createElement('div')));
+    act(() => root!.render(h(TaskEditor)));
+    const field = document.querySelector<HTMLInputElement>('input[aria-label="Add subtask"]')!;
+    act(() => {
+      Object.getOwnPropertyDescriptor(HTMLInputElement.prototype, 'value')!.set!.call(field, 'Call the printer');
+      field.dispatchEvent(new Event('input', { bubbles: true }));
+    });
+    await act(async () => [...document.querySelectorAll('button')].find((b) => b.textContent === 'Save')!.click());
+    return ops;
+  }
+
+  it('is added when the task is saved', async () => {
+    const ops = await saveWith(() => Promise.resolve(['x']));
+    expect(JSON.stringify(ops.mock.calls)).toContain('SUMMARY:Call the printer');
+    expect(useUi.getState().taskEditor).toBeNull();
+  });
+
+  it('keeps the form open when it cannot be added', async () => {
+    await saveWith(() => Promise.reject(new Error('Server down')));
+    expect(useUi.getState().taskEditor).not.toBeNull();
+    expect(document.querySelector<HTMLInputElement>('input[aria-label="Add subtask"]')!.value).toBe('Call the printer');
+  });
+});

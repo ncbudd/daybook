@@ -48,27 +48,33 @@ export function AlarmFields({
 
   // Row being edited as number + unit. While it is, values are neither sorted
   // nor de-duplicated, so the row keeps its place (and focus) during typing.
-  const [custom, setCustom] = useState<number | null>(null);
+  // Its unit is the one chosen: worked out again from the minutes, "7 days" would
+  // turn into "1 week" while "75 days" is being typed.
+  const [editing, setEditing] = useState<{ row: number; unit: Unit } | null>(null);
+  const custom = editing?.row ?? null;
   const normalize = (list: number[]) => [...new Set(list)].sort((a, b) => a - b);
 
-  const update = (i: number, value: number, editing = false) => {
+  const update = (i: number, value: number, typing = false) => {
     const next = [...alarms];
     next[i] = value;
-    onChange(editing ? next : normalize(next));
+    onChange(typing ? next : normalize(next));
   };
 
   return (
     <div className="flex flex-col gap-2">
       {alarms.map((m, i) => {
-        const isPreset = presets.includes(m) && custom !== i;
-        const { n, unit } = split(Math.max(0, m));
+        // One after the start (written by another app) is only listed: "minutes before" cannot say it.
+        const isPreset = (presets.includes(m) || m < 0) && custom !== i;
+        const shown = split(Math.max(0, m));
+        const unit = editing?.row === i ? editing.unit : shown.unit;
+        const n = editing?.row === i ? Math.max(0, m) / FACTOR[unit] : shown.n;
         return (
           <div
             key={i}
             className="flex items-center gap-2"
             onBlur={(e) => {
               if (custom !== i || e.currentTarget.contains(e.relatedTarget)) return;
-              setCustom(null);
+              setEditing(null);
               onChange(normalize(alarms));
             }}
           >
@@ -77,7 +83,7 @@ export function AlarmFields({
                   const v = Number(e.target.value);
                   // "Custom" switches the row to number + unit editing.
                   if (v === -1) {
-                    setCustom(i);
+                    setEditing({ row: i, unit: 'minutes' });
                     update(i, 45, true);
                   } else update(i, v);
                 }} aria-label={fieldLabel}>
@@ -90,8 +96,12 @@ export function AlarmFields({
               </select>
             ) : (
               <div className="flex flex-1 items-center gap-2">
-                <IntField min={0} value={n} className="field w-20" onFocus={() => setCustom(i)} onChange={(v) => update(i, v * FACTOR[unit], true)} aria-label={fieldLabel} />
-                <select className="field" aria-label={t('alarm.unitLabel')} value={unit} onFocus={() => setCustom(i)} onChange={(e) => update(i, n * FACTOR[e.target.value as Unit], true)}>
+                <IntField min={0} value={n} className="field w-20" onFocus={() => custom !== i && setEditing({ row: i, unit })} onChange={(v) => update(i, v * FACTOR[unit], true)} aria-label={fieldLabel} />
+                <select className="field" aria-label={t('alarm.unitLabel')} value={unit} onFocus={() => custom !== i && setEditing({ row: i, unit })} onChange={(e) => {
+                  const next = e.target.value as Unit;
+                  setEditing({ row: i, unit: next });
+                  update(i, n * FACTOR[next], true);
+                }}>
                   {(Object.keys(FACTOR) as Unit[]).map((u) => (
                     <option key={u} value={u}>
                       {t(`alarm.unit.${u}`)}
@@ -102,7 +112,7 @@ export function AlarmFields({
               </div>
             )}
             <button type="button" aria-label={`${t('alarm.remove')}: ${describe(m)}`} title={t('alarm.remove')} className={`text-text-weak hover:bg-bg-weak flex shrink-0 items-center justify-center rounded-lg p-2 disabled:opacity-50 ${TOUCH_MIN}`} onClick={() => {
-              setCustom(null);
+              setEditing(null);
               onChange(normalize(alarms.filter((_, j) => j !== i)));
             }}>
               <X size={16} />
@@ -118,7 +128,7 @@ export function AlarmFields({
           type="button"
           className={`text-primary flex w-fit items-center gap-1.5 rounded-lg text-[0.8125rem] font-semibold hover:underline disabled:opacity-50 disabled:hover:no-underline ${TOUCH_MIN_H} ${alarms.length ? 'py-1' : 'h-[var(--field-h)]'}`}
           onClick={() => {
-            setCustom(null);
+            setEditing(null);
             const next = presets.find((p) => !alarms.includes(p)) ?? 15;
             onChange(normalize([...alarms, next]));
           }}

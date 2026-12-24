@@ -76,3 +76,11 @@ describe('holidaysIn', () => {
     expect(holidaysIn('XX', 2026)).toEqual([]);
   });
 });
+
+describe('Denmark', () => {
+  it('has the Great Prayer Day until 2023 only: it was abolished', () => {
+    const names = (year: number) => holidaysIn('DK', year).map((d) => d.name);
+    expect(names(2023)).toContain('Great Prayer Day');
+    expect(names(2024)).not.toContain('Great Prayer Day');
+  });
+});

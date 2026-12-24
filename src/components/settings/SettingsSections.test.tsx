@@ -273,3 +273,28 @@ describe('Calendars & accounts', () => {
     expect(first.closest('ul')).toBeNull();
   });
 });
+
+describe('Importing a file', () => {
+  const FILE = ['BEGIN:VCALENDAR', 'VERSION:2.0', 'BEGIN:VEVENT', 'UID:e1', 'DTSTART:20261012T090000Z', 'SUMMARY:Lunch', 'END:VEVENT', 'BEGIN:VTODO', 'UID:t1', 'SUMMARY:Pay rent', 'END:VTODO', 'END:VCALENDAR', ''].join('\r\n');
+
+  it('says how much of it the chosen calendar could not hold', async () => {
+    const real = useData.getState().importObjects;
+    const importObjects = vi.fn(async (_id: string, items: unknown[]) => items.length);
+    useData.setState({ calendars: [{ id: 'a|home', accountId: 'a', name: 'Home', color: '#336699', components: ['VEVENT'], readOnly: false, visible: true, order: 0 }], importObjects: importObjects as never });
+    try {
+      useUi.getState().showSettingsList(false, 'import');
+      useUi.setState({ settings: 'import' });
+      await render(h(SettingsPage));
+      const input = document.querySelector<HTMLInputElement>('input[type="file"]')!;
+      const file = new File([FILE], 'x.ics', { type: 'text/calendar' });
+      file.text = () => Promise.resolve(FILE);
+      Object.defineProperty(input, 'files', { configurable: true, value: [file] });
+      input.dispatchEvent(new Event('change', { bubbles: true }));
+      await vi.waitFor(() => expect(useUi.getState().toasts).toHaveLength(1));
+      expect(importObjects.mock.calls[0][1]).toHaveLength(1);
+      expect(useUi.getState().toasts[0]).toMatchObject({ kind: 'info', message: 'Imported 1, left out 1: this calendar cannot hold tasks. Import the file into a task list too.' });
+    } finally {
+      useData.setState({ calendars: [], importObjects: real });
+    }
+  });
+});

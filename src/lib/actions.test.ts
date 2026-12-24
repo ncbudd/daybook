@@ -6,7 +6,7 @@ import { createTaskIcs, emptyTask, readTask } from '@/lib/ical/tasks';
 import { useData } from '@/store/data';
 import { useSettings } from '@/store/settings';
 import { useUi } from '@/store/ui';
-import { applyWithUndo, openEditEvent, openEditTask, saveEvent, saveTask, syncNow, toggleTask } from './actions';
+import { applyWithUndo, openEditEvent, openEditTask, saveEvent, saveTask, startNewEvent, syncNow, toggleTask } from './actions';
 
 afterEach(() => {
   useSettings.getState().update({});
@@ -201,6 +201,28 @@ describe('completing a repeating task (Daybook)', () => {
       expect(await toggleTask(task)).toBe(false);
     } finally {
       useData.setState({ calendars: [], objects: {}, applyOps: original });
+    }
+  });
+});
+
+describe('a new event late in the evening', () => {
+  afterEach(() => vi.useRealTimers());
+  it('stays on the day looked at, and goes to tomorrow only for today', () => {
+    vi.useFakeTimers();
+    vi.setSystemTime(new Date(2026, 9, 12, 23, 45));
+    vi.stubGlobal('matchMedia', () => ({ matches: false, addEventListener() {}, removeEventListener() {} }));
+    useData.setState({ calendars: [{ id: 'local|c', accountId: 'local', name: 'Mine', color: '#000', components: ['VEVENT'], readOnly: false, visible: true, order: 0 }] });
+    try {
+      useUi.setState({ view: 'day', date: new Date(2026, 9, 20) });
+      startNewEvent();
+      expect(useUi.getState().quickCreate?.start).toEqual(new Date(2026, 9, 20, 23, 30));
+      useUi.setState({ view: 'day', date: new Date(2026, 9, 12), quickCreate: null });
+      startNewEvent();
+      expect(useUi.getState().quickCreate?.start).toEqual(new Date(2026, 9, 13, 0, 0));
+    } finally {
+      useUi.setState({ quickCreate: null });
+      useData.setState({ calendars: [] });
+      vi.unstubAllGlobals();
     }
   });
 });

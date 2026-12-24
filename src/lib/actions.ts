@@ -13,7 +13,7 @@ import { daysMoved, namesDays, ruleFollowingStart } from './ical/recurrence';
 import { saysTheSame } from './ical/same';
 import { completedCopy, createTaskIcs, emptyTask, readTask, setTaskCompleted, taskEditsOnto, updateTaskIcs } from './ical/tasks';
 import { localTimezone } from './ical/timezone';
-import { nextSlot } from './date';
+import { isSameDay, nextSlot } from './date';
 import { undoable } from './undoStack';
 import { movedTaskData } from '@/daybook/taskSchedule';
 import type { EditScope, EventData, Occurrence, PartStat, Task, TaskData } from './ical/types';
@@ -46,8 +46,7 @@ export async function applyWithUndo(ops: WriteOp[], message: string) {
   const written = new Map(touched.map((url, i) => [url, ops[i].type === 'delete' ? undefined : (ops[i] as { data: string }).data]));
   toast(message, 'success', undoable(message, {
     label: t('toast.undo'),
-    run: () => {
-      void (async () => {
+    run: async () => {
         try {
           // Changed again since, here or on another device: putting the old version back would lose that.
           for (const [url, data] of written) {
@@ -55,7 +54,7 @@ export async function applyWithUndo(ops: WriteOp[], message: string) {
             // One that is gone was moved or deleted: its old version would come back beside it.
             if (cur ? data === undefined || !saysTheSame(cur.data, data) : data !== undefined) {
               toast(t('undo.changedSince'), 'error');
-              return;
+              return false;
             }
           }
           const undo: WriteOp[] = [];
@@ -72,10 +71,11 @@ export async function applyWithUndo(ops: WriteOp[], message: string) {
             }
           }
           await useData.getState().applyOps(undo);
+          return true;
         } catch (err) {
           toast(errorMessage(err), 'error');
+          return false;
         }
-      })();
     },
   }));
 }
@@ -184,7 +184,9 @@ export function startNewEvent() {
   const now = new Date();
   // In the grid views the event lands on the day being looked at, elsewhere on today.
   const day = ui.view === 'day' || ui.view === 'days' || ui.view === 'week' ? ui.date : now;
-  const start = nextSlot(new Date(day.getFullYear(), day.getMonth(), day.getDate(), now.getHours(), now.getMinutes()));
+  let start = nextSlot(new Date(day.getFullYear(), day.getMonth(), day.getDate(), now.getHours(), now.getMinutes()));
+  // Late in the evening the next half hour is tomorrow's: right for today, a day off for any other day looked at.
+  if (!isSameDay(day, now) && !isSameDay(start, day)) start = new Date(day.getFullYear(), day.getMonth(), day.getDate(), 23, 30);
   if (window.matchMedia('(max-width: 760px)').matches) return openNewEvent(start);
   if (!defaultEventCalendarId()) return toast(t('editor.noCalendar'), 'error');
   ui.openQuickCreate({ start, end: new Date(start.getTime() + useSettings.getState().defaultEventDuration * 60000), allDay: false });
@@ -309,7 +311,7 @@ export async function duplicateOccurrence(occ: Occurrence) {
   if (!obj) return;
   const cal = useData.getState().calendars.find((c) => c.id === occ.calendarId);
   const target = cal && !cal.readOnly ? cal.id : defaultEventCalendarId();
-  if (!target) return;
+  if (!target) return toast(t('editor.noCalendar'), 'error');
   const data = eventDataFor(obj, occ);
   const copy = duplicateEventIcs(obj, false);
   useUi.getState().openPopover(null);

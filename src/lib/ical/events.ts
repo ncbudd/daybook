@@ -1326,6 +1326,11 @@ export function updateEvent(
       if (c !== master && c.hasProperty('recurrence-id') && followSeries(c, before, master, move)) touch(c);
     }
     if (exc) applyToException(exc);
+    // No longer a series: its changed instances belong to nothing now. Other apps
+    // would show them as events of their own, and a new repeat would bring them back.
+    if (!master.hasProperty('rrule') && !master.hasProperty('rdate')) {
+      for (const c of root.getAllSubcomponents('vevent')) if (c !== master && c.hasProperty('recurrence-id')) root.removeSubcomponent(c);
+    }
     return [{ type: 'update', url: obj.url, etag: obj.etag, data: serialize(root) }];
   }
 

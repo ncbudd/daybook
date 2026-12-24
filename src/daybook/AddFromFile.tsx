@@ -148,7 +148,7 @@ function AddFromFile({ text, name }: { text: string; name?: string }) {
       ) : (
         <div className="flex flex-col gap-3 text-[0.875rem]">
           {name && <p className="text-text-weak text-[0.8125rem] break-all">{name}</p>}
-          <ul className="flex max-h-72 flex-col gap-2 overflow-y-auto">
+          <ul className="flex max-h-72 short:max-h-32 flex-col gap-2 overflow-y-auto">
             {shown.map((item) => {
               const d = describeItem(item.data, fmt);
               const have = known.has(item.uid);

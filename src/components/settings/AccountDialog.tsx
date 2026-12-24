@@ -89,7 +89,7 @@ export interface CalDavFormParts {
  * in a Modal, the welcome screen on a page. `onConnected` runs once the
  * account is added and its first sync went through.
  */
-export function CalDavForm({ onConnected, children }: { onConnected: (account: Account) => void; children: (parts: CalDavFormParts) => ReactNode }) {
+export function CalDavForm({ onConnected, onBusy, children }: { onConnected: (account: Account) => void; onBusy?: (busy: boolean) => void; children: (parts: CalDavFormParts) => ReactNode }) {
   const t = useT();
   const formId = 'acc-form';
   const [provider, setProvider] = useState('custom');
@@ -126,6 +126,7 @@ export function CalDavForm({ onConnected, children }: { onConnected: (account: A
     if (busyRef.current || !canSubmit) return;
     busyRef.current = true;
     setBusy(true);
+    onBusy?.(true);
     setError(null);
     try {
       const account = await useData.getState().addCalDavAccount({ serverUrl, username, password, name, useProxy });
@@ -135,6 +136,7 @@ export function CalDavForm({ onConnected, children }: { onConnected: (account: A
     } finally {
       busyRef.current = false;
       setBusy(false);
+      onBusy?.(false);
     }
   };
 

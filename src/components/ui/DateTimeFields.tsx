@@ -27,6 +27,9 @@ export function DateField({
 }) {
   const fmt = useFormat();
   const text = value ? fmt.date(value, { day: 'numeric', month: 'short', year: 'numeric' }) : placeholder;
+  // The same Date as long as the time is the same: a new one would turn the month paged to back (MiniCalendar).
+  const time = value?.getTime();
+  const selected = useMemo(() => (time === undefined ? new Date() : new Date(time)), [time]);
   return (
     <Popover
       trigger={
@@ -41,7 +44,7 @@ export function DateField({
         <div className="w-[17.5rem] p-3 pointer-coarse:w-[min(21rem,calc(100vw-1rem))]">
           <MiniCalendar
             tone="content"
-            selected={value ?? new Date()}
+            selected={selected}
             min={min}
             onSelect={(d) => {
               onChange(d);

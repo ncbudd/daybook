@@ -72,7 +72,8 @@ function matchDate(phrase: string, now: Date): Date | undefined {
   if (inDays) return addDays(today, Number(inDays[1]));
 
   const wd = /^(?:next\s+|on\s+)?(\p{L}+)$/u.exec(p);
-  const weekday = wd ? WEEKDAYS[wd[1]] : undefined;
+  // Own names only: "constructor" is a property of every object.
+  const weekday = wd && Object.hasOwn(WEEKDAYS, wd[1]) ? WEEKDAYS[wd[1]] : undefined;
   if (wd && weekday !== undefined) {
     const target = weekday;
     let diff = (target - today.getDay() + 7) % 7;

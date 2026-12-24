@@ -6,6 +6,7 @@
 // takes its own; either one removes it, so nothing is undone twice.
 import { t } from '@/i18n';
 import { useUi, type Toast } from '@/store/ui';
+import { keyboardPhone } from '@/hooks/useKeyboardPhone';
 
 /** How long an action can still be undone from the keyboard. */
 export const UNDO_WINDOW_MS = 60_000;
@@ -15,8 +16,11 @@ const MAX_ENTRIES = 20;
 interface UndoEntry {
   at: number;
   message: string;
-  run: () => void;
+  run: UndoRun;
 }
+
+/** Undoes something; one that takes time answers with a promise of whether it did. */
+export type UndoRun = () => unknown;
 
 let entries: UndoEntry[] = [];
 
@@ -28,12 +32,12 @@ function fresh(entry: UndoEntry, now: number): boolean {
  * Remembers an undo. The `run` returned is the one the toast's button gets: it
  * forgets the entry first, then runs `run`.
  */
-export function registerUndo(message: string, run: () => void, now = Date.now()): () => void {
+export function registerUndo(message: string, run: UndoRun, now = Date.now()): UndoRun {
   entries = entries.filter((e) => fresh(e, now));
   const entry: UndoEntry = { at: now, message, run };
   const once = () => {
     entries = entries.filter((e) => e !== entry);
-    run();
+    return run();
   };
   entry.run = once;
   entries.push(entry);
@@ -43,11 +47,12 @@ export function registerUndo(message: string, run: () => void, now = Date.now())
 
 /** The key that undoes, as the platform writes it. */
 export function undoKeyHint(platform = typeof navigator === 'undefined' ? '' : navigator.platform): string {
+  if (keyboardPhone()) return 'U';
   return /mac|iphone|ipad/i.test(platform) ? '⌘Z' : 'Ctrl+Z';
 }
 
 /** The toast action of an undoable change: the same Undo button, remembered for Ctrl+Z. */
-export function undoable(message: string, action: NonNullable<Toast['action']>): NonNullable<Toast['action']> {
+export function undoable(message: string, action: Omit<NonNullable<Toast['action']>, 'run'> & { run: UndoRun }): NonNullable<Toast['action']> {
   return { ...action, run: registerUndo(message, action.run), hint: undoKeyHint() };
 }
 
@@ -70,8 +75,11 @@ export function undoLast(now = Date.now()): boolean {
   const ui = useUi.getState();
   const shown = ui.toasts.find((toast) => toast.action?.run === run);
   if (shown) ui.dismissToast(shown.id);
-  run();
-  ui.toast(t('undo.done', { what: entry.message }), 'info');
+  const say = () => ui.toast(t('undo.done', { what: entry.message }), 'info');
+  // Said only once it is: an undo can still be refused (the item changed since), which says so itself.
+  const done = run();
+  if (done instanceof Promise) void done.then((ok) => ok && say());
+  else say();
   return true;
 }
 

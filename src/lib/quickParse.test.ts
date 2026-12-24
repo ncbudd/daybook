@@ -77,3 +77,13 @@ describe('Daybook: dates with a slash follow the device', () => {
     expect(writesMonthFirst('de-DE')).toBe(false);
   });
 });
+
+describe('words that are also names in JavaScript', () => {
+  it('stay in the title', () => {
+    for (const word of ['constructor', 'toString', 'valueOf']) {
+      expect(quickParse(`Fix the ${word}`, now).title).toBe(`Fix the ${word}`);
+      expect(quickParse(`Fix the ${word}`, now).due).toBeUndefined();
+      expect(quickParse(`Fix in 3 ${word}`, now).due).toBeUndefined();
+    }
+  });
+});

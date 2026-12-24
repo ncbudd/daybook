@@ -56,3 +56,41 @@ describe('AlarmFields', () => {
     expect(selects[0].value).toBe('0');
   });
 });
+
+describe('a reminder of the user\'s own length', () => {
+  function mount(first: number[]) {
+    let now = first;
+    function Harness() {
+      const [alarms, setAlarms] = useState(first);
+      now = alarms;
+      return h(AlarmFields, { alarms, allDay: false, onChange: setAlarms });
+    }
+    root = createRoot(document.body.appendChild(document.createElement('div')));
+    flushSync(() => root!.render(h(Harness)));
+    return () => now;
+  }
+  const set = (el: HTMLInputElement | HTMLSelectElement, value: string) =>
+    flushSync(() => {
+      Object.getOwnPropertyDescriptor(Object.getPrototypeOf(el), 'value')!.set!.call(el, value);
+      el.dispatchEvent(new Event(el instanceof HTMLSelectElement ? 'change' : 'input', { bubbles: true }));
+    });
+
+  it('keeps the unit while the number is typed: 7 on the way to 75 days is not a week', () => {
+    const alarms = mount([75 * 1440]);
+    const number = () => document.querySelector<HTMLInputElement>('input[type="number"]')!;
+    const unit = () => document.querySelector<HTMLSelectElement>('select[aria-label="Unit"]') ?? [...document.querySelectorAll('select')].at(-1)!;
+    const days = unit().value;
+    flushSync(() => number().focus());
+    set(number(), '7');
+    expect(unit().value).toBe(days);
+    expect(alarms()).toEqual([7 * 1440]);
+    set(number(), '75');
+    expect(alarms()).toEqual([75 * 1440]);
+  });
+
+  it('lists one after the start as it is, without a field that cannot say it', () => {
+    mount([-15]);
+    expect(document.querySelector('input[type="number"]')).toBeNull();
+    expect(document.querySelector('select')!.value).toBe('-15');
+  });
+});

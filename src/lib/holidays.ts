@@ -346,6 +346,7 @@ export const HOLIDAY_COUNTRIES: HolidayCountry[] = [
       { name: MAUNDY_THURSDAY, easter: -3 },
       { name: GOOD_FRIDAY, easter: -2 },
       ...EASTER,
+      { name: 'Great Prayer Day', easter: 26, to: 2023 },
       { name: ASCENSION, easter: 39 },
       { name: WHIT_SUNDAY, easter: 49 },
       { name: WHIT_MONDAY, easter: 50 },

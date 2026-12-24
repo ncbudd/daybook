@@ -311,3 +311,10 @@ describe('ScopeDialog, askScope, and dismissToasts', () => {
     vi.resetModules();
   });
 });
+
+describe('Escape in a dialog', () => {
+  it("is taken: the web view's own answer to it would take the focus out of the field it goes back to", async () => {
+    await render(h(Modal, { open: true, onClose: () => {}, title: 'One', children: 'Text' }));
+    expect(key('Escape').defaultPrevented).toBe(true);
+  });
+});

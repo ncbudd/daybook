@@ -697,3 +697,21 @@ describe('what the source holds now is what is verified', () => {
     expect(result.calendars[0]).toMatchObject({ verified: true, deleted: false });
   });
 });
+
+describe('with the storage full', () => {
+  it('remembers an interrupted move for as long as the app runs', async () => {
+    const app = await boot();
+    await localData(app);
+    const setItem = Storage.prototype.setItem;
+    vi.spyOn(Storage.prototype, 'setItem').mockImplementation(function (this: Storage, key: string, value: string) {
+      if (key === 'calendar.migration') throw new DOMException('Quota exceeded', 'QuotaExceededError');
+      return setItem.call(this, key, value);
+    });
+    const abort = new AbortController();
+    const run = app.runMigration(app.planMigration(LOCAL, SERVER), { signal: abort.signal, onProgress: (p) => void (p.phase === 'copy' && p.calendarIndex === 1 && abort.abort()) });
+    await expect(run).rejects.toMatchObject({ name: 'AbortError' });
+    expect(journal()).toBeNull();
+    // Without it the next run would copy everything a second time.
+    expect(app.pendingMigration()).toMatchObject({ sourceAccountId: LOCAL, targetAccountId: SERVER });
+  });
+});

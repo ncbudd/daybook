@@ -172,6 +172,9 @@ export function Modal({ open, onClose, dismissible = true, title, children, foot
         const layer = target.closest?.('[role="dialog"],[role="menu"],[role="listbox"]');
         if (target.closest?.('[aria-expanded="true"]') || (layer && layer !== panel.current)) return;
         e.stopImmediatePropagation();
+        // Unhandled, Escape takes the focus out of a text field in Android's WebView: also out
+        // of the field this has just given it back to, and typing then goes nowhere.
+        e.preventDefault();
         onCloseRef.current?.();
       }
     };
@@ -200,7 +203,7 @@ export function Modal({ open, onClose, dismissible = true, title, children, foot
   return createPortal(
     <div
       ref={backdrop}
-      className={`animate-fade fixed inset-0 z-50 flex items-center justify-center p-3 sm:p-6 short:p-0! ${sheet ? 'max-sm:p-0' : ''}`}
+      className={`animate-fade fixed inset-0 z-50 flex items-center justify-center p-3 sm:p-6 short:p-0! ${sheet ? 'max-sm:p-0' : 'short:pt-[var(--safe-top)]!'}`}
       style={{ background: 'var(--backdrop)' }}
       onMouseDown={(e) => {
         if (e.target !== e.currentTarget) return;
@@ -216,11 +219,11 @@ export function Modal({ open, onClose, dismissible = true, title, children, foot
         aria-modal="true"
         aria-labelledby={title !== undefined ? titleId : undefined}
         tabIndex={-1}
-        className={`animate-pop bg-bg-elevated text-text shadow-elevated flex max-h-[calc(100%-2rem)] w-full flex-col overflow-hidden rounded-2xl text-pretty outline-none short:max-h-full! short:overflow-y-auto! ${TOUCH_AREA} ${SIZES[size]} ${mobile}`}
+        className={`animate-pop bg-bg-elevated text-text shadow-elevated flex max-h-[calc(100%-2rem)] w-full flex-col overflow-hidden rounded-2xl text-pretty outline-none short:max-h-full! short:overflow-y-auto! ${sheet ? 'tiny:pt-[var(--safe-top)]' : ''} ${TOUCH_AREA} ${SIZES[size]} ${mobile}`}
       >
         {title !== undefined && (
           // Marked for the toasts, which keep clear of it (Toasts.tsx).
-          <div data-dialog-header className={`flex items-center gap-3 px-4 pt-4 pb-2 sm:px-6 sm:pt-5 short:pt-[calc(0.25rem+var(--safe-top))]! short:pb-0! tiny:hidden ${sheet ? 'max-sm:pt-[calc(0.75rem+var(--safe-top))]' : ''}`}>
+          <div data-dialog-header className={`flex items-center gap-3 px-4 pt-4 pb-2 sm:px-6 sm:pt-5 short:pb-0! tiny:hidden ${sheet ? 'max-sm:pt-[calc(0.75rem+var(--safe-top))] short:pt-[calc(0.25rem+var(--safe-top))]!' : 'short:pt-1!'}`}>
             {/* The padding stands in for the close button, so every dialog's title sits at the same height. */}
             <h2 id={titleId} className={`min-w-0 flex-1 line-clamp-2 break-words text-lg font-semibold ${dismissible ? '' : 'py-1'}`}>
               {title}

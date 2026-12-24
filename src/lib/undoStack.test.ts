@@ -78,3 +78,21 @@ describe('undo stack', () => {
     expect(n).toBe(20);
   });
 });
+
+describe('an undo that takes time', () => {
+  const last = () => useUi.getState().toasts.at(-1)?.message;
+  it('is said once it is done, and not when it was refused', async () => {
+    let done!: (ok: boolean) => void;
+    registerUndo('Event deleted', () => new Promise<boolean>((r) => (done = r)));
+    undoLast();
+    expect(last()).toBeUndefined();
+    done(true);
+    await vi.waitFor(() => expect(last()).toBe('Undone: Event deleted'));
+
+    useUi.setState({ toasts: [] });
+    registerUndo('Event saved', () => Promise.resolve(false));
+    undoLast();
+    await new Promise((r) => setTimeout(r, 10));
+    expect(last()).toBeUndefined();
+  });
+});

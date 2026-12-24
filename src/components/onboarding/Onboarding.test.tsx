@@ -8,6 +8,8 @@ import { FakeBackend } from '@/lib/backend/fake';
 import { useApp } from '@/store/app';
 import { useData } from '@/store/data';
 import { useSettings } from '@/store/settings';
+import { discoverCalDav } from '@/lib/backend/caldav';
+import { handleBackButton } from './back';
 import { Onboarding } from './Onboarding';
 
 // The server answers discovery like a CalDAV server; its calendars come from the fake backend.
@@ -103,5 +105,33 @@ describe('The welcome screen', () => {
     (await button('Keep it on this device')).click();
     await vi.waitFor(() => expect(useApp.getState()).toMatchObject({ onboarded: true, storageMode: 'local' }));
     expect(useSettings.getState()).toMatchObject({ defaultCalendarId: 'local|personal', defaultTaskListId: 'local|tasks' });
+  });
+});
+
+describe('Back while the account is being connected', () => {
+  it('waits for it: the welcome screen would otherwise be finished from behind', async () => {
+    let go!: () => void;
+    vi.mocked(discoverCalDav).mockImplementationOnce(() => new Promise((resolve) => (go = () => resolve({ principalUrl: 'https://dav.example.org/p/me/', homeUrl: 'https://dav.example.org/cal/me/', displayName: 'Me' } as never))));
+    await start();
+    (await button('Connect a server')).click();
+    await vi.waitFor(() => expect(document.getElementById('acc-server')).not.toBeNull());
+    type('acc-server', 'https://dav.example.org/');
+    type('acc-user', 'me');
+    type('acc-pass', 'secret');
+    (document.getElementById('acc-form') as HTMLFormElement).requestSubmit();
+    await vi.waitFor(() => expect(go).toBeTypeOf('function'));
+    expect(handleBackButton()).toBe(true);
+    await new Promise((r) => setTimeout(r, 20));
+    expect(document.getElementById('acc-server')).not.toBeNull();
+    go();
+    await vi.waitFor(() => expect(useApp.getState().onboarded).toBe(true));
+  });
+
+  it('goes back to the welcome screen otherwise', async () => {
+    await start();
+    (await button('Connect a server')).click();
+    await vi.waitFor(() => expect(document.getElementById('acc-server')).not.toBeNull());
+    expect(handleBackButton()).toBe(true);
+    await button('Keep it on this device');
   });
 });

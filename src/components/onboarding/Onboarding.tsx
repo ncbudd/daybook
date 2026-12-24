@@ -1,7 +1,7 @@
 // The first start: the welcome screen and whichever way of keeping the
 // calendar is chosen on it. Nothing of the app proper (sync, reminders,
 // shortcuts) runs while this is on screen; it ends with `setOnboarded`.
-import { useEffect, useState } from 'react';
+import { useEffect, useRef, useState } from 'react';
 import { Server } from 'lucide-react';
 import { useT } from '@/i18n';
 import { askOnFirstRun } from '@/lib/notificationAccess';
@@ -30,6 +30,8 @@ export function Onboarding() {
   const [step, setStep] = useState<Step>('welcome');
   const [busy, setBusy] = useState<StorageMode | null>(null);
   const back = () => setStep('welcome');
+  /** The account is being connected: it would finish the welcome screen from behind another step. */
+  const connecting = useRef(false);
 
   // The phone app asks for the notification permission on the first screen of a new install.
   useEffect(() => {
@@ -38,6 +40,8 @@ export function Onboarding() {
 
   useBackButtonLayer(BACK_DEPTH.onboarding, () => {
     if (step === 'welcome') return false;
+    // As the Back button on screen, which is disabled meanwhile.
+    if (connecting.current) return true;
     back();
     return true;
   });
@@ -54,7 +58,7 @@ export function Onboarding() {
     }
   };
 
-  if (step === 'caldav') return <CalDavStep onBack={back} />;
+  if (step === 'caldav') return <CalDavStep onBack={back} onBusy={(busy) => (connecting.current = busy)} />;
   return (
     <OnboardingFrame brand={false} wide>
       <Welcome busy={busy} onChoose={(mode) => void choose(mode)} />
@@ -62,10 +66,11 @@ export function Onboarding() {
   );
 }
 
-function CalDavStep({ onBack }: { onBack: () => void }) {
+function CalDavStep({ onBack, onBusy }: { onBack: () => void; onBusy: (busy: boolean) => void }) {
   const t = useT();
   return (
     <CalDavForm
+      onBusy={onBusy}
       onConnected={() => {
         useUi.getState().toast(t('toast.accountAdded'), 'success');
         finish('caldav');

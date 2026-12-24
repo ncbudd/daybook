@@ -82,6 +82,8 @@ function TaskForm({ state }: { state: TaskEditorState }) {
     savingRef.current = true;
     setSaving(true);
     try {
+      // A subtask typed but not entered yet is meant too; one that cannot be added keeps the form open.
+      if (state.mode === 'edit' && !(await addSubtask())) return;
       const ok = await saveTask(state, { ...data, title: data.title.trim() }, calendarId);
       if (ok) close();
     } finally {
@@ -101,16 +103,19 @@ function TaskForm({ state }: { state: TaskEditorState }) {
     return () => window.removeEventListener('keydown', onKey);
   });
 
-  const addSubtask = async () => {
+  /** Adds the subtask typed; false when it could not be. */
+  const addSubtask = async (): Promise<boolean> => {
     const title = subtaskInput.trim();
-    if (!title || storedList?.readOnly) return;
+    if (!title || storedList?.readOnly) return true;
     const child = emptyTask({ title, parentUid: data.uid });
     setSubtaskInput('');
     try {
       await useData.getState().applyOps([{ type: 'create', calendarId: storedIn, uid: child.uid, data: createTaskIcs(child) }]);
+      return true;
     } catch (err) {
       setSubtaskInput(title);
       useUi.getState().toast(errorMessage(err), 'error');
+      return false;
     }
   };
 

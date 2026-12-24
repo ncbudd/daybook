@@ -126,6 +126,8 @@ function readJournal(): MigrationJournal | null {
   } catch {
     return fallback;
   }
+  // Storage that reads but would not take the journal (full): the copy in memory is the one there is.
+  if (raw === null && fallback) return fallback;
   try {
     const parsed = JSON.parse(raw ?? 'null') as MigrationJournal | null;
     const sound = !!parsed && parsed.v === 1 && typeof parsed.sourceAccountId === 'string' && typeof parsed.targetAccountId === 'string' && !!parsed.calendars && typeof parsed.calendars === 'object';
