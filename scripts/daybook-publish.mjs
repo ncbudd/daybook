@@ -13,10 +13,12 @@
 // Every step can be re-run after a failure. Needs `gh` logged in. See docs/RELEASING.md.
 //
 // Needs: Node.js 24, the signing key (android/keystore.properties, git-ignored), JDK 21,
-// the Android SDK, and wrangler logged in (`npx wrangler@4 whoami`).
+// the Android SDK, and wrangler logged in (see docs/RELEASING.md). Both the app's packages and
+// wrangler are installed afresh from their lockfiles, without install scripts: this PC holds the
+// signing keys, so nothing runs here that the repository does not name exactly.
 // The version is package.json's; bump it first (the versionCode follows from it).
 import { spawnSync } from 'node:child_process';
-import { createHash, createPrivateKey, sign } from 'node:crypto';
+import { createHash, createPrivateKey, createPublicKey, sign, verify } from 'node:crypto';
 import { copyFileSync, existsSync, mkdirSync, readdirSync, readFileSync, renameSync, statSync, writeFileSync } from 'node:fs';
 import { basename, join } from 'node:path';
 import { buildRecord, checkBuildRecord, publishedVersion } from './release-checks.mjs';
@@ -24,6 +26,9 @@ import { buildRecord, checkBuildRecord, publishedVersion } from './release-check
 const BUCKET = 'airwave-updates';
 const FOLDER = 'daybook';
 const BASE_URL = `https://updates.ncbudd.org/${FOLDER}/`;
+/** The upload tool (wrangler), at the version its lockfile names. */
+const TOOLS = join('scripts', 'publish-tools');
+const CLEAN_INSTALL = 'npm ci --ignore-scripts --no-audit --no-fund';
 /** Which commit the last APK was built from (see release-checks.mjs). */
 const BUILD_RECORD = join('out', 'build.json');
 const KNOWN_FLAGS = new Set(['--dry-run', '--no-build', '--no-github', '--github-only', '--allow-dirty', '--skip-ci-check']);
@@ -348,6 +353,8 @@ if (!dry && spawnSync('node', ['scripts/third-party-notices.mjs', '--check'], { 
 // What the APK is made from, noted before the build starts.
 const source = noBuild ? null : { commit: headCommit(), clean: capture('git', ['status', '--porcelain']).out === '' };
 if (!noBuild) {
+  // What git cannot see (an edited or older node_modules) must not end up in the app.
+  run(CLEAN_INSTALL);
   // The web bundle is made with no VITE_* from the shell or from .env files; only the repo decides what ships.
   withoutEnvFiles(() => run('node scripts/android-sync.mjs', process.cwd(), cleanBuildEnv(process.env)));
   const javaHome = process.env.JAVA_HOME || 'C:/Program Files/Eclipse Adoptium/jdk-21.0.12.101-hotspot';
@@ -380,7 +387,20 @@ const manifest = {
 const keyPath = process.env.DAYBOOK_UPDATE_KEY || join('..', 'daybook-keys', 'update-signing-key.pem');
 if (existsSync(keyPath)) {
   const text = ['daybook-update-v1', manifest.versionCode, manifest.versionName, manifest.url, manifest.sha256.toLowerCase(), manifest.size].join('\n');
-  manifest.signature = sign('sha256', Buffer.from(text, 'utf8'), createPrivateKey(readFileSync(keyPath))).toString('base64');
+  // The notes on their own, so that apps from before 1.0.37 still accept the first signature.
+  const notesText = ['daybook-update-notes-v1', manifest.versionCode, manifest.notes].join('\n');
+  const key = createPrivateKey(readFileSync(keyPath));
+  // The key the installed apps check against: a wrong key file shows here, not on the phones.
+  const inApp = /MANIFEST_KEY = "([^"]+)"/.exec(readFileSync('android/app/src/main/java/org/ncbudd/daybook/AppUpdatePlugin.java', 'utf8'))?.[1];
+  if (!inApp) throw new Error('No MANIFEST_KEY in AppUpdatePlugin.java');
+  const appKey = createPublicKey({ key: Buffer.from(inApp, 'base64'), format: 'der', type: 'spki' });
+  const signed = (value) => {
+    const signature = sign('sha256', Buffer.from(value, 'utf8'), key);
+    if (!verify('sha256', Buffer.from(value, 'utf8'), appKey, signature)) throw new Error(`The key at ${keyPath} is not the one the app checks updates with`);
+    return signature.toString('base64');
+  };
+  manifest.signature = signed(text);
+  manifest.notesSignature = signed(notesText);
 } else if (!dry) {
   throw new Error(`No update signing key at ${keyPath}: phones would refuse this update`);
 }
@@ -390,7 +410,8 @@ console.log(manifest);
 if (dry) {
   console.log('Dry run: nothing uploaded.');
 } else {
-  const wrangler = 'npx --yes wrangler@4';
+  run(CLEAN_INSTALL, TOOLS);
+  const wrangler = `node ${join(TOOLS, 'node_modules', 'wrangler', 'bin', 'wrangler.js')}`;
   run(`${wrangler} r2 object put ${BUCKET}/${FOLDER}/${name} --file "${apk}" --content-type application/vnd.android.package-archive --remote`);
   // Last, so a phone never sees a version whose APK is not there yet; never cached.
   run(`${wrangler} r2 object put ${BUCKET}/${FOLDER}/latest.json --file out/latest.json --content-type application/json --cache-control no-cache --remote`);

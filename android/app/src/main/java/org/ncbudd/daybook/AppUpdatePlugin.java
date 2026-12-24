@@ -86,6 +86,11 @@ public class AppUpdatePlugin extends Plugin {
         return "daybook-update-v1\n" + versionCode + "\n" + versionName + "\n" + url + "\n" + sha256.toLowerCase(Locale.ROOT) + "\n" + size;
     }
 
+    /** What the notes' own signature covers: they are shown in the app, so nobody else may write them. */
+    static String signedNotes(long versionCode, String notes) {
+        return "daybook-update-notes-v1\n" + versionCode + "\n" + notes;
+    }
+
     /** Base64 to bytes: java.util.Base64 (Android 8+, and unit tests), else Android's own. */
     private static byte[] base64(String text) {
         try {
@@ -209,7 +214,8 @@ public class AppUpdatePlugin extends Plugin {
                         out.put("installedName", installedName());
                         out.put("versionCode", latest);
                         out.put("versionName", json.optString("versionName"));
-                        out.put("notes", json.optString("notes"));
+                        String notes = json.optString("notes");
+                        out.put("notes", signedByUs(signedNotes(latest, notes), json.optString("notesSignature")) ? notes : "");
                         out.put("url", json.optString("url"));
                         out.put("sha256", json.optString("sha256"));
                         out.put("size", json.optLong("size"));

@@ -1,9 +1,13 @@
 version: 2
+# The cooldown: a release is proposed once it has been out for a week, by when a hijacked one has usually been
+# noticed. Security updates do not wait.
 updates:
   - package-ecosystem: github-actions
     directory: /
     schedule:
       interval: weekly
+    cooldown:
+      default-days: 7
     groups:
       actions:
         patterns: ["*"]
@@ -12,6 +16,8 @@ updates:
     directory: /
     schedule:
       interval: weekly
+    cooldown:
+      default-days: 7
     # Major versions apart from the rest, so that one that needs work (a new
     # Capacitor) does not hold the others up.
     groups:
@@ -27,6 +33,8 @@ updates:
     directory: /
     schedule:
       interval: weekly
+    cooldown:
+      default-days: 7
     labels: [dependencies]
     # A new major Node is a decision of its own: no workflow on a pull request builds the image.
     ignore:

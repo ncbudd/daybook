@@ -108,8 +108,7 @@ jobs:
           annotations: ${{ steps.meta.outputs.annotations }}
           provenance: mode=max
           sbom: true
-          cache-from: type=gha
-          cache-to: type=gha,mode=max
+          # No build cache: it is shared with runs on main, and a published image is built from the tag alone.
 
   floating:
     name: Move release, latest and X.Y

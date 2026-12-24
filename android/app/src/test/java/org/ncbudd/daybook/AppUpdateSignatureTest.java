@@ -14,6 +14,15 @@ public class AppUpdateSignatureTest {
     private static final String SIGNATURE = "MEYCIQCOIlKWIMbxoeuGXgdpNmjWBUS++ab/THlwgKBO1q4MywIhAJYdWoXvnj54GgPV1TX4UWJsgrgsZGyFMAMUNCYpIXBZ";
 
     @Test
+    public void notesAreSignedOnTheirOwn() {
+        String notes = AppUpdatePlugin.signedNotes(1000015, "Fixes.\nAnd more.");
+        assertEquals("daybook-update-notes-v1\n1000015\nFixes.\nAnd more.", notes);
+        // Unsigned, or signed for something else: not shown.
+        assertFalse(AppUpdatePlugin.signedByUs(notes, ""));
+        assertFalse(AppUpdatePlugin.signedByUs(notes, SIGNATURE));
+    }
+
+    @Test
     public void signedTextIsWhatThePublishScriptSigns() {
         assertEquals("daybook-update-v1\n1000015\n1.0.15\n" + URL + "\n" + SHA + "\n3700000", AppUpdatePlugin.signedText(1000015, "1.0.15", URL, SHA.toUpperCase(), 3700000));
     }

@@ -1,0 +1,8 @@
+{
+  "name": "daybook-publish-tools",
+  "private": true,
+  "description": "What scripts/daybook-publish.mjs uploads with, at one exact version: it runs on the PC that holds the signing keys.",
+  "dependencies": {
+    "wrangler": "4.175.0"
+  }
+}
