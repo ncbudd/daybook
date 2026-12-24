@@ -182,7 +182,7 @@ function QuickAddEventDialog({ onClose }: { onClose: () => void }) {
     const draft = draftFor();
     if (!draft) return;
     onClose();
-    useUi.getState().openEventEditor(draft);
+    useUi.getState().openEventEditor({ ...draft, typed: true });
   };
 
   return (

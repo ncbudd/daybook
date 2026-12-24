@@ -7,6 +7,7 @@ import { handleBackButton } from '@/components/onboarding/back';
 import { LOCAL_ACCOUNT_ID, useData, type Calendar } from '@/store/data';
 import { DEFAULT_SETTINGS, useSettings } from '@/store/settings';
 import { useUi } from '@/store/ui';
+import { EventEditor } from './EventEditor';
 import { QuickCreate } from './QuickCreate';
 
 const PERSONAL = 'local|personal';
@@ -28,14 +29,14 @@ beforeEach(() => {
 afterEach(() => {
   act(() => root?.unmount());
   root = null;
-  useUi.setState({ quickCreate: null, confirmPrompt: null });
+  useUi.setState({ quickCreate: null, eventEditor: null, confirmPrompt: null });
   document.body.innerHTML = '';
 });
 
 async function open() {
   const host = document.body.appendChild(document.createElement('div'));
   root = createRoot(host);
-  await act(async () => root!.render(h(QuickCreate)));
+  await act(async () => root!.render(h('div', null, h(QuickCreate), h(EventEditor))));
   await act(async () => useUi.getState().openQuickCreate({ start: new Date(2026, 9, 14, 9), end: new Date(2026, 9, 14, 10), allDay: false }));
 }
 const title = () => document.querySelector<HTMLInputElement>('[role="dialog"] input')!;
@@ -74,6 +75,29 @@ describe('Quick Create with something typed', () => {
     expect(handled).toBe(true);
     expect(useUi.getState().confirmPrompt).not.toBeNull();
     expect(useUi.getState().quickCreate).not.toBeNull();
+  });
+});
+
+describe('More options', () => {
+  async function more() {
+    await act(async () => [...document.querySelectorAll('button')].find((b) => b.textContent === 'More options')!.click());
+    expect(useUi.getState().eventEditor).not.toBeNull();
+    await act(async () => void document.activeElement!.dispatchEvent(new KeyboardEvent('keydown', { key: 'Escape', bubbles: true, cancelable: true })));
+  }
+
+  it('asks in the full editor before what was typed here is thrown away', async () => {
+    await open();
+    await type('Dentist');
+    await more();
+    expect(useUi.getState().confirmPrompt).not.toBeNull();
+    expect(useUi.getState().eventEditor).not.toBeNull();
+  });
+
+  it('closes the full editor at once when nothing was typed in either', async () => {
+    await open();
+    await more();
+    expect(useUi.getState().confirmPrompt).toBeNull();
+    expect(useUi.getState().eventEditor).toBeNull();
   });
 });
 

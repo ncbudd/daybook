@@ -75,6 +75,8 @@ export interface EventEditorState {
   occurrence?: Occurrence;
   /** Open with the custom repeat rule editor showing. */
   customRepeat?: boolean;
+  /** `data` holds what was typed in the form this one was opened from: closing asks even with nothing changed here. */
+  typed?: boolean;
   /** The item as it was when the form opened: a sync may change it meanwhile, and saving keeps both changes (lib/actions.ts). */
   opened?: string;
 }

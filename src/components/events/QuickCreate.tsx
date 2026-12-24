@@ -233,7 +233,7 @@ function QuickCreateForm({ qc }: { qc: QuickCreateState }) {
   saveRef.current = save;
   const more = (customRepeat = false) => {
     const rrule = customRepeat ? { freq: 'WEEKLY' as const, interval: 1, byDay: [weekdayCode(data.start)] } : event().rrule;
-    useUi.getState().openEventEditor({ ...draft, calendarId, data: { ...data, rrule }, customRepeat });
+    useUi.getState().openEventEditor({ ...draft, calendarId, data: { ...data, rrule }, customRepeat, typed: dirty });
   };
 
   const form = (

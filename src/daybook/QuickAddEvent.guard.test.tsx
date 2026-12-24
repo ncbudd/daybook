@@ -1,8 +1,9 @@
 // @vitest-environment jsdom
 // Quick add: closing with a typed sentence asks first, and the mic cannot start twice or outlive the dialog.
-import { act, createElement as h } from 'react';
+import { act, createElement as h, Fragment } from 'react';
 import { createRoot, type Root } from 'react-dom/client';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
+import { EventEditor } from '@/components/events/EventEditor';
 import { useData, type Calendar } from '@/store/data';
 import { useSettings } from '@/store/settings';
 import { useUi } from '@/store/ui';
@@ -27,12 +28,12 @@ beforeEach(() => {
 afterEach(() => {
   act(() => root?.unmount());
   root = null;
-  useUi.setState({ confirmPrompt: null });
+  useUi.setState({ confirmPrompt: null, eventEditor: null });
 });
 
 async function open() {
   root = createRoot(document.getElementById('root')!);
-  await act(async () => root!.render(h(QuickAddEventHost)));
+  await act(async () => root!.render(h(Fragment, null, h(QuickAddEventHost), h(EventEditor))));
   await act(async () => openQuickAddEvent());
   return document.getElementById('quick-add-event-input') as HTMLInputElement;
 }
@@ -54,6 +55,16 @@ describe('Quick add closing', () => {
     expect(document.getElementById('quick-add-event-input')).not.toBeNull();
     await act(async () => useUi.getState().confirmPrompt!.resolve(true));
     expect(document.getElementById('quick-add-event-input')).toBeNull();
+  });
+
+  it('asks in the full editor too, before the sentence that filled it is thrown away', async () => {
+    const input = await open();
+    await type(input, 'Lunch with Ola fri noon');
+    await act(async () => [...document.querySelectorAll('button')].find((b) => b.textContent === 'More options')!.click());
+    expect(useUi.getState().eventEditor?.data.title).toBe('Lunch with Ola');
+    await escape();
+    expect(useUi.getState().confirmPrompt).not.toBeNull();
+    expect(useUi.getState().eventEditor).not.toBeNull();
   });
 
   it('closes at once when nothing was typed', async () => {

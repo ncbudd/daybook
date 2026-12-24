@@ -97,7 +97,7 @@ function EditorForm({ state }: { state: EventEditorState }) {
   // The fields show the device's own time whatever the zone: said, with the time in that zone, where the two differ.
   const elsewhere = !data.allDay && !invalid && data.timezone !== 'floating' ? timeInZone(data, fmt, t) : '';
   // Daybook: closing with changes asks first.
-  const dirty = JSON.stringify(data) !== JSON.stringify(state.data) || calendarId !== state.calendarId || categories !== state.data.categories.join(', ');
+  const dirty = !!state.typed || JSON.stringify(data) !== JSON.stringify(state.data) || calendarId !== state.calendarId || categories !== state.data.categories.join(', ');
   const requestClose = useDiscardGuard(dirty, close);
 
   const submit = async () => {
