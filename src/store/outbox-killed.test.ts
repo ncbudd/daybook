@@ -339,6 +339,23 @@ describe('changes of one item, the app stopped between them', () => {
     await settled(next);
     expect(next.onServer()).toEqual(['Another', 'Dentist', 'Second']);
   });
+
+  it('a move, its item deleted after the start before any sync (one UID per account)', async () => {
+    const { app, url } = await start({ uniqueUids: true });
+    app.fake.after = (made) => {
+      if (made.startsWith('deleteObject')) void hang(app, 'putObject', 'before');
+      return undefined;
+    };
+    void app.state().moveObject(url, app.cal('home').id, ics('a', 'Dentist'), 'a');
+    await vi.waitFor(() => expect(app.onServer('work')).toEqual([]));
+    const next = await restart(app);
+    const [moved] = Object.values(next.state().objects[next.cal('home').id]);
+    vi.spyOn(navigator, 'onLine', 'get').mockReturnValue(false);
+    await next.state().applyOps([{ type: 'delete', url: moved.url, etag: moved.etag }]);
+    vi.spyOn(navigator, 'onLine', 'get').mockReturnValue(true);
+    await settled(next);
+    expect([next.onServer('work'), next.onServer('home')]).toEqual([[], []]);
+  });
 });
 
 describe('the copy on disk after such a start', () => {

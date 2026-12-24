@@ -1764,8 +1764,12 @@ export const useData = create<DataState>()(
 
       const knownNote = (note: OutboxEntry) => !!accountById(note.accountId) && !!calendarById(note.calendarId);
 
-      /** A move from a calendar on the device, stopped after its copy was begun: the original goes now that the copy waits. */
+      /** Moves cut off with the app, whose copy waits now. From a calendar on the device, the original goes now. */
       const finishMoves = async (cutOff: OutboxEntry[]) => {
+        // The copy that waits has its original with it, and gives it back should it be given up. Put back by a sync
+        // as well (`putBack`), it would turn up again after the user deleted the copy.
+        const kept = new Set(cutOff.map((e) => e.original?.url));
+        if (cutOff.some((e) => e.original)) await editRestores((list) => list.filter((o) => !kept.has(o.url))).catch((err) => console.warn('Could not update the items to put back', errorKind(err)));
         for (const { original } of cutOff) {
           const map = original && calendarById(original.calendarId)?.accountId === LOCAL_ACCOUNT_ID ? get().objects[original.calendarId] : undefined;
           if (!original || map?.[original.url]?.data !== original.data) continue;
