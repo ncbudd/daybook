@@ -7,7 +7,7 @@ import { useSettings } from '@/store/settings';
 import { Fab } from './Fab';
 import { ViewBar } from './ViewBar';
 
-const actions = vi.hoisted(() => ({ openNewEvent: vi.fn(), openNewTask: vi.fn() }));
+const actions = vi.hoisted(() => ({ startNewEvent: vi.fn(), openNewTask: vi.fn() }));
 vi.mock('@/lib/actions', () => actions);
 
 let root: Root | null = null;
@@ -24,7 +24,7 @@ beforeEach(() => {
     },
   });
   useSettings.setState({ fabAction: 'menu' });
-  actions.openNewEvent.mockReset();
+  actions.startNewEvent.mockReset();
   actions.openNewTask.mockReset();
   document.body.innerHTML = '<div id="root"></div>';
   host = document.getElementById('root')!;
@@ -56,7 +56,7 @@ describe('Fab', () => {
     useSettings.setState({ fabAction: 'event' });
     await show(Fab);
     flushSync(() => host.querySelector<HTMLButtonElement>('button[aria-label="New event"]')!.click());
-    expect(actions.openNewEvent).toHaveBeenCalledTimes(1);
+    expect(actions.startNewEvent).toHaveBeenCalledTimes(1);
     expect(host.querySelector('[role="menu"]')).toBeNull();
   });
 
@@ -67,7 +67,7 @@ describe('Fab', () => {
     expect(host.querySelectorAll('[role="menuitem"]')).toHaveLength(3);
   });
 
-  it('opens a menu (event, task, quick add) and starts a new event at the next free slot', async () => {
+  it('opens a menu (event, task, quick add) and starts a new event', async () => {
     await show(Fab);
     const button = host.querySelector<HTMLButtonElement>('button[aria-haspopup]')!;
     expect(button.getAttribute('aria-label')).toBe('New event');
@@ -75,8 +75,7 @@ describe('Fab', () => {
     const items = [...host.querySelectorAll<HTMLButtonElement>('[role="menuitem"]')];
     expect(items.map((b) => b.textContent)).toEqual(['Quick add event', 'New task', 'New event']);
     flushSync(() => items[2].click());
-    expect(actions.openNewEvent).toHaveBeenCalledTimes(1);
-    expect(actions.openNewEvent.mock.calls[0][0]).toBeInstanceOf(Date);
+    expect(actions.startNewEvent).toHaveBeenCalledTimes(1);
     expect(host.querySelector('[role="menu"]')).toBeNull();
   });
 

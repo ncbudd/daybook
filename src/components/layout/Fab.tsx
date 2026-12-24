@@ -2,8 +2,7 @@ import { useEffect, useRef, useState } from 'react';
 import { CalendarPlus, ListTodo, Plus, Sparkles } from 'lucide-react';
 import { useIsMobile } from '@/hooks/useMediaQuery';
 import { useT } from '@/i18n';
-import { nextSlot } from '@/lib/date';
-import { openNewEvent, openNewTask } from '@/lib/actions';
+import { openNewTask, startNewEvent } from '@/lib/actions';
 import { BACK_DEPTH, useBackButtonLayer } from '@/components/onboarding/back';
 import { openQuickAddEvent } from '@/daybook/QuickAddEvent';
 import { FAB_ACTIONS, useSettings } from '@/store/settings';
@@ -98,7 +97,7 @@ export function Fab() {
     ...(hasTemplates ? [{ key: 'template', label: t('template.newFrom'), icon: <BookmarkCheck size={20} />, run: openTemplatePicker }] : []),
     { key: 'quick', label: 'Quick add event', icon: <Sparkles size={20} />, run: openQuickAddEvent },
     { key: 'task', label: t('sidebar.newTask'), icon: <ListTodo size={20} />, run: () => openNewTask() },
-    { key: 'event', label: t('sidebar.newEvent'), icon: <CalendarPlus size={20} />, run: () => openNewEvent(nextSlot()) },
+    { key: 'event', label: t('sidebar.newEvent'), icon: <CalendarPlus size={20} />, run: startNewEvent },
   ];
   const direct = options.find((o) => o.key === action);
 
