@@ -604,6 +604,8 @@ describe('handleDavProxy', () => {
     expect(seen[0].headers.depth).toBe('1');
     // Only DAV headers travel upstream, and nothing sensitive comes back.
     expect(seen[0].headers.cookie).toBeUndefined();
+    // Some hosts of calendar feeds refuse a request that does not say what sent it. Not the browser's own, which says more than they need.
+    expect(seen[0].headers['user-agent']).toBe('Daybook');
     expect(res.headers['set-cookie']).toBeUndefined();
     expect(res.headers['www-authenticate']).toBeUndefined();
     // Third-party content must never render on the app's origin.

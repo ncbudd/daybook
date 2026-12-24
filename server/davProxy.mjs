@@ -1027,7 +1027,8 @@ export function createDavProxy(defaults = {}) {
     if (privateOnly && isIP(hostname) && !isPrivateAddress(hostname)) throw httpsRequired();
     if (Number(req.headers['content-length'] ?? 0) > MAX_REQUEST_BYTES) throw new ProxyError(413, 'too-large', 'Request body too large');
 
-    const headers = {};
+    // Without one, some hosts of calendar feeds refuse the request.
+    const headers = { 'user-agent': 'Daybook' };
     for (const name of FORWARD_REQUEST_HEADERS) {
       const value = req.headers[name];
       if (typeof value === 'string') headers[name] = value;
