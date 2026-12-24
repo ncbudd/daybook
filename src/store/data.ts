@@ -39,6 +39,7 @@ import {
   fold,
   heldBy,
   loadOutbox,
+  madeNow,
   newEntry,
   noteSending,
   notifyQueued,
@@ -1236,12 +1237,8 @@ export const useData = create<DataState>()(
         const uid = change.type === 'delete' && previous ? uidOf(previous) : undefined;
         // What is shown may still be on its way: found on the server, it is no change made elsewhere.
         const tried = writing.has(url) && previous ? [previous.data] : undefined;
-        const at = Date.now();
-        // Two in the same millisecond keep their order.
-        lastNoted = Math.floor(lastNoted) === at ? lastNoted + 0.001 : at;
-        return withLinks({ ...newEntry({ accountId: cal.accountId, calendarId: cal.id, url, change, baseEtag: previous?.etag, at: lastNoted }), ...(uid ? { uid } : {}), ...(tried ? { tried } : {}) }, links);
+        return withLinks({ ...newEntry({ accountId: cal.accountId, calendarId: cal.id, url, change, baseEtag: previous?.etag, at: madeNow() }), ...(uid ? { uid } : {}), ...(tried ? { tried } : {}) }, links);
       };
-      let lastNoted = 0;
 
       /** After a change was given up: what the server has, unless the item was changed again meanwhile. */
       const showUnlessChanged = (entry: OutboxEntry, server: { etag: string; data: string } | null) => {
@@ -1332,7 +1329,8 @@ export const useData = create<DataState>()(
        * into a change of the same item that waits already.
        */
       const queueWrite = (cal: Calendar, url: string, change: Change, previous: RawObject | undefined, trySoon = true, links: Links = {}, note?: OutboxEntry): Applied => {
-        const at = Date.now();
+        // When it was made, not when sending it failed: a change of the same item may have been made since.
+        const at = note?.at ?? madeNow();
         const waiting = entryForUrl(url);
         let entry: OutboxEntry | null;
         let kept: Promise<void>;
@@ -1369,7 +1367,7 @@ export const useData = create<DataState>()(
           }
           kept = setOutbox(list, note && [note]);
         } else {
-          entry = mark(noteOf(cal, url, change, previous, links));
+          entry = mark({ ...noteOf(cal, url, change, previous, links), at });
           kept = setOutbox([...outboxEntries(), entry!], note && [note]);
         }
         if (again && entry) {

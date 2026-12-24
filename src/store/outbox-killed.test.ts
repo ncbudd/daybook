@@ -297,6 +297,50 @@ describe.each(['before', 'after'] as const)('the app stopped %s the server did w
   });
 });
 
+describe('changes of one item, the app stopped between them', () => {
+  it('an edit that failed after a move of the item was begun', async () => {
+    const { app, url } = await start();
+    let fail = () => {};
+    app.fake.before = (call) => {
+      if (call.startsWith('putObject update')) return new Promise<void>((_, reject) => (fail = () => reject(new app.BackendError('network', 'No connection'))));
+      if (call.startsWith('putObject create')) return new Promise<void>(() => {});
+      return undefined;
+    };
+    void app.state().applyOps([{ type: 'update', url, etag: etagOf(app, url), data: ics('a', 'Later') }]);
+    await moment();
+    void app.state().moveObject(url, app.cal('home').id, ics('a', 'Later'), 'a');
+    await moment();
+    fail();
+    const next = await restart(app);
+    expect([next.titles('work'), next.titles('home')]).toEqual([[], ['Later']]);
+    await settled(next);
+    expect([next.onServer('work'), next.onServer('home')]).toEqual([[], ['Later']]);
+  });
+
+  it('two made in the same moment', async () => {
+    const { app } = await start();
+    const now = Date.now();
+    const clock = vi.spyOn(Date, 'now').mockImplementation(() => now);
+    app.fake.before = (call) => {
+      if (call.startsWith('putObject')) throw new app.BackendError('network', 'No connection');
+    };
+    await app.state().applyOps([{ type: 'create', calendarId: app.cal().id, uid: 'm', data: ics('m', 'Another') }]);
+    const [url] = await app.state().applyOps([{ type: 'create', calendarId: app.cal().id, uid: 'n', data: ics('n', 'First') }]);
+    await app.sync().catch(() => {});
+    await app.sync().catch(() => {});
+    app.fake.before = undefined;
+    const hung = hang(app, 'putObject create fake://work/n.ics', 'before');
+    void app.sync().catch(() => {});
+    await hung;
+    await app.state().applyOps([{ type: 'update', url, etag: '', data: ics('n', 'Second') }]);
+    const next = await restart(app);
+    clock.mockRestore();
+    expect(next.titles()).toContain('Second');
+    await settled(next);
+    expect(next.onServer()).toEqual(['Another', 'Dentist', 'Second']);
+  });
+});
+
 describe('the copy on disk after such a start', () => {
   it('knows of a delete that was sent then', async () => {
     const { app, url } = await start();

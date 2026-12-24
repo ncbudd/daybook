@@ -344,6 +344,15 @@ export function fold(waiting: OutboxEntry, change: QueuedChange, at: number): Ou
   return { ...entry, kind, data: change.data, at, ...(entry.kind === 'delete' && entry.stalled ? { remade: true } : {}) };
 }
 
+let lastMade = 0;
+
+/** Now, as the time of a change: never the same twice, as changes of one item are put in order by it. */
+export function madeNow(): number {
+  const now = Date.now();
+  lastMade = Math.floor(lastMade) === now ? lastMade + 0.001 : now;
+  return lastMade;
+}
+
 /** A new entry for a change of an item nothing waits for yet. */
 export function newEntry(input: { accountId: string; calendarId: string; url: string; change: QueuedChange; baseEtag?: string; at: number }): OutboxEntry {
   const { change } = input;
