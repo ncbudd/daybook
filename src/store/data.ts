@@ -631,6 +631,13 @@ interface Applied {
  */
 const QUEUE_CODES: BackendErrorCode[] = ['network', 'auth', 'locked', 'rate-limit'];
 
+/**
+ * Daybook: a server that is busy or restarting, or an item locked for the
+ * moment. That says nothing about whether the write was done (a gateway that
+ * gave up waiting for the server behind it): it waits in the outbox too.
+ */
+const isBusy = (err: unknown) => err instanceof BackendError && err.status !== undefined && [423, 502, 503, 504].includes(err.status);
+
 /** Daybook: the browser knows it has no connection; trying would only wait for a timeout. */
 const knownOffline = () => typeof navigator !== 'undefined' && navigator.onLine === false;
 
@@ -1131,7 +1138,7 @@ export const useData = create<DataState>()(
         } catch (err) {
           // Daybook: out of reach, not refused: kept to send later.
           const queued = entryForUrl(url);
-          if (queueable && isBackendError(err, ...QUEUE_CODES)) {
+          if (queueable && (isBackendError(err, ...QUEUE_CODES) || isBusy(err))) {
             releaseWriting();
             if (queued) {
               // A newer change of this item is already queued behind this direct write.
@@ -1446,7 +1453,7 @@ export const useData = create<DataState>()(
             }
             // A server that is busy or restarting, or an item locked for the moment: this change stays as it is for the
             // next sync. The others go on, so an item the server always fails on does not hold up the account.
-            if (err instanceof BackendError && err.status !== undefined && [423, 502, 503, 504].includes(err.status)) {
+            if (isBusy(err)) {
               const cur = outboxEntries().find((e) => e.id === sent.id);
               if (cur && (!cur.stalled || untold(cur, sent))) await replaceEntry(cur.id, { ...withTried(cur, sent), stalled: true }).catch(() => {});
               continue;

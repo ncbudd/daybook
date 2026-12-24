@@ -246,3 +246,41 @@ describe('a sync that ends in the middle of a move', () => {
     expect(await app.storage.loadObjects('pending-restore')).toEqual([]);
   });
 });
+
+describe('a gateway that gives up (504) on a write the server has done', () => {
+  /** The next call that starts with `call` is done, and answered 504. */
+  const timeOut = (app: App, call: string) => {
+    app.fake.after = (made) => {
+      if (!made.startsWith(call)) return;
+      app.fake.after = undefined;
+      throw new app.BackendError('other', 'Gateway timeout', { status: 504 });
+    };
+  };
+
+  it.each([false, true])('does not lose an item that is moved (one UID per account: %s)', async (uniqueUids) => {
+    const app = await ready();
+    Object.assign((app.fake as unknown as { options: object }).options, { uniqueUids });
+    app.fake.addCalendar('home', { components: ['VEVENT', 'VTODO'] });
+    const url = app.fake.seed('work', 'a', ics('a', 'Dentist'));
+    await app.sync();
+    timeOut(app, 'deleteObject');
+    await app.state().moveObject(url, app.cal('home').id, ics('a', 'Dentist'), 'a');
+    await app.sync();
+    await app.sync();
+    expect(app.entries()).toEqual([]);
+    expect([app.onServer('work'), app.onServer('home')]).toEqual([[], ['Dentist']]);
+    expect([app.titles('work'), app.titles('home')]).toEqual([[], ['Dentist']]);
+  });
+
+  it('keeps an edit, and asks nothing about it', async () => {
+    const app = await ready();
+    const url = app.fake.seed('work', 'a', ics('a', 'Old'));
+    await app.sync();
+    timeOut(app, 'putObject');
+    await app.state().applyOps([{ type: 'update', url, etag: etagOf(app, url), data: ics('a', 'New') }]);
+    expect(app.titles()).toEqual(['New']);
+    await app.sync();
+    expect(app.entries()).toEqual([]);
+    expect(app.titles()).toEqual(['New']);
+  });
+});
