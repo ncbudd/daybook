@@ -1,4 +1,4 @@
-import { useId, useState } from 'react';
+import { useEffect, useId, useRef, useState } from 'react';
 import { X, Plus } from 'lucide-react';
 import { useT } from '@/i18n';
 import { useFormat } from '@/hooks/useFormat';
@@ -60,6 +60,14 @@ export function AlarmFields({
     onChange(typing ? next : normalize(next));
   };
 
+  // The last row takes its remove button, and the focus on it, with it.
+  const add = useRef<HTMLButtonElement>(null);
+  const removed = useRef(false);
+  useEffect(() => {
+    if (removed.current && document.activeElement === document.body) add.current?.focus();
+    removed.current = false;
+  }, [alarms]);
+
   return (
     <div className="flex flex-col gap-2">
       {alarms.map((m, i) => {
@@ -96,7 +104,7 @@ export function AlarmFields({
               </select>
             ) : (
               <div className="flex flex-1 items-center gap-2">
-                <IntField min={0} value={n} className="field w-20" onFocus={() => custom !== i && setEditing({ row: i, unit })} onChange={(v) => update(i, v * FACTOR[unit], true)} aria-label={fieldLabel} />
+                <IntField min={0} value={n} autoFocus={custom === i} className="field w-20" onFocus={() => custom !== i && setEditing({ row: i, unit })} onChange={(v) => update(i, v * FACTOR[unit], true)} aria-label={fieldLabel} />
                 <select className="field" aria-label={t('alarm.unitLabel')} value={unit} onFocus={() => custom !== i && setEditing({ row: i, unit })} onChange={(e) => {
                   const next = e.target.value as Unit;
                   setEditing({ row: i, unit: next });
@@ -113,6 +121,7 @@ export function AlarmFields({
             )}
             <button type="button" aria-label={`${t('alarm.remove')}: ${describe(m)}`} title={t('alarm.remove')} className={`text-text-weak hover:bg-bg-weak flex shrink-0 items-center justify-center rounded-lg p-2 disabled:opacity-50 ${TOUCH_MIN}`} onClick={() => {
               setEditing(null);
+              removed.current = true;
               onChange(normalize(alarms.filter((_, j) => j !== i)));
             }}>
               <X size={16} />
@@ -125,6 +134,7 @@ export function AlarmFields({
         <p className="text-text-hint text-xs">{t('editor.notificationsMax', { n: MAX_ALARMS_PER_ITEM })}</p>
       ) : (
         <button
+          ref={add}
           type="button"
           className={`text-primary flex w-fit items-center gap-1.5 rounded-lg text-[0.8125rem] font-semibold hover:underline disabled:opacity-50 disabled:hover:no-underline ${TOUCH_MIN_H} ${alarms.length ? 'py-1' : 'h-[var(--field-h)]'}`}
           onClick={() => {

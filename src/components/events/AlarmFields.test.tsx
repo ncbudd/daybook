@@ -88,6 +88,23 @@ describe('a reminder of the user\'s own length', () => {
     expect(alarms()).toEqual([75 * 1440]);
   });
 
+  it('puts the keyboard in the number once "Custom" is chosen, where the list it was on has gone', () => {
+    mount([15]);
+    const list = document.querySelector('select')!;
+    list.focus();
+    set(list, '-1');
+    expect(document.activeElement).toBe(document.querySelector('input[type="number"]'));
+  });
+
+  it('leaves the keyboard on "Add notification" when the last one is removed', () => {
+    const now = mount([15]);
+    const remove = document.querySelector<HTMLButtonElement>('[aria-label^="Remove notification"]')!;
+    remove.focus();
+    flushSync(() => remove.click());
+    expect(now()).toEqual([]);
+    expect(document.activeElement).toBe([...document.querySelectorAll('button')].find((b) => b.textContent === 'Add notification'));
+  });
+
   it('lists one after the start as it is, without a field that cannot say it', () => {
     mount([-15]);
     expect(document.querySelector('input[type="number"]')).toBeNull();
