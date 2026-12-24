@@ -93,6 +93,8 @@ export interface Calendar {
   /** Read-only ICS/webcal feed this calendar mirrors. */
   subscriptionUrl?: string;
   lastFetched?: number;
+  /** Why its feed could not be fetched since then; gone with the next fetch that works. */
+  fetchError?: string;
   /** Country whose public holidays this read-only calendar is generated from. */
   holidayCountry?: string;
   /** The year the holidays were generated for. */
@@ -173,7 +175,8 @@ interface DataState extends PersistedData {
   syncAccount: (id: string, options?: { full?: boolean }) => Promise<void>;
   syncAll: () => Promise<void>;
   setCalendarVisible: (id: string, visible: boolean) => void;
-  showOnlyCalendar: (id: string) => void;
+  /** Shows the calendars `shown` picks and hides the others. */
+  showCalendars: (shown: (cal: Calendar) => boolean) => void;
   updateCalendar: (id: string, patch: Partial<Pick<Calendar, 'name' | 'color' | 'description' | 'visible' | 'order'>>) => Promise<void>;
   createCalendar: (accountId: string, input: NewCalendar) => Promise<Calendar>;
   deleteCalendar: (id: string) => Promise<void>;
@@ -1804,10 +1807,10 @@ export const useData = create<DataState>()(
           pushCalendarPatch(cal, { visible });
         },
 
-        showOnlyCalendar: (id) => {
+        showCalendars: (shown) => {
           const before = get().calendars;
-          set((s) => ({ calendars: s.calendars.map((c) => ({ ...c, visible: c.id === id })) }));
-          for (const c of before) if (c.visible !== (c.id === id)) pushCalendarPatch(c, { visible: c.id === id });
+          set((s) => ({ calendars: s.calendars.map((c) => (c.visible === shown(c) ? c : { ...c, visible: shown(c) })) }));
+          for (const c of before) if (c.visible !== shown(c)) pushCalendarPatch(c, { visible: shown(c) });
         },
 
         updateCalendar: async (id, patch) => {
@@ -2036,7 +2039,14 @@ export const useData = create<DataState>()(
           const cal = calendarById(calId);
           if (!cal?.subscriptionUrl) return;
           if (!force && cal.lastFetched && Date.now() - cal.lastFetched < SUBSCRIPTION_TTL) return;
-          const objects = await fetchFeed(cal);
+          let objects: ObjectMap;
+          try {
+            objects = await fetchFeed(cal);
+          } catch (err) {
+            const fetchError = err instanceof Error ? err.message : String(err);
+            set((s) => ({ calendars: s.calendars.map((c) => (c.id === calId && c.subscriptionUrl === cal.subscriptionUrl && c.fetchError !== fetchError ? { ...c, fetchError } : c)) }));
+            throw err;
+          }
           // Removed, or pointed at another feed, while the request was out.
           if (calendarById(calId)?.subscriptionUrl !== cal.subscriptionUrl) return;
           // A feed that brought nothing new redraws and rewrites nothing.
@@ -2044,7 +2054,7 @@ export const useData = create<DataState>()(
             setObjects(cal.id, objects);
             cacheObjects(cal.id);
           }
-          set((s) => ({ calendars: s.calendars.map((c) => (c.id === calId ? { ...c, lastFetched: Date.now() } : c)) }));
+          set((s) => ({ calendars: s.calendars.map((c) => (c.id === calId ? { ...c, lastFetched: Date.now(), fetchError: undefined } : c)) }));
         },
 
         addHolidayCalendar: ({ country, name, color }) => {

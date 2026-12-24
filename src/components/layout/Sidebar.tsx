@@ -1,11 +1,12 @@
 import { useEffect, useMemo, useRef, useState } from 'react';
-import { Sparkles, ChevronDown, Plus, MoreHorizontal, Eye, EyeOff, Pencil, Trash2, Focus, RefreshCw, ListTodo, CalendarPlus, Lock, Rss, PartyPopper, PanelLeftClose } from 'lucide-react';
+import { Sparkles, ChevronDown, Plus, MoreHorizontal, Eye, EyeOff, Pencil, Trash2, Focus, RefreshCw, ListTodo, CalendarPlus, Lock, Rss, PartyPopper, PanelLeftClose, AlertTriangle, Check, Layers } from 'lucide-react';
 import { useData, calendarsFor, isGeneratedCalendar, type Calendar } from '@/store/data';
 import { useUi, errorMessage } from '@/store/ui';
 import { useSettings } from '@/store/settings';
 import { t as tr, useT } from '@/i18n';
 import { useIsNarrow } from '@/hooks/useMediaQuery';
-import { viewRange } from '@/lib/date';
+import { isSameDay, viewRange } from '@/lib/date';
+import { useFormat } from '@/hooks/useFormat';
 import { openNewTask, startNewEvent } from '@/lib/actions';
 import { Menu } from '@/components/ui/Menu';
 import { ColorCheckbox } from '@/components/ui/Controls';
@@ -270,7 +271,20 @@ function CalendarGroup({
 function CalendarItem({ calendar }: { calendar: Calendar }) {
   const t = useT();
   const setVisible = useData((s) => s.setCalendarVisible);
-  const showOnly = useData((s) => s.showOnlyCalendar);
+  const allShown = useData((s) => s.calendars.every((c) => c.visible));
+  const fmt = useFormat();
+  /** Those shown before can be brought back: which they were is easily forgotten. */
+  const showOnly = () => {
+    const { calendars, showCalendars } = useData.getState();
+    const before = new Set(calendars.filter((c) => c.visible).map((c) => c.id));
+    showCalendars((c) => c.id === calendar.id);
+    useUi.getState().toast(t('sidebar.showingOnly', { calendar: calendar.name }), 'info', { label: t('toast.undo'), run: () => showCalendars((c) => before.has(c.id)) });
+  };
+  const fetched = calendar.lastFetched ? new Date(calendar.lastFetched) : undefined;
+  const fetchedAt = fetched && (isSameDay(fetched, new Date()) ? fmt.time(fetched) : `${fmt.date(fetched, { month: 'short', day: 'numeric' })}, ${fmt.time(fetched)}`);
+  const feedState = !fetchedAt ? '' : calendar.fetchError ? t('subscription.failed', { when: fetchedAt, error: calendar.fetchError }) : t('subscription.updated', { when: fetchedAt });
+  // A feed out of reach for an hour or two is nothing to act on; for a day it is.
+  const outdated = !!calendar.fetchError && !!fetched && Date.now() - fetched.getTime() > 86400000;
   const isTaskList = !calendar.components.includes('VEVENT');
 
   return (
@@ -278,6 +292,11 @@ function CalendarItem({ calendar }: { calendar: Calendar }) {
       <label className="flex min-w-0 flex-1 cursor-pointer items-center gap-3 py-1.5">
         <ColorCheckbox checked={calendar.visible} color={calendar.color} onChange={(v) => setVisible(calendar.id, v)} label={calendar.name} round={isTaskList} />
         <span className={`truncate ${calendar.visible ? '' : 'text-frame-weak'}`}>{calendar.name}</span>
+        {outdated && (
+          <span className="text-warning shrink-0" title={feedState}>
+            <AlertTriangle size={12} aria-label={feedState} />
+          </span>
+        )}
         {calendar.readOnly && !isGeneratedCalendar(calendar) && <Lock size={12} className="text-frame-weak shrink-0" aria-label={t('sidebar.readOnly')} />}
       </label>
       <Menu
@@ -291,7 +310,8 @@ function CalendarItem({ calendar }: { calendar: Calendar }) {
           </button>
         }
         items={[
-          { label: t('sidebar.showOnly'), icon: <Focus size={16} />, onSelect: () => showOnly(calendar.id) },
+          { label: t('sidebar.showOnly'), icon: <Focus size={16} />, onSelect: showOnly },
+          ...(allShown ? [] : [{ label: t('sidebar.showAll'), icon: <Layers size={16} />, onSelect: () => useData.getState().showCalendars(() => true) }]),
           {
             label: calendar.visible ? t('sidebar.hide') : t('sidebar.show'),
             icon: calendar.visible ? <EyeOff size={16} /> : <Eye size={16} />,
@@ -305,6 +325,7 @@ function CalendarItem({ calendar }: { calendar: Calendar }) {
           },
           ...(calendar.subscriptionUrl
             ? [
+                ...(feedState ? [{ label: feedState, icon: calendar.fetchError ? <AlertTriangle size={16} /> : <Check size={16} />, disabled: true, onSelect: () => {} }] : []),
                 {
                   label: t('subscription.refresh'),
                   icon: <RefreshCw size={16} />,

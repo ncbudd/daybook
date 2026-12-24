@@ -126,6 +126,28 @@ describe('a feed that brought nothing new', () => {
     expect(Object.values(data.getState().objects[cal.id])[0].data).toContain('Team week');
   });
 
+  it('says why it could not be fetched until it can be again', async () => {
+    let status = 200;
+    network(() => new Response(ICS, { status, headers: { 'content-type': 'text/calendar' } }));
+    const data = await boot();
+    const { id } = await data.getState().addSubscription({ url: FEED, name: 'Team', color: '#2d772a' });
+    const cal = () => data.getState().calendars.find((c) => c.id === id)!;
+    const { lastFetched } = cal();
+    status = 404;
+    await expect(data.getState().refreshSubscription(id, true)).rejects.toThrow('404');
+    expect(cal()).toMatchObject({ lastFetched, fetchError: expect.stringContaining('404') });
+    status = 200;
+    await data.getState().refreshSubscription(id, true);
+    expect(cal().fetchError).toBeUndefined();
+  });
+
+  it('may not hide its events or keep their notifications on screen', async () => {
+    network(() => new Response(ICS.replace('SUMMARY', 'X-DAYBOOK-PERSISTENT:TRUE\r\nX-DAYBOOK-HIDDEN:TRUE\r\nSUMMARY'), { status: 200, headers: { 'content-type': 'text/calendar' } }));
+    const data = await boot();
+    const { id } = await data.getState().addSubscription({ url: FEED, name: 'Team', color: '#2d772a' });
+    expect(Object.values(data.getState().objects[id])[0].data).not.toMatch(/X-DAYBOOK/);
+  });
+
   it('writes one the device could not store the last time', async () => {
     vi.spyOn(console, 'warn').mockImplementation(() => {});
     let full = true;
