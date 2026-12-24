@@ -1663,7 +1663,8 @@ export const useData = create<DataState>()(
             }
           } finally {
             sendingEntries.delete(sent.id);
-            sendingDone([sent]);
+            // A tab that gives way to another one stored nothing of this: with the list on disk as it was, the note still counts.
+            if (tabIsCurrent()) sendingDone([sent]);
             release(writing, sent.url);
           }
         }

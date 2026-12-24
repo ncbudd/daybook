@@ -577,6 +577,27 @@ describe('the note of a change on its way', () => {
 });
 
 describe('a second copy of the app, in a browser that cannot keep it from running', () => {
+  it('that removed an account while the first one was sending: a delete undone meanwhile stays undone, with nothing to ask', async () => {
+    const { app, url } = await start();
+    (await import('@/lib/tabs')).onOutdated(() => {});
+    vi.spyOn(navigator, 'onLine', 'get').mockReturnValue(false);
+    await app.state().applyOps([{ type: 'delete', url, etag: etagOf(app, url) }]);
+    vi.spyOn(navigator, 'onLine', 'get').mockReturnValue(true);
+    let answer = () => {};
+    app.fake.after = (call) => (call.startsWith('deleteObject') ? new Promise<void>((resolve) => (answer = resolve)) : undefined);
+    void app.sync().catch(() => {});
+    await vi.waitFor(() => expect(app.onServer()).toEqual([]));
+    await app.state().applyOps([{ type: 'create', calendarId: app.cal().id, uid: 'a', data: ics('a', 'Dentist') }]);
+    await moment();
+    // From now on this copy stores nothing, and it loads again (lib/tabs.ts) before it sends anything else.
+    localStorage.setItem('calendar.accountGen', 'changed by the other one');
+    app.fake.before = (call) => (call.startsWith('putObject') ? new Promise<void>(() => {}) : undefined);
+    answer();
+    const next = await restart(app);
+    await settled(next);
+    expect(next.onServer()).toEqual(['Dentist']);
+  });
+
   it('leaves a change alone that the first one is still sending', async () => {
     const { app } = await start();
     let answer = () => {};
