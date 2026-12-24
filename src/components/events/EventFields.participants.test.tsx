@@ -127,6 +127,15 @@ describe('ParticipantsRow with more than one address in the field', () => {
     expect(input.value).toBe('alex@');
   });
 
+  it('gives the keyboard back to the field when a participant is removed with it', () => {
+    const input = enter('sam@example.com');
+    const remove = document.querySelector<HTMLButtonElement>('[aria-label$="sam@example.com"]')!;
+    remove.focus();
+    act(() => remove.click());
+    expect(emails).toEqual([]);
+    expect(document.activeElement).toBe(input);
+  });
+
   it('adds an address given twice once', () => {
     enter('sam@example.com sam@example.com');
     expect(emails).toEqual(['sam@example.com']);

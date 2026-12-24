@@ -306,7 +306,11 @@ export function ParticipantsRow({ data, set, calendarId, hint = false }: RowProp
         {data.attendees.map((a) => (
           <span key={a.email} className="bg-bg-strong flex items-center gap-1 rounded-full py-0.5 pr-1 pl-2.5 text-[0.8125rem]">
             {a.name ?? a.email}
-            <button type="button" aria-label={`${t('editor.removeParticipant')}: ${a.name ?? a.email}`} className={`hover:bg-border ${TOUCH_HIT} rounded-full p-0.5`} onClick={() => set({ attendees: data.attendees.filter((x) => x.email !== a.email) })}>
+            <button type="button" aria-label={`${t('editor.removeParticipant')}: ${a.name ?? a.email}`} className={`hover:bg-border ${TOUCH_HIT} rounded-full p-0.5`} onClick={(e) => {
+              set({ attendees: data.attendees.filter((x) => x.email !== a.email) });
+              // The button goes with its participant: the keyboard goes to the field. Not for a finger, which would bring up the soft keyboard.
+              if (e.detail === 0) inputRef.current?.focus();
+            }}>
               <X size={12} />
             </button>
           </span>
