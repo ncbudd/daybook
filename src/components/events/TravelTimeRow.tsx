@@ -6,7 +6,7 @@ import { useT } from '@/i18n';
 import { IconRow } from '@/components/ui/Controls';
 import { cleanTravel, MAX_TRAVEL_MINUTES, TRAVEL_PRESETS } from '@/lib/travel';
 
-const minutesOf = (typed: string) => cleanTravel(typed === '' ? undefined : Number(typed));
+const minutesOf = (typed: string) => cleanTravel(typed === '' ? undefined : Math.min(MAX_TRAVEL_MINUTES, Number(typed)));
 
 export function TravelTimeRow({ value, onChange, allDay }: { value: number | undefined; onChange: (minutes: number | undefined) => void; allDay: boolean }) {
   const t = useT();
@@ -65,6 +65,7 @@ export function TravelTimeRow({ value, onChange, allDay }: { value: number | und
               setTyped(e.target.value);
               onChange(minutesOf(e.target.value));
             }}
+            onBlur={() => setTyped(value === undefined ? '' : String(value))}
           />
         )}
       </div>

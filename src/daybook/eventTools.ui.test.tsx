@@ -230,6 +230,20 @@ describe('travel time', () => {
     expect(host.querySelector<HTMLInputElement>('input')!.value).toBe('75');
   });
 
+  it('saves the longest travel time there is for a longer one typed, and shows it', () => {
+    function Row() {
+      const [value, setValue] = useState<number | undefined>(undefined);
+      return h('div', null, h(TravelTimeRow, { value, allDay: false, onChange: setValue }), h('output', null, String(value)));
+    }
+    const host = draw(h(Row));
+    choose(host.querySelector('select')!, 'custom');
+    const minutes = host.querySelector<HTMLInputElement>('input')!;
+    type(minutes, '900');
+    expect(host.querySelector('output')!.textContent).toBe('720');
+    act(() => minutes.dispatchEvent(new FocusEvent('focusout', { bubbles: true })));
+    expect(minutes.value).toBe('720');
+  });
+
   it('is drawn as a hatched block as tall as the trip, and said in the popover', () => {
     const host = draw(h('div', null, h(TravelBlock, { minutes: 30, pxPerMin: 1, color: '#3366cc' }), h(TravelLine, { minutes: 30, start: new Date(2026, 10, 12, 18), t, fmt: makeFormatter('en', '12h') })));
     const block = host.querySelector<HTMLElement>('[data-travel]')!;
