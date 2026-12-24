@@ -399,6 +399,38 @@ describe('the app stopped between two of its writes to the disk', () => {
     expect([next.onServer('work'), next.onServer('home')]).toEqual([[], []]);
   });
 
+  it('a move whose original is gone already comes back though its note did not fit on the disk (one UID per account)', async () => {
+    const { app, url } = await start({ uniqueUids: true });
+    const put = IDBObjectStore.prototype.put;
+    let gone = false;
+    vi.spyOn(IDBObjectStore.prototype, 'put').mockImplementation(function (this: IDBObjectStore, value: unknown, key?: IDBValidKey) {
+      if (String(key).startsWith('sending:')) throw new DOMException('Full', 'QuotaExceededError');
+      return put.call(this, value, gone ? 'not written' : key);
+    });
+    let refused = false;
+    const hung = new Promise<void>((resolve) => {
+      app.fake.after = (call) => {
+        if (call.startsWith('deleteObject')) gone = refused = true;
+        return undefined;
+      };
+      app.fake.before = (call) => {
+        if (!refused || !call.startsWith('putObject create')) return undefined;
+        resolve();
+        return new Promise<void>(() => {});
+      };
+    });
+    void app.state().moveObject(url, app.cal('home').id, ics('a', 'Dentist'), 'a');
+    await hung;
+    await moment();
+    vi.restoreAllMocks();
+    expect([app.onServer('work'), app.onServer('home')]).toEqual([[], []]);
+    const next = await restart(app);
+    await next.sync();
+    await moment();
+    await settled(next);
+    expect([next.onServer('work'), next.onServer('home')]).toEqual([['Dentist'], []]);
+  });
+
   it('a change discarded, the server not yet asked what it has: that is what shows from then on', async () => {
     const { app, url } = await start();
     app.fake.before = () => {

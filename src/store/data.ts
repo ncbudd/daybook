@@ -1802,10 +1802,12 @@ export const useData = create<DataState>()(
         // The copy that waits has its original with it, and gives it back should it be given up. Put back by a sync
         // as well (`putBack`), it would turn up again after the user deleted the copy.
         const kept = new Set(cutOff.map((e) => e.original?.url));
-        // Nor is there anything to put back of a move that was done, but for the note of that.
+        // Nor is there anything to put back of a move that was done, but for the note of that: the copy is there. The original
+        // may only be shown still, and be gone from the server.
         const done = (o: RawObject) => {
           const accountId = calendarById(o.calendarId)?.accountId;
-          return get().calendars.some((c) => c.accountId === accountId && holds(c, uidOf(o)));
+          const uid = uidOf(o);
+          return !!uid && get().calendars.some((c) => c.accountId === accountId && Object.values(get().objects[c.id] ?? {}).some((x) => x.url !== o.url && uidOf(x) === uid && !entryForUrl(x.url)));
         };
         if ((await loadObjects(RESTORE_KEY))?.length)
           await editRestores((list) => list.filter((o) => !kept.has(o.url) && !done(o))).catch((err) => console.warn('Could not update the items to put back', errorKind(err)));
