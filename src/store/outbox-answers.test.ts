@@ -284,3 +284,34 @@ describe('a gateway that gives up (504) on a write the server has done', () => {
     expect(app.titles()).toEqual(['New']);
   });
 });
+
+describe('a new item that turned out to be on the server already, deleted here', () => {
+  /** The same invitation added from its file on both devices, here without a connection. */
+  async function added() {
+    const app = await ready();
+    await app.sync();
+    vi.spyOn(navigator, 'onLine', 'get').mockReturnValue(false);
+    const [url] = await app.state().applyOps([{ type: 'create', calendarId: app.cal().id, uid: 'a', data: ics('a', 'Mine') }]);
+    app.fake.seed('work', 'a', ics('a', 'Theirs'));
+    vi.spyOn(navigator, 'onLine', 'get').mockReturnValue(true);
+    await app.sync();
+    expect(app.entries()).toMatchObject([{ kind: 'create', state: 'conflict' }]);
+    await app.state().applyOps([{ type: 'delete', url, etag: '' }]);
+    return app;
+  }
+
+  it('asks what is to become of the one on the server, instead of hiding it', async () => {
+    const app = await added();
+    await app.sync();
+    expect(app.entries()).toMatchObject([{ kind: 'delete', state: 'conflict' }]);
+    await app.state().resolveConflict(app.entries()[0].id, 'theirs');
+    expect(app.titles()).toEqual(['Theirs']);
+  });
+
+  it('deletes it there when that is what the user wants', async () => {
+    const app = await added();
+    await app.state().resolveConflict(app.entries()[0].id, 'mine');
+    expect(app.entries()).toEqual([]);
+    expect(app.onServer()).toEqual([]);
+  });
+});

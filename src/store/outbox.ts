@@ -259,7 +259,8 @@ export function fold(waiting: OutboxEntry, change: QueuedChange, at: number): Ou
   // A refused change the user edits again is theirs to send again: it is tried at the next sync (a conflict still needs a choice).
   const entry: OutboxEntry = waiting.state === 'failed' ? { ...waiting, state: 'pending', error: undefined } : waiting;
   if (change.type === 'delete') {
-    if (entry.kind === 'create' && !entry.stalled) return null;
+    // In conflict, the server has another item in its place: whether that goes too is still the user's to say.
+    if (entry.kind === 'create' && !entry.stalled && !(entry.state === 'conflict' && entry.server)) return null;
     return { ...entry, kind: 'delete', data: undefined, at };
   }
   // Made again after a delete that is still waiting: the server still has the old version.
