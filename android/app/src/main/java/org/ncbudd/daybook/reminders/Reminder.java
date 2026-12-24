@@ -183,6 +183,21 @@ public class Reminder {
     }
 
     /**
+     * What the notification is about, whoever made the reminder: the app and the background refresh
+     * key the same item differently, so two reminders of it can have different {@link #noticeId}s.
+     * 0 when the reminder does not name its item.
+     */
+    int itemTag() {
+        if (uid.isEmpty() || calendar.isEmpty() || !hasStart()) return 0;
+        return idFor("item|" + calendar + "|" + uid + "|" + start);
+    }
+
+    /** Whether a notification on screen (its tag, its id and the {@link #itemTag} it carries) is an earlier one of this item, under another id. */
+    boolean replaces(String tag, int id, int item) {
+        return tag == null && id != noticeId() && item != 0 && item == itemTag();
+    }
+
+    /**
      * The key without its lead time: every key ends in "|" and the minutes
      * (the app) or the offset (the worker), and a snoozed
      * copy adds "|snooze" and its time.

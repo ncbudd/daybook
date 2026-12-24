@@ -41,6 +41,54 @@ public class RemindersUnitTest {
         assertEquals("test", Reminder.itemOf("test|1791000000000"));
     }
 
+    /** The app and the background refresh key an item differently; its reminders must not stand side by side for that. */
+    @Test
+    public void anItemIsTheSameWhoeverMadeTheReminder() {
+        long start = 1791000000000L;
+        Reminder app = named("https://x.test/tasks/a.ics|" + start + "|15", "acc|cal", "uid-1", start);
+        Reminder worker = named("acc|cal|uid-1|" + start + "|-3600000", "acc|cal", "uid-1", start);
+        assertNotEquals(app.noticeId(), worker.noticeId());
+        assertEquals(app.itemTag(), worker.itemTag());
+        assertNotEquals(0, app.itemTag());
+        // Another date of a series, another calendar's copy, and one that names no item.
+        assertNotEquals(app.itemTag(), named("k|1", "acc|cal", "uid-1", start + 86400000L).itemTag());
+        assertNotEquals(app.itemTag(), named("k|1", "acc|other", "uid-1", start).itemTag());
+        assertEquals(0, named("k|1", "acc|cal", "", start).itemTag());
+        assertEquals(0, new Reminder("k|1", 0, "", "").itemTag());
+    }
+
+    /** The later reminder takes the earlier one of its item away, and nothing else that is on screen. */
+    @Test
+    public void aReminderReplacesOnlyAnEarlierOneOfItsItem() {
+        long start = 1791000000000L;
+        Reminder app = named("https://x.test/tasks/a.ics|" + start + "|15", "acc|cal", "uid-1", start);
+        Reminder worker = named("acc|cal|uid-1|" + start + "|-3600000", "acc|cal", "uid-1", start);
+        assertTrue(app.replaces(null, worker.noticeId(), worker.itemTag()));
+        // Itself, a tagged one (the morning summary, a group), another item's, and one that names none.
+        assertFalse(app.replaces(null, app.noticeId(), app.itemTag()));
+        assertFalse(app.replaces("summary", worker.noticeId(), worker.itemTag()));
+        assertFalse(app.replaces(null, 7, named("k|1", "acc|cal", "uid-2", start).itemTag()));
+        assertFalse(app.replaces(null, 7, 0));
+        assertFalse(new Reminder("k|1", 0, "", "").replaces(null, 7, 0));
+    }
+
+    /** Android empties the task a static shortcut opens in: with MainActivity as the target, what was being written would be gone. */
+    @Test
+    public void theLauncherShortcutsDoNotRestartTheApp() throws Exception {
+        String xml = new String(java.nio.file.Files.readAllBytes(java.nio.file.Paths.get("src/main/res/xml/shortcuts.xml")), java.nio.charset.StandardCharsets.UTF_8);
+        java.util.regex.Matcher target = java.util.regex.Pattern.compile("android:targetClass=\"([^\"]+)\"").matcher(xml);
+        int n = 0;
+        while (target.find()) {
+            n++;
+            assertEquals(WidgetActionActivity.class.getName(), target.group(1));
+        }
+        assertEquals(3, n);
+    }
+
+    private static Reminder named(String key, String calendar, String uid, long start) {
+        return new Reminder(key, start, "Title", "", false, start, false, false, true, uid, calendar);
+    }
+
     @Test
     public void parsesFoldedLinesParamsAndEscapes() {
         String ics = "BEGIN:VCALENDAR\r\nBEGIN:VEVENT\r\nUID:abc\r\nSUMMARY:Long ti\r\n tle\\, with comma\r\n"

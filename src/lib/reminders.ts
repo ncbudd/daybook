@@ -408,7 +408,7 @@ function show(title: string, body: string, r?: Reminder) {
     : undefined;
   if (typeof Notification !== 'undefined' && Notification.permission === 'granted') {
     const standing = r?.persistent && r.uid && r.calendarId ? standingToken(r.uid, r.task ? r.start.getTime() : undefined) : undefined;
-    const tag = standing ? `standing:${r!.calendarId}:${standing}` : canDone ? `task:${r!.calendarId}:${r!.uid}:${r!.start.getTime()}` : title;
+    const tag = standing ? `standing:${r!.calendarId}:${standing}` : canDone ? `task:${r!.calendarId}:${r!.uid}:${r!.start.getTime()}` : (r?.key ?? title);
     const recordStanding = (note?: Notification) => {
       if (!standing || !r?.uid) return;
       const key = `${r.calendarId}|${standing}`;
@@ -646,6 +646,9 @@ export function waitingItems(): Map<string, Set<string>> {
   return out;
 }
 
+/** What the worker was last given, as text: the same again is not sent (it holds the passwords, and every poll came by here). */
+let sentConfig = '';
+
 /** Gives the native background worker what it needs to refresh server calendars. */
 async function pushSyncConfig() {
   const { accounts, calendars, hydrated } = useData.getState();
@@ -661,8 +664,7 @@ async function pushSyncConfig() {
   // what the app set, as the server does not have those changes yet.
   const self = selfEmailsByAccount(accounts, myEmails);
   const waiting = waitingItems();
-  await NativeReminders.setSyncConfig({
-    config: {
+  const config: Parameters<typeof NativeReminders.setSyncConfig>[0]['config'] = {
       enabled,
       phoneCalendar,
       summary: { enabled: enabled && morningSummary, minutes: morningSummaryMinutes },
@@ -694,8 +696,17 @@ async function pushSyncConfig() {
           },
         ];
       }),
-    },
-  });
+  };
+  // With changes waiting `pendingSince` is always newer, so it is always sent.
+  const text = JSON.stringify(config);
+  if (text === sentConfig) return;
+  sentConfig = text;
+  try {
+    await NativeReminders.setSyncConfig({ config });
+  } catch (err) {
+    sentConfig = '';
+    throw err;
+  }
 }
 
 /** Which calendars exist and which are shown: the copy in the phone's calendar follows a change of it. */
@@ -719,6 +730,21 @@ export function rescheduleReminders() {
   }, 1000);
 }
 
+/** How often the web app looks whether the computer has slept, in ms. */
+const CLOCK_LOOK = 30000;
+
+let sweepTimer: ReturnType<typeof setTimeout> | undefined;
+
+/** Takes away the native notifications of items dealt with elsewhere (as scheduleNative does, without the rest of it). */
+function sweepSoon() {
+  clearTimeout(sweepTimer);
+  sweepTimer = setTimeout(() => {
+    if (!useData.getState().hydrated || !useSettings.getState().notificationsEnabled) return;
+    void sweepNativeStanding().catch(() => {});
+    void sweepSnoozed().catch(() => {});
+  }, 1000);
+}
+
 /**
  * Starts watching the store and refreshes the schedule hourly. Asking for the
  * notification permission is `startNotificationAccess`'s (lib/notificationAccess.ts).
@@ -735,8 +761,16 @@ export function startReminders(): () => void {
   };
   /** A sync that brought nothing new still tells which snoozed or standing notifications are out of date (standing.ts). */
   const syncedAt = (accounts: readonly { lastSync?: number }[]) => Math.max(0, ...accounts.map((a) => a.lastSync ?? 0));
+  /** The hour came round while the app was off screen (see `hourly`): made up for by the first sync back on screen. */
+  let hourMissed = false;
   const unsubData = useData.subscribe((s, prev) => {
-    if (isNative && s.accounts !== prev.accounts && syncedAt(s.accounts) !== syncedAt(prev.accounts)) rescheduleReminders();
+    // Those alone are looked at then: a poll every 30 s must not work out and hand over every reminder again.
+    if (isNative && s.accounts !== prev.accounts && syncedAt(s.accounts) !== syncedAt(prev.accounts)) {
+      if (hourMissed) {
+        hourMissed = false;
+        rescheduleReminders();
+      } else sweepSoon();
+    }
     if (s.revision !== prev.revision || s.calendars !== prev.calendars) rescheduleReminders();
     // A calendar hidden or shown (or added, removed) reaches the phone's calendar too, not at the next 30-minute run.
     if (s.calendars !== prev.calendars && prev.calendars.length > 0 && visibilityKey(s.calendars) !== visibilityKey(prev.calendars)) scheduleCopy();
@@ -791,7 +825,24 @@ export function startReminders(): () => void {
   const swContainer = !isNative && typeof navigator !== 'undefined' && 'serviceWorker' in navigator ? navigator.serviceWorker : null;
   swContainer?.addEventListener('message', onSwMessage);
   if (!isNative) void drainSwPendingDone();
-  const hourly = setInterval(rescheduleReminders, 3600000);
+  const hourly = setInterval(() => {
+    // The app does not sync off screen, the background worker does: what this page
+    // holds may be older than what the worker set, and must not replace it.
+    // Without a server there is no such worker, and no sync to make up for it.
+    if (isNative && document.visibilityState === 'hidden' && syncedAt(useData.getState().accounts)) hourMissed = true;
+    else rescheduleReminders();
+  }, 3600000);
+  // The browser's timers stand still while the computer sleeps, and so do the reminders set with
+  // them: when far more time has passed than between two looks, they are set again by the clock.
+  let looked = Date.now();
+  const clock = isNative
+    ? undefined
+    : setInterval(() => {
+        const since = Date.now() - looked;
+        looked += since;
+        // A tab in the background is looked at once a minute at best.
+        if (since < 0 || since > CLOCK_LOOK + 60000) rescheduleReminders();
+      }, CLOCK_LOOK);
   return () => {
     for (const handle of native) void handle.then((h) => h.remove());
     swContainer?.removeEventListener('message', onSwMessage);
@@ -801,5 +852,6 @@ export function startReminders(): () => void {
     unsubWrites();
     clearTimeout(copyTimer);
     clearInterval(hourly);
+    clearInterval(clock);
   };
 }

@@ -5,7 +5,7 @@ import { createTaskIcs, emptyTask } from '@/lib/ical/tasks';
 import { makeFormatter } from '@/hooks/useFormat';
 import { useData, type Calendar } from '@/store/data';
 import { useSettings } from '@/store/settings';
-import { NOTIFICATION_BADGE, NOTIFICATION_ICON, cappedAlarms, computeReminders, reminderText, rescheduleReminders, toNativeReminder, triggerAt, webFiredCount, whenText, type Reminder } from './reminders';
+import { NOTIFICATION_BADGE, NOTIFICATION_ICON, cappedAlarms, computeReminders, reminderText, rescheduleReminders, startReminders, toNativeReminder, triggerAt, webFiredCount, whenText, type Reminder } from './reminders';
 
 const calendar = (id: string, components: Calendar['components']): Calendar => ({
   id,
@@ -387,6 +387,39 @@ describe('a notification in the browser', () => {
     rescheduleReminders();
     await vi.advanceTimersByTimeAsync(2000);
     expect(shown).toHaveLength(1);
+  });
+
+  it('sets the reminders again after the computer slept, whose timers stood still meanwhile', async () => {
+    vi.useFakeTimers({ now: new Date(2026, 9, 20, 6, 0), toFake: ['setTimeout', 'clearTimeout', 'setInterval', 'clearInterval', 'Date'] });
+    vi.stubGlobal(
+      'Notification',
+      class {
+        static permission = 'granted';
+        constructor(title: string) {
+          shown.push({ title });
+        }
+      },
+    );
+    const start = new Date(2026, 9, 20, 10, 15);
+    useSettings.setState({ notificationsEnabled: true, timeFormat: '24h' });
+    useData.setState({
+      hydrated: true,
+      calendars: [calendar('local|events', ['VEVENT'])],
+      objects: {
+        'local|events': {
+          nap: raw('local|events', 'nap', createEventIcs({ uid: 'nap', title: 'Train to Leeds', description: '', location: '', start, end: start, allDay: false, timezone: 'UTC', alarms: [15], busy: true, attendees: [], categories: [] })),
+        },
+      },
+    });
+    const stop = startReminders();
+    await vi.advanceTimersByTimeAsync(5000);
+    // Asleep until 9:50: the clock goes on, the timers do not.
+    vi.setSystemTime(new Date(2026, 9, 20, 9, 50));
+    await vi.advanceTimersByTimeAsync(9 * 60_000);
+    expect(shown).toEqual([]);
+    await vi.advanceTimersByTimeAsync(2 * 60_000);
+    expect(shown).toEqual([{ title: 'Train to Leeds' }]);
+    stop();
   });
 
   it('forgets a shown reminder once it can no longer come back (audit BUG-12)', async () => {

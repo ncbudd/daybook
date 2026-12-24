@@ -93,6 +93,19 @@ public class DaybookAgendaTest {
         assertEquals(5, c.lines.size());
     }
 
+    /** Android shows an app 50 notifications at most and drops the rest silently, later reminders among them. */
+    @Test
+    public void summaryGivesOnlySoManyTasksANotificationAndListsTheRest() {
+        long day = thursday();
+        List<AgendaStore.Item> items = new ArrayList<>();
+        for (int i = 0; i < 60; i++) items.add(new AgendaStore.Item("Task " + i, day - DAY, day - DAY, true, true, "", "", "tasks", "u-" + i, false));
+        MorningSummary.Content c = MorningSummary.build(items, day, day + DAY, HOURS);
+        assertEquals("Today: 60 tasks", c.title);
+        assertEquals(MorningSummary.MAX_TASK_NOTES, c.tasks.size());
+        assertEquals(60 - MorningSummary.MAX_TASK_NOTES, c.rest.size());
+        assertEquals(60, c.lines.size());
+    }
+
     @Test
     public void summaryOfAnEmptyDaySaysSo() {
         long day = thursday();
@@ -194,6 +207,26 @@ public class DaybookAgendaTest {
         for (AgendaWidgetService.Row r : rows) shown.add(r.isHeading() ? r.heading : r.time + " " + r.title);
         assertEquals(Arrays.asList("D0", "Overdue Pay rent", "19:00 Dinner", "D2", "All day Trip", "12:00 Saturday lunch"), shown);
         assertTrue(rows.get(1).overdue);
+    }
+
+    /** On a small, near-square screen a widget of three rows is about 100 dp high: the full header and "Today" left no room for an event. */
+    @Test
+    public void aLowWidgetStartsWithItsFirstItem() {
+        AgendaWidgetService.Row today = AgendaWidgetService.Row.heading("Today");
+        AgendaWidgetService.Row tomorrow = AgendaWidgetService.Row.heading("Tomorrow");
+        AgendaWidgetService.Row dinner = AgendaWidgetService.Row.item("19:00", "Dinner", "", false, false);
+        // One item is one row, not "nothing planned".
+        assertEquals(Collections.singletonList(dinner), AgendaWidgetService.shown(Arrays.asList(today, dinner), true));
+        assertEquals(Arrays.asList(today, dinner), AgendaWidgetService.shown(Arrays.asList(today, dinner), false));
+        // Nothing today: the other day keeps its heading.
+        assertEquals(Arrays.asList(tomorrow, dinner), AgendaWidgetService.shown(Arrays.asList(today, tomorrow, dinner), true));
+        assertTrue(AgendaWidgetService.shown(Collections.singletonList(today), true).isEmpty());
+        assertTrue(AgendaWidgetService.shown(Collections.singletonList(today), false).isEmpty());
+
+        assertTrue(AgendaWidgetProvider.low(101));
+        assertTrue(!AgendaWidgetProvider.low(AgendaWidgetProvider.LOW_DP));
+        // A launcher that does not tell the height gets the widget as it was.
+        assertTrue(!AgendaWidgetProvider.low(0));
     }
 
     @Test

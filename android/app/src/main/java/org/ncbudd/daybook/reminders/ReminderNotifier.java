@@ -40,6 +40,8 @@ public final class ReminderNotifier {
     private static final String EXTRA_TEXT_MISSING = "org.ncbudd.daybook.textMissing";
     /** The item's time and the line below it, so that a snooze can word the time again when it fires. */
     static final String EXTRA_START = "org.ncbudd.daybook.start";
+    /** {@link Reminder#itemTag}. */
+    private static final String EXTRA_ITEM = "org.ncbudd.daybook.item";
     private static final String EXTRA_ALL_DAY = "org.ncbudd.daybook.allDay";
     private static final String EXTRA_DETAIL = "org.ncbudd.daybook.detail";
     /** Daybook: task identity kept on the notification so a snooze keeps Done even after ReminderStore prunes it. */
@@ -209,14 +211,30 @@ public final class ReminderNotifier {
             extras.putString(EXTRA_ZONE, TimeZone.getDefault().getID());
             if (r.readOnly) extras.putBoolean(EXTRA_READ_ONLY, true);
         }
+        if (r.itemTag() != 0) extras.putInt(EXTRA_ITEM, r.itemTag());
         if (!extras.isEmpty()) b.addExtras(extras);
         try {
             // Shared by the item's reminders: this one replaces the one shown before it.
+            cancelEarlier(context, r);
             nm.notify(r.noticeId(), b.build());
             return true;
         } catch (SecurityException e) {
             // POST_NOTIFICATIONS revoked.
             return false;
+        }
+    }
+
+    /** Takes away an earlier reminder of the same item that was keyed otherwise, and so stands under another id. */
+    private static void cancelEarlier(Context context, Reminder r) {
+        NotificationManager nm = context.getSystemService(NotificationManager.class);
+        if (nm == null || r.itemTag() == 0) return;
+        try {
+            for (StatusBarNotification active : nm.getActiveNotifications()) {
+                Bundle extras = active.getNotification().extras;
+                if (extras != null && r.replaces(active.getTag(), active.getId(), extras.getInt(EXTRA_ITEM, 0))) nm.cancel(active.getId());
+            }
+        } catch (RuntimeException ignored) {
+            // Some devices fail getActiveNotifications(); then both stay, as before.
         }
     }
 

@@ -138,7 +138,7 @@ public final class MorningSummary {
                 taskCount++;
                 String line = due < dayStart ? "Overdue · " + title : (item.allDay ? "Task · " : fmt.time(due) + " · ") + title;
                 tasks.add(line);
-                if (item.completable()) split.add(new TaskNote(item, due < dayStart ? "Overdue" : item.allDay ? "Due today" : "Due " + fmt.time(due)));
+                if (item.completable() && split.size() < MAX_TASK_NOTES) split.add(new TaskNote(item, due < dayStart ? "Overdue" : item.allDay ? "Due today" : "Due " + fmt.time(due)));
                 else unsplit.add(line);
                 continue;
             }
@@ -277,6 +277,11 @@ public final class MorningSummary {
         }
     }
 
+    /**
+     * Tasks with a notification of their own; the rest are lines in the list. Android shows an
+     * app at most 50 at a time and drops the others silently, later reminders among them.
+     */
+    static final int MAX_TASK_NOTES = 20;
     static final int SUMMARY_ID = CHANNEL_ID.hashCode();
     static final int EVENTS_ID = (CHANNEL_ID + "|events").hashCode();
 
