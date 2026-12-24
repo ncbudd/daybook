@@ -1,5 +1,9 @@
 // .ics import (split a calendar file into one object per UID) and export.
 import ICAL from 'ical.js';
+import { registerPlugin } from '@capacitor/core';
+import { t } from '@/i18n';
+import { errorMessage, useUi } from '@/store/ui';
+import { isNative } from './platform';
 import { addMissingTimezones } from './ical/events';
 import { hash } from './backend/names';
 import { parseCalendars, parseIcs, wrapCalendar, type RawObject } from './ical/parse';
@@ -91,7 +95,24 @@ export function mergeObjects(objects: RawObject[], name?: string): string {
   return cal.toString() + '\r\n';
 }
 
+interface SaveFilePlugin {
+  /** The system's "save as" screen; `saved` is false when it was left without saving. */
+  save(options: { name: string; text: string; type: string }): Promise<{ saved: boolean }>;
+}
+const SaveFile = registerPlugin<SaveFilePlugin>('SaveFile');
+
+/**
+ * Saves a file: a download in a browser. In the Android app a download link
+ * does nothing at all, so there the system asks where to put it.
+ */
 export function downloadText(filename: string, text: string, type = 'text/calendar') {
+  if (isNative) {
+    void SaveFile.save({ name: filename, text, type }).then(
+      ({ saved }) => saved && useUi.getState().toast(t('toast.fileSaved', { name: filename }), 'success'),
+      (err: unknown) => useUi.getState().toast(errorMessage(err), 'error'),
+    );
+    return;
+  }
   const blob = new Blob([text], { type });
   const a = document.createElement('a');
   a.href = URL.createObjectURL(blob);
