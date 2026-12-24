@@ -403,8 +403,9 @@ describe('a start without the copy of a calendar on disk', () => {
 });
 
 describe('an item moved right after it was edited', () => {
-  it('moves, the edit still on its way: that is no change made elsewhere', async () => {
+  it.each([false, true])('moves, the edit still on its way: that is no change made elsewhere (one UID per account: %s)', async (uniqueUids) => {
     const app = await ready();
+    Object.assign((app.fake as unknown as { options: object }).options, { uniqueUids });
     app.fake.addCalendar('home', { components: ['VEVENT', 'VTODO'] });
     const url = app.fake.seed('work', 'a', ics('a', 'Dentist'));
     await app.sync();

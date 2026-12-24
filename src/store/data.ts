@@ -2132,6 +2132,11 @@ export const useData = create<DataState>()(
           if (source.id === targetCalendarId) return;
           const copy: WriteOp = { type: 'create', calendarId: targetCalendarId, uid, data };
           const remove: WriteOp = { type: 'delete', url, etag: obj.etag };
+          // An edit made just before the move may have arrived since: the same item, under a new etag.
+          const removeNow = (): WriteOp => {
+            const cur = get().objects[source.id]?.[url];
+            return { ...remove, etag: (cur && isWhatWasSent(obj.data, cur.data) && cur.etag) || obj.etag };
+          };
           // Waiting in the outbox, the delete is held until the copy has arrived.
           const edit = crypto.randomUUID();
           const original = { calendarId: source.id, url, data: obj.data };
@@ -2156,7 +2161,7 @@ export const useData = create<DataState>()(
               const notes = noteOps([remove, copy], edit, original);
               try {
                 // Linked, like above: sent without an answer it waits, and is given up with the copy.
-                await applyAll([remove], edit, notes);
+                await applyAll([removeNow()], edit, notes);
               } catch (third) {
                 await forget();
                 throw third;
@@ -2186,10 +2191,7 @@ export const useData = create<DataState>()(
             // A calendar on the device has no delete to hold: the original goes at once, and is kept with the copy that waits.
             const queued = source.accountId === LOCAL_ACCOUNT_ID ? entryForUrl(copied) : undefined;
             if (queued) await replaceEntry(queued.id, { ...queued, original });
-            // An edit made just before the move may have arrived since: the same item, under a new etag.
-            const cur = get().objects[source.id]?.[url];
-            const etag = (cur && isWhatWasSent(obj.data, cur.data) && cur.etag) || obj.etag;
-            await applyAll([{ ...remove, etag }], edit, both?.slice(1));
+            await applyAll([removeNow()], edit, both?.slice(1));
           } catch (err) {
             // Otherwise the item would now be in both calendars.
             const stray = get().objects[targetCalendarId]?.[copied];
