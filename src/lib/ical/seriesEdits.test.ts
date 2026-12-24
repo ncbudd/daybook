@@ -287,6 +287,15 @@ END:VEVENT`),
     });
   });
 
+  it('the last instance moved past the end of the series takes the end along', () => {
+    const obj = mk('FREQ=WEEKLY;BYDAY=MO;UNTIL=20261020T035959Z');
+    const occ = occAt(obj, (o) => ny(o.start) === '2026-10-19 09:00');
+    const following = drag(obj, occ, atNy('2026-10-21 09:00'), atNy('2026-10-21 10:00'), 'future');
+    expect(timed(results(following.ops))).toEqual(['2026-10-05 09:00', '2026-10-12 09:00', '2026-10-21 09:00']);
+    const all = drag(obj, occ, atNy('2026-10-21 09:00'), atNy('2026-10-21 10:00'), 'all');
+    expect(timed(results(all.ops))).toEqual(['2026-10-07 09:00', '2026-10-14 09:00', '2026-10-21 09:00']);
+  });
+
   it('counts the days on the calendar of the series, not of the device', () => {
     // 21:00 in New York is 03:00 the next day in Berlin: a move of one hour later in New York is no change of day there.
     expect(ruleFollowingStart({ freq: 'WEEKLY', interval: 1, byDay: ['MO'] }, atNy('2026-10-05 17:00'), atNy('2026-10-05 21:00'), 'America/New_York')).toEqual({

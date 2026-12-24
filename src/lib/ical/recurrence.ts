@@ -623,6 +623,12 @@ export function daysMoved(from: Date, to: Date, timezone?: string, toZone = time
   return Math.round((Date.UTC(b.getFullYear(), b.getMonth(), b.getDate()) - Date.UTC(a.getFullYear(), a.getMonth(), a.getDate())) / 86400000);
 }
 
+/** The end of a series whose `start` has moved by `days`: a start past it takes it along, or the series would have no dates left. */
+export function untilAfter(until: Date, start: Date, days: number): Date {
+  if (start <= until) return until;
+  return new Date(until.getFullYear(), until.getMonth(), until.getDate() + days, until.getHours(), until.getMinutes(), until.getSeconds());
+}
+
 /**
  * The editor's rule of a series whose instance at `from` is dragged to `to`
  * for all its instances, or for those from there on: the days the rule names
@@ -630,16 +636,16 @@ export function daysMoved(from: Date, to: Date, timezone?: string, toZone = time
  * days all move by that many (MO,WE,FR one day later is TU,TH,SA), a monthly
  * one takes the day or the weekday of the month `to` is on (the 6th, the 2nd
  * Tuesday), and a daily or yearly one, which follows its start, stays as it
- * is. Its end (COUNT, UNTIL) and interval stay too. `timezone` is the
- * series' zone, whose calendar the days are counted on, and `toZone` its new
- * one: 20:00 on Monday in New York is Tuesday in London.
+ * is. Its count and interval stay too, and its last day unless `to` is past it.
+ * `timezone` is the series' zone, whose calendar the days are counted on, and
+ * `toZone` its new one: 20:00 on Monday in New York is Tuesday in London.
  */
 export function ruleFollowingStart(rule: RecurrenceRule | undefined, from: Date, to: Date, timezone?: string, toZone = timezone): RecurrenceRule | undefined {
   if (!rule) return rule;
   const days = daysMoved(from, to, timezone, toZone);
   if (!days) return rule;
   const at = onZoneClock(to, toZone);
-  const out: RecurrenceRule = { ...rule };
+  const out: RecurrenceRule = { ...rule, ...(rule.until && { until: untilAfter(rule.until, to, days) }) };
   if (rule.freq === 'WEEKLY' && rule.byDay?.length && rule.byDay.every((d) => PLAIN_DAY.test(d))) {
     const moved = new Set(rule.byDay.map((d) => WEEK_ORDER[(((WEEK_ORDER.indexOf(d) + days) % 7) + 7) % 7]));
     out.byDay = WEEK_ORDER.filter((d) => moved.has(d));

@@ -1,7 +1,7 @@
 import { useEffect, useId, useRef, useState } from 'react';
 import { useT, type TFunction } from '@/i18n';
 import { useFormat, type Formatter } from '@/hooks/useFormat';
-import { detectPreset, endOfDayLocal, onZoneClock, presetRule, ruleFollowingStart, sameRule, weekdayCode, weekdayPosition, type RepeatPreset } from '@/lib/ical/recurrence';
+import { daysMoved, detectPreset, endOfDayLocal, onZoneClock, presetRule, ruleFollowingStart, sameRule, untilAfter, weekdayCode, weekdayPosition, type RepeatPreset } from '@/lib/ical/recurrence';
 import type { RecurrenceFreq, RecurrenceRule, RuleAsWritten } from '@/lib/ical/types';
 import { describeAsWritten, ordinal, weekdayName } from '@/lib/describe';
 import { useSettings } from '@/store/settings';
@@ -100,17 +100,21 @@ export function RecurrenceFields({
   );
   const startKey = `${start.toDateString()} ${zoneStart.toDateString()}`;
   const prevStart = useRef(startKey);
+  const prevDate = useRef(start);
   // What the form opened with, and the rule last put on it from here: any other rule is the user's own.
   const opened = useRef({ rule, start: ruleStart ?? start, timezone, own: rule });
   useEffect(() => {
     if (prevStart.current === startKey) return;
     prevStart.current = startKey;
+    const days = daysMoved(prevDate.current, start);
+    prevDate.current = start;
     const { current: was } = opened;
     if (preset === 'custom' && follow && rule && sameRule(rule, was.own)) {
       was.own = ruleFollowingStart(was.rule, was.start, start, was.timezone, timezone);
       onChange(was.own);
       return;
     }
+    if (preset === 'custom' && rule?.until && start > rule.until) return onChange({ ...rule, until: untilAfter(rule.until, start, days) });
     // Keep weekly presets in sync when the start date moves.
     if (preset !== 'custom' && preset !== 'none' && preset !== 'asWritten') onChange(presetRule(preset, zoneStart));
   }, [startKey]); // eslint-disable-line react-hooks/exhaustive-deps
