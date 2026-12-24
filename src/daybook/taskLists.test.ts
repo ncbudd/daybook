@@ -21,6 +21,10 @@ describe('smartListOf', () => {
     expect(smartListOf(task('d', { due: day(-5), dueAllDay: true }), NOW)).toBe('today');
   });
 
+  it('takes a task called off in another app for done', () => {
+    expect(smartListOf(task('a', { due: day(0), status: 'CANCELLED' }), NOW)).toBe('done');
+  });
+
   it('puts a task due later in Upcoming and one with no date in Anytime', () => {
     expect(smartListOf(task('a', { due: day(1), dueAllDay: true }), NOW)).toBe('upcoming');
     expect(smartListOf(task('b', { due: day(30, 9), dueAllDay: false }), NOW)).toBe('upcoming');

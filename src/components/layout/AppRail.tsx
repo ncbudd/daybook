@@ -6,6 +6,7 @@ import { useTasks } from '@/hooks/useCalendarData';
 import { useKeyboardUi } from '@/hooks/useKeyboardUi';
 import { useNow } from '@/hooks/useNow';
 import { IconButton } from '@/components/ui/Button';
+import { isOpenTask } from '@/lib/ical/tasks';
 
 /** Thin vertical bar on the right. */
 export function AppRail() {
@@ -17,7 +18,7 @@ export function AppRail() {
   const now = useNow();
   const today = new Date(now);
   today.setHours(23, 59, 59, 999);
-  const dueCount = tasks.filter((x) => !x.completed && x.due && x.due <= today).length;
+  const dueCount = tasks.filter((x) => isOpenTask(x) && x.due && x.due <= today).length;
 
   return (
     <nav className="bg-frame flex w-14 shrink-0 flex-col items-center gap-1 pt-1 pb-3" aria-label={t('nav.tools')}>

@@ -9,6 +9,7 @@ import { useNow } from '@/hooks/useNow';
 import { useT } from '@/i18n';
 import { useIsMobile } from '@/hooks/useMediaQuery';
 import { startTaskDrag } from '@/daybook/taskSchedule';
+import { isOpenTask } from '@/lib/ical/tasks';
 
 function priorityColor(p: number): string | undefined {
   if (!p) return undefined;
@@ -61,7 +62,7 @@ export function TaskItem({
   const fmt = useFormat();
   const color = calendarColor(calendar?.color, DEFAULT_TASK_COLOR);
   const now = useNow();
-  const overdue = !task.completed && task.due && (task.dueAllDay ? task.due < new Date(now.getFullYear(), now.getMonth(), now.getDate()) : task.due < now);
+  const overdue = isOpenTask(task) && task.due && (task.dueAllDay ? task.due < new Date(now.getFullYear(), now.getMonth(), now.getDate()) : task.due < now);
   const pColor = priorityColor(task.priority);
   // Daybook: with a mouse, a task is dragged from the list onto a day or an hour of the calendar.
   const draggable = !useIsMobile() && !task.completed && !task.upcomingOf && !calendar?.readOnly;
@@ -95,7 +96,7 @@ export function TaskItem({
       </div>
       <div className="min-w-0 flex-1">
         {/* The title is the row's button for the keyboard (Enter and Space); the checkbox beside it is a control of its own. */}
-        <button type="button" data-task-title={task.objectUrl} className={`block w-full text-left break-words ${task.completed ? 'text-text-hint line-through' : ''}`}>
+        <button type="button" data-task-title={task.objectUrl} className={`block w-full text-left break-words ${!isOpenTask(task) ? 'text-text-hint line-through' : ''}`}>
           {task.title || t('grid.noTitle')}
         </button>
         {(dueLabel || startsLabel || showList || task.isRecurring || subtaskCount > 0 || task.description || task.percent > 0) && (

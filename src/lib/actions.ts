@@ -80,6 +80,12 @@ export async function applyWithUndo(ops: WriteOp[], message: string) {
   }));
 }
 
+/** What is said of a new item. One in a hidden calendar would not show up anywhere: then it says so. */
+export function createdMessage(calendarId: string, message: string): string {
+  const cal = useData.getState().calendars.find((c) => c.id === calendarId);
+  return cal && !cal.visible ? t('toast.createdHidden', { message, calendar: cal.name }) : message;
+}
+
 // -----------------------------------------------------------------------------
 // Events
 
@@ -207,7 +213,7 @@ async function chooseScope(occ: Occurrence, kind: 'edit' | 'delete'): Promise<Ed
 export async function saveEvent(state: EventEditorState, data: EventData, calendarId: string): Promise<boolean> {
   try {
     if (state.mode === 'create') {
-      await applyWithUndo([{ type: 'create', calendarId, uid: data.uid, data: createEventIcs(data) }], t('toast.eventCreated'));
+      await applyWithUndo([{ type: 'create', calendarId, uid: data.uid, data: createEventIcs(data) }], createdMessage(calendarId, t('toast.eventCreated')));
       return true;
     }
     const occ = state.occurrence!;
@@ -220,7 +226,7 @@ export async function saveEvent(state: EventEditorState, data: EventData, calend
     }
 
     if (calendarId !== occ.calendarId) {
-      // Moving calendars always moves the whole series.
+      // Moving calendars always moves the whole series (the form says so).
       const [op] = updateEvent(obj, occ, data, 'all');
       await moveWithUndo(obj, calendarId, (op as { data: string }).data, t('toast.eventSaved'));
       return true;
@@ -414,7 +420,7 @@ function completion(obj: ParsedObject, task: Task, calendarId: string): { data: 
 export async function saveTask(state: TaskEditorState, data: TaskData, calendarId: string): Promise<boolean> {
   try {
     if (state.mode === 'create') {
-      await applyWithUndo([{ type: 'create', calendarId, uid: data.uid, data: createTaskIcs(data) }], t('toast.taskCreated'));
+      await applyWithUndo([{ type: 'create', calendarId, uid: data.uid, data: createTaskIcs(data) }], createdMessage(calendarId, t('toast.taskCreated')));
       return true;
     }
     const obj = getParsedObject(state.objectUrl!);
@@ -434,9 +440,15 @@ export async function saveTask(state: TaskEditorState, data: TaskData, calendarI
       }
     }
     if (calendarId !== state.calendarId) {
+      // Found before the move: its subtasks go with it (a subtask belongs to a task of its own list).
+      const below = subtasksOf(obj.uid, state.calendarId);
       await useData.getState().moveObject(obj.url, calendarId, ics, obj.uid);
+      // The task itself is moved by now: a subtask that could not follow is said, and the others still go.
+      let failure: unknown;
+      for (const sub of below) await useData.getState().moveObject(sub.url, calendarId, sub.data, sub.uid).catch((err: unknown) => (failure = err));
       if (ops.length) await useData.getState().applyOps(ops);
-      toast(t('toast.taskSaved'), 'success');
+      if (failure) toast(errorMessage(failure), 'error');
+      else toast(t('toast.taskSaved'), 'success');
     } else {
       await applyWithUndo([{ type: 'update', url: obj.url, etag: obj.etag, data: ics }, ...ops], t('toast.taskSaved'));
     }
@@ -445,6 +457,26 @@ export async function saveTask(state: TaskEditorState, data: TaskData, calendarI
     toast(errorMessage(err), 'error');
     return false;
   }
+}
+
+/** Every task below the one with this UID, in its list. */
+function subtasksOf(uid: string, calendarId: string): ParsedObject[] {
+  const all = Object.values(useData.getState().objects[calendarId] ?? {}).flatMap((raw) => {
+    const obj = parseObject(raw);
+    const parent = obj?.kind === 'task' ? readTask(obj)?.parentUid : undefined;
+    return obj && parent ? [{ obj, parent }] : [];
+  });
+  const found = new Map<string, ParsedObject>();
+  // Read once each, so a circle of tasks naming one another ends too.
+  for (const queue = [uid]; queue.length; ) {
+    const up = queue.pop()!;
+    for (const { obj, parent } of all) {
+      if (parent !== up || obj.uid === uid || found.has(obj.url)) continue;
+      found.set(obj.url, obj);
+      queue.push(obj.uid);
+    }
+  }
+  return [...found.values()];
 }
 
 export async function toggleTask(task: Task): Promise<boolean> {
@@ -495,15 +527,16 @@ export async function moveTask(shown: Task, due: Date, allDay: boolean, message:
 }
 
 export async function deleteTask(task: Task): Promise<boolean> {
+  const below = subtasksOf(task.uid, task.calendarId);
   const ok = await useUi.getState().confirm({
     title: t('confirm.deleteTaskTitle'),
-    message: t('confirm.deleteTask', { title: task.title || t('grid.noTitle') }),
+    message: below.length ? t(below.length === 1 ? 'confirm.deleteTaskAndOne' : 'confirm.deleteTaskAndSome', { title: task.title || t('grid.noTitle'), n: below.length }) : t('confirm.deleteTask', { title: task.title || t('grid.noTitle') }),
     confirmLabel: t('confirm.delete'),
     danger: true,
   });
   if (!ok) return false;
   try {
-    await applyWithUndo([{ type: 'delete', url: task.objectUrl, etag: task.etag }], t('toast.taskDeleted'));
+    await applyWithUndo([{ type: 'delete', url: task.objectUrl, etag: task.etag }, ...below.map((sub) => ({ type: 'delete' as const, url: sub.url, etag: sub.etag }))], t('toast.taskDeleted'));
     return true;
   } catch (err) {
     toast(errorMessage(err), 'error');

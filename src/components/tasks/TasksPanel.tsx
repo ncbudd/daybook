@@ -4,8 +4,9 @@ import { useTasks, useCalendarMap } from '@/hooks/useCalendarData';
 import { useIsCompact } from '@/hooks/useMediaQuery';
 import { useSettings } from '@/store/settings';
 import { calendarsFor, useData } from '@/store/data';
+import { useUi } from '@/store/ui';
 import { useT } from '@/i18n';
-import { MAX_TASK_DEPTH, taskKey, taskTree } from '@/lib/ical/tasks';
+import { isOpenTask, MAX_TASK_DEPTH, taskKey, taskTree } from '@/lib/ical/tasks';
 import { quickParse } from '@/lib/quickParse';
 import { normalizeItemColor } from '@/lib/color';
 import { defaultTaskListId, deleteTask, openEditTask, openNewTask, quickAddTask, toggleTask } from '@/lib/actions';
@@ -146,7 +147,10 @@ function PanelContent() {
     // Added in Today without a date it is for today, or it would vanish into Anytime.
     const due = parsed.due ?? (smartList === 'today' ? new Date(new Date().getFullYear(), new Date().getMonth(), new Date().getDate()) : undefined);
     const ok = await quickAddTask(parsed.title || text, targetList, due, { dueAllDay: !parsed.timed, priority: parsed.priority ?? 0 });
-    if (!ok) setInput(text);
+    if (!ok) return setInput(text);
+    // One that goes to another list than the one on screen would seem lost: said where it went.
+    const list = smartListOf({ due, completed: false, status: 'NEEDS-ACTION' }, new Date());
+    if (list !== smartList) useUi.getState().toast(t('tasks.addedTo', { list: t(`tasks.list.${list}` as 'tasks.list.today') }), 'success');
   };
 
   // `above` holds the keys of the tasks this one is shown under, so no path through the tree comes back to one.
@@ -154,7 +158,7 @@ function PanelContent() {
     const key = taskKey(task);
     const path = new Set(above).add(key);
     const kids =
-      depth + 1 < MAX_TASK_DEPTH && smartList !== 'done' ? (childrenOf.get(key) ?? []).filter((k) => !k.completed && !path.has(taskKey(k))) : [];
+      depth + 1 < MAX_TASK_DEPTH && smartList !== 'done' ? (childrenOf.get(key) ?? []).filter((k) => isOpenTask(k) && !path.has(taskKey(k))) : [];
     return (
       <div key={task.objectUrl}>
         <TaskItem task={task} calendar={calendarMap.get(task.calendarId)} showList={listFilter === 'all' && taskLists.length > 1} subtaskCount={kids.length} depth={depth} />

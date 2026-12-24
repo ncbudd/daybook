@@ -11,6 +11,7 @@
 // A completed task is in Done.
 import { addDays, startOfDay } from 'date-fns';
 import type { Task, TaskData } from '@/lib/ical/types';
+import { isOpenTask } from '@/lib/ical/tasks';
 
 export type SmartList = 'today' | 'upcoming' | 'anytime' | 'done';
 export const SMART_LISTS: readonly SmartList[] = ['today', 'upcoming', 'anytime', 'done'];
@@ -26,8 +27,8 @@ export function taskSortOr(value: unknown): TaskSort {
 }
 
 /** The list a task is in at `now`. */
-export function smartListOf(task: Task, now: Date): SmartList {
-  if (task.completed) return 'done';
+export function smartListOf(task: Pick<Task, 'due' | 'start' | 'completed' | 'status'>, now: Date): SmartList {
+  if (!isOpenTask(task)) return 'done';
   const tomorrow = addDays(startOfDay(now), 1);
   if (task.start && task.start >= tomorrow) return 'upcoming';
   if (!task.due) return task.start ? 'today' : 'anytime';

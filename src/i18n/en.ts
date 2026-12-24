@@ -276,6 +276,8 @@ export const en = {
   'confirm.deleteEvent': 'Are you sure you want to delete "{title}"?',
   'confirm.deleteTaskTitle': 'Delete task',
   'confirm.deleteTask': 'Are you sure you want to delete "{title}"?',
+  'confirm.deleteTaskAndOne': 'Are you sure you want to delete "{title}" and its subtask?',
+  'confirm.deleteTaskAndSome': 'Are you sure you want to delete "{title}" and its {n} subtasks?',
   'confirm.deleteCalendarTitle': 'Delete calendar',
   'confirm.deleteCalendar': 'Delete "{name}" and everything in it? This cannot be undone.',
   'confirm.removeAccountTitle': 'Remove account',
@@ -336,6 +338,7 @@ export const en = {
   // Tasks
   'tasks.title': 'Tasks',
   'tasks.add': 'Add a task',
+  'tasks.addedTo': 'Added to {list}',
   'tasks.addPlaceholder': 'Add a task, e.g. "Call Anna tomorrow"',
   'tasks.noLists': 'No task lists. Your server calendars may not support tasks.',
   'tasks.group.overdue': 'Overdue',

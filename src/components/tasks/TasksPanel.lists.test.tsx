@@ -5,6 +5,7 @@ import { createRoot, type Root } from 'react-dom/client';
 import { afterEach, beforeAll, beforeEach, describe, expect, it, vi } from 'vitest';
 import { useData, type Calendar } from '@/store/data';
 import { useSettings } from '@/store/settings';
+import { useUi } from '@/store/ui';
 import { TasksPanel } from './TasksPanel';
 
 const list: Calendar = { id: 'local|tasks', accountId: 'local', remoteId: 'tasks', name: 'Tasks', color: '#2d772a', components: ['VTODO'], readOnly: false, visible: true, order: 0 };
@@ -95,6 +96,29 @@ describe('the tasks panel lists', () => {
     expect(text()).toContain('Deferred');
     expect(text()).toContain('Starts Nov 11');
     expect(useSettings.getState().tasksSmartList).toBe('upcoming');
+  });
+
+  it('says where a quickly added task went when that is another list', async () => {
+    const { applyOps } = useData.getState();
+    useData.setState({ applyOps: (() => Promise.resolve([])) as never });
+    useUi.setState({ toasts: [] });
+    try {
+      show([], 'upcoming');
+      const add = async (title: string) => {
+        const input = document.querySelector<HTMLInputElement>('input[placeholder^="Add a task"]')!;
+        Object.getOwnPropertyDescriptor(HTMLInputElement.prototype, 'value')!.set!.call(input, title);
+        flushSync(() => input.dispatchEvent(new Event('input', { bubbles: true })));
+        flushSync(() => input.dispatchEvent(new KeyboardEvent('keydown', { key: 'Enter', bubbles: true })));
+        input.form?.requestSubmit();
+        await new Promise((r) => setTimeout(r, 0));
+        return useUi.getState().toasts.at(-1)?.message;
+      };
+      expect(await add('Buy paint')).toBe('Added to Anytime');
+      useUi.setState({ toasts: [] });
+      expect(await add('Buy paint tomorrow')).toBeUndefined();
+    } finally {
+      useData.setState({ applyOps });
+    }
   });
 
   it('remembers the list chosen in the settings', () => {

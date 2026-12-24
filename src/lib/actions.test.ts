@@ -6,7 +6,7 @@ import { createTaskIcs, emptyTask, readTask } from '@/lib/ical/tasks';
 import { useData } from '@/store/data';
 import { useSettings } from '@/store/settings';
 import { useUi } from '@/store/ui';
-import { applyWithUndo, openEditEvent, openEditTask, saveEvent, saveTask, startNewEvent, syncNow, toggleTask } from './actions';
+import { applyWithUndo, deleteTask, openEditEvent, openEditTask, saveEvent, saveTask, startNewEvent, syncNow, toggleTask } from './actions';
 
 afterEach(() => {
   useSettings.getState().update({});
@@ -202,6 +202,57 @@ describe('completing a repeating task (Daybook)', () => {
     } finally {
       useData.setState({ calendars: [], objects: {}, applyOps: original });
     }
+  });
+});
+
+describe('a task with subtasks', () => {
+  const list = (id: string, visible = true) => ({ id, accountId: 'local', name: id === 'a' ? 'Home' : 'Work', color: '#000', components: ['VTODO' as const, 'VEVENT' as const], readOnly: false, visible, order: 0 });
+  const { applyOps, moveObject } = useData.getState();
+  const ics = (uid: string, parentUid?: string) => createTaskIcs(emptyTask({ uid, title: uid, parentUid }));
+  const raw = (uid: string, parentUid?: string) => ({ url: `local://a/${uid}.ics`, etag: '"1"', calendarId: 'a', data: ics(uid, parentUid) });
+  // trip > pack > socks, and two tasks that name one another.
+  const all = [raw('trip'), raw('pack', 'trip'), raw('socks', 'pack'), raw('other'), raw('x', 'y'), raw('y', 'x')];
+  const task = (uid: string) => readTask(parseObject(all.find((o) => o.data.includes(`UID:${uid}\r`))!)!)!;
+  const ops = vi.fn((_ops: { type: string; url?: string }[]) => Promise.resolve([] as string[]));
+  const move = vi.fn((_url: string, _cal: string, _data: string, _uid: string) => Promise.resolve());
+
+  const load = () => {
+    ops.mockClear();
+    move.mockClear();
+    useData.setState({ calendars: [list('a'), list('b')], objects: { a: Object.fromEntries(all.map((o) => [o.url, o])) }, applyOps: ops as never, moveObject: move as never });
+  };
+  afterEach(() => useData.setState({ calendars: [], objects: {}, applyOps, moveObject }));
+
+  it('takes them along to another list', async () => {
+    load();
+    openEditTask(task('trip'));
+    const form = useUi.getState().taskEditor!;
+    expect(await saveTask(form, form.data, 'b')).toBe(true);
+    expect(move.mock.calls.map(([url, to]) => [url, to])).toEqual([['local://a/trip.ics', 'b'], ['local://a/pack.ics', 'b'], ['local://a/socks.ics', 'b']]);
+    useUi.setState({ taskEditor: null });
+  });
+
+  it('is deleted with them, which the question says', async () => {
+    load();
+    const ask = async (uid: string) => {
+      const answer = deleteTask(task(uid));
+      const { message, resolve } = useUi.getState().confirmPrompt!;
+      resolve(true);
+      await answer;
+      return [message, ops.mock.calls.at(-1)![0].map((o) => o.url)];
+    };
+    expect(await ask('trip')).toEqual(['Are you sure you want to delete "trip" and its 2 subtasks?', ['local://a/trip.ics', 'local://a/pack.ics', 'local://a/socks.ics']]);
+    expect(await ask('pack')).toEqual(['Are you sure you want to delete "pack" and its subtask?', ['local://a/pack.ics', 'local://a/socks.ics']]);
+    expect(await ask('other')).toEqual(['Are you sure you want to delete "other"?', ['local://a/other.ics']]);
+    expect((await ask('x'))[1]).toEqual(['local://a/x.ics', 'local://a/y.ics']);
+  });
+
+  it('says where a new item went when its list is hidden', async () => {
+    load();
+    useData.setState({ calendars: [list('a', false)] });
+    const data = emptyTask({ title: 'New' });
+    await saveTask({ mode: 'create', data, calendarId: 'a' }, data, 'a');
+    expect(useUi.getState().toasts.at(-1)?.message).toBe('Task created in Home, which is hidden');
   });
 });
 

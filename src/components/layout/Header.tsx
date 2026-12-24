@@ -23,6 +23,7 @@ import { DateJump } from './DateJump';
 import { useNextEvent } from '@/hooks/useNextEvent';
 import { DATE_PICKER_ATTR } from '@/lib/commands';
 import { openCommandPalette } from '@/components/CommandPalette';
+import { isOpenTask } from '@/lib/ical/tasks';
 
 const cap = (x: string) => x.charAt(0).toUpperCase() + x.slice(1);
 
@@ -66,7 +67,7 @@ export function dueTasks(tasks: Task[], now: Date): { due: number; overdue: bool
   let due = 0;
   let overdue = false;
   for (const task of tasks) {
-    if (task.completed || !task.due || task.due > endOfToday) continue;
+    if (!isOpenTask(task) || !task.due || task.due > endOfToday) continue;
     due++;
     if (task.dueAllDay ? task.due < startOfToday : task.due < now) overdue = true;
   }

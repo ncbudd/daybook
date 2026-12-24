@@ -444,6 +444,9 @@ export function completedCopy(task: TaskData, now = new Date()): TaskData {
   });
 }
 
+/** Still to be done: neither completed nor called off (another app's CANCELLED). */
+export const isOpenTask = (task: Pick<Task, 'completed' | 'status'>) => !task.completed && task.status !== 'CANCELLED';
+
 /** Subtasks shown below one another at most this deep; deeper ones are not shown under their parent. */
 export const MAX_TASK_DEPTH = 16;
 
@@ -480,10 +483,10 @@ export function tasksInRange(tasks: readonly Task[], start: Date, end: Date, sho
   const out: Task[] = [];
   for (const task of tasks) {
     const due = task.due;
-    if (!due || (task.completed && !showCompleted)) continue;
+    if (!due || (!isOpenTask(task) && !showCompleted)) continue;
     if (due >= start && due < end) out.push(task);
-    if (!task.rrule || task.completed || due >= end) continue;
-    const today = task.dueAllDay ? startOfLocalDay(now) : now;
+    if (!task.rrule || !isOpenTask(task) || due >= end) continue;
+    const today = (task.ruleDate?.allDay ?? task.dueAllDay) ? startOfLocalDay(now) : now;
     const from = new Date(Math.max(start.getTime(), today.getTime()));
     for (const later of laterDates(task, task.rrule, due, from, end)) out.push({ ...task, ...later, upcomingOf: task });
   }
