@@ -6,11 +6,12 @@ import android.os.Build;
 import android.os.Bundle;
 
 /**
- * Daybook: the one target of the widget list's taps (AgendaWidgetProvider). It shows nothing and
+ * Daybook: the one target of the widget list's taps (AgendaWidgetProvider) and of the launcher
+ * icon's shortcuts (res/xml/shortcuts.xml). It shows nothing and
  * finishes at once. A row or heading opens the app on its day, as the template did before; a
  * task's check hands the task to the same code as Done on a notification (ReminderReceiver), and
  * the app is never brought forward for it. Not exported: only our own widget's PendingIntent
- * names it.
+ * and our own shortcuts name it.
  */
 public class WidgetActionActivity extends Activity {
     @Override

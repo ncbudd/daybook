@@ -11,6 +11,7 @@ import { create } from 'zustand';
 import { useUi } from '@/store/ui';
 import { openNewTask, openPrefilledEvent, startNewEvent, toggleTask, type EventPrefill } from '@/lib/actions';
 import { useData } from '@/store/data';
+import { useSettings } from '@/store/settings';
 import { parseObject } from '@/lib/ical/parse';
 import { readTask } from '@/lib/ical/tasks';
 import type { Task } from '@/lib/ical/types';
@@ -20,7 +21,8 @@ import { itemRef, openItem } from './openItem';
 export type Incoming =
   | { kind: 'ics'; text: string; name?: string }
   | { kind: 'webcal'; url: string }
-  | { kind: 'action'; action: 'new-event' | 'new-task' }
+  /** The widget's +, and the launcher icon's shortcuts. */
+  | { kind: 'action'; action: 'new-event' | 'new-task' | 'open-today' | 'open-tasks' }
   /** A day tapped in the widget (its local midnight, ms), or content://com.android.calendar/time/<ms>. */
   | { kind: 'action'; action: 'open-day'; day: number }
   /** A tapped reminder: its event or task (openItem.ts). */
@@ -152,6 +154,8 @@ export function handleIncoming(item: Incoming): void {
   if (item.kind === 'action') {
     if (item.action === 'new-event') startNewEvent();
     else if (item.action === 'new-task') openNewTask();
+    else if (item.action === 'open-today') openDay(new Date());
+    else if (item.action === 'open-tasks') useSettings.getState().update({ tasksPanelOpen: true });
     else if (item.action === 'open-day' && typeof item.day === 'number' && Number.isFinite(item.day)) openDay(new Date(item.day));
     else if (item.action === 'open-item') {
       const ref = itemRef(item);

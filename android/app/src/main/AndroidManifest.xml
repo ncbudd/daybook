@@ -24,6 +24,7 @@
                 <action android:name="android.intent.action.MAIN" />
                 <category android:name="android.intent.category.LAUNCHER" />
             </intent-filter>
+            <meta-data android:name="android.app.shortcuts" android:resource="@xml/shortcuts" />
             <!-- Daybook: calendar files and links "Open with Daybook" (IncomingPlugin). -->
             <intent-filter>
                 <action android:name="android.intent.action.VIEW" />
@@ -101,7 +102,9 @@
         </receiver>
 
         <!-- Daybook: the settings of an agenda widget, when it is placed and from the launcher. -->
+        <!-- Kept through a rotation or a keyboard coming and going: recreated, it would lose what was chosen and not saved yet. -->
         <activity
+            android:configChanges="orientation|keyboardHidden|keyboard|screenSize|smallestScreenSize|screenLayout|navigation"
             android:name=".reminders.WidgetConfigActivity"
             android:exported="true"
             android:excludeFromRecents="true"

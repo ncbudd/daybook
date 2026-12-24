@@ -1,0 +1,24 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- Daybook: the launcher icon's shortcuts (hold the icon, or type their name in a launcher with a command line).
+     Android empties the task a static shortcut opens in: sent to MainActivity, the running app and what was
+     being written in it would be gone. WidgetActionActivity has a task of its own and brings the app forward. -->
+<shortcuts xmlns:android="http://schemas.android.com/apk/res/android">
+    <shortcut android:shortcutId="new-event" android:enabled="true" android:icon="@drawable/shortcut_new_event"
+        android:shortcutShortLabel="@string/shortcut_new_event">
+        <intent android:action="android.intent.action.MAIN" android:targetPackage="org.ncbudd.daybook" android:targetClass="org.ncbudd.daybook.reminders.WidgetActionActivity">
+            <extra android:name="org.ncbudd.daybook.daybookAction" android:value="new-event" />
+        </intent>
+    </shortcut>
+    <shortcut android:shortcutId="open-today" android:enabled="true" android:icon="@drawable/shortcut_today"
+        android:shortcutShortLabel="@string/shortcut_today">
+        <intent android:action="android.intent.action.MAIN" android:targetPackage="org.ncbudd.daybook" android:targetClass="org.ncbudd.daybook.reminders.WidgetActionActivity">
+            <extra android:name="org.ncbudd.daybook.daybookAction" android:value="open-today" />
+        </intent>
+    </shortcut>
+    <shortcut android:shortcutId="open-tasks" android:enabled="true" android:icon="@drawable/shortcut_tasks"
+        android:shortcutShortLabel="@string/shortcut_tasks">
+        <intent android:action="android.intent.action.MAIN" android:targetPackage="org.ncbudd.daybook" android:targetClass="org.ncbudd.daybook.reminders.WidgetActionActivity">
+            <extra android:name="org.ncbudd.daybook.daybookAction" android:value="open-tasks" />
+        </intent>
+    </shortcut>
+</shortcuts>

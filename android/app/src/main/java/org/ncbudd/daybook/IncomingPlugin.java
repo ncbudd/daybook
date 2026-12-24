@@ -73,7 +73,8 @@ public class IncomingPlugin extends Plugin {
         try {
             // Daybook: the widget's + (a new event or task) and a tapped day (AgendaWidgetProvider).
             String widgetAction = intent.getStringExtra(AgendaWidgetProvider.EXTRA_ACTION);
-            if (AgendaWidgetProvider.ACTION_NEW_EVENT.equals(widgetAction) || AgendaWidgetProvider.ACTION_NEW_TASK.equals(widgetAction)) {
+            if (AgendaWidgetProvider.ACTION_NEW_EVENT.equals(widgetAction) || AgendaWidgetProvider.ACTION_NEW_TASK.equals(widgetAction)
+                    || AgendaWidgetProvider.ACTION_OPEN_TODAY.equals(widgetAction) || AgendaWidgetProvider.ACTION_OPEN_TASKS.equals(widgetAction)) {
                 item = new JSObject();
                 item.put("kind", "action");
                 item.put("action", widgetAction);

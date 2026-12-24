@@ -92,3 +92,16 @@ describe('a time in Android’s calendar', () => {
     expect([d.getFullYear(), d.getMonth(), d.getDate()]).toEqual([2026, 11, 24]);
   });
 });
+
+describe("the launcher icon's shortcuts", () => {
+  it('open today in the day view, and the tasks', () => {
+    handleIncoming({ kind: 'action', action: 'open-today' });
+    const { view, date } = useUi.getState();
+    expect(view).toBe('day');
+    expect(date.toDateString()).toBe(new Date().toDateString());
+
+    useSettings.setState({ tasksPanelOpen: false });
+    handleIncoming({ kind: 'action', action: 'open-tasks' });
+    expect(useSettings.getState().tasksPanelOpen).toBe(true);
+  });
+});
