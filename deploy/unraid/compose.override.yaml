@@ -14,3 +14,6 @@ services:
     # deletes secret.key from the data folder. Keep a copy of the key in your password manager.
     # environment:
     #   DAYBOOK_ENCRYPTION_KEY: "<64-hex-character-key>"
+    #   # With the key kept here: refuse a login file somebody edited in the data folder.
+    #   # Add it once the server has started with the key (docs/configuration.md).
+    #   DAYBOOK_AUTH_INTEGRITY: required

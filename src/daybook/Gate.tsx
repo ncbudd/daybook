@@ -13,7 +13,7 @@ import { Button } from '@/components/ui/Button';
 import { Checkbox } from '@/components/ui/Controls';
 import { applyTheme, DEFAULT_DARK_THEME, DEFAULT_LIGHT_THEME, themeById } from '@/theme/themes';
 import { daybookApi, DaybookError, DaybookUnreachable, type SessionInfo } from './api';
-import { mayStartOffline, modeMatches, readMarker, wipeLocalData, writeMarker, type SessionMarker } from './device';
+import { mayStartOffline, modeMatches, readMarker, setSignOutPending, signOutPending, wipeLocalData, writeMarker, type SessionMarker } from './device';
 import { setStartNotice } from './mode';
 
 export interface GateResult {
@@ -221,6 +221,11 @@ export async function runDaybookGate(container: HTMLElement): Promise<GateResult
   for (;;) {
     let info: SessionInfo;
     try {
+      // Signed out here while the server was out of reach: it hears that first, so the old cookie opens nothing.
+      if (signOutPending()) {
+        await daybookApi.logout();
+        setSignOutPending(false);
+      }
       info = await daybookApi.session();
     } catch (err) {
       if (err instanceof DaybookError && err.code === 'not-daybook') return done({ enabled: false, offline: false });

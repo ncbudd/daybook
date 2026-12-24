@@ -157,6 +157,8 @@ function sendJson(res, status, body, headers = {}) {
   res.setHeader('content-type', 'application/json; charset=utf-8');
   res.setHeader('cache-control', 'no-store');
   res.setHeader('x-content-type-options', 'nosniff');
+  res.setHeader('content-security-policy', "default-src 'none'; frame-ancestors 'none'");
+  res.setHeader('cross-origin-resource-policy', 'same-origin');
   for (const [name, value] of Object.entries(headers)) res.setHeader(name, value);
   res.end(body === undefined ? undefined : JSON.stringify(body));
 }
@@ -179,8 +181,9 @@ function validateHttpsOrOff(value, name) {
   return value;
 }
 
-async function fetchJsonCapped(url) {
-  const r = await fetch(url, { headers: { 'user-agent': 'Daybook (self-hosted calendar)' }, signal: AbortSignal.timeout(6000) });
+/** JSON from one of the configured lookup services. Redirects are refused: one could point into the server's own network. */
+export async function fetchJsonCapped(url) {
+  const r = await fetch(url, { headers: { 'user-agent': 'Daybook (self-hosted calendar)' }, redirect: 'error', signal: AbortSignal.timeout(6000) });
   if (!r.ok) {
     await r.body?.cancel().catch(() => {});
     throw new Error(`Search answered ${r.status}`);
@@ -245,6 +248,13 @@ async function readJsonBody(req) {
     return value;
   } catch {
     throw new HttpError(400, 'bad-json', 'The request body is not a JSON object');
+  }
+}
+
+/** Refuses fields that are not text: an object here would fail deep inside the sign-in check, past its failure count. */
+function requireText(body, ...names) {
+  for (const name of names) {
+    if (body[name] !== undefined && body[name] !== null && typeof body[name] !== 'string') throw new HttpError(400, 'bad-field', `"${name}" must be text`);
   }
 }
 
@@ -643,6 +653,8 @@ export function createDaybook(options = {}) {
     if (entry.count >= FAILURES_BEFORE_LOCK) {
       entry.lockouts += 1;
       entry.lockedUntil = t + Math.min(FIRST_LOCK_MS * 2 ** (entry.lockouts - 1), MAX_LOCK_MS);
+      // One line per lockout, so that somebody guessing passwords shows in the log.
+      console.warn(`daybook: ${FAILURES_BEFORE_LOCK} failed sign-ins from ${key}; it is locked out for ${Math.round((entry.lockedUntil - t) / MINUTE)} minutes`);
       entry.count = 0;
       entry.firstAt = t;
     }
@@ -913,6 +925,7 @@ export function createDaybook(options = {}) {
 
     if (path === 'login' && method === 'POST') {
       const body = await readJsonBody(req);
+      requireText(body, 'username', 'password', 'code');
       const result = await checkCredentials(req, body);
       const { token, session } = await startSession(req, body.trusted === true);
       return sendJson(
@@ -924,6 +937,8 @@ export function createDaybook(options = {}) {
     }
 
     if (path === 'logout' && method === 'POST') {
+      // The browser gives up its cookie even when the session cannot be struck off (a full disk, say).
+      res.setHeader('set-cookie', clearedCookie(req));
       const session = await authenticate(req);
       if (session) {
         await withSessionLock(async () => {
@@ -931,7 +946,7 @@ export function createDaybook(options = {}) {
           await saveSessions(list.filter((s) => s.id !== session.id));
         });
       }
-      return sendJson(res, 204, undefined, { 'set-cookie': clearedCookie(req) });
+      return sendJson(res, 204);
     }
 
     if (path === 'sessions' && method === 'GET') {
@@ -1056,6 +1071,7 @@ export function createDaybook(options = {}) {
       const session = await requireSession(req);
       requireTrusted(session);
       const body = await readJsonBody(req);
+      requireText(body, 'username', 'appPassword', 'password', 'code');
       const username = String(body.username ?? '').trim();
       const appPassword = String(body.appPassword ?? '');
       if (!username || !appPassword) throw new HttpError(400, 'missing', 'Enter the Fastmail login and the new app password.');
@@ -1076,6 +1092,7 @@ export function createDaybook(options = {}) {
       const session = await requireSession(req);
       requireTrusted(session);
       const body = await readJsonBody(req);
+      requireText(body, 'password', 'code');
       // Without a login in the server's settings this would leave Daybook with none at all.
       if (!environmentLogin()) throw new HttpError(409, 'no-environment', 'The server’s settings hold no Fastmail login to go back to.');
       await checkCredentials(req, body, { needUsername: false });

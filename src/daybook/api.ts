@@ -97,7 +97,8 @@ async function call<T>(path: string, init: { method?: string; body?: unknown; ti
 
 export const daybookApi = {
   session: (timeoutMs = 8000) => call<SessionInfo>('session', { timeoutMs }),
-  login: (input: { username: string; password: string; code: string; trusted: boolean }) => call<LoginResult>('login', { method: 'POST', body: input }),
+  // Sign-ins are checked one at a time: while strangers are guessing, a new address can wait more than a minute for its turn.
+  login: (input: { username: string; password: string; code: string; trusted: boolean }) => call<LoginResult>('login', { method: 'POST', body: input, timeoutMs: 90_000 }),
   logout: () => call<void>('logout', { method: 'POST' }),
   sessions: () => call<{ sessions: SessionEntry[] }>('sessions'),
   revokeSession: (id: string) => call<void>(`sessions/${encodeURIComponent(id)}`, { method: 'DELETE' }),

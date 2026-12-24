@@ -10,7 +10,7 @@ import { Button } from '@/components/ui/Button';
 import { GroupHeading } from '@/components/account/shared';
 import { daybookApi, DaybookError, DaybookUnreachable, type FastmailStatus, type SessionEntry } from './api';
 import { ensureManagedAccount, managedAccount, noteManagedLoginChanged } from './account';
-import { readMarker, wipeLocalData } from './device';
+import { readMarker, setSignOutPending, wipeLocalData } from './device';
 import { daybookMode } from './mode';
 import { outboxEntries } from '@/store/outbox';
 import { useUi } from '@/store/ui';
@@ -47,9 +47,14 @@ export async function signOutHere(): Promise<void> {
     });
     if (!ok) return;
   }
-  // Signed out on the server if it can be reached; this browser forgets everything either way.
-  await daybookApi.logout().catch(() => {});
+  // This browser forgets everything either way. The cookie is the server's to take back: when it
+  // could not be reached, the next start signs out there before anything else (Gate.tsx).
+  const signedOut = await daybookApi.logout().then(
+    () => true,
+    (err) => err instanceof DaybookError && err.status === 401,
+  );
   await wipeLocalData();
+  if (!signedOut) setSignOutPending(true);
   window.location.reload();
 }
 

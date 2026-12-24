@@ -10,7 +10,7 @@ import { useData } from '@/store/data';
 import { useSettings } from '@/store/settings';
 import { SIGNED_OUT_EVENT } from './api';
 import { ensureManagedAccount } from './account';
-import { describeAgent } from './DaybookSettings';
+import { describeAgent, signOutHere } from './DaybookSettings';
 import { runDaybookGate } from './Gate';
 import { setDaybookMode } from './mode';
 
@@ -189,6 +189,48 @@ describe('the sign-in gate', () => {
     void runDaybookGate(container());
     await vi.waitFor(() => expect(text()).toContain('You were signed out'));
     expect(localStorage.getItem('calendar.data')).toBeNull();
+  });
+});
+
+describe('signing out while the server is out of reach', () => {
+  const signedIn = () => json(200, { setup: true, authenticated: true, username: 'anna', trusted: true, expires: Date.now() + 1e9, sessionId: 's1' });
+
+  it('signs out there at the next start, before the old cookie can open anything', async () => {
+    localStorage.setItem('calendar.settings', 'x');
+    routes['/api/daybook/logout'] = () => Promise.reject(new TypeError('offline'));
+    await signOutHere();
+    expect(localStorage.getItem('calendar.settings')).toBeNull();
+    expect(reload).toHaveBeenCalledTimes(1);
+
+    let session = true;
+    requests = [];
+    routes['/api/daybook/logout'] = () => {
+      session = false;
+      return new Response(null, { status: 204 });
+    };
+    routes['/api/daybook/session'] = () => (session ? signedIn() : json(200, { setup: true, authenticated: false }));
+    void runDaybookGate(container());
+    await vi.waitFor(() => expect(text()).toContain('Sign in to your calendar'));
+    expect(requests.map((r) => r.url.split('/').pop())).toEqual(['logout', 'session']);
+    expect(localStorage.length).toBe(0);
+  });
+
+  it('stays shut while the server cannot be told', async () => {
+    routes['/api/daybook/logout'] = () => json(500, { error: 'x', code: 'server' });
+    routes['/api/daybook/session'] = signedIn;
+    await signOutHere();
+    void runDaybookGate(container());
+    await vi.waitFor(() => expect(text()).toContain("Can't reach the server"));
+    expect(localStorage.getItem('daybook.session')).toBeNull();
+  });
+
+  it('asks nothing more of a server that has signed it out', async () => {
+    routes['/api/daybook/logout'] = () => new Response(null, { status: 204 });
+    routes['/api/daybook/session'] = signedIn;
+    await signOutHere();
+    requests = [];
+    await runDaybookGate(container());
+    expect(requests.map((r) => r.url.split('/').pop())).toEqual(['session']);
   });
 });
 

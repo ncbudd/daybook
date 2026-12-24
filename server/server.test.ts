@@ -164,6 +164,9 @@ describe('server', () => {
     expect(typeof handleRequest).toBe('function');
     expect(typeof createRequestHandler()).toBe('function');
     expect(createAppServer().listening).toBe(false);
+    // A request sent a byte at a time must not hold its connection for Node's 60 s and 300 s.
+    expect(createAppServer().headersTimeout).toBe(15_000);
+    expect(createAppServer().requestTimeout).toBe(120_000);
   });
 
   describe('headers', () => {

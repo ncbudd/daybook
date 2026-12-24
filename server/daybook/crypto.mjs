@@ -6,8 +6,12 @@
 // and AES-256-GCM for the Fastmail app password kept on disk.
 import { createCipheriv, createDecipheriv, createHash, createHmac, hkdfSync, randomBytes, scrypt as scryptCb, timingSafeEqual } from 'node:crypto';
 
-/** scrypt cost: 2^15 rounds, about 50 ms and 32 MiB per check on a home server. */
-const SCRYPT = { N: 32768, r: 8, p: 1, keyLength: 32 };
+/**
+ * scrypt cost: 2^15 rounds three times over, about 150 ms and 32 MiB per check on a
+ * home server (OWASP's setting for this N). A hash carries its own cost, so one made
+ * with p = 1 (Daybook 1.0.36 and older) keeps working until the next set-password.
+ */
+const SCRYPT = { N: 32768, r: 8, p: 3, keyLength: 32 };
 
 function scrypt(password, salt, { N, r, p, keyLength }) {
   return new Promise((resolve, reject) => {

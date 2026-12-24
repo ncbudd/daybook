@@ -1,4 +1,4 @@
-import { mkdtemp, open as openFile, readdir, readFile, rm, stat, utimes, writeFile, type FileHandle } from 'node:fs/promises';
+import { mkdir, mkdtemp, open as openFile, readdir, readFile, rm, stat, utimes, writeFile, type FileHandle } from 'node:fs/promises';
 import { createServer, request as httpRequest, type IncomingMessage, type Server, type ServerResponse } from 'node:http';
 import type { AddressInfo } from 'node:net';
 import { tmpdir } from 'node:os';
@@ -342,6 +342,33 @@ describe('sign-in', () => {
     expect(out.status).toBe(204);
     expect(out.headers.get('set-cookie')).toContain('Max-Age=0');
     expect((await api('session', { cookie })).json.authenticated).toBe(false);
+  });
+
+  it('takes the cookie back even when the session cannot be struck off', async () => {
+    const cookie = await signIn();
+    vi.spyOn(console, 'error').mockImplementation(() => {});
+    // A folder in the way of the new sessions.json: the write fails, as on a full disk.
+    await rm(join(dir, 'sessions.json'), { force: true });
+    await mkdir(join(dir, 'sessions.json', 'x'), { recursive: true });
+    const out = await api('logout', { method: 'POST', cookie });
+    expect(out.status).toBe(500);
+    expect(out.headers.get('set-cookie')).toContain('Max-Age=0');
+  });
+
+  it('refuses fields that are not text, before they reach the check', async () => {
+    const error = vi.spyOn(console, 'error').mockImplementation(() => {});
+    for (const field of ['username', 'password', 'code']) {
+      const res = await api('login', { method: 'POST', body: { username: 'anna', password: PASSWORD, code: code(), [field]: { toString: 1 } } });
+      expect([res.status, res.json.code]).toEqual([400, 'bad-field']);
+    }
+    expect(error).not.toHaveBeenCalled();
+  });
+
+  it('writes one line to the log when an address is locked out', async () => {
+    const warn = vi.spyOn(console, 'warn').mockImplementation(() => {});
+    for (let i = 0; i < 7; i++) await api('login', { method: 'POST', body: { username: 'anna', password: 'wrong', code: code() }, ip: '198.51.100.44' });
+    const lines = warn.mock.calls.map((c) => String(c[0])).filter((l) => l.includes('locked out'));
+    expect(lines).toEqual(['daybook: 5 failed sign-ins from 198.51.100.44; it is locked out for 15 minutes']);
   });
 
   it('lists sessions; only a trusted one may end the others', async () => {
@@ -894,6 +921,25 @@ describe('address search for the Where field', () => {
     // Not an address with a number: the geocoder is not asked.
     expect((await api('places?q=panera&source=census', { cookie })).json).toEqual({ places: [] });
     expect(asked).toHaveLength(1);
+  });
+
+  it('follows no redirect, which could point into the server’s own network', async () => {
+    const { fetchJsonCapped } = await import('./daybook.mjs');
+    let inside = 0;
+    const lan = createServer((req, res) => {
+      if (req.url === '/inside') inside++;
+      res.writeHead(req.url === '/inside' ? 200 : 302, { location: '/inside', 'content-type': 'application/json' });
+      res.end('{}');
+    });
+    await new Promise<void>((resolve) => lan.listen(0, '127.0.0.1', resolve));
+    try {
+      const at = `http://127.0.0.1:${(lan.address() as AddressInfo).port}`;
+      await expect(fetchJsonCapped(`${at}/out`)).rejects.toThrow();
+      expect(inside).toBe(0);
+      await expect(fetchJsonCapped(`${at}/inside`)).resolves.toEqual({});
+    } finally {
+      await new Promise<void>((resolve) => lan.close(() => resolve()));
+    }
   });
 
   it('says so when the search is out of reach or switched off', async () => {

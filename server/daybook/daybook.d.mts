@@ -89,6 +89,8 @@ export interface Place {
   lon: number | null;
 }
 export function placesFrom(answer: unknown): Place[];
+/** JSON from a lookup service, at most 1 MiB; refuses redirects. */
+export function fetchJsonCapped(url: string): Promise<unknown>;
 export function weatherFrom(answer: unknown): { date: string; code: number; hi: number; lo: number }[];
 export function censusFrom(answer: unknown): Place[];
 export function titleCaseAddress(text: string): string;

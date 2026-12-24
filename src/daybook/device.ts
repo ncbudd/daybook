@@ -106,6 +106,25 @@ export function writeMarker(marker: SessionMarker): void {
   }
 }
 
+const SIGN_OUT_PENDING_KEY = 'daybook.signout-pending';
+
+/**
+ * A sign-out the server has not heard of: the browser still holds the session's cookie, which no
+ * script can remove. Kept in localStorage in either mode, since the cookie can outlive the tab.
+ */
+export function signOutPending(): boolean {
+  return safeLocal()?.getItem(SIGN_OUT_PENDING_KEY) === '1';
+}
+
+export function setSignOutPending(pending: boolean): void {
+  try {
+    if (pending) safeLocal()?.setItem(SIGN_OUT_PENDING_KEY, '1');
+    else safeLocal()?.removeItem(SIGN_OUT_PENDING_KEY);
+  } catch {
+    /* storage is full or blocked */
+  }
+}
+
 /** Whether the page was loaded in the mode this marker needs (else it has to reload). */
 export function modeMatches(marker: SessionMarker): boolean {
   return marker.trusted !== ephemeralAtLoad;

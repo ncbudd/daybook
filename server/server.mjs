@@ -270,6 +270,10 @@ const writesInFlight = new WeakMap();
 /** An `http.Server` that is not listening yet. */
 export function createAppServer(options) {
   const server = createServer(options ? createRequestHandler(options) : handleRequest);
+  // A request that is sent a byte at a time holds its connection no longer than this
+  // (Node's own limits are 60 s and 300 s). The largest upload is a 10 MiB calendar object.
+  server.headersTimeout = 15_000;
+  server.requestTimeout = 120_000;
   const writes = new Set();
   writesInFlight.set(server, writes);
   server.on('request', (req, res) => {

@@ -36,6 +36,8 @@ services:
       # the key is a file in /data, next to what it seals.
       DAYBOOK_ENCRYPTION_KEY: ${DAYBOOK_ENCRYPTION_KEY:-}
       DAYBOOK_ENCRYPTION_KEY_FILE: ${DAYBOOK_ENCRYPTION_KEY_FILE:-}
+      # "required", once the server has started with that key: refuse a login file somebody edited in /data.
+      DAYBOOK_AUTH_INTEGRITY: ${DAYBOOK_AUTH_INTEGRITY:-}
       # "false" only while testing over plain http:// on your own network.
       DAYBOOK_COOKIE_SECURE: ${DAYBOOK_COOKIE_SECURE:-true}
       # The CalDAV hosts the proxy may contact (comma separated). Left blank in .env it
