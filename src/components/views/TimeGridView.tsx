@@ -353,10 +353,18 @@ export function TimeGridView({ days, peers = null }: { days: Date[]; peers?: { b
   };
 
   /** Opens what a tap was on: the event's details, or a new event at the half hour tapped. */
-  const onClick = () => {
+  const onClick = (e: ReactMouseEvent<HTMLDivElement>) => {
     const target = tap.current;
     tap.current = null;
-    if (!target) return;
+    if (!target) {
+      // The click of a screen reader or a voice command comes with no press before it.
+      const el = e.detail === 0 ? (e.target as HTMLElement).closest<HTMLElement>('[data-occ]') : null;
+      const occ = el && occurrences.find((o) => o.key === el.dataset.occ);
+      if (!occ) return;
+      const r = el.getBoundingClientRect();
+      openPopover({ occurrence: occ, anchor: { x: r.left, y: r.top, width: r.width, height: r.height }, viaKeyboard: true });
+      return;
+    }
     if (target.kind === 'event') {
       // Daybook: a stack of items too narrow to sit side by side opens its day, where they do.
       if (target.el.hasAttribute('data-stacked')) {

@@ -76,7 +76,7 @@ function pointer(type: string, target: Element, x: number, y: number, pointerTyp
   return event;
 }
 function click(target: Element, x: number, y: number) {
-  flushSync(() => target.dispatchEvent(new MouseEvent('click', { bubbles: true, cancelable: true, clientX: x, clientY: y })));
+  flushSync(() => target.dispatchEvent(new MouseEvent('click', { bubbles: true, cancelable: true, clientX: x, clientY: y, detail: 1 })));
 }
 
 const chip = (host: HTMLElement, key: string) => host.querySelector(`[data-occ="${key}"]`)!;
@@ -102,6 +102,13 @@ describe('a tap in the time grid', () => {
     expect(useUi.getState().popover).toBeNull();
     click(chip(host, 'standup'), ON_STANDUP.x, ON_STANDUP.y);
     expect(useUi.getState().popover?.occurrence.key).toBe('standup');
+  });
+
+  it('opens the event for a screen reader, whose click comes with no press before it', () => {
+    const host = grid();
+    act(() => (chip(host, 'standup') as HTMLElement).click());
+    expect(useUi.getState().popover?.occurrence.key).toBe('standup');
+    expect(useUi.getState().quickCreate).toBeNull();
   });
 
   it('on an empty slot starts a new event there, at the half hour', () => {
