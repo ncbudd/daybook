@@ -507,6 +507,8 @@ let initializing: Promise<void> | undefined;
  */
 const RESTORE_KEY = 'pending-restore';
 let restoreQueue: Promise<unknown> = Promise.resolve();
+/** Items a move is taking out of their calendar at this moment: it puts them back itself, a sync ending meanwhile does not. */
+const moving = new Set<string>();
 /**
  * New items given up after they were sent without an answer, while the server
  * could not be asked (a move discarded with no connection, say): should one
@@ -948,7 +950,7 @@ export const useData = create<DataState>()(
       const putBack = async (accountId: string) => {
         const waiting = await loadObjects(RESTORE_KEY);
         for (const item of Array.isArray(waiting) ? waiting : []) {
-          if (!item.calendarId?.startsWith(`${accountId}|`)) continue;
+          if (!item.calendarId?.startsWith(`${accountId}|`) || moving.has(item.url)) continue;
           const cal = calendarById(item.calendarId);
           const uid = uidOf(item);
           // A move only needs this for items with a UID; without one it could not be put back.
@@ -1986,31 +1988,36 @@ export const useData = create<DataState>()(
             // From the delete on, until the copy or the original is stored
             // again, the item exists only here; it is written down first, and
             // a later sync puts it back if both writes fail.
-            await editRestores((list) => [...list.filter((o) => o.url !== url), obj]);
-            const forget = () => editRestores((list) => list.filter((o) => o.url !== url)).catch((e) => console.warn('Could not update the items to put back', e));
+            moving.add(url);
             try {
-              // Linked, like above: sent without an answer it waits, and is given up with the copy.
-              await applyAll([remove], edit);
-            } catch (third) {
-              await forget();
-              throw third;
-            }
-            try {
-              const [late] = await applyAll([copy], edit);
-              // The connection went in between: the copy waits, and the original with it.
-              const queued = entryForUrl(late);
-              if (queued) await replaceEntry(queued.id, { ...queued, original: { calendarId: source.id, url, data: obj.data } });
-            } catch (second) {
+              await editRestores((list) => [...list.filter((o) => o.url !== url), obj]);
+              const forget = () => editRestores((list) => list.filter((o) => o.url !== url)).catch((e) => console.warn('Could not update the items to put back', e));
               try {
-                await get().applyOps([{ type: 'create', calendarId: source.id, uid, data: obj.data }]);
+                // Linked, like above: sent without an answer it waits, and is given up with the copy.
+                await applyAll([remove], edit);
+              } catch (third) {
                 await forget();
-              } catch (restore) {
-                console.warn('Could not put the item back yet', errorKind(restore));
+                throw third;
               }
-              // What the user tried to do is what failed.
-              throw second;
+              try {
+                const [late] = await applyAll([copy], edit);
+                // The connection went in between: the copy waits, and the original with it.
+                const queued = entryForUrl(late);
+                if (queued) await replaceEntry(queued.id, { ...queued, original: { calendarId: source.id, url, data: obj.data } });
+              } catch (second) {
+                try {
+                  await get().applyOps([{ type: 'create', calendarId: source.id, uid, data: obj.data }]);
+                  await forget();
+                } catch (restore) {
+                  console.warn('Could not put the item back yet', errorKind(restore));
+                }
+                // What the user tried to do is what failed.
+                throw second;
+              }
+              await forget();
+            } finally {
+              moving.delete(url);
             }
-            await forget();
             return;
           }
           try {

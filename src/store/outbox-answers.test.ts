@@ -219,3 +219,30 @@ describe('a change that was stored but could not be read back', () => {
     expect(app.onServer()).toEqual(['Second']);
   });
 });
+
+describe('a sync that ends in the middle of a move', () => {
+  it('does not put the item back where it is being taken from', async () => {
+    const app = await ready();
+    // One UID per account: the original goes first, then the copy is stored.
+    Object.assign((app.fake as unknown as { options: object }).options, { uniqueUids: true });
+    app.fake.addCalendar('home', { components: ['VEVENT', 'VTODO'] });
+    const url = app.fake.seed('work', 'a', ics('a', 'Dentist'));
+    await app.sync();
+    let answer = () => {};
+    app.fake.after = (call) => (call.startsWith('deleteObject') ? new Promise<void>((resolve) => (answer = resolve)) : undefined);
+    const move = app.state().moveObject(url, app.cal('home').id, ics('a', 'Dentist'), 'a');
+    await vi.waitFor(() => expect(app.onServer('work')).toEqual([]));
+    await app.sync();
+    // What a sync leaves to be done after it is done by then.
+    await new Promise((resolve) => setTimeout(resolve, 50));
+    answer();
+    await move;
+    app.fake.after = undefined;
+    await app.sync();
+    await app.sync();
+    expect(app.entries()).toEqual([]);
+    expect([app.onServer('work'), app.onServer('home')]).toEqual([[], ['Dentist']]);
+    expect([app.titles('work'), app.titles('home')]).toEqual([[], ['Dentist']]);
+    expect(await app.storage.loadObjects('pending-restore')).toEqual([]);
+  });
+});
