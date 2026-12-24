@@ -105,3 +105,36 @@ describe('ParticipantsRow submit and Ctrl+Enter', () => {
     expect(saved).toEqual([['sam@example.com']]);
   });
 });
+
+describe('ParticipantsRow with more than one address in the field', () => {
+  let emails: string[] = [];
+  function Form() {
+    const [data, setData] = useState<EventData>(baseEvent);
+    emails = data.attendees.map((a) => a.email);
+    return h(ParticipantsRow, { data, set: (p) => setData((d) => ({ ...d, ...p })), calendarId: 'c1' });
+  }
+  const enter = (value: string) => {
+    act(() => root!.render(h(Form)));
+    const input = document.querySelector<HTMLInputElement>('input[type="email"]')!;
+    type(input, value);
+    act(() => void input.dispatchEvent(new KeyboardEvent('keydown', { key: 'Enter', bubbles: true, cancelable: true })));
+    return input;
+  };
+
+  it('keeps what is no address yet in the field', () => {
+    const input = enter('sam@example.com, alex@');
+    expect(emails).toEqual(['sam@example.com']);
+    expect(input.value).toBe('alex@');
+  });
+
+  it('adds an address given twice once', () => {
+    enter('sam@example.com sam@example.com');
+    expect(emails).toEqual(['sam@example.com']);
+  });
+
+  it('takes the address out of a pasted name and address', () => {
+    const input = enter('Sam <sam@example.com>, Alex <alex@example.com>');
+    expect(emails).toEqual(['sam@example.com', 'alex@example.com']);
+    expect(input.value).toBe('');
+  });
+});

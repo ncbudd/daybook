@@ -260,19 +260,23 @@ export function ParticipantsRow({ data, set, calendarId, hint = false }: RowProp
   const unfinished = left && input.trim() !== '' && input.split(/[,;\s]+/).some((s) => s !== '' && !EMAIL.test(s));
 
   const add = (): boolean => {
-    const emails = input
+    // "Sam <sam@example.com>", as pasted from a mail, is its address.
+    const parts = input
+      .replace(/[^,;<>]*<([^<>\s]+)>/g, ' $1 ')
       .split(/[,;\s]+/)
-      .map((s) => s.trim())
-      .filter((s) => EMAIL.test(s));
+      .filter(Boolean);
+    const emails = parts.filter((s) => EMAIL.test(s));
     if (!emails.length) return false;
     const known = new Set(data.attendees.map((a) => a.email.toLowerCase()));
+    const fresh = emails.filter((e) => !known.has(e.toLowerCase()) && known.add(e.toLowerCase()));
     const { accounts, calendars } = useData.getState();
     const account = accounts.find((a) => a.id === calendars.find((c) => c.id === calendarId)?.accountId);
     set({
-      attendees: [...data.attendees, ...emails.filter((e) => !known.has(e.toLowerCase())).map((email) => ({ email }))],
+      attendees: [...data.attendees, ...fresh.map((email) => ({ email }))],
       organizer: data.organizer ?? (account?.email ? { email: account.email, name: account.name } : undefined),
     });
-    setInput('');
+    // What is no address yet stays, to be finished.
+    setInput(parts.filter((s) => !EMAIL.test(s)).join(' '));
     return true;
   };
   const inputRef = useRef<HTMLInputElement>(null);
