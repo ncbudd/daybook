@@ -1668,9 +1668,23 @@ export const useData = create<DataState>()(
         // On its way to the server at this moment, or there since the user asked.
         const sent = going.some((e) => sendingEntries.has(e.id) || !outboxEntries().some((x) => x.id === e.id));
         const { rest, dropped } = withoutChanges(going, outboxEntries());
-        await setOutbox(rest, [...going, ...dropped]);
-        for (const e of dropped) await showServerAgain(e);
-        await show?.(dropped, sent);
+        // Until the server was asked what it has, the copy on disk says that it is not known: an app stopped before that
+        // would show what was given up for good.
+        const unknown = [...going, ...dropped].flatMap((e) => {
+          const cur = get().objects[e.calendarId]?.[e.url];
+          clearSyncCursor(e.calendarId);
+          return cur ? [{ url: e.url, calendarId: e.calendarId, previous: { ...cur, etag: '' } }] : [];
+        });
+        for (const u of unknown) unconfirmed.set(u.url, u);
+        for (const id of new Set(unknown.map((u) => u.calendarId))) cacheObjects(id);
+        try {
+          await setOutbox(rest, [...going, ...dropped]);
+          for (const e of dropped) await showServerAgain(e);
+          await show?.(dropped, sent);
+        } finally {
+          for (const u of unknown) if (unconfirmed.get(u.url) === u) unconfirmed.delete(u.url);
+          for (const id of new Set(unknown.map((u) => u.calendarId))) cacheObjects(id);
+        }
         const there = going.flatMap((e) => (e.original && get().objects[e.calendarId]?.[e.url] ? [e.original.url] : []));
         if (there.length) await editRestores((list) => list.filter((o) => !there.includes(o.url)));
         for (const id of new Set(originals.map((o) => calendarById(o.calendarId)?.accountId))) if (id) await putBack(id);

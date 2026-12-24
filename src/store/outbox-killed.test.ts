@@ -398,6 +398,21 @@ describe('the app stopped between two of its writes to the disk', () => {
     await settled(next);
     expect([next.onServer('work'), next.onServer('home')]).toEqual([[], []]);
   });
+
+  it('a change discarded, the server not yet asked what it has: that is what shows from then on', async () => {
+    const { app, url } = await start();
+    app.fake.before = () => {
+      throw new app.BackendError('network', 'No connection');
+    };
+    await app.state().applyOps([{ type: 'update', url, etag: etagOf(app, url), data: ics('a', 'Not after all') }]);
+    app.fake.before = undefined;
+    const hung = hang(app, 'getObjects', 'before');
+    void app.state().discardChange(app.entries()[0].id);
+    await hung;
+    const next = await restart(app);
+    await settled(next);
+    expect(next.titles()).toEqual(['Dentist']);
+  });
 });
 
 describe('the copy on disk after such a start', () => {
