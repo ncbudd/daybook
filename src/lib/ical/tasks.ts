@@ -2,7 +2,7 @@
 import ICAL from 'ical.js';
 import { addMissingTimezones, mergeEdits, relatedToEnd } from './events';
 import { cloneRoot, errorKind, newUid, wrapCalendar, type ParsedObject } from './parse';
-import { applyRecurrence, budgetRecurrence, readRecurrence, recurToIcal } from './recurrence';
+import { applyRecurrence, budgetRecurrence, readRecurrence, recurToIcal, skipAhead } from './recurrence';
 import { dateToIcal, nowUtc, setTextProp, setTimeProp, startOfLocalDay, zoneOf } from './time';
 import { ensureTimezone, localTimezone } from './timezone';
 import type { Task, TaskData, TaskStatus } from './types';
@@ -514,7 +514,10 @@ function laterDates(task: ZonedTask, rule: NonNullable<Task['rrule']>, due: Date
   const out: { start?: Date; due: Date; dueAllDay: boolean }[] = [];
   try {
     // Read back from its text: a rule built from data has no INTERVAL, which the iterator cannot step by.
-    const iter = ICAL.Recur.fromString(recurToIcal(rule, allDay, !allDay && zone === 'floating').toString()).iterator(dateToIcal(anchor, zone ?? localTimezone(), allDay, ownTime));
+    const recur = ICAL.Recur.fromString(recurToIcal(rule, allDay, !allDay && zone === 'floating').toString());
+    // The due date may be days after the start, which is what the rule counts from.
+    const before = from.getTime() - Math.max(0, given.getTime() - anchor.getTime()) - 86400000;
+    const iter = recur.iterator(skipAhead(recur, dateToIcal(anchor, zone ?? localTimezone(), allDay, ownTime), before));
     budgetRecurrence([iter]);
     // A date the rule does not give (the anchor of "every Monday" on a Wednesday) uses up one of a COUNT all the same.
     let left = rule.count ?? Infinity;

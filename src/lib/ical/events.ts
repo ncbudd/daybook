@@ -7,7 +7,7 @@ import { PERSISTENT_PROPERTY, readPersistent, writePersistent } from '../persist
 import { readSince, SINCE_PROPERTY, writeSince } from '../milestone';
 import { readTravel, writeTravel } from '../travel';
 import { cloneRoot, newUid, parseIcs, wrapCalendar, type ParsedObject } from './parse';
-import { applyRecurrence, budgetExpansion, budgetRecurrence, EXPANSION_STEPS, floatingTime, keepsRule, readRecurrence, recurToIcal } from './recurrence';
+import { applyRecurrence, budgetExpansion, budgetRecurrence, EXPANSION_STEPS, floatingTime, keepsRule, readRecurrence, recurToIcal, skipAhead } from './recurrence';
 import { dateToIcal, nowUtc, setTextProp, setTimeProp, zoneOf } from './time';
 import { buildVTimezone, clockSeconds, skippedSeconds } from './timezone';
 import type { Attendee, EditScope, EventData, EventStatus, Occurrence, PartStat, RecurrenceRule } from './types';
@@ -464,20 +464,23 @@ export function expandEvent(obj: ParsedObject, rangeStart: Date, rangeEnd: Date,
   // for and kept, so the weeks beside it (a swipe) cost a look-up rather than a
   // walk from the series' first date, which for a long-running one is most of
   // the cost of drawing a week.
-  const cached = seriesCache.get(obj);
-  if (cached && cached.zone === zone && sameAddresses(cached.self, self) && cached.from <= rangeStart.getTime() && cached.to >= rangeEnd.getTime()) {
+  // Several stretches: the view, the reminders and the agenda each ask for their own in turn.
+  const kept = (seriesCache.get(obj) ?? []).filter((c) => c.zone === zone && sameAddresses(c.self, self));
+  const cached = kept.find((c) => c.from <= rangeStart.getTime() && c.to >= rangeEnd.getTime());
+  if (cached) {
     return cached.occs.filter((o) => overlaps(o.start, o.end, o.allDay));
   }
   const from = new Date(rangeStart.getTime() - SERIES_MARGIN_MS);
   const to = new Date(rangeEnd.getTime() + SERIES_MARGIN_MS);
   const occs = seriesOccurrences(obj, master, vevents, from, to, self);
-  seriesCache.set(obj, { self, zone, from: from.getTime(), to: to.getTime(), occs });
+  seriesCache.set(obj, [...kept.slice(1 - MAX_STRETCHES), { self, zone, from: from.getTime(), to: to.getTime(), occs }]);
   return occs.filter((o) => overlaps(o.start, o.end, o.allDay));
 }
 
 /** How far before and after the range asked for a series is worked out (and kept). */
 export const SERIES_MARGIN_MS = 31 * DAY_MS;
-const seriesCache = new WeakMap<ParsedObject, { self?: ReadonlySet<string>; zone: string; from: number; to: number; occs: Occurrence[] }>();
+const MAX_STRETCHES = 4;
+const seriesCache = new WeakMap<ParsedObject, { self?: ReadonlySet<string>; zone: string; from: number; to: number; occs: Occurrence[] }[]>();
 
 /** The instances of a repeating event between `rangeStart` and `rangeEnd`, overrides included. */
 function seriesOccurrences(obj: ParsedObject, master: ICAL.Component, vevents: ICAL.Component[], rangeStart: Date, rangeEnd: Date, self?: ReadonlySet<string>): Occurrence[] {
@@ -505,7 +508,10 @@ function seriesOccurrences(obj: ParsedObject, master: ICAL.Component, vevents: I
 
   const length = lengthIn(master);
   const durationMs = Math.max(0, length.toSeconds() * 1000);
-  const iterator = event.iterator();
+  // Extra dates (RDATE) and excluding rules count from the first date; so does a second rule.
+  const oneRule = master.getAllProperties('rrule').length === 1 && !master.hasProperty('rdate') && !master.hasProperty('exrule');
+  const begin = oneRule ? skipAhead(master.getFirstPropertyValue('rrule'), event.startDate, rangeStart.getTime() - durationMs - DAY_MS) : event.startDate;
+  const iterator = begin === event.startDate ? event.iterator() : new ICAL.RecurExpansion({ component: master, dtstart: begin });
   const budget = budgetExpansion(iterator, stepsFor(obj.calendarId));
   const stop = exhausted.get(obj) ?? Infinity;
   // Nothing is known past `stop`. A range that begins after it would only pay

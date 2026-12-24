@@ -124,6 +124,32 @@ export function parseObject(raw: RawObject): ParsedObject | null {
   return result;
 }
 
+const boundsOf = new WeakMap<RawObject, { from: number; to: number } | null>();
+const dayOf = (m: RegExpExecArray | null) => (m ? Date.UTC(Number(m[1]), Number(m[2]) - 1, Number(m[3])) : NaN);
+
+/** The days a single event is on, read from its text (three to either side for zones); null for anything else, a series included. */
+function readBounds(data: string): { from: number; to: number } | null {
+  const at = data.indexOf('BEGIN:VEVENT');
+  if (at < 0 || data.indexOf('BEGIN:VEVENT', at + 12) >= 0) return null;
+  const end = data.indexOf('END:VEVENT', at);
+  let text = data.slice(at, end < 0 ? undefined : end);
+  if (/\n[ \t]/.test(text)) text = text.replace(/\r?\n[ \t]/g, '');
+  if (/\n(?:RRULE|RDATE|RECURRENCE-ID|DURATION)[;:]/i.test(text)) return null;
+  const from = dayOf(/\nDTSTART(?:;[^:\r\n]*)?:(\d{4})(\d\d)(\d\d)/i.exec(text));
+  const to = dayOf(/\nDTEND(?:;[^:\r\n]*)?:(\d{4})(\d\d)(\d\d)/i.exec(text));
+  return Number.isNaN(from) || Number.isNaN(to) ? null : { from: Math.min(from, to) - 3 * 86400000, to: Math.max(from, to) + 3 * 86400000 };
+}
+
+/**
+ * False only where the text alone shows that it holds one event, days outside `start` to `end` (ms). Years of
+ * past events are most of what a calendar holds, and need not be parsed to draw a week.
+ */
+export function mayOverlap(raw: RawObject, start: number, end: number): boolean {
+  let bounds = boundsOf.get(raw);
+  if (bounds === undefined) boundsOf.set(raw, (bounds = readBounds(raw.data)));
+  return !bounds || (bounds.from < end && bounds.to > start);
+}
+
 /**
  * Forgets what was parsed for calendars whose id starts with `calendarPrefix`
  * (an account's `${accountId}|`, or one calendar's exact id), or everything.

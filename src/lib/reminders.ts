@@ -23,7 +23,7 @@ import { useUi } from '@/store/ui';
 import { makeFormatter, type Formatter } from '@/hooks/useFormat';
 import { expandEvent } from './ical/events';
 import { shownTitle } from './hidden';
-import { parseObject } from './ical/parse';
+import { mayOverlap, parseObject } from './ical/parse';
 import { readTask } from './ical/tasks';
 import { selfEmailsByAccount } from './identity';
 import { isNative } from './platform';
@@ -164,6 +164,7 @@ export function computeReminders(now: Date, horizonMs: number, only?: (calendar:
   for (const cal of calendars) {
     if (only && !only(cal)) continue;
     for (const raw of Object.values(objects[cal.id] ?? {})) {
+      if (!mayOverlap(raw, from.getTime(), expandEnd.getTime())) continue;
       const obj = parseObject(raw);
       if (!obj) continue;
       if (obj.kind === 'event') {

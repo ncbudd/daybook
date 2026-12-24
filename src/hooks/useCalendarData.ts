@@ -1,6 +1,6 @@
 import { useMemo } from 'react';
 import { expandEvent } from '@/lib/ical/events';
-import { errorKind, parseObject, type ParsedObject } from '@/lib/ical/parse';
+import { errorKind, mayOverlap, parseObject, type ParsedObject } from '@/lib/ical/parse';
 import { readTask } from '@/lib/ical/tasks';
 import type { Occurrence, Task } from '@/lib/ical/types';
 import type { Range } from '@/lib/date';
@@ -43,6 +43,7 @@ export function useOccurrences(range: Range | null): Occurrence[] {
     for (const cal of calendars) {
       if (!cal.visible || !cal.components.includes('VEVENT')) continue;
       for (const raw of Object.values(objects[cal.id] ?? {})) {
+        if (!mayOverlap(raw, startMs, endMs)) continue;
         const obj = parseObject(raw);
         if (obj?.kind !== 'event') continue;
         try {

@@ -115,6 +115,25 @@ export function budgetExpansion(expansion: ICAL.RecurExpansion, steps = EXPANSIO
   return budgetRecurrence((expansion as unknown as { ruleIterators?: unknown[] }).ruleIterators ?? [], steps);
 }
 
+/**
+ * Where to begin walking a series to see its dates from `before` (ms) on: a daily or weekly one that has
+ * run for years is moved on by a whole number of its steps, so the dates are the same and the years
+ * between are not walked. The first date itself where that cannot be said of the rule: a COUNT needs
+ * every date, and a monthly or yearly rule has few.
+ */
+export function skipAhead(rule: unknown, first: ICAL.Time, before: number): ICAL.Time {
+  if (!(rule instanceof ICAL.Recur) || rule.count || (rule.freq !== 'DAILY' && rule.freq !== 'WEEKLY')) return first;
+  const step = (rule.interval || 1) * (rule.freq === 'WEEKLY' ? 7 : 1);
+  const target = Math.min(before, rule.until ? rule.until.toJSDate().getTime() : Infinity);
+  // Two days short for zones and changes of the clocks, and one step for the earlier days of a week.
+  const days = Math.floor((target - first.toJSDate().getTime()) / 86400000) - 2 - step;
+  const jump = Math.floor(days / step) * step;
+  if (!(jump >= step * 2)) return first;
+  const moved = first.clone();
+  moved.adjust(jump, 0, 0, 0);
+  return moved;
+}
+
 const FREQS: RecurrenceFreq[] = ['DAILY', 'WEEKLY', 'MONTHLY', 'YEARLY'];
 
 /**

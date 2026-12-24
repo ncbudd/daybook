@@ -11,7 +11,7 @@ import { t } from '@/i18n';
 import { useData } from '@/store/data';
 import { useSettings } from '@/store/settings';
 import { expandEvent } from '@/lib/ical/events';
-import { parseObject } from '@/lib/ical/parse';
+import { mayOverlap, parseObject } from '@/lib/ical/parse';
 import { readTask } from '@/lib/ical/tasks';
 import { shownTitle } from '@/lib/hidden';
 import { selfEmailsByAccount } from '@/lib/identity';
@@ -59,6 +59,7 @@ export function computeAgenda(now: Date): AgendaItem[] {
   for (const cal of calendars) {
     if (!cal.visible) continue;
     for (const raw of Object.values(objects[cal.id] ?? {})) {
+      if (!mayOverlap(raw, from.getTime(), to.getTime())) continue;
       const obj = parseObject(raw);
       if (!obj) continue;
       if (obj.kind === 'event') {
