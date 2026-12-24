@@ -11,7 +11,7 @@ import { createEventIcs, deleteEvent, duplicateEventIcs, editsOnto, eventDataFor
 import { newUid, parseObject, type ParsedObject, type RawObject } from './ical/parse';
 import { daysMoved, namesDays, ruleFollowingStart } from './ical/recurrence';
 import { saysTheSame } from './ical/same';
-import { completedCopy, createTaskIcs, emptyTask, readTask, setTaskCompleted, taskEditsOnto, updateTaskIcs } from './ical/tasks';
+import { completedCopy, createTaskIcs, emptyTask, readTask, setTaskCompleted, taskEditsOnto, moveTaskIcs, updateTaskIcs } from './ical/tasks';
 import { localTimezone } from './ical/timezone';
 import { isSameDay, nextSlot } from './date';
 import { undoable } from './undoStack';
@@ -464,7 +464,7 @@ export async function moveTask(shown: Task, due: Date, allDay: boolean, message:
     return false;
   }
   try {
-    const ics = updateTaskIcs(obj, movedTaskData(task, due, allDay));
+    const ics = moveTaskIcs(obj, movedTaskData(task, due, allDay));
     await applyWithUndo([{ type: 'update', url: obj.url, etag: obj.etag, data: ics }], message);
     return true;
   } catch (err) {

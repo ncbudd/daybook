@@ -90,6 +90,35 @@ export function readTaskData(comp: ICAL.Component): TaskData {
  * DUE or TRIGGER parses fine and throws here; one such item in a feed must
  * not take every list and view down with it.
  */
+// One date of a repeating task can be moved on its own (a snooze, a drag onto another day). iCalendar
+// has no way to say so for a task that lives in one VTODO: DUE and DTSTART are also what its rule counts
+// from. So the dates the rule gave stay beside them, and completing the task goes on from there: rent
+// due on the 5th and snoozed to the 6th is due on the 5th again. They count only while DUE is still the
+// date it was moved to; another app that moves the task or completes it leaves them behind, unused.
+const MOVED_TO = 'x-daybook-moved-to';
+const RULE_DUE = 'x-daybook-rule-due';
+const RULE_START = 'x-daybook-rule-dtstart';
+
+const sameTime = (a: ICAL.Time, b: ICAL.Time) => a.isDate === b.isDate && a.toJSDate().getTime() === b.toJSDate().getTime();
+
+/** The dates its rule gave a repeating task whose current date was moved on its own; undefined for any other. */
+function ruleDates(comp: ICAL.Component): { due?: ICAL.Time; start?: ICAL.Time } | undefined {
+  if (!comp.hasProperty(MOVED_TO) || !comp.hasProperty('rrule')) return undefined;
+  try {
+    const to = timeValue(comp, MOVED_TO);
+    const now = timeValue(comp, 'due');
+    const due = timeValue(comp, RULE_DUE);
+    const start = timeValue(comp, RULE_START);
+    return to && now && sameTime(to, now) && (due || start) ? { due, start } : undefined;
+  } catch {
+    return undefined; // written by hand, and not a date
+  }
+}
+
+function clearRuleDates(comp: ICAL.Component) {
+  for (const name of [MOVED_TO, RULE_DUE, RULE_START]) comp.removeAllProperties(name);
+}
+
 /** The EXDATE times of a component, in ms. */
 function excludedTimes(comp: ICAL.Component): number[] {
   const out: number[] = [];
@@ -107,6 +136,7 @@ export function readTask(obj: ParsedObject): Task | undefined {
   let zone: string | undefined;
   let ownTime: ICAL.Time | undefined;
   let excluded: number[] | undefined;
+  let ruleDate: Task['ruleDate'];
   try {
     data = readTaskData(comp);
     if (data.rrule || data.ruleAsWritten) excluded = excludedTimes(comp);
@@ -115,11 +145,17 @@ export function readTask(obj: ParsedObject): Task | undefined {
     const anchor = timeValue(comp, 'dtstart') ?? due;
     zone = anchor && !anchor.isDate ? zoneOf(anchor) : undefined;
     if (anchor && zone && zone !== 'floating' && !ensureTimezone(zone)) ownTime = anchor;
+    const given = ruleDates(comp);
+    const first = given?.start ?? given?.due;
+    if (given && first) {
+      const its = first.isDate ? undefined : zoneOf(first);
+      ruleDate = { due: given.due?.toJSDate(), start: given.start?.toJSDate(), allDay: first.isDate, zone: its, ...(its && its !== 'floating' && !ensureTimezone(its) ? { ownTime: first } : {}) };
+    }
   } catch (err) {
     console.warn('Could not read task', errorKind(err));
     return undefined;
   }
-  return { ...data, objectUrl: obj.url, calendarId: obj.calendarId, etag: obj.etag, isRecurring: !!(data.rrule || data.ruleAsWritten), dueFloating, zone, ...(ownTime ? { ownTime } : {}), ...(excluded?.length ? { excluded } : {}) };
+  return { ...data, objectUrl: obj.url, calendarId: obj.calendarId, etag: obj.etag, isRecurring: !!(data.rrule || data.ruleAsWritten), dueFloating, zone, ...(ownTime ? { ownTime } : {}), ...(excluded?.length ? { excluded } : {}), ...(ruleDate ? { ruleDate } : {}) };
 }
 
 function applyTaskData(comp: ICAL.Component, data: TaskData, tz = localTimezone()) {
@@ -136,6 +172,7 @@ function applyTaskData(comp: ICAL.Component, data: TaskData, tz = localTimezone(
   // A date the user did not change stays as written (its zone, floating, a timed start beside a DATE due):
   // writing it back in the device's zone would turn another client's task into this device's.
   const was = { due: timeValue(comp, 'due'), start: timeValue(comp, 'dtstart') };
+  const ruleWas = comp.hasProperty(MOVED_TO) ? String(comp.getFirstPropertyValue('rrule')) : '';
   const sameAs = (old: ICAL.Time | undefined, now: Date | undefined) => !!old && !!now && old.toJSDate().getTime() === now.getTime();
   const allDayChanged = !!was.due && was.due.isDate !== data.dueAllDay;
   if (data.due) {
@@ -176,6 +213,8 @@ function applyTaskData(comp: ICAL.Component, data: TaskData, tz = localTimezone(
   const floatingAnchor = !!anchor && !anchor.isDate && zoneOf(anchor) === 'floating';
   const wasAnchor = was.start ?? was.due;
   applyRecurrence(comp, data.due || data.start ? data : {}, allDayAnchor, floatingAnchor, wasAnchor ? wasAnchor.isDate : allDayAnchor);
+  // Given another date or rule by hand, the task repeats from there.
+  if (!ruleDates(comp) || String(comp.getFirstPropertyValue('rrule')) !== ruleWas) clearRuleDates(comp);
 
   const parentProps = comp
     .getAllProperties('related-to')
@@ -256,7 +295,8 @@ const TASK_UNITS: (keyof TaskData)[][] = [
  */
 export function taskEditsOnto(shown: TaskData, edited: TaskData, now: ZonedTask): TaskData {
   const merged = mergeEdits(shown, edited, now, TASK_UNITS) as TaskData;
-  const movedOn = !!shown.due && !!now.due && now.due > shown.due && isLaterDate(shown, shown.due, now, now.due);
+  const onlyMoved = !!shown.due && now.ruleDate?.due?.getTime() === shown.due.getTime();
+  const movedOn = !!shown.due && !!now.due && now.due > shown.due && !onlyMoved && isLaterDate(shown, shown.due, now, now.due);
   if (!movedOn || !merged.completed || shown.completed) return merged;
   return { ...merged, completed: now.completed, completedAt: now.completedAt, status: now.status, percent: now.percent };
 }
@@ -279,26 +319,72 @@ export function updateTaskIcs(obj: ParsedObject, data: TaskData): string {
 }
 
 /**
+ * The task with this date moved to `data`'s, on its own when it repeats: the
+ * dates after it stay where its rule puts them (see `ruleDates`).
+ */
+export function moveTaskIcs(obj: ParsedObject, data: TaskData): string {
+  const root = cloneRoot(obj);
+  const comp = todoOf(root);
+  if (!comp) throw new Error('Object does not contain a task');
+  const given = comp.hasProperty('rrule') ? (ruleDates(comp) ?? { due: timeValue(comp, 'due'), start: timeValue(comp, 'dtstart') }) : undefined;
+  applyTaskData(comp, data);
+  clearRuleDates(comp);
+  const due = timeValue(comp, 'due');
+  if (given && due && !(given.due && sameTime(given.due, due))) {
+    setTimeProp(comp, MOVED_TO, due);
+    if (given.due) setTimeProp(comp, RULE_DUE, given.due);
+    if (given.start) setTimeProp(comp, RULE_START, given.start);
+  }
+  return serialize(root);
+}
+
+/**
  * Toggles completion. Completing a recurring task advances it to the next
  * occurrence instead (the common behaviour of Thunderbird, Tasks.org, etc.).
  * A COUNT goes on with the instances left: those passed are used up, and the
  * task is completed once none is.
  */
 export function setTaskCompleted(obj: ParsedObject, completed: boolean): string {
+  if (completed) {
+    const ahead = cloneRoot(obj);
+    const next = todoOf(ahead);
+    if (next && advanceTask(next)) return serialize(ahead);
+  }
   const root = cloneRoot(obj);
   const comp = todoOf(root);
   if (!comp) throw new Error('Object does not contain a task');
   const data = readTaskData(comp);
+  // A reopened task starts again from nothing, not from the 100 its completion wrote.
+  const percent = completed || data.percent < 100 ? data.percent : 0;
+  applyTaskData(comp, { ...data, completed, completedAt: completed ? new Date() : undefined, status: completed ? 'COMPLETED' : 'NEEDS-ACTION', percent });
+  return serialize(root);
+}
+
+/** Moves a repeating task on to its next date; false when it does not repeat or has none left. */
+function advanceTask(comp: ICAL.Component): boolean {
   const recur = comp.getFirstPropertyValue('rrule');
+  // This date moved on its own: back to the one the rule gave, but on past the one it was moved to.
+  const given = ruleDates(comp);
+  const movedTo = given ? timeValue(comp, 'due')!.toJSDate().getTime() : -Infinity;
+  if (given) {
+    if (given.due) setTimeProp(comp, 'due', given.due);
+    else comp.removeAllProperties('due');
+    if (given.start) setTimeProp(comp, 'dtstart', given.start);
+    else comp.removeAllProperties('dtstart');
+    clearRuleDates(comp);
+  }
+  const data = readTaskData(comp);
   const anchor = timeValue(comp, 'dtstart') ?? timeValue(comp, 'due');
 
-  if (completed && recur instanceof ICAL.Recur && anchor) {
+  if (recur instanceof ICAL.Recur && anchor) {
     const iter = recur.iterator(anchor);
     // A rule that takes too long to get to today (one that never matches, or
     // every second since last year) runs out of budget: the task is then
     // simply completed.
     budgetRecurrence([iter]);
-    let next: ICAL.Time | null = iter.next(); // the anchor itself
+    let next: ICAL.Time | null = iter.next();
+    // The task's own date, unless its rule does not give it ("every Monday", first due on a Wednesday).
+    if (next && next.compare(anchor) === 0) next = iter.next();
     // An all-day task due today is not overdue yet.
     const now = anchor.isDate ? startOfLocalDay(new Date()).getTime() : Date.now();
     const due = timeValue(comp, 'due');
@@ -306,12 +392,13 @@ export function setTaskCompleted(obj: ParsedObject, completed: boolean): string 
     // Skip to the first occurrence after the current one (and after today for overdue tasks).
     // Dates taken out with EXDATE are passed over (they still use up a COUNT).
     const excluded = new Set(excludedTimes(comp));
-    let passed = 0;
-    do {
+    let passed = 1;
+    const after = Math.max(now, anchor.toJSDate().getTime() + 1, movedTo + 1);
+    while (next && (next.toJSDate().getTime() + offset < after || excluded.has(next.toJSDate().getTime()))) {
       next = iter.next();
       passed++;
-    } while (next && (next.toJSDate().getTime() + offset < Math.max(now, anchor.toJSDate().getTime() + 1) || excluded.has(next.toJSDate().getTime())));
-    if (next) {
+    }
+    if (next && !(recur.count && passed >= recur.count)) {
       const nextDate = next.toJSDate();
       const shifted: TaskData = {
         ...data,
@@ -329,14 +416,10 @@ export function setTaskCompleted(obj: ParsedObject, completed: boolean): string 
         rest.count = recur.count - passed;
         rule!.setValue(rest);
       }
-      return serialize(root);
+      return true;
     }
   }
-
-  // A reopened task starts again from nothing, not from the 100 its completion wrote.
-  const percent = completed || data.percent < 100 ? data.percent : 0;
-  applyTaskData(comp, { ...data, completed, completedAt: completed ? new Date() : undefined, status: completed ? 'COMPLETED' : 'NEEDS-ACTION', percent });
-  return serialize(root);
+  return false;
 }
 
 /**
@@ -408,7 +491,7 @@ export function tasksInRange(tasks: readonly Task[], start: Date, end: Date, sho
 }
 
 /** What the dates of a task's rule are worked out from. */
-type ZonedTask = TaskData & Partial<Pick<Task, 'zone' | 'ownTime' | 'excluded'>>;
+type ZonedTask = TaskData & Partial<Pick<Task, 'zone' | 'ownTime' | 'excluded' | 'ruleDate'>>;
 
 /** Whether `at`, the due time of the repeating task `now`, is one of the later dates it had when it was `shown`, due `due`. */
 function isLaterDate(shown: TaskData, due: Date, now: ZonedTask, at: Date): boolean {
@@ -419,22 +502,30 @@ function isLaterDate(shown: TaskData, due: Date, now: ZonedTask, at: Date): bool
 }
 
 /** The dates (start, due) after `due`, from `from` and before `end`, that `rule` gives a task. */
-function laterDates(task: ZonedTask, rule: NonNullable<Task['rrule']>, due: Date, from: Date, end: Date): { start?: Date; due: Date }[] {
-  // The rule counts from the start where there is one (RFC 5545), in the zone it is written in.
-  const anchor = task.start ?? due;
-  const out: { start?: Date; due: Date }[] = [];
+function laterDates(task: ZonedTask, rule: NonNullable<Task['rrule']>, due: Date, from: Date, end: Date): { start?: Date; due: Date; dueAllDay: boolean }[] {
+  // The rule counts from the start where there is one (RFC 5545), in the zone it is written in; from the date it gave where this one was moved.
+  const { ruleDate } = task;
+  const { start, allDay, zone, ownTime } = ruleDate ?? { start: task.start, allDay: task.dueAllDay, zone: task.zone, ownTime: task.ownTime };
+  const given = ruleDate ? (ruleDate.due ?? ruleDate.start!) : due;
+  const anchor = start ?? given;
+  const out: { start?: Date; due: Date; dueAllDay: boolean }[] = [];
   try {
     // Read back from its text: a rule built from data has no INTERVAL, which the iterator cannot step by.
-    const iter = ICAL.Recur.fromString(recurToIcal(rule, task.dueAllDay, !task.dueAllDay && task.zone === 'floating').toString()).iterator(dateToIcal(anchor, task.zone ?? localTimezone(), task.dueAllDay, task.ownTime));
+    const iter = ICAL.Recur.fromString(recurToIcal(rule, allDay, !allDay && zone === 'floating').toString()).iterator(dateToIcal(anchor, zone ?? localTimezone(), allDay, ownTime));
     budgetRecurrence([iter]);
-    iter.next(); // the anchor itself: the task
+    // A date the rule does not give (the anchor of "every Monday" on a Wednesday) uses up one of a COUNT all the same.
+    let left = rule.count ?? Infinity;
+    let first = true;
     // Only the dates shown count towards the limit; those before `from` are passed over.
     for (let next = iter.next(); next && out.length < MAX_UPCOMING; next = iter.next()) {
       const at = next.toJSDate();
+      if (first && at.getTime() !== anchor.getTime()) left--;
+      first = false;
+      if (left-- <= 0) break;
       if (task.excluded?.includes(at.getTime())) continue;
-      const dueAt = task.start ? keepDistance(at, anchor, due) : at;
+      const dueAt = start ? keepDistance(at, anchor, given) : at;
       if (dueAt >= end) break;
-      if (dueAt > due && dueAt >= from) out.push({ start: task.start ? at : undefined, due: dueAt });
+      if (dueAt > due && dueAt >= from) out.push({ start: start ? at : undefined, due: dueAt, dueAllDay: allDay });
     }
   } catch (err) {
     console.warn('Could not repeat task', errorKind(err));
