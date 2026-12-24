@@ -2,12 +2,14 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import type { KeyboardEvent as ReactKeyboardEvent } from 'react';
 
-const actions = vi.hoisted(() => ({ deleteOccurrence: vi.fn(() => Promise.resolve()), openEditEvent: vi.fn() }));
+const actions = vi.hoisted(() => ({ deleteOccurrence: vi.fn(() => Promise.resolve()), openEditEvent: vi.fn(), moveOccurrence: vi.fn((..._: unknown[]) => Promise.resolve()) }));
 vi.mock('@/lib/actions', () => actions);
 
-import type { Occurrence } from '@/lib/ical/types';
+import { createEventIcs } from '@/lib/ical/events';
+import type { EventData, Occurrence } from '@/lib/ical/types';
 import { useData, type Calendar } from '@/store/data';
 import { handleEventKeys, selectEvent } from './eventKeys';
+import { KEY_MOVE_SETTLE_MS, keyMove, NO_STEPS } from './keyMove';
 
 const cal = (id: string, readOnly: boolean): Calendar => ({ id, accountId: 'a', name: id, color: '#000', components: ['VEVENT'], readOnly, visible: true, order: 0 });
 const occ = (calendarId: string) => ({ calendarId }) as Occurrence;
@@ -34,6 +36,37 @@ describe('the keys of the event the keyboard is on', () => {
     expect(handleEventKeys(press('e', { ctrlKey: true }), occ('mine'))).toBe(false);
     expect(actions.deleteOccurrence).not.toHaveBeenCalled();
     expect(actions.openEditEvent).not.toHaveBeenCalled();
+  });
+});
+
+describe('the keys right after a move with the arrows, not saved yet', () => {
+  const at = (hour: number): EventData => ({ uid: 'u1', title: 'Gym', description: '', location: '', start: new Date(2026, 9, 14, hour), end: new Date(2026, 9, 14, hour + 1), allDay: false, timezone: 'floating', alarms: [], busy: true, attendees: [], categories: [] });
+  const store = (data: EventData) => useData.setState({ objects: { mine: { u1: { url: 'u1', etag: '1', calendarId: 'mine', data: createEventIcs(data) } } }, revision: useData.getState().revision + 1 });
+  const gym = { key: 'u1', objectUrl: 'u1', calendarId: 'mine', uid: 'u1', title: 'Gym', start: at(9).start, end: at(9).end, allDay: false } as Occurrence;
+  beforeEach(() => {
+    vi.useFakeTimers();
+    store(at(9));
+    keyMove(gym, { ...NO_STEPS, minutes: 4 });
+  });
+  afterEach(() => {
+    vi.useRealTimers();
+    useData.setState({ objects: {} });
+  });
+
+  it('Delete drops the move, which would otherwise answer the question or change what is being deleted', async () => {
+    handleEventKeys(press('Delete'), gym);
+    await vi.advanceTimersByTimeAsync(KEY_MOVE_SETTLE_MS + 10);
+    expect(actions.deleteOccurrence).toHaveBeenCalledOnce();
+    expect(actions.moveOccurrence).not.toHaveBeenCalled();
+  });
+
+  it('E saves the move first and opens the event where it is then', async () => {
+    actions.moveOccurrence.mockImplementationOnce(async () => store(at(10)));
+    handleEventKeys(press('e'), gym);
+    await vi.advanceTimersByTimeAsync(KEY_MOVE_SETTLE_MS + 10);
+    expect(actions.moveOccurrence).toHaveBeenCalledOnce();
+    expect(actions.openEditEvent).toHaveBeenCalledOnce();
+    expect(actions.openEditEvent.mock.calls[0][0].start).toEqual(at(10).start);
   });
 });
 
