@@ -25,15 +25,20 @@ export function clampInto(value: number, size: number, boundary: number, padding
 export function keepInViewport(padding = 8): Middleware {
   return {
     name: 'keepInViewport',
-    fn: ({ x, y, rects }) => ({
-      x: clampInto(x, rects.floating.width, document.documentElement.clientWidth, padding),
-      y: clampInto(y, rects.floating.height, window.innerHeight, padding),
-    }),
+    fn: ({ x, y, rects }) => {
+      // The Android app draws behind the status bar and the gesture bar, where nothing can be tapped.
+      const root = getComputedStyle(document.documentElement);
+      const [top, bottom] = ['--safe-top', '--safe-bottom'].map((name) => parseFloat(root.getPropertyValue(name)) || 0);
+      return {
+        x: clampInto(x, rects.floating.width, document.documentElement.clientWidth, padding),
+        y: top + clampInto(y - top, rects.floating.height, window.innerHeight - top - bottom, padding),
+      };
+    },
   };
 }
 
 /** A menu or picker taller than the screen (a phone with a keyboard under a square one, a phone on its side) scrolls. */
-export const FITS_SCREEN = 'max-h-[calc(100dvh-16px)] overflow-y-auto overscroll-contain';
+export const FITS_SCREEN = 'max-h-[calc(100dvh-16px-var(--safe-top)-var(--safe-bottom))] overflow-y-auto overscroll-contain';
 
 /** The panel's style: its placement once there is one, and unseen before. */
 export function placedStyle(styles: CSSProperties, isPositioned: boolean): CSSProperties {

@@ -25,6 +25,21 @@ describe('keepInViewport', () => {
     expect(placed.x).toBe(12);
     expect(placed.y).toBe(12);
   });
+
+  it('leaves the status bar and the gesture bar free', () => {
+    const root = document.documentElement;
+    root.style.setProperty('--safe-top', '43px');
+    root.style.setProperty('--safe-bottom', '24px');
+    try {
+      const fn = keepInViewport(8).fn as (args: unknown) => { x: number; y: number };
+      const place = (y: number, height = 200) => fn({ x: 20, y, rects: { floating: { width: 200, height } } }).y;
+      expect(place(-30)).toBe(43 + 8);
+      expect(place(300)).toBe(300);
+      expect(place(5000)).toBe(window.innerHeight - 24 - 8 - 200);
+    } finally {
+      root.removeAttribute('style');
+    }
+  });
 });
 
 describe('visibleHeight', () => {

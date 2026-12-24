@@ -132,7 +132,7 @@ function TaskCardView({ task, shownDue, anchor }: { task: Task; shownDue?: Date;
           refs.setFloating(el);
         }}
         style={placedStyle(floatingStyles, isPositioned)}
-        className={`${popIn(isPositioned)} bg-bg-elevated border-border-weak shadow-elevated text-text z-40 max-h-[calc(100dvh-24px)] w-[360px] max-w-[calc(100vw-24px)] overflow-y-auto rounded-2xl border`}
+        className={`${popIn(isPositioned)} bg-bg-elevated border-border-weak shadow-elevated text-text z-40 max-h-[calc(100dvh-24px-var(--safe-top)-var(--safe-bottom))] w-[360px] max-w-[calc(100vw-24px)] overflow-y-auto rounded-2xl border`}
         role="dialog"
         aria-label={task.title || t('grid.noTitle')}
       >
