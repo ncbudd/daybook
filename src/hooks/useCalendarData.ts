@@ -5,7 +5,7 @@ import { readTask } from '@/lib/ical/tasks';
 import type { Occurrence, Task } from '@/lib/ical/types';
 import type { Range } from '@/lib/date';
 import { selfEmailsByAccount } from '@/lib/identity';
-import { useData, type Calendar } from '@/store/data';
+import { useData, type Account, type Calendar } from '@/store/data';
 import { useSettings } from '@/store/settings';
 
 export function useCalendarMap(): Map<string, Calendar> {
@@ -15,9 +15,10 @@ export function useCalendarMap(): Map<string, Calendar> {
 
 /** The user's own addresses for each account (see `selfEmailsByAccount`). */
 export function useSelfEmails(): Map<string, Set<string>> {
-  const accounts = useData((s) => s.accounts);
+  // Only what names the user: an account changes with every sync (when it was), and new addresses have every event read and drawn again.
+  const accounts = useData((s) => JSON.stringify(s.accounts.map(({ id, email, username }) => ({ id, email, username }))));
   const myEmails = useSettings((s) => s.myEmails);
-  return useMemo(() => selfEmailsByAccount(accounts, myEmails), [accounts, myEmails]);
+  return useMemo(() => selfEmailsByAccount(JSON.parse(accounts) as Account[], myEmails), [accounts, myEmails]);
 }
 
 /** Non-reactive variant for a single calendar. */
