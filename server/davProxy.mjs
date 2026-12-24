@@ -109,7 +109,7 @@ const FORWARD_REQUEST_HEADERS = [
   'overwrite',
 ];
 
-const FORWARD_RESPONSE_HEADERS = ['content-type', 'etag', 'dav', 'last-modified', 'allow', 'schedule-tag'];
+const FORWARD_RESPONSE_HEADERS = ['content-type', 'content-encoding', 'etag', 'dav', 'last-modified', 'allow', 'schedule-tag'];
 
 const ALLOWED_METHODS = new Set([
   'GET',

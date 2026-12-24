@@ -1,6 +1,7 @@
 import { createServer, request, type ClientRequest, type IncomingHttpHeaders, type IncomingMessage, type Server, type ServerResponse } from 'node:http';
 import { createServer as createTcpServer, Socket, type AddressInfo } from 'node:net';
 import { PassThrough } from 'node:stream';
+import { gzipSync } from 'node:zlib';
 import { afterAll, afterEach, beforeAll, describe, expect, it, vi } from 'vitest';
 import {
   clientAddress,
@@ -358,6 +359,11 @@ describe('handleDavProxy', () => {
           res.writeHead(200, { 'content-type': 'text/calendar' });
           for (let at = 0; at < BIG.length; at += 65536) res.write(BIG.subarray(at, at + 65536));
           return res.end();
+        }
+        if (path === '/gzip') {
+          const body = gzipSync('BEGIN:VCALENDAR\r\nEND:VCALENDAR\r\n');
+          res.writeHead(200, { 'content-type': 'text/calendar', 'content-encoding': 'gzip', 'content-length': body.length, etag: '"gz"' });
+          return res.end(body);
         }
         if (path === '/cut') {
           // Announces more than it sends, then drops the connection.
@@ -729,6 +735,18 @@ describe('handleDavProxy', () => {
       const chunked = await call({ method: 'GET', headers: target('/big-chunked') });
       expect(chunked.headers['content-length']).toBeUndefined();
       expect(chunked.body).toBe(BIG.toString());
+    });
+
+    it('says how an answer is compressed: some feeds are stored so and come that way to everybody', async () => {
+      proxyOptions = { allowPrivate: true };
+      const res = await fetch(`http://127.0.0.1:${proxyPort}/dav-proxy`, { headers: target('/gzip') });
+      expect(res.headers.get('etag')).toBe('"gz"');
+      expect(await res.text()).toBe('BEGIN:VCALENDAR\r\nEND:VCALENDAR\r\n');
+      // An error of the proxy's own is not compressed, whatever the answer it stands for was.
+      proxyHandler = createDavProxy({ allowPrivate: true, limits: { maxResponseBytes: 10 } });
+      const refused = await call({ method: 'GET', headers: target('/gzip') });
+      expect(refused.headers['content-encoding']).toBeUndefined();
+      expect(errorOf(refused).code).toBe('upstream');
     });
 
     it('answers HEAD without a body', async () => {
