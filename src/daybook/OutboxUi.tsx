@@ -288,7 +288,11 @@ export function useQueuedNotice(): void {
       told = false;
     };
     window.addEventListener('online', reset);
-    const stop = onQueued((entry) => {
+    const stop = onQueued((entry, stored) => {
+      if (!stored) {
+        useUi.getState().toast('This change couldn’t be saved on this device. Keep Daybook open until it has synced.', 'error');
+        return;
+      }
       if (told) return;
       told = true;
       useUi.getState().toast(`Saved on this device. It’ll sync when Daybook can reach ${serverNameFor([entry.accountId])}.`, 'info');

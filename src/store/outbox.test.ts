@@ -88,10 +88,11 @@ describe('the outbox', () => {
     app.onQueued((e) => told.push(e.url));
     app.offline();
     await app.state().applyOps([{ type: 'create', calendarId: app.cal().id, uid: 'a', data: ics('a', 'A') }]);
-    expect(told).toHaveLength(1);
+    await vi.waitFor(() => expect(told).toHaveLength(1));
     // The connection is back; a second change queues behind the first, which is sent in a moment: no notice.
     app.online();
     await app.state().applyOps([{ type: 'create', calendarId: app.cal().id, uid: 'b', data: ics('b', 'B') }]);
+    await vi.waitFor(async () => expect((await app.storage.loadQueue<{ url: string }>())?.some((e) => e.url.includes('/b.'))).toBe(false));
     expect(told).toHaveLength(1);
   });
 

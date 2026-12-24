@@ -483,3 +483,28 @@ describe('a new item moved while it was still being saved', () => {
     expect([app.titles('work'), app.titles('home')]).toEqual([[], ['New']]);
   });
 });
+
+describe('a change kept for later', () => {
+  it('is only said to be saved on this device when it is', async () => {
+    const app = await ready();
+    await app.sync();
+    app.offline();
+    const told: [string | undefined, boolean][] = [];
+    app.onQueued((entry, stored) => told.push([title(entry.data), stored]));
+    const full = vi.spyOn(IDBObjectStore.prototype, 'put').mockImplementation(() => {
+      throw new DOMException('Full', 'QuotaExceededError');
+    });
+    await app.state().applyOps([{ type: 'create', calendarId: app.cal().id, uid: 'a', data: ics('a', 'With a full disk') }]);
+    await vi.waitFor(() => expect(told).toEqual([['With a full disk', false]]));
+    full.mockRestore();
+    // It is still sent, while the app runs.
+    expect(app.titles()).toEqual(['With a full disk']);
+    app.online();
+    await app.sync().catch(() => {});
+    await app.sync();
+    expect(app.onServer()).toEqual(['With a full disk']);
+    app.offline();
+    await app.state().applyOps([{ type: 'create', calendarId: app.cal().id, uid: 'b', data: ics('b', 'With room') }]);
+    await vi.waitFor(() => expect(told).toContainEqual(['With room', true]));
+  });
+});

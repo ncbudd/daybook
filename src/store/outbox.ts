@@ -376,18 +376,19 @@ export function outboxCounts(entries: OutboxEntry[]): Record<OutboxState, number
   return counts;
 }
 
-const queuedListeners = new Set<(entry: OutboxEntry) => void>();
+type QueuedListener = (entry: OutboxEntry, stored: boolean) => void;
+const queuedListeners = new Set<QueuedListener>();
 
-/** Told whenever a change is kept for later instead of sent (for a one-time notice). */
-export function onQueued(listener: (entry: OutboxEntry) => void): () => void {
+/** Told whenever a change is kept for later instead of sent (for a one-time notice); `stored`: on disk, not in memory alone. */
+export function onQueued(listener: QueuedListener): () => void {
   queuedListeners.add(listener);
   return () => void queuedListeners.delete(listener);
 }
 
-export function notifyQueued(entry: OutboxEntry): void {
+export function notifyQueued(entry: OutboxEntry, stored: boolean): void {
   for (const listener of [...queuedListeners]) {
     try {
-      listener(entry);
+      listener(entry, stored);
     } catch {
       /* a listener's failure is not the outbox's */
     }
