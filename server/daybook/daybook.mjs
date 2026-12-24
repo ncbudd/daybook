@@ -273,7 +273,7 @@ export function placesFrom(answer) {
     const region = [str(p.state), str(p.postcode)].filter(Boolean).join(' ');
     const address = [street, town, region].filter(Boolean).join(', ');
     const name = str(p.name);
-    const label = name && name !== street ? `${name}, ${address}` : address || name;
+    const label = name && name !== street ? (address ? `${name}, ${address}` : name) : address || name;
     if (!label) continue;
     const [lon, lat] = Array.isArray(f?.geometry?.coordinates) ? f.geometry.coordinates : [];
     out.push({ name: name && name !== street ? name : '', address, label, lat: Number.isFinite(lat) ? lat : null, lon: Number.isFinite(lon) ? lon : null });
@@ -997,7 +997,7 @@ export function createDaybook(options = {}) {
       const session = await requireSession(req);
       if (!placesUrl || /^off$/i.test(placesUrl)) throw new HttpError(404, 'off', 'Address search is switched off on this server.');
       const params = new URL(req.url ?? '/', 'http://x').searchParams;
-      const q = (params.get('q') ?? '').trim().slice(0, 200);
+      const q = (params.get('q') ?? '').trim().slice(0, 200).toWellFormed();
       if (q.length < 3) return sendJson(res, 200, { places: [] });
       const minute = Math.floor(now() / MINUTE);
       const budget = placeBudget.get(session.id);

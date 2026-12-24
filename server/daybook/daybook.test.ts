@@ -893,6 +893,17 @@ describe('address search for the Where field', () => {
       { name: '', address: '12 Main Street, Atlanta, Georgia', label: '12 Main Street, Atlanta, Georgia', lat: 33.75, lon: -84.39 },
     ]);
     expect(placesFrom(null)).toEqual([]);
+    // A place that is no more than its name, a country or a lake: no comma after it.
+    expect(placesFrom({ features: [{ properties: { name: 'France', country: 'France' } }] })[0].label).toBe('France');
+  });
+
+  it('takes a search cut in the middle of an emoji', async () => {
+    await writeAuth();
+    const asked: string[] = [];
+    await start({ fetchPlaces: async (url) => (asked.push(url), PANERA) });
+    const cookie = await signIn();
+    expect((await api(`places?q=${encodeURIComponent(`${'a'.repeat(199)}🎄`)}`, { cookie })).status).toBe(200);
+    expect(asked).toHaveLength(1);
   });
 
   it('searches through the server for a signed-in session only, and caches', async () => {
