@@ -204,7 +204,8 @@ export function autofill(s: TitleSuggestion, ctx: AutofillContext): { patch: Par
   if (untouched('location')) patch.location = s.location;
   if (untouched('color')) patch.color = s.color;
   if (untouched('travel')) patch.travel = s.travel;
-  if (!ctx.alarmsTouched || (filled?.patch.alarms && same(current.alarms, filled.patch.alarms))) patch.alarms = [...s.alarms];
+  // An all-day event's reminders count from midnight: "9:00 on the day" would come nine hours into one at 9:00.
+  if (current.allDay === s.allDay && (!ctx.alarmsTouched || (filled?.patch.alarms && same(current.alarms, filled.patch.alarms)))) patch.alarms = [...s.alarms];
   if (untouched('attendees') && s.attendees.length) patch.attendees = s.attendees.map((a) => ({ ...a }));
   const calendarUntouched = ctx.calendarId === ctx.initialCalendarId || (filled?.calendarId !== undefined && ctx.calendarId === filled.calendarId);
   const calendarId = calendarUntouched && s.calendarId !== ctx.calendarId && ctx.writable.includes(s.calendarId) ? s.calendarId : undefined;

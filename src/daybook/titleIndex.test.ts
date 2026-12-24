@@ -153,4 +153,11 @@ describe('filling in from a suggestion', () => {
     expect(autofill(s, ctx({ current: allDay, initial: allDay })).patch.end).toBeUndefined();
     expect(autofill(s, ctx({ writable: ['home'] })).calendarId).toBeUndefined();
   });
+
+  it('leaves the reminders alone where one is all-day and the other has a time: they count from another moment', () => {
+    const day = event({ allDay: true, start: new Date(2026, 10, 12), end: new Date(2026, 10, 13), alarms: [900] });
+    expect(autofill(s, ctx({ current: day, initial: day })).patch.alarms).toBeUndefined();
+    const trip: TitleSuggestion = { ...entryOf(event({ allDay: true, start: new Date(2026, 2, 28), end: new Date(2026, 2, 29), alarms: [-540] }), 'work', NOW)!, title: 'Trip' };
+    expect(autofill(trip, ctx()).patch.alarms).toBeUndefined();
+  });
 });
