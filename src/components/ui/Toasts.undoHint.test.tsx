@@ -54,6 +54,25 @@ describe('the Undo toast', () => {
     expect(undoButton().textContent).toBe('Undo');
   });
 
+  it('stays while the keyboard is on its button, also when the mouse passes over it', async () => {
+    vi.useFakeTimers();
+    try {
+      await show();
+      act(() => undoButton().focus());
+      const toast = document.querySelector('[data-toast]')!;
+      // React makes its enter and leave events from these two.
+      act(() => void toast.dispatchEvent(new PointerEvent('pointerover', { bubbles: true, relatedTarget: document.body })));
+      act(() => void toast.dispatchEvent(new PointerEvent('pointerout', { bubbles: true, relatedTarget: document.body })));
+      act(() => void vi.advanceTimersByTime(30_000));
+      expect(document.activeElement).toBe(undoButton());
+      act(() => undoButton().blur());
+      act(() => void vi.advanceTimersByTime(30_000));
+      expect(undoButton()).toBeUndefined();
+    } finally {
+      vi.useRealTimers();
+    }
+  });
+
   it('still undoes with the button, once', async () => {
     const run = await show();
     await act(async () => undoButton().click());

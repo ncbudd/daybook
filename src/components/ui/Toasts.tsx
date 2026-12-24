@@ -173,7 +173,7 @@ export function Toasts() {
           data-toast={toast.kind}
           // A toast under the pointer or with the focus in it stays until they leave (Undo can be reached in peace).
           onPointerEnter={() => pause(toast.id)}
-          onPointerLeave={() => resume(toast.id)}
+          onPointerLeave={(e) => !e.currentTarget.contains(document.activeElement) && resume(toast.id)}
           onFocus={() => pause(toast.id)}
           onBlur={() => resume(toast.id)}
           className="animate-slide-up bg-bg-elevated border-border-weak text-text shadow-elevated pointer-events-auto flex max-w-[min(480px,100%)] items-center gap-3 rounded-xl border py-2.5 pr-2 pl-4"
