@@ -161,8 +161,8 @@ export function AgendaView() {
                   let time: string;
                   if (occ.allDay) time = t('grid.allDay');
                   else if (multiDay && !isSameDay(occ.start, day)) time = isSameDay(new Date(occ.end.getTime() - 1), day) ? `– ${fmt.time(occ.end)}` : t('grid.allDay');
-                  else if (multiDay) time = `${fmt.time(occ.start)} –`;
-                  // The start alone on a keyboard phone: a range takes two lines there, and half the days on screen.
+                  // The start alone on a keyboard phone: a range (or a dash) takes a second line there, and half the days on screen.
+                  else if (multiDay) time = keyboardPhone ? fmt.time(occ.start) : `${fmt.time(occ.start)} –`;
                   else time = keyboardPhone ? fmt.time(occ.start) : fmt.timeRange(occ.start, occ.end);
                   return (
                     <li key={occ.key + k} className="@container">

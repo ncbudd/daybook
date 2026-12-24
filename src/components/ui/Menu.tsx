@@ -16,7 +16,7 @@ import {
 import { useEffect, useRef, useState, type ReactElement, type ReactNode, cloneElement, isValidElement } from 'react';
 import { Check } from 'lucide-react';
 import { useKeyboardUi } from '@/hooks/useKeyboardUi';
-import { placedStyle, popIn } from './floating';
+import { FITS_SCREEN, keepInViewport, placedStyle, popIn } from './floating';
 
 /** Open menus and pickers, oldest first: the Android back button closes the newest one before anything else. */
 const openLayers: { close: () => void }[] = [];
@@ -76,7 +76,7 @@ export function Menu({ trigger, items, placement = 'bottom-end', minWidth = 200 
     open,
     onOpenChange: setOpen,
     placement,
-    middleware: [offset(6), flip(), shift({ padding: 8 })],
+    middleware: [offset(6), flip(), shift({ padding: 8 }), keepInViewport()],
     whileElementsMounted: autoUpdate,
     // Placed by left/top: the pop-in animation owns `transform` (see floating.ts).
     transform: false,
@@ -100,7 +100,7 @@ export function Menu({ trigger, items, placement = 'bottom-end', minWidth = 200 
           <div
             ref={refs.setFloating}
             style={{ ...placedStyle(floatingStyles, isPositioned), minWidth }}
-            className={`${popIn(isPositioned)} bg-bg-elevated border-border-weak shadow-elevated text-text z-[60] rounded-xl border py-1.5`}
+            className={`${popIn(isPositioned)} bg-bg-elevated border-border-weak shadow-elevated text-text z-[60] rounded-xl border py-1.5 ${FITS_SCREEN}`}
             data-form-layer
             {...getFloatingProps()}
           >
@@ -164,7 +164,7 @@ export function Popover({
     open,
     onOpenChange: setOpen,
     placement,
-    middleware: [offset(6), flip(), shift({ padding: 8 })],
+    middleware: [offset(6), flip(), shift({ padding: 8 }), keepInViewport()],
     whileElementsMounted: autoUpdate,
     // Placed by left/top: the pop-in animation owns `transform` (see floating.ts).
     transform: false,
@@ -180,7 +180,7 @@ export function Popover({
           <div
             ref={refs.setFloating}
             style={placedStyle(floatingStyles, isPositioned)}
-            className={`${popIn(isPositioned)} bg-bg-elevated border-border-weak shadow-elevated text-text z-[60] rounded-xl border`}
+            className={`${popIn(isPositioned)} bg-bg-elevated border-border-weak shadow-elevated text-text z-[60] rounded-xl border ${FITS_SCREEN}`}
             data-form-layer
             {...getFloatingProps()}
           >

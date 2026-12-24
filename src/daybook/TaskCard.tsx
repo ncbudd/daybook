@@ -20,7 +20,7 @@ import { useBackdropDismiss } from '@/components/ui/backdrop';
 import { usePanelFocus } from '@/components/ui/panelFocus';
 import { isModalOpen } from '@/components/ui/Modal';
 import { useKeyboardUi } from '@/hooks/useKeyboardUi';
-import { placedStyle, popIn } from '@/components/ui/floating';
+import { keepInViewport, placedStyle, popIn } from '@/components/ui/floating';
 import { IconButton } from '@/components/ui/Button';
 import { TOUCH_AREA } from '@/components/ui/touch';
 import { useT } from '@/i18n';
@@ -79,7 +79,7 @@ function TaskCardView({ task, shownDue, anchor }: { task: Task; shownDue?: Date;
   const { refs, floatingStyles, isPositioned } = useFloating({
     open: true,
     placement: 'right-start',
-    middleware: [offset(8), flip({ fallbackPlacements: ['left-start', 'bottom', 'top'] }), shift({ padding: 12 })],
+    middleware: [offset(8), flip({ fallbackPlacements: ['left-start', 'bottom', 'top'] }), shift({ padding: 12 }), keepInViewport(12)],
     whileElementsMounted: autoUpdate,
     transform: false,
   });
@@ -132,7 +132,7 @@ function TaskCardView({ task, shownDue, anchor }: { task: Task; shownDue?: Date;
           refs.setFloating(el);
         }}
         style={placedStyle(floatingStyles, isPositioned)}
-        className={`${popIn(isPositioned)} bg-bg-elevated border-border-weak shadow-elevated text-text z-40 w-[360px] max-w-[calc(100vw-24px)] overflow-y-auto rounded-2xl border`}
+        className={`${popIn(isPositioned)} bg-bg-elevated border-border-weak shadow-elevated text-text z-40 max-h-[calc(100dvh-24px)] w-[360px] max-w-[calc(100vw-24px)] overflow-y-auto rounded-2xl border`}
         role="dialog"
         aria-label={task.title || t('grid.noTitle')}
       >

@@ -32,6 +32,9 @@ export function keepInViewport(padding = 8): Middleware {
   };
 }
 
+/** A menu or picker taller than the screen (a phone with a keyboard under a square one, a phone on its side) scrolls. */
+export const FITS_SCREEN = 'max-h-[calc(100dvh-16px)] overflow-y-auto overscroll-contain';
+
 /** The panel's style: its placement once there is one, and unseen before. */
 export function placedStyle(styles: CSSProperties, isPositioned: boolean): CSSProperties {
   return isPositioned ? styles : { ...styles, opacity: 0 };
