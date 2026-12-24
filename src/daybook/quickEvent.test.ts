@@ -164,3 +164,21 @@ describe('a bare hour with a place or a month after it', () => {
     expect(p('Lunch fri at 5 May Plaza')).toMatchObject({ location: '5 May Plaza' });
   });
 });
+
+describe('a date, a time or a length after an @ place', () => {
+  it('is read as one, and the place is the words before it', () => {
+    expect(p('Lunch @ Panera tomorrow 3pm')).toMatchObject({ title: 'Lunch', start: at(2026, 10, 5, 15), location: 'Panera', understood: true });
+    expect(p('Lunch @Pier 39 fri at noon for 2h')).toMatchObject({ title: 'Lunch', start: at(2026, 10, 6, 12), end: at(2026, 10, 6, 14), location: 'Pier 39' });
+    expect(p('Lunch tomorrow @ 456 Oak Ave 3-4:15pm')).toMatchObject({ start: at(2026, 10, 5, 15), end: at(2026, 10, 5, 16, 15), location: '456 Oak Ave' });
+    expect(p('Lunch 3pm @ Panera nov 12')).toMatchObject({ start: at(2026, 10, 12, 15), location: 'Panera' });
+    expect(p('Lunch fri 1pm @ Panera for 2h')).toMatchObject({ end: at(2026, 10, 6, 15), location: 'Panera' });
+  });
+
+  it('stays part of the name where the line has one already, or where it is none', () => {
+    expect(p('Concert sat 8pm @ Club Friday')).toMatchObject({ start: at(2026, 10, 7, 20), location: 'Club Friday' });
+    expect(p('Concert sat 8pm @ Studio 54')).toMatchObject({ start: at(2026, 10, 7, 20), location: 'Studio 54' });
+    expect(p('Review fri @ Room 3a')).toMatchObject({ start: at(2026, 10, 6), allDay: true, location: 'Room 3a' });
+    expect(p('Coffee 9am @ Cafe 5th')).toMatchObject({ location: 'Cafe 5th' });
+    expect(p('Lunch fri @ Sunday Market')).toMatchObject({ start: at(2026, 10, 6), location: 'Sunday Market' });
+  });
+});

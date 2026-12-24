@@ -86,6 +86,34 @@ export function parseDateOnly(input: string, now = new Date()): Date | null {
   return out.title ? null : out.date;
 }
 
+/** A lone "3a" or "5th" that ends the name of a place ("Room 3a"), not a time or a day. */
+const NAME_END = /^\d{1,2}(?:[ap]|st|nd|rd|th)$/i;
+/** The most words a date and a time take: "the 5th of december from 3pm to 4pm". */
+const MAX_WHEN_WORDS = 9;
+
+/**
+ * "Lunch @ Panera tomorrow 3pm" as "Lunch tomorrow 3pm @ Panera": the words after an @ place that are nothing but
+ * a date or a time are read as one, unless the line has its own before the place ("sat 8pm @ Club Friday").
+ */
+function placeLast(text: string, now: Date): string {
+  const m = /\s@\s?([^@]+?)\s*$/.exec(text);
+  const words = m ? m[1].split(' ') : [];
+  if (!m || words.length < 2 || TIME_ONLY.test(m[1])) return text;
+  const read = (part: string) => {
+    const out: { date: Date | null; title: string } = { date: null, title: '' };
+    const e = parseQuickEvent(part, now, 60, out);
+    return { day: !!out.date, clock: e.understood && !e.allDay, only: e.understood && !out.title && !e.location };
+  };
+  const before = read(text.slice(0, m.index));
+  for (let i = Math.max(1, words.length - MAX_WHEN_WORDS); i < words.length; i++) {
+    const when = words.slice(i).join(' ');
+    if (NAME_END.test(when)) continue;
+    const after = read(when);
+    if (after.only && !(after.day && before.day) && !(after.clock && before.clock)) return `${text.slice(0, m.index)} ${when} @ ${words.slice(0, i).join(' ')} `;
+  }
+  return text;
+}
+
 export function parseQuickEvent(input: string, now = new Date(), defaultMinutes = 60, out?: { date: Date | null; title: string }): QuickEvent {
   // "1 p.m." (as speech input writes it) reads as "1 pm".
   let text = ` ${input.trim().replace(/\b([ap])\.\s?m\.?(?=\s|$)/gi, '$1m').replace(/\s+/g, ' ')} `;
@@ -117,15 +145,6 @@ export function parseQuickEvent(input: string, now = new Date(), defaultMinutes 
     }
   };
 
-  // A place: "@ somewhere" anywhere, else a trailing "at <not a time>".
-  // "Meeting @ 3pm" names a time, not a place.
-  take(/\s@\s?([^@]+?)\s*$/i, (m) => {
-    const v = m[1].trim();
-    if (TIME_ONLY.test(v)) return false;
-    location = v;
-    return !!location;
-  });
-
   // Length: "for 2h", "for 90 min", "for 1.5 hours".
   take(/\sfor\s(\d+(?:\.\d+)?)\s?(h|hr|hrs|hour|hours|m|min|mins|minute|minutes)\b/i, (m) => {
     const n = Number(m[1]);
@@ -133,6 +152,16 @@ export function parseQuickEvent(input: string, now = new Date(), defaultMinutes 
     if (mins <= 0 || mins > 14 * 24 * 60) return false;
     minutes = mins;
     return true;
+  });
+
+  text = placeLast(text, now);
+  // A place: "@ somewhere" anywhere, else a trailing "at <not a time>".
+  // "Meeting @ 3pm" names a time, not a place.
+  take(/\s@\s?([^@]+?)\s*$/i, (m) => {
+    const v = m[1].trim();
+    if (TIME_ONLY.test(v)) return false;
+    location = v;
+    return !!location;
   });
 
   // Date range first: "nov 20-23" is days, not 20:00–23:00.
