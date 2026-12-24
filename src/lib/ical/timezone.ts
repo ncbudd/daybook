@@ -463,8 +463,26 @@ export function skippedSeconds(t: ICAL.Time): number {
   return Math.max(0, Date.UTC(d.getFullYear(), d.getMonth(), d.getDate(), d.getHours(), d.getMinutes(), d.getSeconds()) / 1000 - clockSeconds(t));
 }
 
-/** The offset a time on the clock of `zone` counts with. */
-const offsetOnClock = (zone: ICAL.Timezone, t: ICAL.Time) => (changesClocks(zone) ? zone.utcOffset(t) - skippedIn(zone, t) : 0);
+/** The offset of each zone on days (since 1970, on its clock) with no change of its clocks near them: one all day long. */
+const quietDays = new WeakMap<ICAL.Timezone, Map<number, number>>();
+const MAX_QUIET_DAYS = 20_000;
+
+/**
+ * The offset a time on the clock of `zone` counts with. ical.js searches the zone's changes, copying them,
+ * at every question, and a series asks several times for each of its dates.
+ */
+function offsetOnClock(zone: ICAL.Timezone, t: ICAL.Time): number {
+  if (!changesClocks(zone)) return 0;
+  const day = Math.floor(clockSeconds(t) / 86400);
+  let days = quietDays.get(zone);
+  const known = days?.get(day);
+  if (known !== undefined) return known;
+  const offset = zone.utcOffset(t) - skippedIn(zone, t);
+  if (changesOf(zone, t).at.some((c) => Math.abs(Math.floor(c.utc / 86400) - day) <= 1)) return offset;
+  if (!days || days.size >= MAX_QUIET_DAYS) quietDays.set(zone, (days = new Map()));
+  days.set(day, offset);
+  return offset;
+}
 
 /** The offset of `zone` at a moment written in UTC. */
 function offsetAtMoment(zone: ICAL.Timezone, t: ICAL.Time): number {

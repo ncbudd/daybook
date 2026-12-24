@@ -88,6 +88,17 @@ describe('times around a change of the clocks', () => {
     }
   });
 
+  it('and in any order, over two years', () => {
+    // The offset of a day without a change is remembered: whichever hour asks first must not decide for a day that has one.
+    for (const tzid of ['America/New_York', 'Europe/Berlin', 'Australia/Lord_Howe', 'America/Santiago', 'Pacific/Auckland']) {
+      const zone = ICAL.TimezoneService.get(ensureTimezone(tzid)!)!;
+      for (let i = 0; i < 2920; i++) {
+        const at = new Date(Date.UTC(2026, 0, 1, 0, 15) + ((i * 1229) % 2920) * 6 * 3600000);
+        expect(ICAL.Time.fromJSDate(at, true).convertToZone(zone).toString().slice(5, 16).replace('T', ' '), `${tzid} ${at.toISOString()}`).toBe(inZone(at, tzid));
+      }
+    }
+  });
+
   it('knows the hour that is skipped, to the second', () => {
     const berlin = ICAL.TimezoneService.get(ensureTimezone('Europe/Berlin')!)!;
     const at = (hour: number, minute: number, second: number) => skippedSeconds(ICAL.Time.fromData({ year: 2027, month: 3, day: 28, hour, minute, second, isDate: false }, berlin));
