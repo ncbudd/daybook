@@ -382,3 +382,20 @@ describe('an item moved here and changed on another device', () => {
     expect(app.titles('work')).toEqual(['Dentist with X-rays']);
   });
 });
+
+describe.each(['before', 'after'] as const)('an item moved back while it was still being moved, the app stopped %s the server deleted the original', (when) => {
+  it.each([false, true])('is back, and nothing is asked (one UID per account: %s)', async (uniqueUids) => {
+    const { app, url } = await start({ uniqueUids });
+    offline(app);
+    await app.state().moveObject(url, app.cal('work').id, ics('a', 'Dentist'), 'a');
+    // The sync begun with the move is still failing.
+    await app.sync().catch(() => {});
+    online(app);
+    const hung = hang(app, 'deleteObject fake://home', when);
+    void app.sync().catch(() => {});
+    await hung;
+    void app.state().moveObject(COPY, app.cal('home').id, ics('a', 'Dentist'), 'a').catch(() => {});
+    const next = await restart(app);
+    await endsAs(next, { home: ['Dentist'] });
+  });
+});
