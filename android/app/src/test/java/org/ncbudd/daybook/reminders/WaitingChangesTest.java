@@ -156,6 +156,17 @@ public class WaitingChangesTest {
     }
 
     @Test
+    public void aTaskWithUnsentChangesIsFinishedByTheApp() throws Exception {
+        // Made or given another date without a network: the server knows no such task (or another due time), and
+        // asked to complete it answers that there is nothing to do. The Done would be lost.
+        JSONObject cal = new JSONObject().put("key", "cal").put("url", "https://dav.example.org/cal/").put("waiting", new JSONArray().put("new"));
+        assertTrue(TaskDoneWorker.leftToTheApp(cal, "new"));
+        assertFalse(TaskDoneWorker.leftToTheApp(cal, "sent"));
+        assertTrue(TaskDoneWorker.leftToTheApp(new JSONObject().put("key", "local"), "sent"));
+        assertTrue(TaskDoneWorker.leftToTheApp(null, "sent"));
+    }
+
+    @Test
     public void theAgendaKnowsWhenTheAppWroteIt() {
         AgendaStore.noteAppWrite(now);
         assertTrue(AgendaStore.appWroteAfter(now - 1));

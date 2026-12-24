@@ -29,8 +29,9 @@ import org.ncbudd.daybook.vault.VaultException;
  * background (the app does not open). A task of a CalDAV calendar is marked
  * completed on the server ({@link TaskCompleter}), as soon as there is a
  * network and again later if the server cannot be reached. One the phone
- * cannot finish itself (a repeating task, a calendar kept on the device) waits
- * in {@link PendingDone} for the app, which does it the next time it runs.
+ * cannot finish itself (a repeating task, a calendar kept on the device, a task
+ * with changes not sent yet) waits in {@link PendingDone} for the app, which
+ * does it the next time it runs.
  */
 public class TaskDoneWorker extends Worker {
     private static final String TAG = "CalendarReminders";
@@ -88,8 +89,7 @@ public class TaskDoneWorker extends Worker {
         } catch (VaultException e) {
             return getRunAttemptCount() < 5 ? Result.retry() : handOver(context, calendar, uid, due, floating, zone);
         }
-        // Not a CalDAV calendar the phone can reach: the app's.
-        if (cal == null || cal.optString("url").isEmpty()) return handOver(context, calendar, uid, due, floating, zone);
+        if (leftToTheApp(cal, uid)) return handOver(context, calendar, uid, due, floating, zone);
         try {
             TaskCompleter.Outcome outcome = new TaskCompleter(cal.optString("username"), cal.optString("password"), WRITE_CLIENT)
                 .complete(cal.optString("url"), uid, ReminderStore.inZone(due, floating, zone, TimeZone.getDefault()), System.currentTimeMillis());
@@ -110,6 +110,14 @@ public class TaskDoneWorker extends Worker {
             // A day of tries; after that the app does it when it next runs.
             return getRunAttemptCount() < 12 ? Result.retry() : handOver(context, calendar, uid, due, floating, zone);
         }
+    }
+
+    /**
+     * Not a CalDAV calendar the phone can reach, or a task with changes the app has not sent yet: the server
+     * does not know it, or not with this due time, and would have it that there is nothing to mark done.
+     */
+    static boolean leftToTheApp(JSONObject cal, String uid) {
+        return cal == null || cal.optString("url").isEmpty() || ReminderSyncWorker.waitingUids(cal).contains(uid);
     }
 
     private static Result handOver(Context context, String calendar, String uid, long due, boolean floating, String zone) {
