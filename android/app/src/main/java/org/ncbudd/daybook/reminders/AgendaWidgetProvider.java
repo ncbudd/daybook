@@ -8,6 +8,8 @@ import android.content.Context;
 import android.content.Intent;
 import android.net.Uri;
 import android.os.Build;
+import android.os.Bundle;
+import android.util.TypedValue;
 import android.view.View;
 import android.widget.RemoteViews;
 
@@ -41,9 +43,37 @@ public class AgendaWidgetProvider extends AppWidgetProvider {
     public static final String EXTRA_ACTION = "org.ncbudd.daybook.daybookAction";
     public static final String ACTION_NEW_EVENT = "new-event";
     public static final String ACTION_NEW_TASK = "new-task";
+    /** The launcher icon's shortcuts (res/xml/shortcuts.xml). */
+    public static final String ACTION_OPEN_TODAY = "open-today";
+    public static final String ACTION_OPEN_TASKS = "open-tasks";
     public static final String ACTION_OPEN_DAY = "open-day";
     /** With ACTION_OPEN_DAY: the day (its local midnight, ms). */
     public static final String EXTRA_DAY = "org.ncbudd.daybook.daybookDay";
+
+    /** Lower than this (dp), a widget with the full header has no room for two events under it. */
+    static final int LOW_DP = 150;
+
+    /** Whether a widget this high gets the one-line header. 0: the launcher has not said. */
+    static boolean low(int heightDp) {
+        return heightDp > 0 && heightDp < LOW_DP;
+    }
+
+    /** Whether widget {@code id} is a low one: few rows, or the short rows of a small or near-square screen. */
+    static boolean low(Context context, int id) {
+        try {
+            Bundle size = AppWidgetManager.getInstance(context).getAppWidgetOptions(id);
+            // Of the two heights the launcher gives, the larger is the one with the phone upright.
+            return size != null && low(size.getInt(AppWidgetManager.OPTION_APPWIDGET_MAX_HEIGHT, 0));
+        } catch (RuntimeException e) {
+            return false;
+        }
+    }
+
+    /** The widget was given another size: it may have become a low one, or stopped being one. */
+    @Override
+    public void onAppWidgetOptionsChanged(Context context, AppWidgetManager manager, int id, Bundle size) {
+        refreshOne(context, id);
+    }
 
     @Override
     public void onDeleted(Context context, int[] ids) {
@@ -110,7 +140,7 @@ public class AgendaWidgetProvider extends AppWidgetProvider {
         WidgetLook look = WidgetLook.of(context, options);
         Date now = new Date();
         v.setTextViewText(R.id.widget_weekday, new SimpleDateFormat("EEEE", Locale.getDefault()).format(now));
-        v.setTextViewText(R.id.widget_date, new SimpleDateFormat("MMMM d", Locale.getDefault()).format(now));
+        header(context, v, now, low(context, id));
 
         Intent list = new Intent(context, AgendaWidgetService.class)
             .putExtra(AppWidgetManager.EXTRA_APPWIDGET_ID, id);
@@ -135,6 +165,20 @@ public class AgendaWidgetProvider extends AppWidgetProvider {
         v.setContentDescription(R.id.widget_add, context.getString(task ? R.string.widget_add_task : R.string.widget_add));
         style(v, options, look);
         return v;
+    }
+
+    /** The date: on two lines, or on one in a low widget. Sets everything both ways, as the launcher draws over the views it has. */
+    private static void header(Context context, RemoteViews v, Date now, boolean low) {
+        v.setViewVisibility(R.id.widget_weekday, low ? View.GONE : View.VISIBLE);
+        v.setTextViewText(R.id.widget_date, new SimpleDateFormat(low ? "EEE, MMM d" : "MMMM d", Locale.getDefault()).format(now));
+        v.setTextViewTextSize(R.id.widget_date, TypedValue.COMPLEX_UNIT_SP, low ? 16 : 20);
+        float dp = context.getResources().getDisplayMetrics().density;
+        int above = Math.round((low ? 2 : 10) * dp);
+        // setViewPadding does not turn around for a language written from right to left.
+        boolean rtl = context.getResources().getConfiguration().getLayoutDirection() == View.LAYOUT_DIRECTION_RTL;
+        int start = Math.round(16 * dp);
+        int end = Math.round(10 * dp);
+        v.setViewPadding(R.id.widget_header, rtl ? end : start, above, rtl ? start : end, above);
     }
 
     /** The look and background a widget is set to (WidgetOptions). */

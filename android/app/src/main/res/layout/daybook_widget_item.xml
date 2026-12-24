@@ -34,7 +34,9 @@
 
     <TextView
         android:id="@+id/widget_item_time"
-        android:layout_width="72dp"
+        android:layout_width="wrap_content"
+        android:minWidth="72dp"
+        android:paddingEnd="4dp"
         android:layout_height="wrap_content"
         android:maxLines="1"
         android:ellipsize="end"

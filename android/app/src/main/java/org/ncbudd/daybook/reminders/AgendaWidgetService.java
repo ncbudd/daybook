@@ -149,6 +149,12 @@ public class AgendaWidgetService extends RemoteViewsService {
         return out.size() > MAX_ROWS ? new ArrayList<>(out.subList(0, MAX_ROWS)) : out;
     }
 
+    /** What the list shows of {@code rows}: nothing when there is only today's heading; in a low widget without that heading, as the date is right above it. */
+    static List<Row> shown(List<Row> rows, boolean low) {
+        if (rows.size() <= 1) return java.util.Collections.emptyList();
+        return low ? new ArrayList<>(rows.subList(1, rows.size())) : rows;
+    }
+
     /** "#9c4219" (or "#rgb", "#rrggbbaa" as the app may write it) as a colour; the default when it is none. */
     static int parseColor(String css, int fallback) {
         if (css == null) return fallback;
@@ -196,7 +202,7 @@ public class AgendaWidgetService extends RemoteViewsService {
             SimpleDateFormat dayFormat = new SimpleDateFormat("EEEE, MMM d", Locale.getDefault());
             WidgetOptions options = WidgetOptions.load(context, widgetId);
             WidgetLook look = WidgetLook.of(context, options);
-            List<Row> rows = java.util.Collections.unmodifiableList(rows(AgendaStore.read(context), System.currentTimeMillis(), new Words() {
+            List<Row> rows = java.util.Collections.unmodifiableList(shown(rows(AgendaStore.read(context), System.currentTimeMillis(), new Words() {
                 @Override
                 public String time(long millis) {
                     return timeFormat.format(new Date(millis));
@@ -208,7 +214,7 @@ public class AgendaWidgetService extends RemoteViewsService {
                     if (index == 1) return "Tomorrow";
                     return dayFormat.format(new Date(dayStart));
                 }
-            }, options));
+            }, options), AgendaWidgetProvider.low(context, widgetId)));
             this.snapshot = new Snapshot(rows, look);
         }
 
@@ -219,9 +225,8 @@ public class AgendaWidgetService extends RemoteViewsService {
 
         @Override
         public int getCount() {
-            Snapshot s = this.snapshot;
-            // Only a heading for today: nothing to show, so the empty view does.
-            return s.rows.size() == 1 ? 0 : s.rows.size();
+            // None: the empty view shows instead.
+            return this.snapshot.rows.size();
         }
 
         @Override
