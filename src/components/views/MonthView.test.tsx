@@ -93,6 +93,22 @@ describe('a hidden event in the month', () => {
   });
 });
 
+describe('an evening that runs past midnight', () => {
+  it('is on the day it began on, a longer one on both', () => {
+    width = 1280;
+    const base = data.occurrences[0];
+    data.occurrences = [
+      { ...base, key: 'party', title: 'Party', start: new Date(2026, 9, 14, 22), end: new Date(2026, 9, 15, 1) },
+      { ...base, key: 'shift', title: 'Shift', start: new Date(2026, 9, 21, 22), end: new Date(2026, 9, 22, 7) },
+    ];
+    const host = month();
+    const span = (key: string) => host.querySelector(`[data-keymove="${key}"]`)!.parentElement!.getAttribute('style');
+    // The night shift's bar is two days wide.
+    const days = (key: string) => Number(/width:[^;]*?([\d.]+)%/.exec(span(key) ?? '')?.[1] ?? NaN);
+    expect(days('shift') / days('party')).toBeCloseTo(2, 1);
+  });
+});
+
 describe('the month on a phone', () => {
   it('fits four lanes of chips in a row of a 6-week month, the last giving way to "+N"', () => {
     expect(monthMetrics(true, 1)).toEqual({ lane: 19, header: 24 });

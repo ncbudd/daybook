@@ -1,5 +1,15 @@
 import { describe, expect, it } from 'vitest';
-import { setMinutesOfDay, stepDate, viewRange, wallMinutes } from './date';
+import { setMinutesOfDay, stepDate, viewRange, wallMinutes, weekNumber } from './date';
+
+describe('week numbers', () => {
+  it('are the ISO ones whatever day the week begins on', () => {
+    // Sunday 27 Dec 2026 to Saturday 2 Jan 2027 is week 53 (Monday the 28th to Sunday the 3rd).
+    for (const first of [new Date(2026, 11, 26), new Date(2026, 11, 27), new Date(2026, 11, 28)]) expect(weekNumber(first)).toBe(53);
+    expect(weekNumber(new Date(2027, 0, 3))).toBe(1);
+    expect(weekNumber(new Date(2026, 9, 11))).toBe(42);
+    expect(weekNumber(new Date(2026, 9, 12))).toBe(42);
+  });
+});
 
 // Tests run with TZ=Europe/Berlin: clocks go back on 2026-10-25 (25 h day)
 // and forward on 2027-03-28 (23 h day).

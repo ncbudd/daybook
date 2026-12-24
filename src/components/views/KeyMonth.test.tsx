@@ -59,6 +59,14 @@ describe('the month on a keyboard phone', () => {
     expect(document.querySelector('h2')!.textContent).toContain('nothing planned');
   });
 
+  it('says when an event that began the day before ends', () => {
+    root!.unmount();
+    data.occurrences = [occ('Party', new Date(2026, 9, 13, 22), new Date(2026, 9, 14, 2)), occ('Drive', new Date(2026, 9, 13, 9), new Date(2026, 9, 15, 12))];
+    root = createRoot(document.body.appendChild(document.createElement('div')));
+    flushSync(() => root!.render(h(KeyMonth)));
+    expect(listed().sort()).toEqual(['All dayDrive', '– 2:00 AMParty']);
+  });
+
   it('chooses a day with one tap and opens it with the second', () => {
     flushSync(() => day(20).click());
     expect(useUi.getState()).toMatchObject({ view: 'month' });

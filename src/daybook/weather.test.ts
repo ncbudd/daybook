@@ -119,6 +119,18 @@ describe('ensureWeather', () => {
     expect(useWeatherStore.getState().days['2026-11-09']).toBeDefined();
   });
 
+  it('asks for a new place again after a failure, however fresh the answer for the last one was', async () => {
+    vi.stubGlobal('fetch', vi.fn(() => respond(ANSWER)));
+    await ensureWeather(PLACE);
+    const elsewhere = { name: 'Elsewhere', lat: 40, lon: -74 };
+    vi.stubGlobal('fetch', vi.fn(() => respond({}, false)));
+    await ensureWeather(elsewhere);
+    const fetchMock = vi.fn(() => respond(ANSWER));
+    vi.stubGlobal('fetch', fetchMock);
+    await ensureWeather(elsewhere, Date.now() + 11 * 60 * 1000);
+    expect(fetchMock).toHaveBeenCalledTimes(1);
+  });
+
   it('asks nothing without a place, when offline, or when no route exists', async () => {
     const fetchMock = vi.fn(() => respond(ANSWER));
     vi.stubGlobal('fetch', fetchMock);

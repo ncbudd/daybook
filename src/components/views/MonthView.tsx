@@ -1,5 +1,5 @@
 import { memo, useEffect, useMemo, useRef, useState, type DragEvent as ReactDragEvent } from 'react';
-import { addDays, addMonths, differenceInCalendarDays, isSameMonth, startOfDay } from 'date-fns';
+import { addDays, addHours, addMonths, differenceInCalendarDays, isSameMonth, startOfDay } from 'date-fns';
 import { useCalendarMap, useOccurrences, useTasks } from '@/hooks/useCalendarData';
 import { useFormat } from '@/hooks/useFormat';
 import { useNow } from '@/hooks/useNow';
@@ -105,6 +105,13 @@ export function MonthView({ peek = false }: { peek?: boolean }) {
   );
 }
 
+/** Where an event ends in the month: an evening that runs into the small hours belongs to the day it began on. */
+function monthEnd(occ: Occurrence): Date {
+  const next = addDays(startOfDay(occ.start), 1);
+  const lateNight = !occ.allDay && occ.end > next && occ.end <= addHours(next, 6) && occ.end.getTime() - occ.start.getTime() < 12 * 3600000;
+  return lateNight ? next : occ.end;
+}
+
 /**
  * The weeks of the month around `month`, `height` px tall in all. A `peer` is
  * a month drawn beside the one on screen during a swipe (-1 the one before,
@@ -152,7 +159,7 @@ const MonthGrid = memo(function MonthGrid({ month, height, peer }: { month: Date
   }, [tasks, range, settings.showTasksInCalendar, settings.showCompletedTasks]);
 
   const items = useMemo(() => {
-    const list: { item: Item; start: Date; end: Date }[] = occurrences.map((occ) => ({ item: { kind: 'event', occ }, start: occ.start, end: occ.end }));
+    const list: { item: Item; start: Date; end: Date }[] = occurrences.map((occ) => ({ item: { kind: 'event', occ }, start: occ.start, end: monthEnd(occ) }));
     list.push(...taskItems);
     if (ghost) list.push({ item: { kind: 'ghost' }, start: ghost.start, end: ghost.end });
     return list;

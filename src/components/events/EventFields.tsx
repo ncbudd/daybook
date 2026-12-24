@@ -71,6 +71,12 @@ export function DateTimeRow({ data, set, children }: RowProps & { children?: Rea
   const t = useT();
   const duration = useSettings((s) => s.defaultEventDuration);
   const time = t('tasks.dueTime');
+  // The times "All day" took away, for when it is unticked again.
+  const timed = useRef<EventData | undefined>(undefined);
+  const switchAllDay = (allDay: boolean) => {
+    if (allDay) timed.current = data;
+    set(withAllDay(data, allDay, duration, new Date(), timed.current));
+  };
   return (
     <IconRow icon={<Clock size={18} />} label={t('editor.from')}>
       <div className="flex flex-col gap-2">
@@ -90,7 +96,7 @@ export function DateTimeRow({ data, set, children }: RowProps & { children?: Rea
           </p>
         )}
         <div className="flex flex-wrap items-center justify-between gap-x-4 gap-y-2">
-          <Checkbox checked={data.allDay} onChange={(allDay) => set(withAllDay(data, allDay, duration))}>
+          <Checkbox checked={data.allDay} onChange={switchAllDay}>
             {t('editor.allDay')}
           </Checkbox>
           {children}

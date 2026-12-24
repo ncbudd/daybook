@@ -51,19 +51,40 @@ export function withEndDate(data: Times, date: Date): Patch {
   return { end: data.allDay ? dayOf(date, 1) : setMinutesOfDay(date, minutesOf(data.end)) };
 }
 
+/**
+ * Changes the end time. An end before the start is the next day's: 10 PM to 1 AM.
+ * Such a night's end typed again as a later time (11 PM) is back on the first day.
+ */
 export function withEndTime(data: Times, minutes: number): Patch {
+  const days = Math.round((dayOf(data.end).getTime() - dayOf(data.start).getTime()) / 86400000);
+  const late = minutes < minutesOf(data.start);
+  const overnight = days === 1 && data.end.getTime() - data.start.getTime() <= 12 * 3600000;
+  if (days === 0 && late) return { end: setMinutesOfDay(dayOf(data.start, 1), minutes) };
+  if (overnight && !late) return { end: setMinutesOfDay(data.start, minutes) };
   return { end: setMinutesOfDay(data.end, minutes) };
 }
 
 /**
  * Switches between an all-day and a timed event. A timed event starts at the
- * next full hour (within the working day) and lasts `durationMinutes`.
+ * next full hour (within the working day) and lasts `durationMinutes`; one that
+ * had times before it was made all-day (`before`) gets those again.
  */
-export function withAllDay(data: Times & Pick<EventData, 'timezone'>, allDay: boolean, durationMinutes: number, now = new Date()): Patch {
+export function withAllDay(data: Times & Pick<EventData, 'timezone'>, allDay: boolean, durationMinutes: number, now = new Date(), before?: Times & Pick<EventData, 'busy'>): Patch {
   if (allDay) {
     const start = dayOf(data.start);
-    const end = dayOf(data.end, 1);
-    return { allDay, start, end: end <= start ? dayOf(start, 1) : end, busy: false };
+    // An event that ends at midnight is not on the day that begins then.
+    const last = data.end > data.start ? new Date(data.end.getTime() - 1) : data.start;
+    return { allDay, start, end: dayOf(last, 1), busy: false };
+  }
+  const timezone = data.timezone === 'floating' ? localTimezone() : data.timezone;
+  if (before && !before.allDay) {
+    // The days may have been changed meanwhile: as many days on, at the same time of day.
+    const was = withAllDay({ ...before, timezone }, true, durationMinutes);
+    const start = setMinutesOfDay(data.start, minutesOf(before.start));
+    const days = Math.round((dayOf(data.end).getTime() - dayOf(data.start).getTime() - (was.end!.getTime() - was.start!.getTime())) / 86400000);
+    const last = dayOf(start, days + Math.round((dayOf(before.end).getTime() - dayOf(before.start).getTime()) / 86400000));
+    const end = setMinutesOfDay(last, minutesOf(before.end));
+    if (end >= start) return { allDay, start, end, busy: before.busy, timezone };
   }
   // Capped so a late-evening switch does not roll over to the next day.
   const start = setMinutesOfDay(data.start, Math.min(23, Math.max(8, now.getHours() + 1)) * 60);
@@ -72,7 +93,7 @@ export function withAllDay(data: Times & Pick<EventData, 'timezone'>, allDay: bo
     start,
     end: new Date(start.getTime() + durationMinutes * 60000),
     busy: true,
-    timezone: data.timezone === 'floating' ? localTimezone() : data.timezone,
+    timezone,
   };
 }
 

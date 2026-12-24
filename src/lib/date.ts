@@ -71,8 +71,12 @@ export function daysInRange(range: Range): Date[] {
   return out;
 }
 
-export function weekNumber(d: Date): number {
-  return getISOWeek(d);
+/**
+ * The ISO number of the week shown from `first`, whatever day it begins on:
+ * that of its Thursday, which the ISO week it shares most days with has too.
+ */
+export function weekNumber(first: Date): number {
+  return getISOWeek(addDays(first, (4 - first.getDay() + 7) % 7));
 }
 
 export function isSameDay(a: Date, b: Date) {

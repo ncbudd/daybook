@@ -57,18 +57,44 @@ describe('event form times', () => {
     expect(stamp(moved.end!)).toEqual([2026, 11, 12, 2, 0]);
   });
 
-  it('flags an end typed earlier than the start, on the same day', () => {
-    const evening = { start: at(2026, 11, 11, 23, 30), end: at(2026, 11, 11, 23, 59), allDay: false, timezone: 'America/New_York' };
-    const earlier = withEndTime(evening, 22 * 60);
-    expect(stamp(earlier.end!)).toEqual([2026, 11, 11, 22, 0]);
-    expect(isRangeInvalid({ ...evening, ...earlier })).toBe(true);
+  it('takes an end typed earlier than the start for the next day, and a later one back to the first', () => {
+    const evening = { start: at(2026, 11, 11, 22), end: at(2026, 11, 11, 23), allDay: false, timezone: 'America/New_York' };
+    const night = withEndTime(evening, 60);
+    expect(stamp(night.end!)).toEqual([2026, 11, 12, 1, 0]);
+    expect(stamp(withEndTime({ ...evening, ...night }, 23 * 60 + 30).end!)).toEqual([2026, 11, 11, 23, 30]);
+    expect(stamp(withEndTime({ ...evening, ...night }, 2 * 60).end!)).toEqual([2026, 11, 12, 2, 0]);
+    // An event of two days keeps its last day.
+    const trip = { ...evening, start: at(2026, 11, 11, 9), end: at(2026, 11, 12, 17) };
+    expect(stamp(withEndTime(trip, 18 * 60).end!)).toEqual([2026, 11, 12, 18, 0]);
   });
 
   it('flags an end before the start', () => {
     expect(isRangeInvalid(timed)).toBe(false);
-    expect(isRangeInvalid({ ...timed, ...withEndTime(timed, 9 * 60) })).toBe(true);
+    expect(isRangeInvalid({ ...timed, ...withEndDate(timed, at(2026, 10, 12)) })).toBe(true);
     expect(isRangeInvalid({ ...timed, end: timed.start })).toBe(false); // a zero-length event is fine
     expect(isRangeInvalid({ ...allDay, end: allDay.start })).toBe(true);
+  });
+
+  it('gives an event unticked from all-day the times it had, on the days it has now', () => {
+    const night = { start: at(2026, 10, 13, 22), end: at(2026, 10, 14, 1), allDay: false, busy: true, timezone: 'Europe/Berlin' };
+    const now = at(2026, 10, 1, 9);
+    for (const was of [{ ...timed, busy: false }, night]) {
+      const whole = { ...was, ...withAllDay(was, true, 45) };
+      expect(withAllDay(whole, false, 45, now, was)).toMatchObject({ start: was.start, end: was.end, busy: was.busy });
+      const moved = { ...whole, ...withStartDate(whole, at(2026, 11, 2)) };
+      const back = withAllDay(moved, false, 45, now, was);
+      expect(stamp(back.start!).slice(0, 4)).toEqual([2026, 11, 2, was.start.getHours()]);
+      expect(back.end!.getTime() - back.start!.getTime()).toBe(was.end.getTime() - was.start.getTime());
+    }
+    // One made a day longer meanwhile ends a day later.
+    const whole = { ...timed, ...withAllDay(timed, true, 45) };
+    const longer = { ...whole, ...withEndDate(whole, at(2026, 10, 14)) };
+    expect(stamp(withAllDay(longer, false, 45, now, { ...timed, busy: true }).end!)).toEqual([2026, 10, 14, 10, 30]);
+  });
+
+  it('does not count the day an event ends on at midnight', () => {
+    const party = { start: at(2026, 10, 13, 20), end: at(2026, 10, 14), allDay: false, timezone: 'Europe/Berlin' };
+    expect(stamp(withAllDay(party, true, 45).end!)).toEqual([2026, 10, 14, 0, 0]);
   });
 
   it('switches between all-day and timed', () => {

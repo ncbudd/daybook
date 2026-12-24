@@ -94,6 +94,9 @@ describe('birthdayEvents', () => {
 
   it('counts a person in two address books once', () => {
     expect(withBirthdays([contact('Anna', { month: 5, day: 12 }), contact('anna ', { month: 5, day: 12 })])).toHaveLength(1);
+    // Written with the year in one of them only: the age is known then.
+    const [yearless, full] = [contact('Anna', { month: 5, day: 12 }), contact('Anna', { month: 5, day: 12, year: 1990 })];
+    for (const both of [[yearless, full], [full, yearless]]) expect(withBirthdays(both).map((c) => c.birthday.year)).toEqual([1990]);
   });
 });
 

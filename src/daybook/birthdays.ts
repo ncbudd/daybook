@@ -33,16 +33,19 @@ export interface BirthdayEvent {
 
 /** Contacts that have a birthday, one entry per name and day (the same person in two address books is one). */
 export function withBirthdays(contacts: readonly Contact[]): (Contact & Required<Pick<Contact, 'birthday'>>)[] {
-  const seen = new Set<string>();
-  const out: (Contact & Required<Pick<Contact, 'birthday'>>)[] = [];
+  const days = new Map<string, (Contact & Required<Pick<Contact, 'birthday'>>)[]>();
   for (const c of contacts) {
     if (!c.birthday || !c.name.trim()) continue;
-    const key = `${c.name.trim().toLowerCase()}|${c.birthday.month}|${c.birthday.day}|${c.birthday.year ?? ''}`;
-    if (seen.has(key)) continue;
-    seen.add(key);
-    out.push(c as Contact & Required<Pick<Contact, 'birthday'>>);
+    const key = `${c.name.trim().toLowerCase()}|${c.birthday.month}|${c.birthday.day}`;
+    const known = days.get(key) ?? [];
+    const { year } = c.birthday;
+    if (known.some((k) => k.birthday.year === year || !year)) continue;
+    // Written down without the year in one address book and with it in the other: the same person, whose age is known.
+    const yearless = known.findIndex((k) => !k.birthday.year);
+    known.splice(yearless < 0 ? known.length : yearless, yearless < 0 ? 0 : 1, c as Contact & Required<Pick<Contact, 'birthday'>>);
+    days.set(key, known);
   }
-  return out;
+  return [...days.values()].flat();
 }
 
 /** A short stable key for a name, month and day (so that an event keeps its UID from one generation to the next). */

@@ -197,7 +197,8 @@ function DayList({ day, rows }: { day: Date; rows: Row[] }) {
               useUi.getState().openPopover({ occurrence: occ, anchor: { x: r.left, y: r.top, width: r.width, height: r.height }, viaKeyboard: e.detail === 0 });
             }}
           >
-            <span className={time}>{occ.allDay || before ? t('grid.allDay') : fmt.time(occ.start)}</span>
+            {/* The last day of one that began before: when it ends. */}
+            <span className={time}>{occ.allDay || (before && occ.end >= addDays(startOfDay(day), 1)) ? t('grid.allDay') : before ? `– ${fmt.time(occ.end)}` : fmt.time(occ.start)}</span>
             <EventDot color={eventColor(occ.color, calendars.get(occ.calendarId)?.color)} reply={occ.selfStatus} className="h-2.5 w-2.5" />
             <span className={`truncate ${(dim && occ.end < now) || off ? 'text-text-weak' : ''} ${off ? 'line-through' : ''}`}>{shownTitle(occ, t)}</span>
           </button>

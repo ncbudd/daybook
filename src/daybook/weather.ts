@@ -164,7 +164,7 @@ export function ensureWeather(place: WeatherPlace | undefined, now = Date.now())
     .catch(() => {
       if (seq !== requestSeq) return;
       // Silent: no weather is shown. Days already there for this place stay.
-      useWeatherStore.setState((st) => ({ key, days: st.key === key ? st.days : {}, failedAt: Date.now() }));
+      useWeatherStore.setState((st) => ({ key, ...(st.key === key ? {} : { days: {}, fetchedAt: 0 }), failedAt: Date.now() }));
     })
     .finally(() => {
       if (inFlight?.promise === promise) inFlight = null;
