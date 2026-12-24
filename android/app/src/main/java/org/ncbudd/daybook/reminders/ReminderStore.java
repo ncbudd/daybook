@@ -269,6 +269,7 @@ public class ReminderStore {
                 changed |= !keep;
             }
             if (changed) writeSets(next);
+            if (isEnabled()) forgetGone(now);
             // Every wall-clock time in the sets was computed in today's zone, or moved to it above.
             prefs.putString(KEY_ZONE, TimeZone.getDefault().getID());
             return behind;
@@ -695,6 +696,33 @@ public class ReminderStore {
             if (marked > 0) writeFired();
             return marked;
         }
+    }
+
+    /**
+     * Daybook: forgets the marks {@link #markItemFired} made ahead of time for reminders nothing holds any more:
+     * their item is done, deleted or moved. A task opened again, or a deletion undone, then reminds as before.
+     */
+    private void forgetGone(long now) throws VaultException {
+        Map<String, Long> all = loadFired();
+        Set<String> held = null;
+        boolean changed = false;
+        Iterator<Map.Entry<String, Long>> it = all.entrySet().iterator();
+        while (it.hasNext()) {
+            Map.Entry<String, Long> mark = it.next();
+            if (mark.getValue() <= now) continue;
+            if (held == null) {
+                held = new HashSet<>();
+                for (Reminder r : allUpcoming(now)) {
+                    held.add(firedId(r.key));
+                    String item = itemKey(r);
+                    if (item != null) held.add(firedId(item));
+                }
+            }
+            if (held.contains(mark.getKey())) continue;
+            it.remove();
+            changed = true;
+        }
+        if (changed) writeFired();
     }
 
     // ---------------------------------------------------------------------

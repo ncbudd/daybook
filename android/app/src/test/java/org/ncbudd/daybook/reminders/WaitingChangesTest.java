@@ -64,6 +64,36 @@ public class WaitingChangesTest {
     }
 
     @Test
+    public void aTaskOpenedAgainAfterDoneRemindsAgain() throws Exception {
+        appWrites(app("task", 60), app("task", 10), app("dismissed", 10));
+        store.markItemFired(app("task", 60).key, "task", "cal", start, now);
+        store.markItemFired(app("dismissed", 60).key, "dismissed", "cal", start, now);
+        assertTrue(store.nextUnfired(now, 10).isEmpty());
+        // Done on the notification: the refresh finds it done on the server, then the app does.
+        store.replaceSet("cal", Collections.singletonList(worker("dismissed", 10)), "worker");
+        appWrites(app("dismissed", 10));
+        // It was a slip: the task is opened again, and its reminders are still to come.
+        appWrites(app("task", 60), app("task", 10), app("dismissed", 10));
+        assertEquals(Arrays.asList("App task", "App task"), titles(store.nextUnfired(now, 10)));
+    }
+
+    @Test
+    public void aSnoozedCopyAlreadyDealtWithStaysQuietWhateverTheAppWrites() throws Exception {
+        store.addExtra(app("task", 60).snoozed("task|snooze1", now + HOUR));
+        store.markItemFired("task|snooze1", "task", "cal", start, now);
+        appWrites(app("other", 10));
+        assertEquals(Collections.singletonList("App other"), titles(store.nextUnfired(now, 10)));
+        // Reminders switched off and on again bring nothing back that was dismissed.
+        appWrites(app("e", 10));
+        store.markItemFired(app("e", 10).key, "e", "cal", start, now);
+        store.setEnabled(false);
+        appWrites();
+        store.setEnabled(true);
+        appWrites(app("e", 10));
+        assertTrue(store.nextUnfired(now, 10).isEmpty());
+    }
+
+    @Test
     public void aReminderShownUnderOneKeyIsNotShownUnderTheOther() throws Exception {
         store.markFired(app("e", 60));
         assertTrue(store.wasFired(worker("e", 60), now));
