@@ -246,10 +246,17 @@ export function OutboxDialog({ onClose }: { onClose: () => void }) {
   useEffect(() => {
     if (!entries.length) onClose();
   }, [entries.length, onClose]);
+  // The one just decided took the focus with it: on to the next one.
+  const list = useRef<HTMLUListElement>(null);
+  const shown = useRef(entries.length);
+  useEffect(() => {
+    if (entries.length < shown.current && document.activeElement === document.body) list.current?.querySelector('button')?.focus();
+    shown.current = entries.length;
+  }, [entries.length]);
   return (
     <Modal open onClose={onClose} title="Changes that need you" size="md">
       <p className="text-text-weak text-[0.8125rem]">Nothing is lost while these wait. Daybook keeps your version on this device until you choose.</p>
-      <ul className="divide-border-weak divide-y">
+      <ul ref={list} className="divide-border-weak divide-y">
         {entries.map((e) => (
           <EntryRow key={e.id} entry={e} server={serverNameFor([e.accountId])} />
         ))}
