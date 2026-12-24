@@ -411,6 +411,22 @@ public class ReminderStoreTest {
     }
 
     @Test
+    public void aMorningTheFlightSkippedIsMadeUpForOnLanding() throws Exception {
+        // At 4:00 in New York the phone comes on in Berlin, where it is 10:00: 9:00 never was on this clock.
+        long landed = at(BERLIN, 2040, 6, 12, 10, 0);
+        TimeZone.setDefault(NEW_YORK);
+        store.replaceAllSets(sets("a", new Reminder[] {
+            new Reminder("birthday|-540", at(NEW_YORK, 2040, 6, 12, 9, 0), "Birthday", "", true),
+            new Reminder("bins|-540", at(NEW_YORK, 2040, 6, 11, 9, 0), "Yesterday", "", true),
+        }), "app");
+        store.markFired("bins|-540");
+        TimeZone.setDefault(BERLIN);
+        assertTrue(store.rezone(BERLIN));
+        List<Reminder> missed = store.missedBetween(landed - BootReceiver.missedWindow("android.intent.action.TIMEZONE_CHANGED"), landed);
+        assertEquals(Collections.singletonList("birthday|-540"), keysOf(missed));
+    }
+
+    @Test
     public void keepsTheWallClockAcrossZonesAndDaylightSaving() {
         // 9:00 stays 9:00.
         assertEquals(at(NEW_YORK, 2026, 7, 1, 9, 0), ReminderStore.sameWallClock(at(BERLIN, 2026, 7, 1, 9, 0), BERLIN, NEW_YORK));

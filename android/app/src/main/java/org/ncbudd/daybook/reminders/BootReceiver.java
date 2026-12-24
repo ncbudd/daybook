@@ -40,10 +40,20 @@ public class BootReceiver extends BroadcastReceiver {
         return ACTIONS.contains(action);
     }
 
+    /**
+     * How far back to look for reminders nothing could show: far after a restart, and after a change of
+     * time zone, which on the way east skips hours of the day (an all-day event's 9:00, the morning summary).
+     */
+    static long missedWindow(String action) {
+        boolean hours = Intent.ACTION_BOOT_COMPLETED.equals(action) || Intent.ACTION_TIMEZONE_CHANGED.equals(action);
+        return hours ? ReminderScheduler.MISSED_AFTER_BOOT_MS : ReminderScheduler.MISSED_GRACE_MS;
+    }
+
     @Override
     public void onReceive(Context context, Intent intent) {
         if (intent == null || !accepts(intent.getAction(), Build.VERSION.SDK_INT)) return;
         final boolean afterBoot = Intent.ACTION_BOOT_COMPLETED.equals(intent.getAction());
+        final long missed = missedWindow(intent.getAction());
         final Context app = context.getApplicationContext();
         if (Intent.ACTION_TIMEZONE_CHANGED.equals(intent.getAction())) {
             // The system tells each running process about the new zone separately,
@@ -56,7 +66,7 @@ public class BootReceiver extends BroadcastReceiver {
             try {
                 // Before restore: it overwrites the list of scheduled ids the clean-up reads.
                 LegacyAlarms.clearOnce(app);
-                ReminderScheduler.restore(app, afterBoot);
+                ReminderScheduler.restore(app, missed);
                 // Daybook: persistent notifications are gone after a restart (and an update), and after
                 // a time zone change their Done extras and time wording need today's zone: put them back.
                 if (afterBoot || Intent.ACTION_MY_PACKAGE_REPLACED.equals(intent.getAction()) || Intent.ACTION_TIMEZONE_CHANGED.equals(intent.getAction())) {

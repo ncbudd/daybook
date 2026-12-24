@@ -170,8 +170,8 @@ public final class ReminderScheduler {
      * Everything to do when alarms may have been lost or have gone stale:
      * after a boot, an app update, or a change of clock or time zone.
      */
-    public static void restore(Context context, boolean afterBoot) {
-        fireMissed(context, afterBoot ? MISSED_AFTER_BOOT_MS : MISSED_GRACE_MS);
+    public static void restore(Context context, long missedWindow) {
+        fireMissed(context, missedWindow);
         rescheduleAll(context);
     }
 
