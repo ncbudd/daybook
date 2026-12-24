@@ -172,6 +172,20 @@ public class RemindersUnitTest {
     private static final String ALARM_15_MIN = "BEGIN:VALARM\r\nACTION:DISPLAY\r\nTRIGGER:-PT15M\r\nEND:VALARM\r\n";
 
     @Test
+    public void aFixedAlarmOfASeriesNamesTheInstanceItIsFor() {
+        // Every instance the server lists carries the alarm set for Wednesday at 6:00, and it is Wednesday's (as in the app).
+        String alarm = "BEGIN:VALARM\r\nACTION:DISPLAY\r\nTRIGGER;VALUE=DATE-TIME:20261014T060000Z\r\nEND:VALARM\r\n";
+        StringBuilder ics = new StringBuilder("BEGIN:VCALENDAR\r\n");
+        for (String day : new String[] {"12", "15", "13", "14", "16"}) {
+            ics.append("BEGIN:VEVENT\r\nUID:gym\r\nSUMMARY:Gym\r\nDTSTART:202610").append(day).append("T070000Z\r\n").append(alarm).append("END:VEVENT\r\n");
+        }
+        List<Reminder> out = new ArrayList<>();
+        assertTrue(ReminderSyncWorker.collectEvents("cal", ics.append("END:VCALENDAR\r\n").toString(), 0, Long.MAX_VALUE, "(untitled)", out));
+        assertEquals(1, out.size());
+        assertEquals(3600000L, out.get(0).start - out.get(0).at);
+    }
+
+    @Test
     public void marksRemindersThatFollowTheWallClock() {
         List<Reminder> out = new ArrayList<>();
         long from = 0;

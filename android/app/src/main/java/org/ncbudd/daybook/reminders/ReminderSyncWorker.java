@@ -497,7 +497,7 @@ public class ReminderSyncWorker extends Worker {
     static boolean collectEvents(String calendarKey, String ics, long from, long to, String untitled, String hiddenTitle, Set<String> self, String leaveNow, List<Reminder> out) {
         boolean expanded = true;
         // A fixed-time alarm of a series is one notification, not one per instance.
-        Set<String> absolute = new HashSet<>();
+        Map<String, Integer> absolute = new HashMap<>();
         List<IcsMini.Component> calendars = IcsMini.parse(ics);
         Set<String> hidden = new HashSet<>();
         Set<String> persistent = new HashSet<>();
@@ -528,7 +528,7 @@ public class ReminderSyncWorker extends Worker {
     }
 
     /** {@code hiddenTitle} names a hidden event (no place then); null for one that is not. */
-    private static void collectEvent(String calendarKey, IcsMini.Component ev, long from, long to, String hiddenTitle, String untitled, Set<String> absolute, boolean persistent, String leaveNow, List<Reminder> out) {
+    private static void collectEvent(String calendarKey, IcsMini.Component ev, long from, long to, String hiddenTitle, String untitled, Map<String, Integer> absolute, boolean persistent, String leaveNow, List<Reminder> out) {
         if ("CANCELLED".equalsIgnoreCase(ev.text("STATUS"))) return;
         IcsMini.Time start = IcsMini.parseTime(ev.prop("DTSTART"));
         if (start == null) return;
@@ -558,11 +558,19 @@ public class ReminderSyncWorker extends Worker {
             IcsMini.Component alarm = alarms.get(i);
             Long at = triggerTime(alarm, start.millis, end);
             if (at == null || !kept.remove(at - start.millis) || at < from || at >= to) continue;
-            if (absoluteTrigger(alarm) && !absolute.add(uid + "|" + at)) continue;
+            // Where the reminder of the same fixed alarm is, made for another instance: the nearer one keeps it.
+            Integer other = absoluteTrigger(alarm) ? absolute.get(uid + "|" + at) : null;
+            if (other != null && !nearerAfter(start.millis, out.get(other).start, at)) continue;
             String key = calendarKey + "|" + uid + "|" + start.millis + "|" + (at - start.millis);
             // A key too long to be read back would never fire; it is not made at all.
             if (!Reminder.keyFits(key)) continue;
-            out.add(new Reminder(key, at, title, place, start.floating && !absoluteTrigger(alarm), start.millis, start.allDay, persistent, false, uid, calendarKey));
+            Reminder reminder = new Reminder(key, at, title, place, start.floating && !absoluteTrigger(alarm), start.millis, start.allDay, persistent, false, uid, calendarKey);
+            if (other != null) {
+                out.set(other, reminder);
+                continue;
+            }
+            if (absoluteTrigger(alarm)) absolute.put(uid + "|" + at, out.size());
+            out.add(reminder);
         }
         if (out.size() >= MAX_REMINDERS) return;
         Reminder leave = leaveNowReminder(calendarKey, uid, start, travelMinutes(textOf(ev, TRAVEL, LEGACY_TRAVEL)), firing, from, to, title, place, persistent, leaveNow);
@@ -821,6 +829,12 @@ public class ReminderSyncWorker extends Worker {
             if (p.name.equals("ATTENDEE") && self.contains(emailOf(p.value))) return "DECLINED".equalsIgnoreCase(p.param("PARTSTAT"));
         }
         return false;
+    }
+
+    /** Of two instances a fixed alarm at {@code at} could go with, whether {@code a} is the better one: the first at or after it, else the last before it (as src/lib/reminders.ts). */
+    private static boolean nearerAfter(long a, long b, long at) {
+        if (a >= at != b >= at) return a >= at;
+        return a >= at ? a < b : a > b;
     }
 
     /** True when the alarm names a point in time instead of an offset from the event. */
