@@ -15,7 +15,7 @@
 // time rather than a text.
 import { differenceInCalendarDays } from 'date-fns';
 import { t, resolveLang, translate } from '@/i18n';
-import { onServerWrite, useData, type Calendar } from '@/store/data';
+import { onServerWrite, staleCalendars, useData, type Calendar } from '@/store/data';
 import { useOutbox } from '@/store/outbox';
 import { PhoneCalendar } from '@/daybook/phoneCalendar';
 import { useSettings } from '@/store/settings';
@@ -614,8 +614,12 @@ function scheduleWeb(enabled: boolean) {
   }
 }
 
-/** What each server calendar held when its account last synced, or when it was loaded, and when that sync was. */
-const syncedCopies = new Map<string, { at: number; objects: Record<string, RawObject> }>();
+/**
+ * What each server calendar held when it last synced, or when it was loaded,
+ * and when that sync was: 0 when that is not certain, so that the phone keeps
+ * what its background refresh knows. `seen` is the account's sync looked at last.
+ */
+const syncedCopies = new Map<string, { seen: number; at: number; objects: Record<string, RawObject> }>();
 
 /** Looks whether an account has synced since: what its calendars hold now is what the server has. */
 function noteSynced() {
@@ -624,8 +628,17 @@ function noteSynced() {
   for (const cal of calendars) {
     const account = accounts.find((a) => a.id === cal.accountId);
     if (account?.kind !== 'caldav') continue;
-    const at = account.lastSync ?? 0;
-    if (syncedCopies.get(cal.id)?.at !== at) syncedCopies.set(cal.id, { at, objects: objects[cal.id] ?? {} });
+    const seen = account.lastSync ?? 0;
+    const known = syncedCopies.get(cal.id);
+    if (known?.seen === seen) continue;
+    // The sync did not get this calendar: what is here is as old as before.
+    if (known && staleCalendars(account.id).includes(cal.id)) {
+      known.seen = seen;
+      continue;
+    }
+    // Just loaded, after a sync that did not get everything, or without a copy of this calendar.
+    const unsure = !known && (!!account.error || !objects[cal.id]);
+    syncedCopies.set(cal.id, { seen, at: unsure ? 0 : seen, objects: objects[cal.id] ?? {} });
   }
 }
 

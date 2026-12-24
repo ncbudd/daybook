@@ -8,6 +8,9 @@ const agendas = vi.hoisted(() => [] as Handed[]);
 const handed = vi.hoisted(() => [] as Handed[]);
 /** What the phone answers: it kept what its background refresh read later than this page's last sync. */
 const phone = vi.hoisted(() => ({ behind: false }));
+/** The calendars the last sync could not get. */
+const server = vi.hoisted(() => ({ stale: [] as string[] }));
+vi.mock('@/store/data', async (original) => ({ ...(await original<typeof import('@/store/data')>()), staleCalendars: () => server.stale }));
 vi.mock('@/lib/platform', () => ({ isNative: true, transportFor: () => ({}) }));
 vi.mock('./platform', () => ({ isNative: true, transportFor: () => ({}) }));
 vi.mock('@capacitor/app', () => ({ App: { addListener: () => Promise.resolve({ remove: () => Promise.resolve() }) } }));
@@ -45,6 +48,7 @@ beforeEach(async () => {
 });
 afterEach(() => {
   phone.behind = false;
+  server.stale = [];
   stop?.();
   vi.useRealTimers();
   visible('visible');
@@ -103,6 +107,33 @@ describe('a page that knows less than the background refresh', () => {
     useData.setState((s) => ({ revision: s.revision + 1 }));
     await vi.advanceTimersByTimeAsync(5000);
     expect(handed.at(-1)!.copies).toEqual({ [cal.id]: { at: 2000, changed: [] } });
+  });
+
+  it('does not count a sync that could not get the calendar', async () => {
+    objects(event('kept', 'Dentist'));
+    synced(1000);
+    server.stale = [cal.id];
+    synced(2000);
+    useData.setState((s) => ({ revision: s.revision + 1 }));
+    await vi.advanceTimersByTimeAsync(5000);
+    expect(handed.at(-1)!.copies).toEqual({ [cal.id]: { at: 1000, changed: [] } });
+    server.stale = [];
+    synced(3000);
+    useData.setState((s) => ({ revision: s.revision + 1 }));
+    await vi.advanceTimersByTimeAsync(5000);
+    expect(handed.at(-1)!.copies).toEqual({ [cal.id]: { at: 3000, changed: [] } });
+  });
+
+  it('claims nothing for a calendar whose copy on this phone is missing, or may be behind, until the next sync', async () => {
+    const second: Calendar = { ...cal, id: 'a|home', remoteId: 'home', name: 'Home' };
+    useData.setState((s) => ({ calendars: [cal, second], revision: s.revision + 1 }));
+    synced(1000);
+    await vi.advanceTimersByTimeAsync(5000);
+    expect(handed.at(-1)!.copies).toEqual({ [cal.id]: { at: 1000, changed: [] }, [second.id]: { at: 0, changed: [] } });
+    synced(2000);
+    useData.setState((s) => ({ revision: s.revision + 1 }));
+    await vi.advanceTimersByTimeAsync(5000);
+    expect(handed.at(-1)!.copies![second.id].at).toBe(2000);
   });
 
   it('hands everything over again after the next sync when the phone kept something newer', async () => {
