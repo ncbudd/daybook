@@ -2,7 +2,7 @@
 import ICAL from 'ical.js';
 import { addMissingTimezones, mergeEdits, relatedToEnd } from './events';
 import { cloneRoot, errorKind, newUid, wrapCalendar, type ParsedObject } from './parse';
-import { applyRecurrence, budgetRecurrence, readRecurrence, recurToIcal, skipAhead } from './recurrence';
+import { applyRecurrence, budgetRecurrence, fitUntil, readRecurrence, recurToIcal, skipAhead } from './recurrence';
 import { dateToIcal, nowUtc, setTextProp, setTimeProp, startOfLocalDay, zoneOf } from './time';
 import { ensureTimezone, localTimezone } from './timezone';
 import type { Task, TaskData, TaskStatus } from './types';
@@ -362,17 +362,21 @@ export function setTaskCompleted(obj: ParsedObject, completed: boolean): string 
 
 /** Moves a repeating task on to its next date; false when it does not repeat or has none left. */
 function advanceTask(comp: ICAL.Component): boolean {
-  const recur = comp.getFirstPropertyValue('rrule');
   // This date moved on its own: back to the one the rule gave, but on past the one it was moved to.
   const given = ruleDates(comp);
   const movedTo = given ? timeValue(comp, 'due')!.toJSDate().getTime() : -Infinity;
   if (given) {
+    const moved = timeValue(comp, 'dtstart') ?? timeValue(comp, 'due')!;
+    const first = (given.start ?? given.due)!;
+    // UNTIL took the form of the date moved to: read beside the other form it ends the task a day early, or late.
+    fitUntil(comp, first.isDate, !first.isDate && zoneOf(first) === 'floating', moved.isDate);
     if (given.due) setTimeProp(comp, 'due', given.due);
     else comp.removeAllProperties('due');
     if (given.start) setTimeProp(comp, 'dtstart', given.start);
     else comp.removeAllProperties('dtstart');
     clearRuleDates(comp);
   }
+  const recur = comp.getFirstPropertyValue('rrule');
   const data = readTaskData(comp);
   const anchor = timeValue(comp, 'dtstart') ?? timeValue(comp, 'due');
 
@@ -528,7 +532,8 @@ function laterDates(task: ZonedTask, rule: NonNullable<Task['rrule']>, due: Date
       if (first && at.getTime() !== anchor.getTime()) left--;
       first = false;
       if (left-- <= 0) break;
-      if (task.excluded?.includes(at.getTime())) continue;
+      // The first is the date the task is at, also where that one was moved to an earlier time.
+      if (at.getTime() === anchor.getTime() || task.excluded?.includes(at.getTime())) continue;
       const dueAt = start ? keepDistance(at, anchor, given) : at;
       if (dueAt >= end) break;
       if (dueAt > due && dueAt >= from) out.push({ start: start ? at : undefined, due: dueAt, dueAllDay: allDay });

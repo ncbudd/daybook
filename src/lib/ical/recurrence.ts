@@ -454,6 +454,18 @@ function untilAs(until: ICAL.Time, allDay: boolean, floating: boolean, wasAllDay
       : ICAL.Time.fromJSDate(endOfDayLocal(d), true);
 }
 
+/** Gives UNTIL the form it has to have beside DTSTART, after a move between all-day and timed, or between floating and zoned. */
+export function fitUntil(comp: ICAL.Component, allDay: boolean, floating: boolean, wasAllDay: boolean): void {
+  for (const prop of comp.getAllProperties('rrule')) {
+    const recur = prop.getFirstValue();
+    if (!(recur instanceof ICAL.Recur) || !recur.until) continue;
+    if (recur.until.isDate === allDay && (allDay || (zoneOf(recur.until) === 'floating') === floating)) continue;
+    const fixed = recur.clone();
+    fixed.until = untilAs(recur.until, allDay, floating, wasAllDay);
+    prop.setValue(fixed);
+  }
+}
+
 /** The last second of the local day of `d`: the end of a series that ends on that day. */
 export function endOfDayLocal(d: Date): Date {
   return new Date(d.getFullYear(), d.getMonth(), d.getDate(), 23, 59, 59);
@@ -468,19 +480,8 @@ export function endOfDayLocal(d: Date): Date {
  * all-day before this edit, which says how its UNTIL reads (untilDate).
  */
 export function applyRecurrence(comp: ICAL.Component, data: { rrule?: RecurrenceRule; ruleAsWritten?: RuleAsWritten }, allDay: boolean, floating = false, wasAllDay = allDay) {
-  if (!data.rrule && data.ruleAsWritten) {
-    // As written, except for the form of UNTIL, which has to follow DTSTART
-    // when the event moves between all-day and timed, or between floating and zoned.
-    for (const prop of comp.getAllProperties('rrule')) {
-      const recur = prop.getFirstValue();
-      if (!(recur instanceof ICAL.Recur) || !recur.until) continue;
-      if (recur.until.isDate === allDay && (allDay || (zoneOf(recur.until) === 'floating') === floating)) continue;
-      const fixed = recur.clone();
-      fixed.until = untilAs(recur.until, allDay, floating, wasAllDay);
-      prop.setValue(fixed);
-    }
-    return;
-  }
+  // As written, except for the form of UNTIL.
+  if (!data.rrule && data.ruleAsWritten) return fitUntil(comp, allDay, floating, wasAllDay);
   if (keepsRule(comp, data.rrule, allDay, floating)) return;
   comp.removeAllProperties('rrule');
   comp.removeAllProperties('rdate');
@@ -522,7 +523,7 @@ export function presetRule(preset: RepeatPreset, start: Date): RecurrenceRule | 
 }
 
 /** `date` on the wall clock of `timezone` (an IANA zone; 'floating' or none: the device's clock), as a local Date. */
-function onZoneClock(date: Date, timezone?: string): Date {
+export function onZoneClock(date: Date, timezone?: string): Date {
   if (!timezone || timezone === 'floating') return date;
   try {
     const p = zonedParts(timezone === 'UTC' ? 'UTC' : timezone, date);

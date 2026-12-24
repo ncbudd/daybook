@@ -1,5 +1,5 @@
 import { create } from 'zustand';
-import type { EditScope, EventData, Occurrence, TaskData } from '@/lib/ical/types';
+import type { EditScope, EventData, Occurrence, Task, TaskData } from '@/lib/ical/types';
 import { stepDate, viewRange } from '@/lib/date';
 import { useSettings, type ViewType } from './settings';
 
@@ -81,7 +81,7 @@ export interface EventEditorState {
 
 export interface TaskEditorState {
   mode: 'create' | 'edit';
-  data: TaskData;
+  data: TaskData & Pick<Partial<Task>, 'ruleDate'>;
   calendarId: string;
   objectUrl?: string;
   /** As for an event. */

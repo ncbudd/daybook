@@ -1,7 +1,7 @@
 import { useEffect, useId, useRef, useState } from 'react';
 import { useT, type TFunction } from '@/i18n';
 import { useFormat, type Formatter } from '@/hooks/useFormat';
-import { detectPreset, endOfDayLocal, presetRule, ruleFollowingStart, sameRule, weekdayCode, weekdayPosition, type RepeatPreset } from '@/lib/ical/recurrence';
+import { detectPreset, endOfDayLocal, onZoneClock, presetRule, ruleFollowingStart, sameRule, weekdayCode, weekdayPosition, type RepeatPreset } from '@/lib/ical/recurrence';
 import type { RecurrenceFreq, RecurrenceRule, RuleAsWritten } from '@/lib/ical/types';
 import { describeAsWritten, ordinal, weekdayName } from '@/lib/describe';
 import { useSettings } from '@/store/settings';
@@ -72,6 +72,7 @@ export function RecurrenceFields({
   onChange,
   initialCustom = false,
   follow = false,
+  ruleStart,
   timezone,
 }: {
   rule?: RecurrenceRule;
@@ -82,6 +83,8 @@ export function RecurrenceFields({
   initialCustom?: boolean;
   /** An existing series: while its rule is as it was, the days it names move with the start, as in a drag. */
   follow?: boolean;
+  /** The date the rule gave, where this one was moved on its own (a snoozed task): the days it names go with that one. */
+  ruleStart?: Date;
   /** The series' zone, whose calendar those days are counted on. */
   timezone?: string;
 }) {
@@ -93,10 +96,11 @@ export function RecurrenceFields({
   const [preset, setPreset] = useState<RepeatPreset | 'asWritten'>(() =>
     kept ? 'asWritten' : initialCustom && rule ? 'custom' : detectPreset(rule, start),
   );
-  const startKey = start.toDateString();
+  // The day may change in the series' zone and not on this device's clock.
+  const startKey = `${start.toDateString()} ${follow ? onZoneClock(start, timezone).toDateString() : ''}`;
   const prevStart = useRef(startKey);
   // What the form opened with, and the rule last put on it from here: any other rule is the user's own.
-  const opened = useRef({ rule, start, own: rule });
+  const opened = useRef({ rule, start: ruleStart ?? start, own: rule });
   useEffect(() => {
     if (prevStart.current === startKey) return;
     prevStart.current = startKey;

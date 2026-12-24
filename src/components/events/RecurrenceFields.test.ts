@@ -213,8 +213,8 @@ describe('event editor with a repeat rule it cannot show', () => {
 });
 
 /** Moves the start of the open event to `date` with the date picker. */
-async function moveStart(date: Date) {
-  await act(async () => button('From').click());
+async function moveStart(date: Date, field = 'From') {
+  await act(async () => button(field).click());
   await act(async () => button(makeFormatter('en', '24h').date(date, { dateStyle: 'full' })).click());
 }
 
@@ -303,8 +303,8 @@ describe('event editor with a rule in another form of a preset', () => {
 });
 
 describe('task editor with a repeat rule it cannot show', () => {
-  function openTask(rule = LAST_WORK_DAY) {
-    const obj = parse(['BEGIN:VTODO', 'UID:t1', 'SUMMARY:Report', 'DUE;VALUE=DATE:20261030', `RRULE:${rule}`, 'END:VTODO']);
+  function openTask(rule = LAST_WORK_DAY, dates = ['DUE;VALUE=DATE:20261030']) {
+    const obj = parse(['BEGIN:VTODO', 'UID:t1', 'SUMMARY:Report', ...dates, `RRULE:${rule}`, 'END:VTODO']);
     const task = readTask(obj)!;
     store(obj, ['VTODO']);
     useUi.setState({ taskEditor: { mode: 'edit', calendarId: 'cal', objectUrl: obj.url, data: task } });
@@ -321,6 +321,15 @@ describe('task editor with a repeat rule it cannot show', () => {
     if (op.type !== 'update') throw new Error(`Expected an update, got ${op.type}`);
     return op.data.replace(/\r/g, '');
   }
+
+  it('counts the days of the rule from the date the rule gave, not from the one it was snoozed to', async () => {
+    // Due on Thursday the 5th, snoozed to Friday.
+    const snoozed = ['DUE;VALUE=DATE:20261106', 'X-DAYBOOK-MOVED-TO;VALUE=DATE:20261106', 'X-DAYBOOK-RULE-DUE;VALUE=DATE:20261105'];
+    openTask('FREQ=WEEKLY;BYDAY=TH', snoozed);
+    await moveStart(new Date(2026, 10, 7), 'Due date');
+    await moveStart(new Date(2026, 10, 5), 'Due date');
+    expect(await savedTask()).toMatch(/^RRULE:FREQ=WEEKLY;BYDAY=TH$/m);
+  });
 
   it('shows the custom label and keeps the rule on a title edit', async () => {
     openTask();

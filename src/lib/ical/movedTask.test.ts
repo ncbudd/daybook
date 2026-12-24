@@ -102,6 +102,39 @@ describe('a date of a repeating task moved on its own', () => {
     expect(day(due(done(broken)))).toBe('2026-11-13');
   });
 
+  it('brought forward, is not shown a second time on the date the rule gave', () => {
+    const shown = (o: ReturnType<typeof obj>) => tasksInRange([readTask(o)!], new Date(2026, 10, 1), new Date(2026, 10, 20), false).map((t) => `${day(t.due!)} ${t.due!.getHours()}`);
+    const o = task({ due: new Date(2026, 10, 5), dueAllDay: true, rrule: { freq: 'WEEKLY', interval: 1 } });
+    expect(shown(move(o, new Date(2026, 10, 4)))).toEqual(['2026-11-4 0', '2026-11-12 0', '2026-11-19 0']);
+    const timed = task({ due: new Date(2026, 10, 5, 15), dueAllDay: false, rrule: { freq: 'WEEKLY', interval: 1 } });
+    expect(shown(move(timed, new Date(2026, 10, 5, 10)))).toEqual(['2026-11-5 10', '2026-11-12 15', '2026-11-19 15']);
+  });
+
+  it.each(['America/New_York', 'Europe/Berlin', 'Asia/Tokyo'])('ends on the day it ended on, however often it is snoozed to an hour (%s)', (zone) => {
+    const was = process.env.TZ;
+    process.env.TZ = zone;
+    try {
+      let o = task({ due: new Date(2026, 10, 2), dueAllDay: true, rrule: { freq: 'DAILY', interval: 1, until: new Date(2026, 10, 6) } });
+      const days: string[] = [];
+      while (!readTask(o)!.completed && days.length < 9) {
+        const at = due(o);
+        days.push(day(at));
+        vi.setSystemTime(new Date(at.getFullYear(), at.getMonth(), at.getDate(), 8));
+        o = done(move(o, new Date(at.getFullYear(), at.getMonth(), at.getDate(), 15), { dueAllDay: false }));
+      }
+      expect(days).toEqual(['2026-11-2', '2026-11-3', '2026-11-4', '2026-11-5', '2026-11-6']);
+      // At an hour, put off to a whole day: the last date is still to come.
+      vi.setSystemTime(new Date(2026, 10, 23, 8));
+      const timed = task({ due: new Date(2026, 10, 23, 9), dueAllDay: false, rrule: { freq: 'WEEKLY', interval: 1, until: new Date(2026, 10, 30) } });
+      const last = done(move(timed, new Date(2026, 10, 24), { dueAllDay: true }));
+      expect(readTask(last)).toMatchObject({ completed: false, dueAllDay: false, due: new Date(2026, 10, 30, 9) });
+      vi.setSystemTime(new Date(2026, 10, 30, 10));
+      expect(readTask(done(last))!.completed).toBe(true);
+    } finally {
+      process.env.TZ = was;
+    }
+  });
+
   it('leaves a task that does not repeat without marks', () => {
     expect(move(task({ due: new Date(2026, 10, 5), dueAllDay: true }), new Date(2026, 10, 6)).data).not.toMatch(/X-DAYBOOK-(MOVED|RULE)/);
   });
