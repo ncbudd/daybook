@@ -122,6 +122,14 @@ function SearchPanel() {
     }, 50);
   };
 
+  /** Enter was pressed before the search had caught up with the typing: what is listed then answers fewer letters. */
+  const enterWaits = useRef(false);
+  useEffect(() => {
+    if (query !== deferredQuery || !enterWaits.current) return;
+    enterWaits.current = false;
+    choose(current);
+  }, [query, deferredQuery]); // eslint-disable-line react-hooks/exhaustive-deps
+
   return createPortal(
     // The height is the visible part of the page, so that the results keep the room an on-screen keyboard leaves.
     <div className="animate-fade fixed inset-0 z-50 flex items-start justify-center p-3 pt-[8vh] short:p-0! short:pt-[var(--safe-top)]!" style={{ background: 'var(--backdrop)', height: visible }} onMouseDown={(e) => e.target === e.currentTarget && close()}>
@@ -149,6 +157,7 @@ function SearchPanel() {
             ref={inputRef}
             value={query}
             onChange={(e) => {
+              enterWaits.current = false;
               setSearch(true, e.target.value);
               setActive(0);
             }}
@@ -159,7 +168,10 @@ function SearchPanel() {
               } else if (e.key === 'ArrowUp') {
                 e.preventDefault();
                 setActive(Math.max(0, current - 1));
-              } else if (e.key === 'Enter' && !e.nativeEvent.isComposing) choose(current);
+              } else if (e.key === 'Enter' && !e.nativeEvent.isComposing) {
+                if (query === deferredQuery) choose(current);
+                else enterWaits.current = true;
+              }
             }}
             placeholder={t('search.placeholder')}
             aria-label={t('search.placeholder')}

@@ -187,6 +187,26 @@ describe('the search', () => {
     await vi.waitFor(() => expect(document.querySelectorAll('[role="option"]')).toHaveLength(1));
   });
 
+  it('Enter pressed faster than the search opens what the whole text finds, not what its first letters did', async () => {
+    load([
+      ['home', event({ title: 'Deck', start: new Date(2031, 0, 6, 9), end: new Date(2031, 0, 6, 10) })],
+      ['home', event({ title: 'Dentist', start: new Date(2031, 0, 7, 9), end: new Date(2031, 0, 7, 10) })],
+    ]);
+    act(() => useUi.setState({ searchOpen: true, searchQuery: '', popover: null }));
+    draw(h(SearchOverlay));
+    act(() => useUi.getState().setSearch(true, 'de'));
+    await vi.waitFor(() => expect(document.querySelectorAll('[role="option"]')).toHaveLength(2));
+    expect(document.querySelector('[role="option"]')!.textContent).toContain('Deck');
+    const input = document.querySelector<HTMLInputElement>('input[role="combobox"]')!;
+    act(() => {
+      Object.getOwnPropertyDescriptor(HTMLInputElement.prototype, 'value')!.set!.call(input, 'dentist');
+      input.dispatchEvent(new Event('input', { bubbles: true }));
+      input.dispatchEvent(new KeyboardEvent('keydown', { key: 'Enter', bubbles: true, cancelable: true }));
+    });
+    await vi.waitFor(() => expect(useUi.getState().popover?.occurrence.title).toBe('Dentist'));
+    act(() => useUi.setState({ popover: null, searchOpen: false }));
+  });
+
   it('marks a match as written, whatever its accents and case', () => {
     const host = draw(h('p', null, h(Highlight, { text: 'Coffee at Café Nero', query: 'cafe' })));
     expect(host.querySelector('mark')!.textContent).toBe('Café');
