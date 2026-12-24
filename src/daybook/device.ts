@@ -133,6 +133,18 @@ export function modeMatches(marker: SessionMarker): boolean {
 /** IndexedDB databases the app opens (lib/storage.ts, lib/secretBox.ts). */
 const APP_DATABASES = ['calendar', 'calendar-secrets'];
 
+let signedOutHere = false;
+
+/** True once this page signed out: what still runs in it (a sync on its way) keeps nothing any more, until the page is loaded again. */
+export function isSignedOutHere(): boolean {
+  return signedOutHere;
+}
+
+/** From now on this page keeps nothing (see isSignedOutHere). The page has to be loaded again afterwards. */
+export function stopKeeping(): void {
+  signedOutHere = true;
+}
+
 const wipeHooks = new Set<() => Promise<void> | void>();
 
 /**

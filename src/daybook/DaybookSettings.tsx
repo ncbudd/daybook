@@ -10,7 +10,7 @@ import { Button } from '@/components/ui/Button';
 import { GroupHeading } from '@/components/account/shared';
 import { daybookApi, DaybookError, DaybookUnreachable, type FastmailStatus, type SessionEntry } from './api';
 import { ensureManagedAccount, managedAccount, noteManagedLoginChanged } from './account';
-import { readMarker, setSignOutPending, wipeLocalData } from './device';
+import { readMarker, setSignOutPending, stopKeeping, wipeLocalData } from './device';
 import { daybookMode } from './mode';
 import { outboxEntries } from '@/store/outbox';
 import { useUi } from '@/store/ui';
@@ -53,8 +53,11 @@ export async function signOutHere(): Promise<void> {
     () => true,
     (err) => err instanceof DaybookError && err.status === 401,
   );
-  await wipeLocalData();
+  stopKeeping();
+  const wiped = wipeLocalData();
+  // Right after the storage was cleared, not once the databases are gone: the tab may be closed before that.
   if (!signedOut) setSignOutPending(true);
+  await wiped;
   window.location.reload();
 }
 

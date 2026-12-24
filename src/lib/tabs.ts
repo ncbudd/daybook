@@ -16,7 +16,7 @@
 // While a tab is in the middle of such a change, the mark says so. A tab
 // that loads during it reads a state that is half old and half new, and
 // writes nothing until the change is over (and then loads again).
-import { isEphemeral } from '@/daybook/device';
+import { isEphemeral, isSignedOutHere } from '@/daybook/device';
 
 const KEY = 'calendar.accountGen';
 const BUSY = /^busy:(\d+):/;
@@ -79,6 +79,8 @@ function setMark(mark: string): void {
  * or is in the middle of doing so.
  */
 export function tabIsCurrent(): boolean {
+  // Signed out on this page, which is about to be loaded again: what a sync brings now stays off the wiped device.
+  if (isSignedOutHere()) return false;
   if (isEphemeral()) return true;
   const mark = read();
   if (mark !== seen) outdated = true;
