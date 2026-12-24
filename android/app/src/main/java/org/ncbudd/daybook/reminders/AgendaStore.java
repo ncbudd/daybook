@@ -173,6 +173,7 @@ public final class AgendaStore {
     public static void removeTask(Context context, String calendar, String uid, long due) {
         synchronized (LOCK) {
             List<Item> now = read(context);
+            if (now == null) return;
             List<Item> next = without(now, calendar, uid, due);
             if (next.size() != now.size()) store(context, next, cachedServerAt);
         }
@@ -198,16 +199,22 @@ public final class AgendaStore {
         });
     }
 
-    /** Everything, sorted by time; empty when nothing was written or the vault cannot be read now. */
-    public static List<Item> read(Context context) {
+    /** Everything, sorted by time; empty when nothing was written, null when the vault cannot be read now. */
+    static List<Item> read(Context context) {
+        return read(SecretVault.get(context));
+    }
+
+    static List<Item> read(SecretVault vault) {
         synchronized (LOCK) {
             if (cached != null) return new ArrayList<>(cached);
             try {
-                String json = SecretVault.get(context).getString(VAULT_AGENDA);
+                String json = vault.getString(VAULT_AGENDA);
                 JSONObject root = json == null ? new JSONObject() : new JSONObject(json);
                 cachedServerAt = times(root.optJSONObject("serverAt"));
                 cached = parse(root.optJSONArray("items"));
-            } catch (VaultException | JSONException e) {
+            } catch (VaultException e) {
+                return null;
+            } catch (JSONException e) {
                 return new ArrayList<>();
             }
             return new ArrayList<>(cached);
@@ -234,7 +241,8 @@ public final class AgendaStore {
         boolean behind;
         synchronized (LOCK) {
             long now = System.currentTimeMillis();
-            Map<String, List<Item>> kept = newer(read(context), cachedServerAt, shown, copies, now);
+            List<Item> stored = read(context);
+            Map<String, List<Item>> kept = stored == null ? new HashMap<>() : newer(stored, cachedServerAt, shown, copies, now);
             Map<String, Set<String>> changed = new HashMap<>();
             Map<String, Long> serverAt = new HashMap<>();
             for (String calendar : kept.keySet()) {
@@ -283,7 +291,10 @@ public final class AgendaStore {
     static void replaceCalendars(Context context, Map<String, List<Item>> fresh, Map<String, Set<String>> waiting, long since) {
         synchronized (LOCK) {
             if (appWroteAfter(since)) return;
-            List<Item> next = merged(read(context), fresh, waiting);
+            List<Item> current = read(context);
+            // Not readable now: the items of the other calendars would be lost.
+            if (current == null) return;
+            List<Item> next = merged(current, fresh, waiting);
             Map<String, Long> serverAt = new HashMap<>(cachedServerAt);
             for (String calendar : fresh.keySet()) serverAt.put(calendar, since);
             store(context, next, serverAt);

@@ -16,6 +16,7 @@ import java.text.DateFormat;
 import java.text.SimpleDateFormat;
 import java.util.ArrayList;
 import java.util.Calendar;
+import java.util.Collections;
 import java.util.Date;
 import java.util.List;
 import java.util.Locale;
@@ -120,9 +121,14 @@ public final class MorningSummary {
 
     /**
      * The summary of the day from {@code dayStart} to {@code dayEnd}: its
-     * events (all-day first) and its open tasks, overdue ones too.
+     * events (all-day first) and its open tasks, overdue ones too. Without
+     * {@code items} (they cannot be read now) it does not call the day empty.
      */
     static Content build(List<AgendaStore.Item> items, long dayStart, long dayEnd, TimeText fmt) {
+        if (items == null) {
+            List<String> line = Collections.singletonList("Open Daybook to see it.");
+            return new Content("Your day", line, line, Collections.emptyList());
+        }
         List<String> allDay = new ArrayList<>();
         List<String> timed = new ArrayList<>();
         List<String> tasks = new ArrayList<>();

@@ -202,7 +202,10 @@ public class AgendaWidgetService extends RemoteViewsService {
             SimpleDateFormat dayFormat = new SimpleDateFormat("EEEE, MMM d", Locale.getDefault());
             WidgetOptions options = WidgetOptions.load(context, widgetId);
             WidgetLook look = WidgetLook.of(context, options);
-            List<Row> rows = java.util.Collections.unmodifiableList(shown(rows(AgendaStore.read(context), System.currentTimeMillis(), new Words() {
+            List<AgendaStore.Item> items = AgendaStore.read(context);
+            // Not readable now: what is on screen stays, rather than an empty day.
+            if (items == null) return;
+            List<Row> rows = java.util.Collections.unmodifiableList(shown(rows(items, System.currentTimeMillis(), new Words() {
                 @Override
                 public String time(long millis) {
                     return timeFormat.format(new Date(millis));

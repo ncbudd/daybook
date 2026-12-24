@@ -1,6 +1,7 @@
 package org.ncbudd.daybook.reminders;
 
 import static org.junit.Assert.assertEquals;
+import static org.junit.Assert.assertNull;
 import static org.junit.Assert.assertTrue;
 
 import org.junit.After;
@@ -15,6 +16,10 @@ import java.util.HashMap;
 import java.util.List;
 import java.util.Map;
 import java.util.TimeZone;
+
+import org.ncbudd.daybook.vault.MemoryValues;
+import org.ncbudd.daybook.vault.SecretVault;
+import org.ncbudd.daybook.vault.TestKeys;
 
 /** Daybook: the agenda of the widget and the morning summary. */
 public class DaybookAgendaTest {
@@ -147,6 +152,20 @@ public class DaybookAgendaTest {
         assertEquals(2, merged.size());
         assertEquals("Local", merged.get(0).title);
         assertEquals("New", merged.get(1).title);
+    }
+
+    @Test
+    public void aDayThatCannotBeReadIsNotCalledEmpty() throws Exception {
+        TestKeys keys = new TestKeys();
+        SecretVault vault = new SecretVault(new MemoryValues(), keys);
+        vault.putString("daybook.agenda", "{\"items\":[{\"title\":\"Dentist\",\"start\":1000}]}");
+        keys.unavailable = true;
+        List<AgendaStore.Item> items = AgendaStore.read(vault);
+        assertNull(items);
+        MorningSummary.Content summary = MorningSummary.build(items, 0, 86400000L, String::valueOf);
+        assertEquals("Your day", summary.title);
+        assertEquals(List.of("Open Daybook to see it."), summary.lines);
+        assertTrue(summary.tasks.isEmpty());
     }
 
     @Test
