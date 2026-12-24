@@ -139,3 +139,18 @@ describe('a date of a repeating task moved on its own', () => {
     expect(move(task({ due: new Date(2026, 10, 5), dueAllDay: true }), new Date(2026, 10, 6)).data).not.toMatch(/X-DAYBOOK-(MOVED|RULE)/);
   });
 });
+
+it.each([
+  ['midnight in winter', '20270113T000000', 'FREQ=WEEKLY;UNTIL=20270811T070000Z', 30],
+  ['late evening in summer', '20270714T230000', 'FREQ=DAILY;UNTIL=20280210T060000Z', 209],
+])('a task of another zone (%s), moved here and ticked off, keeps its last date and gets none added', (_, due, rule, count) => {
+  // Phoenix never changes its clocks, Berlin does before the series ends.
+  const o = obj(['BEGIN:VCALENDAR', 'VERSION:2.0', 'PRODID:test', 'BEGIN:VTODO', 'UID:z', 'SUMMARY:Bins', `DUE;TZID=America/Phoenix:${due}`, `RRULE:${rule}`, 'END:VTODO', 'END:VCALENDAR', ''].join('\r\n'));
+  const first = readTask(o)!.due!;
+  const later = new Date(first.getTime() + 86400000);
+  const range: [Date, Date] = [new Date(first.getTime() + 2 * 86400000), new Date(first.getTime() + 300 * 86400000)];
+  const dates = (x: typeof o) => tasksInRange([readTask(x)!], ...range, false, first).map((t) => t.due!.toISOString());
+  const plain = dates(obj(setTaskCompleted(o, true)));
+  expect(plain).toHaveLength(count);
+  expect(dates(obj(setTaskCompleted(move(o, later), true)))).toEqual(plain);
+});
