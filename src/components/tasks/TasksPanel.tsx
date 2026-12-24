@@ -146,7 +146,7 @@ function PanelContent() {
     setInput('');
     // Added in Today without a date it is for today, or it would vanish into Anytime.
     const due = parsed.due ?? (smartList === 'today' ? new Date(new Date().getFullYear(), new Date().getMonth(), new Date().getDate()) : undefined);
-    const ok = await quickAddTask(parsed.title || text, targetList, due, { dueAllDay: !parsed.timed, priority: parsed.priority ?? 0 });
+    const ok = await quickAddTask(parsed.title || text, targetList, due, { dueAllDay: !parsed.timed, priority: parsed.priority ?? 0, alarms: parsed.alarms ?? [] });
     if (!ok) return setInput(text);
     // One that goes to another list than the one on screen would seem lost: said where it went.
     const list = smartListOf({ due, completed: false, status: 'NEEDS-ACTION' }, new Date());

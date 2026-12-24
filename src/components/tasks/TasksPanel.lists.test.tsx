@@ -121,6 +121,26 @@ describe('the tasks panel lists', () => {
     }
   });
 
+  it('saves the reminder of a quickly added task', async () => {
+    const { applyOps } = useData.getState();
+    const written: string[] = [];
+    useData.setState({ applyOps: ((ops: { data: string }[]) => Promise.resolve(written.push(...ops.map((op) => op.data)) && [])) as never });
+    try {
+      show([], 'upcoming');
+      const input = document.querySelector<HTMLInputElement>('input[placeholder^="Add a task"]')!;
+      Object.getOwnPropertyDescriptor(HTMLInputElement.prototype, 'value')!.set!.call(input, 'Bins out 2030-05-06 9:38pm !10m');
+      flushSync(() => input.dispatchEvent(new Event('input', { bubbles: true })));
+      input.form!.requestSubmit();
+      await new Promise((r) => setTimeout(r, 0));
+      expect(written).toHaveLength(1);
+      expect(written[0]).toMatch(/^SUMMARY:Bins out\r?$/m);
+      expect(written[0]).toMatch(/^DUE;TZID=[^:]+:20300506T213800\r?$/m);
+      expect(written[0]).toMatch(/^TRIGGER;RELATED=END:-PT10M\r?$/m);
+    } finally {
+      useData.setState({ applyOps });
+    }
+  });
+
   it('remembers the list chosen in the settings', () => {
     show([{ title: 'Someday' }], 'anytime');
     expect(segment(/^Anytime/).getAttribute('aria-pressed')).toBe('true');

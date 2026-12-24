@@ -6,6 +6,7 @@
 // Whatever is taken is removed from the title. English only, like the rest.
 import type { RecurrenceFreq, RecurrenceRule } from '@/lib/ical/types';
 import { presetRule } from '@/lib/ical/recurrence';
+import { takeReminders } from '@/lib/quickParse';
 import { parseQuickEvent, type QuickEvent } from './quickEvent';
 
 export interface QuickRepeat {
@@ -34,24 +35,11 @@ const DAY_NAMES: Record<string, number> = {
 const DAY_WORD = '(sun(?:day)?|mon(?:day)?|tue(?:s(?:day)?)?|wed(?:s|nesday)?|thu(?:r(?:s(?:day)?)?)?|fri(?:day)?|sat(?:urday)?)';
 const UNIT_FREQ: Record<string, RecurrenceFreq> = { day: 'DAILY', week: 'WEEKLY', month: 'MONTHLY', year: 'YEARLY' };
 
-/** The longest reminder taken: four weeks. A larger number is more likely part of the title. */
-export const MAX_QUICK_ALARM_MINUTES = 28 * 1440;
-
 const squeeze = (s: string) => s.replace(/\s+/g, ' ');
-
-/** Minutes of "15", "15m", "1h", "2d", "1w"; null for a number with a unit that does not exist. */
-function alarmMinutes(n: number, unit: string | undefined): number | null {
-  const u = (unit ?? 'm').toLowerCase();
-  const per = u.startsWith('m') ? 1 : u.startsWith('h') ? 60 : u.startsWith('d') ? 1440 : u.startsWith('w') ? 10080 : 0;
-  if (!per) return null;
-  const minutes = n * per;
-  return minutes <= MAX_QUICK_ALARM_MINUTES ? minutes : null;
-}
 
 /** Takes the calendar, reminder and repeat tokens out of a line. */
 export function extractQuickTokens(input: string): QuickTokens {
   let text = ` ${squeeze(input.trim())} `;
-  const alarms: number[] = [];
   let calendarQuery: string | undefined;
   let repeat: QuickRepeat | undefined;
 
@@ -62,13 +50,9 @@ export function extractQuickTokens(input: string): QuickTokens {
   });
 
   // Reminders: !15m, !1h, !2d, !1w; a bare number is minutes.
-  // A one-letter unit sticks to the number (!15m); a longer one may follow a space (!15 min).
-  text = text.replace(/(?<=\s)!(\d{1,4})(?:([mhdw])|\s?(min|mins|minutes?|hr|hrs|hours?|days?|wk|wks|weeks?))?(?=\s)/gi, (all, n: string, short: string | undefined, long: string | undefined) => {
-    const minutes = alarmMinutes(Number(n), short ?? long);
-    if (minutes === null) return all;
-    if (!alarms.includes(minutes)) alarms.push(minutes);
-    return '';
-  });
+  const reminders = takeReminders(text);
+  text = reminders.text;
+  const alarms = reminders.found.map((r) => r.minutes);
 
   // Repeats, the most specific phrase first. The first one found counts.
   const take = (re: RegExp, use: (m: RegExpExecArray) => { repeat: QuickRepeat; keep?: string } | null) => {

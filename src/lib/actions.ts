@@ -397,7 +397,7 @@ export function openEditTask(shown: Task) {
   useUi.getState().openTaskEditor({ mode: 'edit', calendarId: task.calendarId, objectUrl: task.objectUrl, data: { ...task }, opened: currentRaw(task.objectUrl)?.data });
 }
 
-export async function quickAddTask(title: string, calendarId: string, due?: Date, more: Partial<Pick<TaskData, 'dueAllDay' | 'priority'>> = {}): Promise<boolean> {
+export async function quickAddTask(title: string, calendarId: string, due?: Date, more: Partial<Pick<TaskData, 'dueAllDay' | 'priority' | 'alarms'>> = {}): Promise<boolean> {
   const data = emptyTask({ title, due, dueAllDay: true, ...more });
   try {
     await useData.getState().applyOps([{ type: 'create', calendarId, uid: data.uid, data: createTaskIcs(data) }]);

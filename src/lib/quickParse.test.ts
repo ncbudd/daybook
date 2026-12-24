@@ -87,3 +87,33 @@ describe('words that are also names in JavaScript', () => {
     }
   });
 });
+
+describe('reminders of a task (!10m, !1h), as in quick add for events', () => {
+  it('counts them from the due time and leaves the rest of the line to be read', () => {
+    expect(quickParse('Bins out today 9:38pm !10m', now)).toEqual({ title: 'Bins out', due: new Date(2026, 9, 12, 21, 38), timed: true, priority: undefined, alarms: [10] });
+    expect(quickParse('Call Alex fri 3pm !1h !1d', now)).toMatchObject({ title: 'Call Alex', due: new Date(2026, 9, 16, 15), alarms: [60, 1440] });
+    expect(quickParse('Call Alex !15 min tomorrow at 9am', now)).toMatchObject({ title: 'Call Alex', due: new Date(2026, 9, 13, 9), alarms: [15] });
+  });
+
+  it('leaves "!", "!!" and "!!!" the priority, before or after them', () => {
+    expect(quickParse('Pay rent fri 3pm !1h !!', now)).toMatchObject({ title: 'Pay rent', timed: true, priority: 1, alarms: [60] });
+    expect(quickParse('Pay rent fri 3pm ! !1h', now)).toMatchObject({ title: 'Pay rent', timed: true, priority: 5, alarms: [60] });
+    expect(quickParse('Pay rent fri 3pm !!!', now)).toEqual({ title: 'Pay rent', due: new Date(2026, 9, 16, 15), timed: true, priority: 1 });
+  });
+
+  it('counts from the start of the day without a time, as the task editor does', () => {
+    expect(quickParse('Pay rent fri !1d', now)).toEqual({ title: 'Pay rent', due: new Date(2026, 9, 16), priority: undefined, alarms: [1440] });
+  });
+
+  it('stays in the title where there is nothing left to remind of: no day, or a moment that is past', () => {
+    expect(quickParse('Buy !10m rope', now)).toEqual({ title: 'Buy !10m rope', priority: undefined });
+    expect(quickParse('Buy rope !10m !!', now)).toEqual({ title: 'Buy rope !10m', priority: 1 });
+    expect(quickParse('Bins out today !1h', now)).toEqual({ title: 'Bins out !1h', due: new Date(2026, 9, 12), priority: undefined });
+    expect(quickParse('Bins out tomorrow !1h !1w', now)).toEqual({ title: 'Bins out !1w', due: new Date(2026, 9, 13), priority: undefined, alarms: [60] });
+  });
+
+  it('leaves what is no reminder alone', () => {
+    expect(quickParse('Beat level !9999 tomorrow', now)).toEqual({ title: 'Beat level !9999', due: new Date(2026, 9, 13), priority: undefined });
+    expect(quickParse('Say hi!10m tomorrow', now).title).toBe('Say hi!10m');
+  });
+});

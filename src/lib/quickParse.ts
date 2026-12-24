@@ -2,7 +2,8 @@
 // Recognises a trailing (or leading) date phrase and an optional "!" priority:
 //   "Call Anna tomorrow", "Pay rent fri", "Report tomorrow", "Dentist 24.10",
 //   "Submit report !!" (priority high), "Buy milk next week". A time may follow
-//   the date ("Call Anna fri 3pm", "Pay rent 2026-12-25 at 15:30").
+//   the date ("Call Anna fri 3pm", "Pay rent 2026-12-25 at 15:30"), and a
+//   reminder may stand anywhere ("Call Anna fri 3pm !10m", "Pay rent fri !1d").
 const WEEKDAYS: Record<string, number> = {
   sunday: 0, sun: 0,
   monday: 1, mon: 1,
@@ -19,6 +20,36 @@ export interface QuickParseResult {
   /** `due` has a time of day. */
   timed?: true;
   priority?: number;
+  /** Reminders, minutes before `due` (without a time: before the start of its day). */
+  alarms?: number[];
+}
+
+/** The longest reminder taken: four weeks. A larger number is more likely part of the title. */
+const MAX_QUICK_ALARM_MINUTES = 28 * 1440;
+
+/** Minutes of "15", "15m", "1h", "2d", "1w"; null for a number with a unit that does not exist. */
+function alarmMinutes(n: number, unit: string | undefined): number | null {
+  const u = (unit ?? 'm').toLowerCase();
+  const per = u.startsWith('m') ? 1 : u.startsWith('h') ? 60 : u.startsWith('d') ? 1440 : u.startsWith('w') ? 10080 : 0;
+  if (!per) return null;
+  const minutes = n * per;
+  return minutes <= MAX_QUICK_ALARM_MINUTES ? minutes : null;
+}
+
+/**
+ * Takes the reminders (!15m, !1h, !2d, !1w; a bare number is minutes) out of `text`, which has a space at either
+ * end; each with what was written. For the quick add of events (quickTokens.ts) and of tasks.
+ */
+export function takeReminders(text: string): { text: string; found: { minutes: number; written: string }[] } {
+  const found: { minutes: number; written: string }[] = [];
+  // A one-letter unit sticks to the number (!15m); a longer one may follow a space (!15 min).
+  const rest = text.replace(/(?<=\s)!(\d{1,4})(?:([mhdw])|\s?(min|mins|minutes?|hr|hrs|hours?|days?|wk|wks|weeks?))?(?=\s)/gi, (all: string, n: string, short: string | undefined, long: string | undefined) => {
+    const minutes = alarmMinutes(Number(n), short ?? long);
+    if (minutes === null) return all;
+    if (!found.some((r) => r.minutes === minutes)) found.push({ minutes, written: all });
+    return '';
+  });
+  return { text: rest, found };
 }
 
 /** "3pm", "3:30 pm", "15:30", "at 9am": a time of day that needs no guessing. */
@@ -109,7 +140,21 @@ function matchDate(phrase: string, now: Date): Date | undefined {
   return undefined;
 }
 
+/**
+ * A quick-add line of a task. A reminder needs a day to count from, and one of a task without a time (from the start
+ * of its day, as the editor has it) may be past already: it then stays in the title, so nothing typed is lost unseen.
+ */
 export function quickParse(input: string, now = new Date()): QuickParseResult {
+  const { text, found } = takeReminders(` ${input.trim()} `);
+  const parsed = found.length ? parseLine(text, now) : undefined;
+  if (!parsed?.due) return parseLine(input, now);
+  const ahead = (minutes: number) => parsed.timed || parsed.due!.getTime() - minutes * 60000 > now.getTime();
+  const alarms = found.filter((r) => ahead(r.minutes)).map((r) => r.minutes);
+  const left = found.filter((r) => !ahead(r.minutes)).map((r) => r.written);
+  return { ...parsed, title: [parsed.title, ...left].join(' '), ...(alarms.length ? { alarms } : {}) };
+}
+
+function parseLine(input: string, now: Date): QuickParseResult {
   let title = input.trim();
   let priority: number | undefined;
 
