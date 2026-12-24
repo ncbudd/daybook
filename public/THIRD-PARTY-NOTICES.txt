@@ -21,7 +21,7 @@ Contents
 ==============================================================================
 
 ------------------------------------------------------------------------------
-@capacitor/android 9.2.0
+@capacitor/android 9.2.1
 Licence: MIT
 Copyright (c) 2017-present Drifty Co.
 Source: https://github.com/ionic-team/capacitor
@@ -173,7 +173,7 @@ OF CONTRACT, TORT OR OTHERWISE, ARISING FROM, OUT OF OR IN CONNECTION
 WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE SOFTWARE.
 
 ------------------------------------------------------------------------------
-@capacitor/core 9.2.0
+@capacitor/core 9.2.1
 Licence: MIT
 Copyright (c) 2017-present Drifty Co.
 Source: https://github.com/ionic-team/capacitor
@@ -801,7 +801,7 @@ See the License for the specific language governing permissions and
 limitations under the License.
 
 ------------------------------------------------------------------------------
-lucide-react 1.94.0
+lucide-react 1.96.0
 Licence: ISC
 Copyright (c) 2026 Lucide Icons and Contributors
 Copyright (c) 2013-present Cole Bemis
@@ -983,7 +983,7 @@ OTHER TORTIOUS ACTION, ARISING OUT OF OR IN CONNECTION WITH THE USE OR
 PERFORMANCE OF THIS SOFTWARE.
 
 ------------------------------------------------------------------------------
-zustand 5.1.0
+zustand 5.1.1
 Licence: MIT
 Copyright (c) 2019 Paul Henschel
 Source: https://github.com/pmndrs/zustand
