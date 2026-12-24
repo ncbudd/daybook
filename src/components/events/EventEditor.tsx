@@ -2,7 +2,8 @@ import { useEffect, useMemo, useRef, useState } from 'react';
 import { Repeat, Bell, Eye, Globe, Link2, Tag } from 'lucide-react';
 import { useUi, type EventEditorState } from '@/store/ui';
 import { calendarsFor, canDeleteItems, useData } from '@/store/data';
-import { useT } from '@/i18n';
+import { useT, type TFunction } from '@/i18n';
+import { useFormat, type Formatter } from '@/hooks/useFormat';
 import { deleteOccurrence, saveEvent } from '@/lib/actions';
 import { defaultAlarmsFor, sameAlarms } from '@/lib/calendarAlarms';
 import { isRangeInvalid } from '@/lib/eventTimes';
@@ -33,9 +34,21 @@ function allTimezones(): string[] {
   }
 }
 
+/** When the event is on the clock of its zone; nothing where that clock shows what the form does. */
+function timeInZone(data: EventData, fmt: Formatter, t: TFunction): string {
+  try {
+    const show = (d: Date, zone?: string) => d.toLocaleString('en-US', { ...(zone ? { timeZone: zone } : {}), weekday: 'short', hour: 'numeric', minute: '2-digit', hour12: fmt.hour12 });
+    if (show(data.start, data.timezone) === show(data.start) && show(data.end, data.timezone) === show(data.end)) return '';
+    return t('editor.timezoneHint', { zone: data.timezone.split('/').pop()!.replace(/_/g, ' '), time: `${show(data.start, data.timezone)} – ${show(data.end, data.timezone)}` });
+  } catch {
+    return ''; // a zone only the event itself defines
+  }
+}
+
 /** The full event form: the quick-create rows plus everything else an event can carry. */
 function EditorForm({ state }: { state: EventEditorState }) {
   const t = useT();
+  const fmt = useFormat();
   const close = () => useUi.getState().openEventEditor(null);
   const calendars = useData((s) => s.calendars);
   const writable = useMemo(() => calendarsFor('VEVENT', calendars).filter((c) => !c.readOnly || c.id === state.calendarId), [calendars, state.calendarId]);
@@ -81,6 +94,8 @@ function EditorForm({ state }: { state: EventEditorState }) {
     },
   });
   const invalid = isRangeInvalid(data);
+  // The fields show the device's own time whatever the zone: said, with the time in that zone, where the two differ.
+  const elsewhere = !data.allDay && !invalid && data.timezone !== 'floating' ? timeInZone(data, fmt, t) : '';
   // Daybook: closing with changes asks first.
   const dirty = JSON.stringify(data) !== JSON.stringify(state.data) || calendarId !== state.calendarId || categories !== state.data.categories.join(', ');
   const requestClose = useDiscardGuard(dirty, close);
@@ -165,6 +180,7 @@ function EditorForm({ state }: { state: EventEditorState }) {
                 </option>
               ))}
             </select>
+            {elsewhere && <p className="text-text-weak mt-1.5 text-xs">{elsewhere}</p>}
           </Row>
         )}
 
@@ -186,10 +202,17 @@ function EditorForm({ state }: { state: EventEditorState }) {
             start={data.start}
             onChange={(rrule, ruleAsWritten) => set({ rrule, ruleAsWritten })}
             initialCustom={!repeatSet && state.customRepeat}
+            follow={state.mode === 'edit' && !repeatSet}
+            timezone={data.allDay ? 'floating' : data.timezone}
           />
         </Row>
 
         <CalendarRow data={data} set={set} calendars={writable} calendarId={calendarId} onCalendar={chooseCalendar} />
+        {state.occurrence?.isRecurring && calendarId !== state.calendarId && (
+          <p role="status" className="text-text-weak -mt-2 pl-[2.625rem] text-xs">
+            {t('editor.wholeSeriesMoves', { calendar: calendar?.name ?? '' })}
+          </p>
+        )}
         <ParticipantsRow data={data} set={set} calendarId={calendarId} hint />
         <LocationRow data={data} set={set} />
         {/* Daybook: travel time and its "Leave now" reminder (src/lib/travel.ts). */}

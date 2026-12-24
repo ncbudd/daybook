@@ -221,6 +221,19 @@ async function moveStart(date: Date) {
 /** The custom rule editor's choice between a day and a weekday of the month. */
 const monthlySelect = () => [...document.querySelectorAll<HTMLSelectElement>('select')].find((s) => [...s.options].some((o) => o.value === 'weekday'))!;
 
+describe('the date of an event whose repeat is only shown', () => {
+  it('moves alone, and says so', async () => {
+    openSeries();
+    await moveStart(new Date(2026, 0, 28));
+    await save();
+    await act(async () => useUi.getState().scopePrompt!.resolve('all'));
+    const [op] = writes[0] as { data: string }[];
+    expect(op.data).toMatch(/RECURRENCE-ID;TZID=Europe\/Berlin:20260130T090000\r\nDTSTART;TZID=Europe\/Berlin:20260128T090000|DTSTART;TZID=Europe\/Berlin:20260128T090000[\s\S]*RECURRENCE-ID/);
+    expect(op.data).toMatch(/DTSTART;TZID=Europe\/Berlin:20260130T090000/);
+    expect(useUi.getState().toasts.at(-1)?.message).toMatch(/^Saved for this date only/);
+  });
+});
+
 describe('event editor with a rule in another form of a preset', () => {
   it('shows a yearly rule with INTERVAL=1, the month, the day and WKST as "Every year on …" and keeps it as written on a title edit', async () => {
     openSeries('FREQ=YEARLY;INTERVAL=1;BYMONTHDAY=30;BYMONTH=1;WKST=SU');
@@ -265,13 +278,27 @@ describe('event editor with a rule in another form of a preset', () => {
     expect(await saveForAll()).toMatch(/^RRULE:FREQ=MONTHLY;BYDAY=4FR$/m);
   });
 
-  it('names the day of the month a custom rule keeps when the start moves, and offers the new start for the other choice', async () => {
+  it('moves the days of a custom rule with the start, as a drag does, and back again', async () => {
     openSeries('FREQ=MONTHLY;BYMONTHDAY=30;COUNT=5');
     expect(repeatSelect().value).toBe('custom');
     await moveStart(new Date(2026, 0, 27));
+    expect(selectedText(monthlySelect())).toBe('On day 27');
+    expect([...monthlySelect().options].map((o) => o.textContent)).toEqual(['On day 27', 'On the last Tuesday']);
+    await moveStart(new Date(2026, 0, 30));
     expect(selectedText(monthlySelect())).toBe('On day 30');
-    expect([...monthlySelect().options].map((o) => o.textContent)).toEqual(['On day 30', 'On the last Tuesday']);
-    expect(await saveForAll()).toMatch(/^RRULE:FREQ=MONTHLY;BYMONTHDAY=30;COUNT=5$/m);
+    await moveStart(new Date(2026, 0, 27));
+    const written = await saveForAll();
+    // Its first date is one its rule gives: on day 30 still, the 27th would be on none.
+    expect(written).toMatch(/^DTSTART;TZID=Europe\/Berlin:20260127T090000$/m);
+    expect(written).toMatch(/^RRULE:FREQ=MONTHLY;COUNT=5;BYMONTHDAY=27$/m);
+  });
+
+  it('leaves days chosen here alone when the start moves afterwards', async () => {
+    openSeries('FREQ=WEEKLY;BYDAY=MO,WE', '20260105');
+    const wednesday = [...document.querySelectorAll<HTMLButtonElement>('button[aria-pressed]')].filter((b) => b.getAttribute('aria-pressed') === 'true')[1];
+    await act(async () => wednesday.click());
+    await moveStart(new Date(2026, 0, 6));
+    expect(await saveForAll()).toMatch(/^RRULE:FREQ=WEEKLY;BYDAY=MO$/m);
   });
 });
 

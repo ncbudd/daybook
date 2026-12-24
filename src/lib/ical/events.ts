@@ -237,6 +237,18 @@ function exceptionFor(root: ICAL.Component, rid: ICAL.Time): ICAL.Component | un
   });
 }
 
+/**
+ * The VEVENT an occurrence comes from in an object without its series: someone invited to
+ * some dates of a series only gets those dates, several of them in one object.
+ */
+function orphanFor(root: ICAL.Component, rid: string | undefined): ICAL.Component | undefined {
+  const all = root.getAllSubcomponents('vevent');
+  return all.find((c) => {
+    const v = c.getFirstPropertyValue('recurrence-id');
+    return v instanceof ICAL.Time && serializeRid(v) === rid;
+  }) ?? all[0];
+}
+
 /** Rebuilds a RECURRENCE-ID time in the zone of the master's DTSTART, preserving UTC/cross-zone instants. */
 function ridTime(master: ICAL.Component, rid: string): ICAL.Time {
   const t = ICAL.Time.fromString(rid, null);
@@ -575,7 +587,7 @@ export function eventDataFor(obj: ParsedObject, occ: Pick<Occurrence, 'recurrenc
       end: occ.end,
     };
   }
-  const comp = master ?? obj.root.getFirstSubcomponent('vevent')!;
+  const comp = master ?? orphanFor(obj.root, occ.recurrenceId)!;
   return readEventData(comp);
 }
 
@@ -1280,7 +1292,7 @@ export function updateEvent(
   const master = masterOf(root);
 
   if (!occ.recurrenceId || !master) {
-    const comp = master ?? root.getFirstSubcomponent('vevent')!;
+    const comp = master ?? orphanFor(root, occ.recurrenceId)!;
     applyEventData(comp, data, { rrule: !comp.hasProperty('recurrence-id') });
     return [{ type: 'update', url: obj.url, etag: obj.etag, data: serialize(root) }];
   }
@@ -1429,6 +1441,15 @@ export function updateEvent(
 export function deleteEvent(obj: ParsedObject, occ: Pick<Occurrence, 'recurrenceId'>, scope: EditScope): WriteOp[] {
   const root = cloneRoot(obj);
   const master = masterOf(root);
+  if (!master && occ.recurrenceId && scope !== 'all') {
+    // Single dates without their series: the one shown goes (and those after it), the others stay.
+    const one = orphanFor(root, occ.recurrenceId)!;
+    const from = momentOf(one.getFirstPropertyValue('recurrence-id'));
+    for (const c of root.getAllSubcomponents('vevent')) {
+      if (c === one || (scope === 'future' && momentOf(c.getFirstPropertyValue('recurrence-id')) >= from)) root.removeSubcomponent(c);
+    }
+    if (root.getFirstSubcomponent('vevent')) return [{ type: 'update', url: obj.url, etag: obj.etag, data: serialize(root) }];
+  }
   if (!occ.recurrenceId || !master || scope === 'all') {
     return [{ type: 'delete', url: obj.url, etag: obj.etag }];
   }
@@ -1474,6 +1495,7 @@ export function respondToEvent(
     touch(comp, false);
   };
   if (occ.recurrenceId && master && scope === 'single') reply(ensureException(root, master, ridTime(master, occ.recurrenceId)));
+  else if (occ.recurrenceId && !master && scope === 'single') reply(orphanFor(root, occ.recurrenceId)!);
   else root.getAllSubcomponents('vevent').forEach(reply);
   return [{ type: 'update', url: obj.url, etag: obj.etag, data: serialize(root) }];
 }

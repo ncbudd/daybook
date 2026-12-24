@@ -222,19 +222,40 @@ export async function saveEvent(state: EventEditorState, data: EventData, calend
     if (calendarId !== occ.calendarId) {
       // Moving calendars always moves the whole series.
       const [op] = updateEvent(obj, occ, data, 'all');
-      await useData.getState().moveObject(obj.url, calendarId, (op as { data: string }).data, obj.uid);
-      toast(t('toast.eventSaved'), 'success');
+      await moveWithUndo(obj, calendarId, (op as { data: string }).data, t('toast.eventSaved'));
       return true;
     }
 
-    const scope = await chooseScope(occ, 'edit');
-    if (!scope) return false;
-    await applyWithUndo(updateEvent(obj, occ, data, scope), t('toast.eventSaved'));
+    const chosen = await chooseScope(occ, 'edit');
+    if (!chosen) return false;
+    const scope = scopeThatFits(occ, data, chosen);
+    await applyWithUndo(updateEvent(obj, occ, data, scope), t(scope === chosen ? 'toast.eventSaved' : 'toast.eventSavedOnce'));
     return true;
   } catch (err) {
     toast(errorMessage(err), 'error');
     return false;
   }
+}
+
+/**
+ * Given another day, a series whose repeat the editor only shows (the last weekday of a month, say)
+ * stays on its own days: the date edited would then be on none. That date alone moves, as with a drag.
+ */
+function scopeThatFits(occ: Occurrence, data: EventData, scope: EditScope): EditScope {
+  if (scope === 'single' || !occ.recurrenceId || data.rrule || !data.ruleAsWritten || !namesDays(data.ruleAsWritten)) return scope;
+  return daysMoved(occ.start, data.start, data.allDay ? 'floating' : data.timezone) ? 'single' : scope;
+}
+
+/** Moves an object to another calendar as `data`, with an Undo that brings it back as it was. */
+export async function moveWithUndo(obj: ParsedObject, calendarId: string, data: string, message: string): Promise<void> {
+  await useData.getState().moveObject(obj.url, calendarId, data, obj.uid);
+  toast(message, 'success', {
+    label: t('toast.undo'),
+    run: () => {
+      const moved = Object.values(useData.getState().objects[calendarId] ?? {}).find((raw) => uidOf(raw) === obj.uid);
+      if (moved) void useData.getState().moveObject(moved.url, obj.calendarId, obj.data, obj.uid).catch((err) => toast(errorMessage(err), 'error'));
+    },
+  });
 }
 
 export async function deleteOccurrence(occ: Occurrence): Promise<boolean> {

@@ -6,6 +6,7 @@ import type { EventData } from '@/lib/ical/types';
 import { useData, type Calendar } from '@/store/data';
 import { useSettings } from '@/store/settings';
 import { useUi } from '@/store/ui';
+import { saveEvent } from '@/lib/actions';
 import { duplicateOps, duplicateTo, moveTargets, moveToCalendar, newFromTemplate, openMoveToCalendar, saveAsTemplate, useEventTools } from './eventActions';
 import { currentTemplates } from './templates';
 
@@ -94,6 +95,17 @@ describe('move to calendar', () => {
     // The copy now in Work, as the store has it after the move.
     useData.setState({ objects: { work: { 'local://work/gym.ics': { url: 'local://work/gym.ics', etag: '"2"', calendarId: 'work', data: obj.data } } } });
     toast.action!.run();
+    expect(moveObject).toHaveBeenLastCalledWith('local://work/gym.ics', 'home', obj.data, 'gym');
+  });
+
+  it('chosen in the form, takes every date along with the changes, and Undo brings the event back as it was', async () => {
+    const { obj, occs } = load(base({ rrule: { freq: 'DAILY', interval: 1, count: 5 } }));
+    const data = { ...base({ rrule: { freq: 'DAILY', interval: 1, count: 5 } }), title: 'Pool' };
+    expect(await saveEvent({ mode: 'edit', data, calendarId: 'home', occurrence: occs[0] }, data, 'work')).toBe(true);
+    const moved = moveObject.mock.calls[0][2];
+    expect(moved).toMatch(/SUMMARY:Pool/);
+    useData.setState({ objects: { work: { 'local://work/gym.ics': { url: 'local://work/gym.ics', etag: '"2"', calendarId: 'work', data: moved } } } });
+    useUi.getState().toasts.at(-1)!.action!.run();
     expect(moveObject).toHaveBeenLastCalledWith('local://work/gym.ics', 'home', obj.data, 'gym');
   });
 

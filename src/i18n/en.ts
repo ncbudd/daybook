@@ -135,6 +135,8 @@ export const en = {
   'editor.from': 'From',
   'editor.to': 'To',
   'editor.timezone': 'Time zone',
+  'editor.timezoneHint': 'In {zone} that is {time}. The times above are in your own time zone.',
+  'editor.wholeSeriesMoves': 'All dates of this event move to {calendar}, and your changes apply to all of them.',
   'editor.repeat': 'Repeat',
   'editor.location': 'Add location',
 
@@ -285,6 +287,8 @@ export const en = {
   // Toasts
   'toast.eventCreated': 'Event created',
   'toast.eventSaved': 'Event saved',
+  'toast.eventSavedOnce': 'Saved for this date only: the way this event repeats can’t move to another day',
+  'toast.createdHidden': '{message} in {calendar}, which is hidden',
   'toast.eventDeleted': 'Event deleted',
   'toast.replySaved': 'Reply saved',
   'toast.taskCreated': 'Task created',

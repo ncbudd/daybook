@@ -291,7 +291,7 @@ function TaskForm({ state }: { state: TaskEditorState }) {
 
         {data.due && (
           <Row icon={<Repeat size={18} />}>
-            <RecurrenceFields rule={data.rrule} asWritten={data.ruleAsWritten} start={data.due} onChange={(rrule, ruleAsWritten) => set({ rrule, ruleAsWritten })} />
+            <RecurrenceFields rule={data.rrule} asWritten={data.ruleAsWritten} start={data.due} onChange={(rrule, ruleAsWritten) => set({ rrule, ruleAsWritten })} follow={state.mode === 'edit'} />
           </Row>
         )}
 

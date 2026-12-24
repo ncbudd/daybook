@@ -7,9 +7,9 @@ import { addDays } from 'date-fns';
 import { create } from 'zustand';
 import { t } from '@/i18n';
 import { getParsedObject } from '@/hooks/useCalendarData';
-import { applyWithUndo, defaultEventCalendarId } from '@/lib/actions';
+import { applyWithUndo, defaultEventCalendarId, moveWithUndo } from '@/lib/actions';
 import { createEventIcs, duplicateEventIcs, eventDataFor, updateEvent } from '@/lib/ical/events';
-import { parseIcs, parseObject, type ParsedObject } from '@/lib/ical/parse';
+import { parseIcs, type ParsedObject } from '@/lib/ical/parse';
 import type { EventData, Occurrence } from '@/lib/ical/types';
 import { calendarsFor, useData } from '@/store/data';
 import { errorMessage, useUi } from '@/store/ui';
@@ -34,33 +34,19 @@ export function openMoveToCalendar(occ: Occurrence): void {
   useEventTools.setState({ moveTarget: occ });
 }
 
-/** The copy of an object that lands in another calendar when it moves: what it says, as it is. */
-function findMoved(calendarId: string, uid: string): { url: string; data: string } | undefined {
-  const map = useData.getState().objects[calendarId] ?? {};
-  return Object.values(map).find((raw) => parseObject(raw)?.uid === uid);
-}
-
 /**
  * Moves the whole event (every instance of a series, as the editor does when
  * its calendar changes) to `calendarId`, with an Undo that moves it back.
  */
 export async function moveToCalendar(occ: Occurrence, calendarId: string): Promise<boolean> {
   const obj = getParsedObject(occ.objectUrl);
-  const from = occ.calendarId;
   const target = useData.getState().calendars.find((c) => c.id === calendarId);
   if (!obj || !target) {
     toast(t('data.itemMissing'), 'error');
     return false;
   }
   try {
-    await useData.getState().moveObject(obj.url, calendarId, obj.data, obj.uid);
-    toast(t('event.movedTo', { calendar: target.name }), 'success', {
-      label: t('toast.undo'),
-      run: () => {
-        const moved = findMoved(calendarId, obj.uid);
-        if (moved) void useData.getState().moveObject(moved.url, from, moved.data, obj.uid).catch((err) => toast(errorMessage(err), 'error'));
-      },
-    });
+    await moveWithUndo(obj, calendarId, obj.data, t('event.movedTo', { calendar: target.name }));
     return true;
   } catch (err) {
     toast(errorMessage(err), 'error');

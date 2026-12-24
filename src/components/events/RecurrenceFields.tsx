@@ -1,7 +1,7 @@
 import { useEffect, useId, useRef, useState } from 'react';
 import { useT, type TFunction } from '@/i18n';
 import { useFormat, type Formatter } from '@/hooks/useFormat';
-import { detectPreset, endOfDayLocal, presetRule, weekdayCode, weekdayPosition, type RepeatPreset } from '@/lib/ical/recurrence';
+import { detectPreset, endOfDayLocal, presetRule, ruleFollowingStart, sameRule, weekdayCode, weekdayPosition, type RepeatPreset } from '@/lib/ical/recurrence';
 import type { RecurrenceFreq, RecurrenceRule, RuleAsWritten } from '@/lib/ical/types';
 import { describeAsWritten, ordinal, weekdayName } from '@/lib/describe';
 import { useSettings } from '@/store/settings';
@@ -71,6 +71,8 @@ export function RecurrenceFields({
   start,
   onChange,
   initialCustom = false,
+  follow = false,
+  timezone,
 }: {
   rule?: RecurrenceRule;
   asWritten?: RuleAsWritten;
@@ -78,6 +80,10 @@ export function RecurrenceFields({
   onChange: (r?: RecurrenceRule, asWritten?: RuleAsWritten) => void;
   /** Start with the custom rule editor open, whatever the rule looks like. */
   initialCustom?: boolean;
+  /** An existing series: while its rule is as it was, the days it names move with the start, as in a drag. */
+  follow?: boolean;
+  /** The series' zone, whose calendar those days are counted on. */
+  timezone?: string;
 }) {
   const t = useT();
   const fmt = useFormat();
@@ -89,9 +95,17 @@ export function RecurrenceFields({
   );
   const startKey = start.toDateString();
   const prevStart = useRef(startKey);
+  // What the form opened with, and the rule last put on it from here: any other rule is the user's own.
+  const opened = useRef({ rule, start, own: rule });
   useEffect(() => {
     if (prevStart.current === startKey) return;
     prevStart.current = startKey;
+    const { current: was } = opened;
+    if (preset === 'custom' && follow && rule && sameRule(rule, was.own)) {
+      was.own = ruleFollowingStart(was.rule, was.start, start, timezone);
+      onChange(was.own);
+      return;
+    }
     // Keep weekly presets in sync when the start date moves.
     if (preset !== 'custom' && preset !== 'none' && preset !== 'asWritten') onChange(presetRule(preset, start));
   }, [startKey]); // eslint-disable-line react-hooks/exhaustive-deps
