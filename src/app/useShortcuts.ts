@@ -65,8 +65,9 @@ function anyOverlayOpen() {
  */
 function phoneKey(k: string, e: KeyboardEvent): boolean {
   const ui = useUi.getState();
-  // With an event's sheet up the keys are the sheet's.
-  if (ui.popover || e.shiftKey) return false;
+  if (e.shiftKey) return false;
+  // With an event's sheet up the keys are the sheet's; J and K, which turn the page elsewhere, do nothing.
+  if (ui.popover) return k === 'j' || k === 'k';
   const month = ui.view === 'month';
   const days = month ? { ArrowLeft: -1, ArrowRight: 1, ArrowUp: -7, ArrowDown: 7, h: -1, l: 1 }[k] : undefined;
   // Not remembered for Back, which would otherwise walk through every day passed on the way.

@@ -164,6 +164,16 @@ describe('on a keyboard phone', () => {
     expect(day()).toBe(new Date(2026, 9, 14).toDateString());
   });
 
+  it("J and K do not turn the page behind an event's sheet, the other way round than they go between events", async () => {
+    await mount();
+    useUi.setState({ view: 'day', date: new Date(2026, 9, 14), popover: { occurrence: { key: 'gym', calendarId: 'c' }, anchor: { x: 0, y: 0, width: 0, height: 0 } } as never });
+    press('j');
+    press('k');
+    press('k');
+    expect(day()).toBe(new Date(2026, 9, 14).toDateString());
+    expect(useUi.getState().popover).not.toBeNull();
+  });
+
   it('U undoes there, without Ctrl, and only there', async () => {
     await mount();
     const run = vi.fn();
