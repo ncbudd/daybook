@@ -68,6 +68,17 @@ describe('event form times', () => {
     expect(stamp(withEndTime(trip, 18 * 60).end!)).toEqual([2026, 11, 12, 18, 0]);
   });
 
+  it('does not make a day-long event of one moved to the morning, end first', () => {
+    const afternoon = { start: at(2026, 11, 5, 14), end: at(2026, 11, 5, 15), allDay: false, timezone: 'America/New_York' };
+    const ended = { ...afternoon, ...withEndTime(afternoon, 10 * 60) };
+    expect(stamp(ended.end)).toEqual([2026, 11, 5, 10, 0]);
+    expect(isRangeInvalid(ended)).toBe(true);
+    const moved = { ...ended, ...withStartTime(ended, 9 * 60) };
+    expect([stamp(moved.start), stamp(moved.end)]).toEqual([[2026, 11, 5, 9, 0], [2026, 11, 5, 10, 0]]);
+    // A start still after that end moves it along, and the form goes on saying so.
+    expect(isRangeInvalid({ ...ended, ...withStartTime(ended, 12 * 60) })).toBe(true);
+  });
+
   it('flags an end before the start', () => {
     expect(isRangeInvalid(timed)).toBe(false);
     expect(isRangeInvalid({ ...timed, ...withEndDate(timed, at(2026, 10, 12)) })).toBe(true);

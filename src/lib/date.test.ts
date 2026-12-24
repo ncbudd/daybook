@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { setMinutesOfDay, stepDate, viewRange, wallMinutes, weekNumber } from './date';
+import { setMinutesOfDay, stepDate, viewRange, wallMinutes, weekNumber, weekOfDays } from './date';
 
 describe('week numbers', () => {
   it('are the ISO ones whatever day the week begins on', () => {
@@ -8,6 +8,10 @@ describe('week numbers', () => {
     expect(weekNumber(new Date(2027, 0, 3))).toBe(1);
     expect(weekNumber(new Date(2026, 9, 11))).toBe(42);
     expect(weekNumber(new Date(2026, 9, 12))).toBe(42);
+    // A few days shown from a Friday on are in that Friday's week; a whole week has the number of its Thursday.
+    const shown = (first: Date, n: number) => weekOfDays(Array.from({ length: n }, (_, i) => new Date(first.getFullYear(), first.getMonth(), first.getDate() + i)));
+    for (const n of [2, 3, 4, 5]) expect(shown(new Date(2026, 11, 4), n)).toBe(49);
+    for (let day = 1; day <= 7; day++) expect(shown(new Date(2026, 11, day), 7)).toBe(weekNumber(new Date(2026, 11, day)));
   });
 });
 

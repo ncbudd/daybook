@@ -8,7 +8,7 @@ import { useIsMobile } from '@/hooks/useMediaQuery';
 import { useKeyboardPhone } from '@/hooks/useKeyboardPhone';
 import { usePeriodTransition } from '@/hooks/usePeriodTransition';
 import { claimSwipe } from '@/hooks/useSwipePager';
-import { isSameDay, minutesOfDay, roundToStep, setMinutesOfDay, wallMinutes, weekNumber } from '@/lib/date';
+import { isSameDay, minutesOfDay, roundToStep, setMinutesOfDay, wallMinutes, weekOfDays } from '@/lib/date';
 import { layoutSpans, layoutTimed } from '@/lib/layout';
 import { moveOccurrence, toggleTask } from '@/lib/actions';
 import { openTaskCard } from '@/daybook/TaskCard';
@@ -539,7 +539,7 @@ export function TimeGridView({ days, peers = null }: { days: Date[]; peers?: { b
       {/* Day headers */}
       <div className="border-border-weak flex shrink-0 border-b" style={{ scrollbarGutter: 'stable', overflowY: 'hidden', overflowX: 'hidden' }}>
         <div className={`${gutter} text-text-hint flex shrink-0 flex-col items-center justify-end gap-0.5 pb-1 text-[0.6875rem]`}>
-          {settings.showWeekNumbers && days.length > 1 && <span title={t('grid.weekLong', { n: weekNumber(days[0]) })}>{t('grid.week')}{weekNumber(days[0])}</span>}
+          {settings.showWeekNumbers && days.length > 1 && <span title={t('grid.weekLong', { n: weekOfDays(days) })}>{t('grid.week')}{weekOfDays(days)}</span>}
           {settings.showSecondaryTimezone && (
             // Labels sit above the two hour columns they describe.
             <div className="flex w-full justify-end gap-2 pr-2 text-[0.625rem] leading-none">

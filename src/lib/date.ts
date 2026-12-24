@@ -79,6 +79,11 @@ export function weekNumber(first: Date): number {
   return getISOWeek(addDays(first, (4 - first.getDay() + 7) % 7));
 }
 
+/** The ISO number of the week most of these days are in: a few days shown from any day on. */
+export function weekOfDays(days: readonly Date[]): number {
+  return getISOWeek(days[(days.length - 1) >> 1]);
+}
+
 export function isSameDay(a: Date, b: Date) {
   return a.getFullYear() === b.getFullYear() && a.getMonth() === b.getMonth() && a.getDate() === b.getDate();
 }

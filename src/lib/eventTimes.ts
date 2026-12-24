@@ -39,6 +39,8 @@ export function withStartDate(data: Times, date: Date): Patch {
  */
 export function withStartTime(data: Times, minutes: number): Patch {
   const start = setMinutesOfDay(data.start, minutes);
+  // The end was typed first, for a start that is only now typed: it is meant as it stands.
+  if (!data.allDay && data.end < data.start && start < data.end) return { start };
   const end = new Date(start.getTime() + (data.end.getTime() - data.start.getTime()));
   if (!data.allDay && dayOf(data.start).getTime() === dayOf(data.end).getTime() && dayOf(end).getTime() !== dayOf(start).getTime()) {
     return { start, end: setMinutesOfDay(start, 24 * 60 - 1) };
@@ -52,15 +54,17 @@ export function withEndDate(data: Times, date: Date): Patch {
 }
 
 /**
- * Changes the end time. An end before the start is the next day's: 10 PM to 1 AM.
+ * Changes the end time. An end before the start is the next day's where that makes a night of it: 10 PM to
+ * 1 AM. 2 PM to 10 AM would be 20 hours, and is more likely an event being moved to the morning.
  * Such a night's end typed again as a later time (11 PM) is back on the first day.
  */
 export function withEndTime(data: Times, minutes: number): Patch {
   const days = Math.round((dayOf(data.end).getTime() - dayOf(data.start).getTime()) / 86400000);
   const late = minutes < minutesOf(data.start);
-  const overnight = days === 1 && data.end.getTime() - data.start.getTime() <= 12 * 3600000;
-  if (days === 0 && late) return { end: setMinutesOfDay(dayOf(data.start, 1), minutes) };
-  if (overnight && !late) return { end: setMinutesOfDay(data.start, minutes) };
+  const isNight = (end: Date) => end.getTime() - data.start.getTime() <= 12 * 3600000;
+  const nextDay = setMinutesOfDay(dayOf(data.start, 1), minutes);
+  if (days === 0 && late && isNight(nextDay)) return { end: nextDay };
+  if (days === 1 && isNight(data.end) && !late) return { end: setMinutesOfDay(data.start, minutes) };
   return { end: setMinutesOfDay(data.end, minutes) };
 }
 
