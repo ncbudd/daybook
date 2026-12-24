@@ -358,6 +358,33 @@ describe('changes of one item, the app stopped between them', () => {
   });
 });
 
+describe('the app stopped between two of its writes to the disk', () => {
+  /** From when `last` says so, nothing more is written. */
+  function stopWriting(last: (key: string, value: unknown) => 'write' | 'write, then stop' | 'stop') {
+    const put = IDBObjectStore.prototype.put;
+    let stopped = false;
+    vi.spyOn(IDBObjectStore.prototype, 'put').mockImplementation(function (this: IDBObjectStore, value: unknown, key?: IDBValidKey) {
+      const now = stopped ? 'stop' : last(String(key), value);
+      stopped = now !== 'write';
+      return put.call(this, value, now === 'stop' ? 'not written' : key);
+    });
+  }
+
+  it('a new item deleted before it was sent does not turn up again', async () => {
+    const { app } = await start();
+    vi.spyOn(navigator, 'onLine', 'get').mockReturnValue(false);
+    const [url] = await app.state().applyOps([{ type: 'create', calendarId: app.cal().id, uid: 'n', data: ics('n', 'Cinema') }]);
+    await moment();
+    stopWriting((key) => (key === 'outbox' ? 'write, then stop' : 'write'));
+    await app.state().applyOps([{ type: 'delete', url, etag: '' }]);
+    await moment();
+    vi.restoreAllMocks();
+    const next = await restart(app);
+    expect(next.titles()).toEqual(['Dentist']);
+    await settled(next);
+  });
+});
+
 describe('the copy on disk after such a start', () => {
   it('knows of a delete that was sent then', async () => {
     const { app, url } = await start();

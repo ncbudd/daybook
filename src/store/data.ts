@@ -1373,6 +1373,8 @@ export const useData = create<DataState>()(
             const original = waiting.original ?? (source && waiting.data !== undefined ? { calendarId: source.calendarId, url: source.url, data: waiting.data } : undefined);
             withdrawn.set(url, { gives: passedOn, original });
           }
+          // Made and deleted before the server saw it: gone from the calendar's copy on disk first, or it would turn up again there.
+          if (!entry) cacheObjects(cal.id);
           kept = setOutbox(list, note && [note]);
         } else {
           entry = mark({ ...noteOf(cal, url, change, previous, links), at });
