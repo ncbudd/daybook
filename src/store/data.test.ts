@@ -1280,3 +1280,67 @@ describe('a change of a calendar that its server did not take', () => {
     expect(failures).toHaveLength(1);
   });
 });
+
+describe('a poll that finds nothing new, and one that cannot be kept', () => {
+  it('keeps the list of calendars as it is, so that nothing is drawn or worked out again', async () => {
+    const { fake, state, calendar, sync } = await boot();
+    fake.addCalendar('work', { displayName: 'Work', color: '#069c8d', components: ['VEVENT', 'VTODO'] });
+    fake.seed('work', 'a', ics('a'));
+    await sync();
+    const before = state().calendars;
+    const revision = state().revision;
+    await sync();
+    expect(state().calendars).toBe(before);
+    expect(state().revision).toBe(revision);
+    // A real change of it still comes through.
+    fake.addCalendar('home', { displayName: 'Home' });
+    await sync();
+    expect(calendar('home').name).toBe('Home');
+    expect(calendar('work')).toBe(before.find((c) => c.remoteId === 'work'));
+  });
+
+  it('keeps the calendars of two accounts in their places', async () => {
+    const { fake, state, sync } = await boot();
+    fake.addCalendar('work', { displayName: 'Work', color: '#069c8d' });
+    await sync();
+    const { useData } = await import('./data');
+    useData.setState((s) => ({ accounts: [...s.accounts, { ...SERVER, id: 'user2', username: 'other' }] }));
+    await state().syncAccount('user2');
+    const before = state().calendars;
+    expect(before.map((c) => c.accountId)).toEqual(expect.arrayContaining([USER, 'user2']));
+    await sync();
+    await state().syncAccount('user2');
+    expect(state().calendars).toBe(before);
+  });
+
+  it('does not move the cursor past items the device could not store, and fetches them again later', async () => {
+    let full = true;
+    vi.doMock('@/lib/storage', async (original) => {
+      const real = await original<typeof import('@/lib/storage')>();
+      return { ...real, saveObjects: vi.fn(async (id: string, objects: never[]) => (full ? Promise.reject(new DOMException('Quota exceeded', 'QuotaExceededError')) : real.saveObjects(id, objects))) };
+    });
+    const { fake, calendar, titles, storage, sync } = await boot();
+    fake.addCalendar('work');
+    fake.seed('work', 'a', ics('a', 'Standup'));
+    await sync();
+    // On screen, but an app stopped now would not have it: the next start must ask for it again.
+    expect(titles('work')).toEqual(['Standup']);
+    expect(calendar('work').ctag).toBeUndefined();
+    expect(calendar('work').syncToken).toBeUndefined();
+
+    full = false;
+    await sync();
+    expect(calendar('work').ctag ?? calendar('work').syncToken).toBeTruthy();
+    expect((await storage.loadObjects(`${USER}|work`))?.map((o) => o.data)).toEqual([expect.stringContaining('Standup')]);
+  });
+
+  it('keeps a new event on screen that the server stored but did not give back', async () => {
+    const { fake, state, titles, sync } = await boot();
+    fake.addCalendar('work');
+    await sync();
+    vi.spyOn(fake, 'putObject').mockResolvedValue(null);
+    await state().applyOps([{ type: 'create', calendarId: `${USER}|work`, uid: 'n', data: ics('n', 'Just made') }]);
+    expect(titles('work')).toEqual(['Just made']);
+    expect(Object.values(state().objects[`${USER}|work`])[0].etag).toBe('');
+  });
+});

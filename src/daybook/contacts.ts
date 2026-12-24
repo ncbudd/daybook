@@ -340,11 +340,20 @@ export interface PlaceSuggestion {
   source: 'history' | 'contact' | 'search';
 }
 
-/** Places used in events before, most used first. */
+let pastCache: { objects: unknown; places: { value: string; count: number }[] } | undefined;
+
+/** Places used in events before, most used first. Read once per version of the data: the field asks at every key. */
 export function pastLocations(): { value: string; count: number }[] {
+  const { objects } = useData.getState();
+  if (pastCache?.objects !== objects) pastCache = { objects, places: readPastLocations() };
+  return pastCache.places;
+}
+
+function readPastLocations(): { value: string; count: number }[] {
   const counts = new Map<string, { value: string; count: number }>();
   for (const map of Object.values(useData.getState().objects)) {
     for (const obj of Object.values(map)) {
+      if (!obj.data.includes('LOCATION')) continue;
       const unfolded = obj.data.replace(/\r?\n[ \t]/g, '');
       const m = /^LOCATION(?:;[^:\r\n]*)?:(.*)$/m.exec(unfolded);
       if (!m) continue;

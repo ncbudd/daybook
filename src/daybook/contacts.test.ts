@@ -168,3 +168,19 @@ describe('calendar files and links opened with Daybook', () => {
     expect(takeSubscriptionUrl()).toBe('');
   });
 });
+
+describe('places of earlier events', () => {
+  it('are read once for each version of the data, not at every key', async () => {
+    const { useData } = await import('@/store/data');
+    const { pastLocations } = await import('./contacts');
+    const raw = (uid: string, place: string) => ({ url: uid, etag: '1', calendarId: 'c', data: ['BEGIN:VCALENDAR', 'VERSION:2.0', 'BEGIN:VEVENT', `UID:${uid}`, 'DTSTART:20261012T090000Z', ...(place ? [`LOCATION:${place}`] : []), 'SUMMARY:x', 'END:VEVENT', 'END:VCALENDAR', ''].join('\r\n') });
+    const objects = (list: ReturnType<typeof raw>[]) => useData.setState({ objects: { c: Object.fromEntries(list.map((o) => [o.url, o])) } });
+    objects([raw('a', 'Library'), raw('b', 'Library'), raw('d', 'Pool'), raw('e', '')]);
+    const first = pastLocations();
+    expect(first.map((p) => [p.value, p.count])).toEqual([['Library', 2], ['Pool', 1]]);
+    expect(pastLocations()).toBe(first);
+    objects([raw('d', 'Pool')]);
+    expect(pastLocations().map((p) => p.value)).toEqual(['Pool']);
+    useData.setState({ objects: {} });
+  });
+});

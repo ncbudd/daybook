@@ -109,3 +109,39 @@ describe('subscribed feeds in the browser', () => {
     expect(calls.map((c) => c.url)).toEqual([FEED]);
   });
 });
+
+describe('a feed that brought nothing new', () => {
+  it('redraws nothing, and a changed one does', async () => {
+    let body = ICS;
+    network(() => new Response(body, { status: 200, headers: { 'content-type': 'text/calendar' } }));
+    const data = await boot();
+    const cal = await data.getState().addSubscription({ url: FEED, name: 'Team', color: '#2d772a' });
+    const { objects, revision } = data.getState();
+    await data.getState().refreshSubscription(cal.id, true);
+    expect(data.getState().objects).toBe(objects);
+    expect(data.getState().revision).toBe(revision);
+
+    body = ICS.replace('Team day', 'Team week');
+    await data.getState().refreshSubscription(cal.id, true);
+    expect(Object.values(data.getState().objects[cal.id])[0].data).toContain('Team week');
+  });
+
+  it('writes one the device could not store the last time', async () => {
+    vi.spyOn(console, 'warn').mockImplementation(() => {});
+    let full = true;
+    vi.doMock('@/lib/storage', async (original) => {
+      const real = await original<typeof import('@/lib/storage')>();
+      return { ...real, saveObjects: vi.fn(async (id: string, objects: never[]) => (full ? Promise.reject(new DOMException('Quota exceeded', 'QuotaExceededError')) : real.saveObjects(id, objects))) };
+    });
+    network(() => new Response(ICS, { status: 200, headers: { 'content-type': 'text/calendar' } }));
+    const data = await boot();
+    const storage = await import('@/lib/storage');
+    const cal = await data.getState().addSubscription({ url: FEED, name: 'Team', color: '#2d772a' });
+    await vi.waitFor(() => expect(storage.saveObjects).toHaveBeenCalled());
+    await new Promise((r) => setTimeout(r, 0));
+    full = false;
+    await data.getState().refreshSubscription(cal.id, true);
+    await vi.waitFor(async () => expect((await storage.loadObjects(cal.id))?.length).toBe(1));
+    vi.doUnmock('@/lib/storage');
+  });
+});

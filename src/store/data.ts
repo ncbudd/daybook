@@ -211,6 +211,19 @@ export const LOCAL_ACCOUNT_ID = 'local';
 /** Version of what is stored under `calendar.data`; `migrateData` brings older states up to it. */
 export const DATA_VERSION = 2;
 
+/** Whether two calendars are the same in everything (a list of kinds by what is in it; missing is the same as undefined). */
+function sameCalendar(a: Calendar, b: Calendar): boolean {
+  const keys = new Set([...Object.keys(a), ...Object.keys(b)]) as Set<keyof Calendar>;
+  return [...keys].every((k) => a[k] === b[k] || (k === 'components' && a.components.join() === b.components.join()));
+}
+
+/** Whether two versions of a calendar hold the same items with the same text. */
+function sameObjects(a: ObjectMap | undefined, b: ObjectMap): boolean {
+  if (!a) return false;
+  const urls = Object.keys(b);
+  return urls.length === Object.keys(a).length && urls.every((url) => a[url]?.data === b[url].data);
+}
+
 function calendarId(accountId: string, remoteId: string) {
   return `${accountId}|${remoteId}`;
 }
@@ -665,10 +678,22 @@ export const useData = create<DataState>()(
         return map ? saveObjects(calId, Object.values(map)) : Promise.resolve();
       };
 
-      /** The same for copies of what a server has: a failed write costs a download, nothing more. */
-      const cacheObjects = (calId: string) => {
-        void storeObjects(calId).catch((err) => console.warn('IndexedDB write failed', err));
+      /** Calendars whose copy on disk is behind the one in memory: their sync cursor stays where it is until it is not. */
+      const behindOnDisk = new Set<string>();
+
+      /** Writes a copy of what a server has; false when that failed, which costs a download, nothing more (syncCalendarObjects). */
+      const cacheNow = async (calId: string): Promise<boolean> => {
+        try {
+          await storeObjects(calId);
+          behindOnDisk.delete(calId);
+          return true;
+        } catch (err) {
+          behindOnDisk.add(calId);
+          console.warn('IndexedDB write failed', err);
+          return false;
+        }
       };
+      const cacheObjects = (calId: string) => void cacheNow(calId);
 
       const dropObjects = (ids: string[]) => {
         if (!ids.length) return;
@@ -715,7 +740,7 @@ export const useData = create<DataState>()(
           if (newer(id) || rc.unavailable) return prev ? [prev] : [];
           // A change made here that is still on its way is newer than this listing.
           const mine = patching.has(id) ? prev : undefined;
-          return {
+          const listed = {
             id,
             accountId: account.id,
             remoteId: rc.remoteId,
@@ -730,6 +755,7 @@ export const useData = create<DataState>()(
             syncToken: prev?.syncToken,
             order: mine?.order ?? rc.order ?? prev?.order ?? 100 + i,
           } satisfies Calendar;
+          return prev && sameCalendar(prev, listed) ? prev : listed;
         });
         // Daybook: a calendar the listing leaves out (deleted elsewhere, or a server's bad moment) stays while
         // changes of it wait here, conflicts and refused ones too: only the user may throw those away.
@@ -737,9 +763,13 @@ export const useData = create<DataState>()(
         const unsent = new Set(outboxEntries().map((e) => e.calendarId));
         for (const c of existing) if ((unsent.has(c.id) || outboxUnread()) && !merged.some((m) => m.id === c.id)) merged.push(c);
         const removed = existing.filter((c) => !merged.some((m) => m.id === c.id));
-        set((s) => ({
-          calendars: [...s.calendars.filter((c) => c.accountId !== account.id), ...merged],
-        }));
+        // Every poll lists the calendars. The same ones again are no change: a new list would
+        // draw every view and work out every reminder and the widget anew, twice a minute.
+        // Each keeps its place: with two accounts they would otherwise change places at every poll.
+        const held = get().calendars;
+        const list = held.flatMap((c) => (c.accountId === account.id ? merged.filter((m) => m.id === c.id) : [c]));
+        list.push(...merged.filter((m) => !list.includes(m)));
+        if (list.length !== held.length || list.some((c, i) => c !== held[i])) set({ calendars: list });
         const removedIds = removed.map((c) => c.id);
         dropObjects(removedIds);
         if (removedIds.length) {
@@ -826,14 +856,18 @@ export const useData = create<DataState>()(
         }
         if (changed.length || deleted.length || !hasData) {
           setObjects(cal.id, next);
-          cacheObjects(cal.id);
+          behindOnDisk.add(cal.id);
         }
+        // The cursor is kept at once (localStorage), the items only when IndexedDB has them. Moved on
+        // before that, an app stopped in between (or a full disk) would never ask for those items again.
+        const kept = !behindOnDisk.has(cal.id) || (await cacheNow(cal.id));
+        if (!alive()) return true;
         for (const [url, server] of theirs) {
           const entry = outboxEntries().find((e) => e.calendarId === cal.id && e.url === url && e.state === 'conflict');
           if (entry) await replaceEntry(entry.id, { ...entry, server });
         }
         // Something was skipped: keep the old cursor so the next sync looks again.
-        if (raced) return !unavailable;
+        if (raced || !kept) return !unavailable;
         set((s) => ({
           calendars: s.calendars.map((c) => (c.id === cal.id ? { ...c, ctag: keyOrNothing(remote.ctag), syncToken: keyOrNothing(token) } : c)),
         }));
@@ -1073,7 +1107,8 @@ export const useData = create<DataState>()(
               await replaceEntry(queued.id, { ...queued, kind: queued.kind === 'delete' ? 'delete' : 'update', etag: saved?.etag ?? '' });
             }
           } else {
-            show(saved ? { url, etag: saved.etag, calendarId: cal.id, data: saved.data } : undefined);
+            // Stored but not readable back: what was sent stays on screen, without an etag, so the next sync fetches it.
+            show(saved ? { url, etag: saved.etag, calendarId: cal.id, data: saved.data } : change.type === 'delete' ? undefined : { url, etag: '', calendarId: cal.id, data: change.data });
           }
           if (backend.remote) {
             cacheObjects(cal.id);
@@ -2004,8 +2039,11 @@ export const useData = create<DataState>()(
           const objects = await fetchFeed(cal);
           // Removed, or pointed at another feed, while the request was out.
           if (calendarById(calId)?.subscriptionUrl !== cal.subscriptionUrl) return;
-          setObjects(cal.id, objects);
-          cacheObjects(cal.id);
+          // A feed that brought nothing new redraws and rewrites nothing.
+          if (behindOnDisk.has(cal.id) || !sameObjects(get().objects[cal.id], objects)) {
+            setObjects(cal.id, objects);
+            cacheObjects(cal.id);
+          }
           set((s) => ({ calendars: s.calendars.map((c) => (c.id === calId ? { ...c, lastFetched: Date.now() } : c)) }));
         },
 
