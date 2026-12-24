@@ -1,18 +1,25 @@
 // Daybook: the event editor's "Travel time" (ENH-9, src/lib/travel.ts): none,
 // 15, 30, 45 or 60 minutes, or a number of minutes of one's own.
-import { useId, useState } from 'react';
+import { useEffect, useId, useState } from 'react';
 import { Car } from 'lucide-react';
 import { useT } from '@/i18n';
 import { IconRow } from '@/components/ui/Controls';
 import { cleanTravel, MAX_TRAVEL_MINUTES, TRAVEL_PRESETS } from '@/lib/travel';
 
+const minutesOf = (typed: string) => cleanTravel(typed === '' ? undefined : Number(typed));
+
 export function TravelTimeRow({ value, onChange, allDay }: { value: number | undefined; onChange: (minutes: number | undefined) => void; allDay: boolean }) {
   const t = useT();
   const hintId = useId();
   const preset = value === undefined || (TRAVEL_PRESETS as readonly number[]).includes(value);
-  const [custom, setCustom] = useState(!preset);
+  const [chosen, setCustom] = useState(false);
+  const custom = chosen || !preset;
   // Kept as typed: an empty or half-typed number is not a travel time yet.
   const [typed, setTyped] = useState(value === undefined ? '' : String(value));
+  // Follows a value set from outside (a title suggestion fills it in), not one the typed text already means.
+  useEffect(() => {
+    setTyped((cur) => (minutesOf(cur) === value ? cur : value === undefined ? '' : String(value)));
+  }, [value]);
   // An all-day event has no start to leave for.
   if (allDay) return null;
   const selected = custom ? 'custom' : value === undefined ? '' : String(value);
@@ -54,8 +61,9 @@ export function TravelTimeRow({ value, onChange, allDay }: { value: number | und
             value={typed}
             aria-label={t('travel.customLabel')}
             onChange={(e) => {
+              setCustom(true);
               setTyped(e.target.value);
-              onChange(cleanTravel(e.target.value === '' ? undefined : Number(e.target.value)));
+              onChange(minutesOf(e.target.value));
             }}
           />
         )}

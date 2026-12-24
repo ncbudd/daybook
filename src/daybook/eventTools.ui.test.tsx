@@ -220,6 +220,16 @@ describe('travel time', () => {
     expect(host.querySelector<HTMLInputElement>('input')!.value).toBe('25');
   });
 
+  it('follows a travel time filled in by a title suggestion', () => {
+    const row = (value: number | undefined) => h(TravelTimeRow, { value, allDay: false, onChange: () => {} });
+    const host = draw(row(undefined));
+    act(() => root!.render(row(20)));
+    expect(host.querySelector<HTMLSelectElement>('select')!.value).toBe('custom');
+    expect(host.querySelector<HTMLInputElement>('input')!.value).toBe('20');
+    act(() => root!.render(row(75)));
+    expect(host.querySelector<HTMLInputElement>('input')!.value).toBe('75');
+  });
+
   it('is drawn as a hatched block as tall as the trip, and said in the popover', () => {
     const host = draw(h('div', null, h(TravelBlock, { minutes: 30, pxPerMin: 1, color: '#3366cc' }), h(TravelLine, { minutes: 30, start: new Date(2026, 10, 12, 18), t, fmt: makeFormatter('en', '12h') })));
     const block = host.querySelector<HTMLElement>('[data-travel]')!;
