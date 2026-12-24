@@ -652,6 +652,9 @@ function feedObjects(cal: Calendar, res: DavResponseRaw): ObjectMap {
 
 type Change = { type: 'create' | 'update'; data: string; etag?: string } | { type: 'delete'; etag?: string };
 
+/** An item on disk; `after`: written from here when its calendar had this cursor (`ahead`). */
+type StoredObject = RawObject & { after?: string };
+
 /** `moved`: for the delete that ends a move (OutboxEntry). */
 type Op = WriteOp & Pick<OutboxEntry, 'moved'>;
 
@@ -724,13 +727,35 @@ export const useData = create<DataState>()(
         set((s) => ({ objects: { ...s.objects, [calId]: map }, revision: s.revision + 1 }));
       };
 
+      /**
+       * Items written from here since the cursor of their calendar was stored,
+       * by calendar and URL, numbered as they were written. The cursor of some
+       * servers (Radicale) is a fingerprint of what the calendar holds: undone
+       * on another device, such a write leaves the calendar at the cursor known
+       * here, and the server has nothing to tell. These are asked for, once
+       * (syncCalendarObjects). On disk an item carries the cursor it was
+       * written after, so it counts until that moves on; a deleted one is
+       * known until the app is closed. `was`: its etag before that (null: not
+       * there), when known; back at that, there is nothing to ask.
+       */
+      const ahead = new Map<string, Map<string, { n: number; was?: string | null }>>();
+      let writes = 0;
+      const wrote = (calId: string, url: string, was?: string | null) => {
+        const items = ahead.get(calId) ?? new Map<string, { n: number; was?: string | null }>();
+        const first = items.get(url);
+        ahead.set(calId, items.set(url, { n: ++writes, was: first ? first.was : was }));
+      };
+      const cursorOf = (calId: string): string => JSON.stringify([calendarById(calId)?.ctag, calendarById(calId)?.syncToken]);
+
       /** Writes a calendar's objects as they are now to IndexedDB; rejects when that fails. */
       const storeObjects = (calId: string): Promise<void> => {
         const map = get().objects[calId];
         if (!map) return Promise.resolve();
         const asWas = [...unconfirmed].filter(([, u]) => u.calendarId === calId);
-        if (!asWas.length) return saveObjects(calId, Object.values(map));
-        const known = { ...map };
+        const written = [...(ahead.get(calId)?.keys() ?? [])].filter((url) => map[url]);
+        if (!asWas.length && !written.length) return saveObjects(calId, Object.values(map));
+        const known: Record<string, StoredObject> = { ...map };
+        for (const url of written) known[url] = { ...map[url], after: cursorOf(calId) };
         for (const [url, { previous }] of asWas) {
           if (previous) known[url] = previous;
           else delete known[url];
@@ -843,23 +868,32 @@ export const useData = create<DataState>()(
       };
 
       /** Resolves to whether the server could answer for every item: false means the calendar here may be incomplete. */
-      const syncCalendarObjects = async (backend: CalendarBackend, cal: Calendar, remote: RemoteCalendar, alive: () => boolean, full = false): Promise<boolean> => {
+      const syncCalendarObjects = async (backend: CalendarBackend, cal: Calendar, remote: RemoteCalendar, alive: () => boolean, full: boolean, written: number): Promise<boolean> => {
         const snapshot = get().objects[cal.id] ?? {};
         // A full sync compares the whole listing with what is held, as if nothing were.
         const hasData = cal.id in get().objects && !full;
-        if (hasData && cal.ctag && remote.ctag && cal.ctag === remote.ctag) return true;
-        if (hasData && cal.syncToken && remote.syncToken && cal.syncToken === remote.syncToken) return true;
+        // Written from here before the server was asked (`written`). Those with a change on its way or waiting are not looked at.
+        const mine = new Map([...(ahead.get(cal.id) ?? [])].filter(([url, w]) => w.n <= written && !writing.has(url) && !entryForUrl(url)));
+        const same = hasData && ((!!cal.ctag && cal.ctag === remote.ctag) || (!!cal.syncToken && cal.syncToken === remote.syncToken));
+        /** Those the server says nothing about. */
+        let unsaid = [...mine].flatMap(([url, { was }]) => (was === (snapshot[url]?.etag ?? null) ? [] : [url]));
+        if (same && !unsaid.length) return true;
 
+        /** What the server says it has, by URL; null: gone. */
+        const said = new Map<string, string | null>();
         let changed: RemoteObjectRef[] = [];
         let deleted: string[] = [];
-        let incremental = false;
+        let incremental = same;
         let token = remote.syncToken;
 
-        if (hasData && cal.syncToken) {
+        if (!same && hasData && cal.syncToken) {
           try {
             const r = await backend.changesSince(remote.remoteId, cal.syncToken);
             if (r) {
               incremental = true;
+              for (const url of r.deleted) said.set(url, null);
+              for (const c of r.changed) said.set(c.url, c.etag);
+              unsaid = unsaid.filter((url) => !said.has(url));
               changed = r.changed.filter((c) => c.unavailable || snapshot[c.url]?.etag !== c.etag);
               deleted = r.deleted.filter((u) => snapshot[u]);
               token = r.token ?? remote.syncToken;
@@ -872,15 +906,20 @@ export const useData = create<DataState>()(
         if (!incremental) {
           const refs = await backend.listObjects(remote.remoteId);
           const seen = new Set(refs.map((r) => r.url));
+          for (const url of ahead.get(cal.id)?.keys() ?? []) said.set(url, null);
+          for (const r of refs) said.set(r.url, r.etag);
+          unsaid = [];
           changed = refs.filter((r) => r.unavailable || snapshot[r.url]?.etag !== r.etag);
           deleted = Object.keys(snapshot).filter((u) => !seen.has(u));
         }
         // Daybook: items the server failed on are neither changed nor gone; the cursor stays, so the next sync asks again.
         let unavailable = changed.some((c) => c.unavailable);
         changed = changed.filter((c) => !c.unavailable);
-        const answers = changed.length ? await backend.getObjects(remote.remoteId, changed.map((c) => c.url)) : [];
-        const fetched = answers.filter((f) => !f.unavailable);
-        if (fetched.length < answers.length) unavailable = true;
+        const wanted = [...changed.map((c) => c.url), ...unsaid];
+        const answers = wanted.length ? await backend.getObjects(remote.remoteId, wanted) : [];
+        const fetched = answers.filter((f) => !f.unavailable && !(unsaid.includes(f.url) && snapshot[f.url] && snapshot[f.url].etag === f.etag));
+        if (answers.some((f) => f.unavailable)) unavailable = true;
+        deleted.push(...unsaid.filter((url) => snapshot[url] && !answers.some((f) => f.url === url)));
         if (!alive()) return true;
 
         // Applied to the objects as they are now, not as they were when the
@@ -898,7 +937,9 @@ export const useData = create<DataState>()(
         // A conflict's server copy is kept as the server has it now: the
         // cursor moves past this change, and "keep theirs" shows that copy.
         const theirs = new Map<string, { etag: string; data: string } | null>();
+        const skipped = new Set<string>();
         const skip = (url: string, server?: { etag: string; data: string } | null) => {
+          skipped.add(url);
           const state = queued.get(url);
           if (state === 'conflict' && server !== undefined) theirs.set(url, server);
           if (state === 'conflict' || state === 'failed') return;
@@ -914,10 +955,17 @@ export const useData = create<DataState>()(
           if (untouched(f.url)) next[f.url] = { url: f.url, etag, calendarId: cal.id, data: f.data };
           else skip(f.url, { etag, data: f.data });
         }
-        if (changed.length || deleted.length || !hasData) {
+        if (changed.length || deleted.length || fetched.length || !hasData) {
           setObjects(cal.id, next);
           behindOnDisk.add(cal.id);
         }
+        // Looked at, or, written meanwhile, known to the server as it is here: not asked for again.
+        for (const [url, w] of ahead.get(cal.id) ?? []) {
+          const seen = mine.get(url) === w ? !unavailable && !skipped.has(url) : said.has(url) && said.get(url) === (get().objects[cal.id]?.[url]?.etag ?? null);
+          if (seen) ahead.get(cal.id)!.delete(url);
+        }
+        // With the cursor where it was, the copy on disk still says that they are to be asked for.
+        if (same) behindOnDisk.add(cal.id);
         // The cursor is kept at once (localStorage), the items only when IndexedDB has them. Moved on
         // before that, an app stopped in between (or a full disk) would never ask for those items again.
         const kept = !behindOnDisk.has(cal.id) || (await cacheNow(cal.id));
@@ -927,7 +975,7 @@ export const useData = create<DataState>()(
           if (entry) await replaceEntry(entry.id, { ...entry, server });
         }
         // Something was skipped: keep the old cursor so the next sync looks again.
-        if (raced || !kept) return !unavailable;
+        if (raced || !kept || same) return !unavailable;
         set((s) => ({
           calendars: s.calendars.map((c) => (c.id === cal.id ? { ...c, ctag: keyOrNothing(remote.ctag), syncToken: keyOrNothing(token) } : c)),
         }));
@@ -988,6 +1036,7 @@ export const useData = create<DataState>()(
             if (item.keeps.length && !item.keeps.some((url) => Object.values(objects).some((o) => o[url]))) continue;
             try {
               await writable(cal, 'data.calendarMissing').backend.deleteObject(item.url, there.etag || undefined);
+              wrote(cal.id, item.url, there.etag);
               showServerVersion(cal.id, item.url, null);
               notifyServerWrite(cal.id);
             } catch (err) {
@@ -1054,6 +1103,7 @@ export const useData = create<DataState>()(
           await flushOutbox(accountId, backend, alive);
           if (!alive()) return;
           const listedFrom = editClock;
+          const written = writes;
           const listed = await backend.listCalendars();
           if (!alive()) return;
           const remote = listed.filter((rc, i) => listed.findIndex((o) => o.remoteId === rc.remoteId) === i);
@@ -1075,7 +1125,7 @@ export const useData = create<DataState>()(
                 return;
               }
               try {
-                if (!(await syncCalendarObjects(backend, cal, rc, () => alive() && !!calendarById(cal.id), full))) {
+                if (!(await syncCalendarObjects(backend, cal, rc, () => alive() && !!calendarById(cal.id), full, written))) {
                   // Counts as behind (`staleCalendars`): a move to another account must not delete it as fully copied.
                   failed.add(cal.id);
                   errors.push(`${cal.name}: ${t('data.itemsUnavailable')}`);
@@ -1168,6 +1218,7 @@ export const useData = create<DataState>()(
           if (change.type === 'delete') await backend.deleteObject(url, change.etag || undefined);
           else saved = await backend.putObject(cal, url, change.data, change.type, change.type === 'update' ? change.etag || undefined : undefined);
           unconfirmed.delete(url);
+          if (backend.remote) wrote(cal.id, url, previous?.etag ?? null);
           const queued = entryForUrl(url);
           if (queued) {
             // A newer change of this item queued while the direct write was on its way:
@@ -1454,6 +1505,7 @@ export const useData = create<DataState>()(
           if (!isWhatWasSent(server.data, copy.data)) {
             if (!copy.etag || !isWhatWasSent(moved.data, copy.data)) return false;
             saved = await backend.putObject(target, moved.url, server.data, 'update', copy.etag);
+            wrote(target.id, moved.url, copy.etag);
             notifyServerWrite(target.id);
           }
           if (!entryForUrl(moved.url)) showServerVersion(target.id, moved.url, saved ? { etag: saved.etag, data: saved.data } : { etag: '', data: server.data });
@@ -1541,6 +1593,7 @@ export const useData = create<DataState>()(
                 if (got[0] && giver) await replaceEntry(giver.id, { ...giver, original: { calendarId: cal.id, url: sent.url, data: got[0].data } });
               }
               await backend.deleteObject(sent.url, sent.etag || undefined);
+              wrote(cal.id, sent.url, sent.etag);
               arrived = true;
               notifyServerWrite(cal.id);
               const now = outboxEntries().find((e) => e.id === sent.id);
@@ -1550,6 +1603,7 @@ export const useData = create<DataState>()(
               continue;
             }
             const saved = await backend.putObject(cal, sent.url, sent.data ?? '', sent.kind, sent.kind === 'update' ? sent.etag || undefined : undefined);
+            wrote(cal.id, sent.url, sent.kind === 'create' ? null : sent.etag);
             notifyServerWrite(cal.id);
             arrived = true;
             const now = outboxEntries().find((e) => e.id === sent.id);
@@ -1629,6 +1683,7 @@ export const useData = create<DataState>()(
               }
               // The same as here: an earlier send arrived and only its answer was lost.
               if (server && sent.data !== undefined && isWhatWasSent(sent.data, server.data)) {
+                wrote(cal.id, sent.url, sent.kind === 'create' ? null : sent.etag);
                 arrived = true;
                 if (now && now.kind === sent.kind && now.data === sent.data) {
                   showServerVersion(cal.id, sent.url, server);
@@ -1987,7 +2042,14 @@ export const useData = create<DataState>()(
         try {
           const list = await loadObjects(calId);
           if (!Array.isArray(list)) return null;
-          return Object.fromEntries(list.filter((o) => typeof o?.url === 'string').map((o) => [o.url, o]));
+          return Object.fromEntries(
+            list
+              .filter((o) => typeof o?.url === 'string')
+              .map(({ after, ...o }: StoredObject) => {
+                if (after !== undefined && after === cursorOf(calId)) wrote(calId, o.url);
+                return [o.url, o];
+              }),
+          );
         } catch {
           return null;
         }
@@ -2541,6 +2603,7 @@ export const useData = create<DataState>()(
             const before = get().objects[cal.id];
             const map = { ...before };
             for (const o of stored) map[o.url] = { url: o.url, etag: o.etag, calendarId: cal.id, data: o.data };
+            if (backend.remote) for (const o of stored) wrote(cal.id, o.url, before?.[o.url]?.etag ?? null);
             setObjects(cal.id, map);
             if (backend.remote) return cacheObjects(cal.id);
             try {
