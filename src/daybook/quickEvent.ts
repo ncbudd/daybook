@@ -33,7 +33,7 @@ const MONTH = '(jan(?:uary)?|feb(?:ruary)?|mar(?:ch)?|apr(?:il)?|may|june?|july?
 const monthOf = (name: string) => MONTHS[name.toLowerCase().slice(0, 3)];
 /** A time alone as written after "@": "3pm", "15:30", "noon". */
 /** Words that may follow a bare hour ("at 9 tomorrow"); any other word makes it a place ("at 21 Main St"). */
-const DATE_WORD = /^(today|tonight|tomorrow|tmrw?|on|for|every|next|this|in|the|and|day|sun|sunday|mon|monday|tue|tues|tuesday|wed|weds|wednesday|thu|thur|thurs|thursday|fri|friday|sat|saturday)$/i;
+const DATE_WORD = /^(today|tonight|tomorrow|tmrw?|at|on|for|every|next|this|in|the|and|day|sun|sunday|mon|monday|tue|tues|tuesday|wed|weds|wednesday|thu|thur|thurs|thursday|fri|friday|sat|saturday)$/i;
 const TIME_ONLY = /^(\d{1,2}(:\d{2})?\s?(am|pm|a|p)?|noon|midnight)$/i;
 
 const day0 = (d: Date) => new Date(d.getFullYear(), d.getMonth(), d.getDate());
@@ -179,8 +179,9 @@ export function parseQuickEvent(input: string, now = new Date(), defaultMinutes 
   // A bare "at 9" is an hour, unless a name follows it: "at 21 Main St" is a place.
   if (!startClock)
     take(/\s(?:at\s|@\s?)(\d{1,2})(?=\s)/i, (m) => {
-      const next = text.slice(m.index + m[0].length).trim().split(' ')[0] ?? '';
-      if (/^[a-z]/i.test(next) && !DATE_WORD.test(next)) return false;
+      const rest = text.slice(m.index + m[0].length).trim();
+      const next = rest.split(' ')[0] ?? '';
+      if (/^[a-z]/i.test(next) && !DATE_WORD.test(next) && !new RegExp(`^${MONTH}\\.?\\s\\d`, 'i').test(rest)) return false;
       return (startClock = parseClock(m[1])), !!startClock;
     });
   /** A bare hour that ends the line right after a day: "Brunch sunday 11". */

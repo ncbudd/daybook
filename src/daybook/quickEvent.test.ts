@@ -154,3 +154,13 @@ describe('quick event', () => {
     expect(p('Leap feb 29').start.getDate()).toBe(29);
   });
 });
+
+describe('a bare hour with a place or a month after it', () => {
+  it('is the time', () => {
+    expect(p('Lunch at 3 at Panera')).toMatchObject({ title: 'Lunch', start: at(2026, 10, 4, 15), location: 'Panera', understood: true });
+    expect(p('Lunch fri at 9 at 456 Oak Ave')).toMatchObject({ title: 'Lunch', start: at(2026, 10, 6, 9), location: '456 Oak Ave' });
+    expect(p('Review at 9 jan 2')).toMatchObject({ title: 'Review', start: at(2027, 0, 2, 9), allDay: false });
+    // Still a place where a name follows.
+    expect(p('Lunch fri at 5 May Plaza')).toMatchObject({ location: '5 May Plaza' });
+  });
+});
