@@ -4,6 +4,8 @@
 // - A session that ends while the app is open (expired, or signed out from
 //   another device) shows a bar to sign in again; nothing is reloaded under an
 //   open editor.
+// - While the app stays open, the server confirms the session now and then, as
+//   it does at every start.
 // - A notice from the sign-in (a recovery code was used) is shown once.
 import { useEffect, useState } from 'react';
 import { KeyRound } from 'lucide-react';
@@ -11,16 +13,50 @@ import { Button } from '@/components/ui/Button';
 import { isBackendError } from '@/lib/backend/types';
 import { useData } from '@/store/data';
 import { useUi } from '@/store/ui';
-import { SIGNED_OUT_EVENT } from './api';
+import { daybookApi, SIGNED_OUT_EVENT } from './api';
 import { ensureManagedAccount } from './account';
 import { startBirthdaySync } from './birthdays';
+import { readMarker, writeMarker } from './device';
 import { daybookMode, takeStartNotice } from './mode';
+
+/** The server's last word on the session is not older than this while the app is on screen. */
+const CONFIRM_EVERY_MS = 12 * 60 * 60_000;
+const CONFIRM_CHECK_MS = 10 * 60_000;
+
+/**
+ * Asks the server about the session while the app stays open. Only a start did
+ * that, but a tab can stay open for weeks: its cookie, good for 30 days from
+ * the last answer, ran out in the middle of daily use, and after a week the
+ * device was no longer allowed to start offline. Returns a function that stops it.
+ */
+export function startSessionConfirm(): () => void {
+  const confirm = async () => {
+    const marker = readMarker();
+    if (document.visibilityState === 'hidden' || !marker?.trusted || Math.abs(Date.now() - (marker.verifiedAt ?? 0)) < CONFIRM_EVERY_MS) return;
+    const info = await daybookApi.session().catch(() => null);
+    // Signed out meanwhile, here or elsewhere: nothing to remember.
+    if (!info?.authenticated || !info.expires || info.sessionId !== marker.sessionId || readMarker()?.sessionId !== marker.sessionId) return;
+    try {
+      writeMarker({ ...marker, expires: info.expires, verifiedAt: Date.now() });
+    } catch {
+      /* storage is full: asked again at the next look */
+    }
+  };
+  const look = () => void confirm();
+  const timer = setInterval(look, CONFIRM_CHECK_MS);
+  document.addEventListener('visibilitychange', look);
+  return () => {
+    clearInterval(timer);
+    document.removeEventListener('visibilitychange', look);
+  };
+}
 
 /** Starts the first run once the stored data is loaded; resolves the welcome screen away. */
 export function useDaybookStart(): void {
   const hydrated = useData((s) => s.hydrated);
   // The generated birthdays calendar follows the contacts (a no-op until it is switched on in Settings).
   useEffect(() => startBirthdaySync(), []);
+  useEffect(() => (daybookMode().enabled ? startSessionConfirm() : undefined), []);
   useEffect(() => {
     if (!daybookMode().enabled || !hydrated) return;
     void ensureManagedAccount()

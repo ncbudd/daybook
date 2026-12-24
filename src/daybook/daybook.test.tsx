@@ -10,6 +10,7 @@ import { useData } from '@/store/data';
 import { useSettings } from '@/store/settings';
 import { SIGNED_OUT_EVENT } from './api';
 import { ensureManagedAccount } from './account';
+import { startSessionConfirm } from './DaybookRuntime';
 import { describeAgent, signOutHere } from './DaybookSettings';
 import { runDaybookGate } from './Gate';
 import { setDaybookMode } from './mode';
@@ -357,6 +358,39 @@ describe('starting offline (audit SEC-6)', () => {
     void runDaybookGate(container());
     await vi.waitFor(() => expect(text()).toContain("Can't reach the server"));
     expect(localStorage.getItem('calendar.data')).not.toBeNull();
+  });
+});
+
+describe('a page that stays open for weeks', () => {
+  const DAY = 86400000;
+  const stored = () => JSON.parse(localStorage.getItem('daybook.session') ?? 'null');
+
+  it('has its session confirmed by the server, so the cookie is renewed and the device may still start offline', async () => {
+    vi.useFakeTimers({ now: Date.UTC(2026, 10, 1) });
+    let stop = () => {};
+    try {
+      routes['/api/daybook/session'] = () => json(200, { setup: true, authenticated: true, username: 'anna', trusted: true, expires: Date.now() + 30 * DAY, sessionId: 's1' });
+      await runDaybookGate(container());
+      stop = startSessionConfirm();
+      requests = [];
+      await vi.advanceTimersByTimeAsync(9 * DAY);
+      expect(requests.length).toBeGreaterThanOrEqual(9);
+      expect(requests.length).toBeLessThanOrEqual(18);
+      expect(stored().expires).toBeGreaterThan(Date.now() + 29 * DAY);
+      // The computer starts again without a network.
+      routes['/api/daybook/session'] = () => Promise.reject(new TypeError('Failed to fetch'));
+      await expect(runDaybookGate(container())).resolves.toEqual({ enabled: true, offline: true });
+      // An answer that comes after signing out brings nothing back.
+      routes['/api/daybook/session'] = async () => {
+        localStorage.clear();
+        return json(200, { setup: true, authenticated: true, username: 'anna', trusted: true, expires: Date.now() + 30 * DAY, sessionId: 's1' });
+      };
+      await vi.advanceTimersByTimeAsync(DAY);
+      expect(stored()).toBeNull();
+    } finally {
+      stop();
+      vi.useRealTimers();
+    }
   });
 });
 
