@@ -36,7 +36,7 @@ import org.ncbudd.daybook.vault.VaultException;
 public class TaskDoneWorker extends Worker {
     private static final String TAG = "CalendarReminders";
     /** Daybook: shares the connection pool with CalDavFetcher, but never retries a PUT silently on connection failure. */
-    private static final OkHttpClient WRITE_CLIENT = CalDavFetcher.CLIENT.newBuilder()
+    static final OkHttpClient WRITE_CLIENT = CalDavFetcher.CLIENT.newBuilder()
         .retryOnConnectionFailure(false)
         .build();
 

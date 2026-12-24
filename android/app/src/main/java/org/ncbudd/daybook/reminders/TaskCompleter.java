@@ -88,6 +88,7 @@ final class TaskCompleter {
     Outcome complete(String calendarUrl, String uid, long due, long now) throws IOException {
         HttpUrl base = NoCredentials.parse(calendarUrl);
         if (base == null) throw new IOException("Invalid calendar address");
+        freshConnection();
         for (int attempt = 0; attempt < 2; attempt++) {
             Found found = find(base, uid);
             if (found == null) return Outcome.ALREADY;
@@ -108,6 +109,15 @@ final class TaskCompleter {
     }
 
     /**
+     * Simple servers (Radicale's built-in one) close the connection after each
+     * answer without saying so. A write is never sent twice (TaskDoneWorker), so
+     * it must not start on such a one, as in DavHttpClient: idle ones go first.
+     */
+    private void freshConnection() {
+        client.connectionPool().evictAll();
+    }
+
+    /**
      * PUTs the changed task to {@code target}, following up to three
      * redirects within the same server (the method and body are sent again);
      * returns the final status.
@@ -119,6 +129,7 @@ final class TaskCompleter {
                 .header("Authorization", auth)
                 .put(RequestBody.create(ics.getBytes(StandardCharsets.UTF_8), ICS));
             if (etag != null && !etag.isEmpty()) put.header("If-Match", etag);
+            freshConnection();
             try (Response res = client.newCall(put.build()).execute()) {
                 int code = res.code();
                 String location = res.header("Location");

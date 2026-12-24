@@ -116,4 +116,22 @@ public class TaskCompleterServerTest {
             assertEquals(TaskCompleter.Outcome.ALREADY, completer().complete(server.url("/cal/"), "t1", DUE, DUE));
         }
     }
+
+    @Test(timeout = 10000)
+    public void aServerThatClosesAfterEachAnswerGetsTheDoneAtOnce() throws Exception {
+        RawServer.Script one = c -> {
+            String line = c.readRequest();
+            if (line == null) return;
+            String answer = line.startsWith("REPORT") ? answer(207, "Multi-Status", null, MULTISTATUS) : answer(204, "No Content", null, "");
+            // As Radicale's own server: nothing says that the connection ends here.
+            c.write(answer.replace("HTTP/1.1", "HTTP/1.0"));
+        };
+        for (int i = 0; i < 5; i++) {
+            try (RawServer server = new RawServer(one, one, one, one)) {
+                TaskCompleter completer = new TaskCompleter("anna", "secret", TaskDoneWorker.WRITE_CLIENT);
+                assertEquals(TaskCompleter.Outcome.DONE, completer.complete(server.url("/cal/"), "t1", DUE, DUE + 60000));
+                assertEquals(1, server.count("PUT"));
+            }
+        }
+    }
 }
