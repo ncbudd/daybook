@@ -1,4 +1,5 @@
 // @vitest-environment jsdom
+import { readFileSync } from 'node:fs';
 import { act, createElement as h, useState } from 'react';
 import { createRoot, type Root } from 'react-dom/client';
 import { afterEach, beforeAll, beforeEach, describe, expect, it, vi } from 'vitest';
@@ -122,6 +123,15 @@ describe('double-submit guards and abort cleanup', () => {
       btn.click();
     });
     expect(retryChange).toHaveBeenCalledTimes(1);
+  });
+
+  it('lets the sign-in page scroll on a low screen, as the body never does', () => {
+    expect(readFileSync('src/styles/index.css', 'utf8')).toMatch(/\nbody \{[^}]*overflow: hidden;/);
+    act(() => root!.render(h(LoginScreen, { onSignedIn: () => {} })));
+    const page = document.querySelector('main')!.parentElement!;
+    // No taller than the screen, and scrolling what does not fit: centred by margins, which keep the top in reach.
+    expect(page.className.split(' ')).toEqual(expect.arrayContaining(['h-full', 'overflow-y-auto']));
+    expect(page.className).not.toContain('items-center');
   });
 
   it('guards LoginScreen against synchronous double submit', () => {
