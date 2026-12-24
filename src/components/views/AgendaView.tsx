@@ -106,7 +106,13 @@ export function AgendaView() {
           const day = new Date(k);
           const today = isSameDay(day, now);
           return (
-            <section key={k} className="border-border-weak flex gap-4 border-b py-3 last:border-b-0 kp:gap-2 kp:py-1.5">
+            // Days off screen are not laid out (weeks of rows took a phone a second or two), and count with about the height they will have.
+            // The margin leaves the outline of a focused row room at the edge.
+            <section
+              key={k}
+              className="border-border-weak -mx-1 flex gap-4 border-b px-1 py-3 [content-visibility:auto] last:border-b-0 kp:gap-2 kp:py-1.5"
+              style={{ containIntrinsicBlockSize: `auto ${rows.length * (keyboardPhone ? 28 : 40) + 24}px` }}
+            >
               {/* Daybook: the date stays at the top of the screen while its day scrolls past. */}
               <div className="sticky top-2 flex w-14 shrink-0 flex-col items-stretch gap-1 self-start sm:w-24">
               <button type="button" data-agenda-day-header onClick={() => goTo(day, 'day')} className="flex flex-col items-center gap-0.5 pt-0.5 sm:flex-row sm:gap-2.5">
