@@ -217,6 +217,21 @@ describe('service worker', () => {
     });
   });
 
+  it('leaves the release before in place while a file of its own cannot be had, so a start without a network still works', async () => {
+    const sw = boot(network);
+    await sw.store('daybook-shell-1.1.0-9876543210').put('/', html(SHELL_V1.replaceAll('index-1', 'index-0')));
+    // The connection drops while the new files come.
+    const script = site['/assets/index-1.js'];
+    site['/assets/index-1.js'] = () => {
+      throw new TypeError('Failed to fetch');
+    };
+    await expect(sw.install()).rejects.toThrow('The files of this release are not available');
+    // The browser tries again at the next start.
+    site['/assets/index-1.js'] = script;
+    await sw.install();
+    expect(sw.cached()).toContain('/assets/index-1.js');
+  });
+
   it('drops the caches of earlier versions when it takes over, keeping pending done actions', async () => {
     const sw = boot(network);
     sw.store('calendar-shell-1.0.21-abcdef');

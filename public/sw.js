@@ -39,7 +39,7 @@ function shellFiles(html) {
 
 const isBuildFile = (path) => path.startsWith('/assets/');
 
-async function install(event) {
+async function install() {
   const cache = await caches.open(CACHE);
   const res = await fetch(SHELL, { cache: 'no-cache' });
   if (!complete(res) || !isHtml(res)) throw new Error('The app shell is not available');
@@ -48,11 +48,16 @@ async function install(event) {
   await cache.put(SHELL, res);
   // The page that registers this worker has loaded its scripts and styles
   // already, so they would be missing on the first visit without a network.
-  await Promise.all(shellFiles(html).map((path) => fetchAndStore(event, cache, path).catch(() => {})));
+  const files = shellFiles(html);
+  const stored = await Promise.all(files.map((path) => store(cache, path)));
+  // Taking over drops the cache of the release before. While a script of this one is missing (the connection went
+  // in the middle), that one still starts without a network and this one would not: the browser tries again later.
+  if (files.every((path, i) => stored[i] || !isBuildFile(path))) return;
+  if ((await caches.keys()).some((k) => k !== CACHE && k.startsWith('daybook-shell-'))) throw new Error('The files of this release are not available');
 }
 
 self.addEventListener('install', (event) => {
-  event.waitUntil(install(event));
+  event.waitUntil(install());
   self.skipWaiting();
 });
 
