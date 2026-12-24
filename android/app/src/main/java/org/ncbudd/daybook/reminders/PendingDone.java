@@ -74,7 +74,7 @@ final class PendingDone {
         }
     }
 
-    /** Everything waiting, left in place: each {id, cal, uid, due?}. */
+    /** Everything waiting, left in place: each {id, cal, uid, addedAt, due?}. */
     static JSONArray peek(Context context) {
         try {
             return peek(SecretVault.get(context), System.currentTimeMillis(), TimeZone.getDefault());
@@ -114,6 +114,8 @@ final class PendingDone {
                     }
                     kept.put(o);
                     JSONObject item = new JSONObject().put("id", o.getString("id")).put("cal", o.getString("cal")).put("uid", o.getString("uid"));
+                    // When it was tapped: the app waits for a sync since then before it takes another date for "done already".
+                    item.put("addedAt", o.getLong("addedAt"));
                     if (o.has("due")) {
                         long due = o.optLong("due");
                         if (o.optBoolean("floating", false)) due = ReminderStore.inZone(due, true, o.optString("zone"), zone);

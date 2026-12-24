@@ -10,7 +10,7 @@
 import { create } from 'zustand';
 import { useUi } from '@/store/ui';
 import { openNewTask, openPrefilledEvent, startNewEvent, toggleTask, type EventPrefill } from '@/lib/actions';
-import { useData } from '@/store/data';
+import { staleCalendars, useData } from '@/store/data';
 import { useSettings } from '@/store/settings';
 import { parseObject } from '@/lib/ical/parse';
 import { readTask } from '@/lib/ical/tasks';
@@ -88,14 +88,14 @@ export function taskDoneOutcome(cal: string, uid: string, due?: number, wait = D
       const account = accounts.find((a) => a.id === calendar.accountId);
       if (!account) return false;
       if (account.kind !== 'caldav') return true;
-      if (at !== undefined && !syncing[account.id] && (account.lastSync ?? 0) > at) return true;
+      if (at !== undefined && !syncing[account.id] && (account.lastSync ?? 0) > at && !staleCalendars(account.id).includes(cal)) return true;
       return false;
     };
     /** Not synced since the tap: the notification may show a date the task has been given elsewhere, which the app has yet to download. */
     const behind = () => {
       const { calendars, accounts } = useData.getState();
       const account = accounts.find((a) => a.id === calendars.find((c) => c.id === cal)?.accountId);
-      return at !== undefined && account?.kind === 'caldav' && (account.lastSync ?? 0) <= at;
+      return at !== undefined && account?.kind === 'caldav' && ((account.lastSync ?? 0) <= at || staleCalendars(account.id).includes(cal));
     };
     const attempt = () => {
       if (!useData.getState().hydrated) return;

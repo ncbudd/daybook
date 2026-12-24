@@ -39,6 +39,20 @@ describe('Done taps the phone left to the app', () => {
     expect(d.done).toHaveBeenNthCalledWith(3, 'c2', 'three', undefined);
   });
 
+  it('does not let a task that waits for a sync hold up the others, and keeps the order of one task', async () => {
+    const d = deps({});
+    d.take = async () => ({ items: [{ id: 'a', cal: 'c', uid: 'waits', due: 1 }, { id: 'b', cal: 'c', uid: 'waits', due: 2 }, { id: 'c', cal: 'c', uid: 'ready', addedAt: 7 }] });
+    let arrive = (_: DoneOutcome) => {};
+    d.done = vi.fn((_cal, uid, due) => (uid === 'waits' && due === 1 ? new Promise<DoneOutcome>((resolve) => (arrive = resolve)) : Promise.resolve<DoneOutcome>('done')));
+    const run = drainPendingDone(d);
+    await vi.waitFor(() => expect(d.acked).toEqual(['c']));
+    expect(d.done).toHaveBeenCalledTimes(2);
+    expect(d.done).toHaveBeenCalledWith('c', 'ready', undefined, 7);
+    arrive('done');
+    await run;
+    expect(d.acked).toEqual(['c', 'a', 'b']);
+  });
+
   it('keeps going when the queue or an acknowledgement cannot be reached', async () => {
     const d = deps({ one: 'done', two: 'done', three: 'done', four: 'done', five: 'done' });
     d.ack = vi.fn(async () => {

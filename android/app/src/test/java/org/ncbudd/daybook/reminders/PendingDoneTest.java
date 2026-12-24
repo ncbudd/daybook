@@ -84,6 +84,12 @@ public class PendingDoneTest {
     }
 
     @Test
+    public void tellsTheAppWhenItWasTapped() {
+        PendingDone.add(vault, "cal", "u", 1, false, "", NOW - 5000);
+        assertEquals(NOW - 5000, PendingDone.peek(vault, NOW, BERLIN).optJSONObject(0).optLong("addedAt"));
+    }
+
+    @Test
     public void anEntryOfAnEarlierVersionGetsAnIdThatLasts() throws Exception {
         vault.putString("reminders.pendingDone", "[{\"cal\":\"cal\",\"uid\":\"u\",\"due\":5},{\"uid\":\"broken\"}]");
         JSONArray first = PendingDone.peek(vault, NOW, BERLIN);

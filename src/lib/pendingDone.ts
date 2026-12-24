@@ -17,13 +17,23 @@ export interface PendingDoneDeps {
 const SYNCED_WAIT_MS = 5_000;
 
 /**
- * Marks each waiting task done, one by one, and acknowledges each that was
- * done or turned out done already. One the app could not find, or could not
- * change, stays queued for the next start or resume.
+ * Marks each waiting task done and acknowledges each that was done or turned
+ * out done already. One the app could not find, or could not change, stays
+ * queued for the next start or resume. Those of one task go one after the
+ * other; a task that waits for the next sync does not hold up the others.
  */
 export async function drainPendingDone(deps: PendingDoneDeps): Promise<void> {
   const { items } = await deps.take().catch(() => ({ items: [] as PendingDoneItem[] }));
+  const byTask = new Map<string, PendingDoneItem[]>();
   for (const item of items ?? []) {
+    const key = JSON.stringify([item.cal, item.uid]);
+    byTask.set(key, [...(byTask.get(key) ?? []), item]);
+  }
+  await Promise.all([...byTask.values()].map((list) => drainTask(deps, list)));
+}
+
+async function drainTask(deps: PendingDoneDeps, items: PendingDoneItem[]): Promise<void> {
+  for (const item of items) {
     let outcome: DoneOutcome;
     try {
       const at = item.at ?? item.addedAt;
