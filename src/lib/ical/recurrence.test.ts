@@ -101,7 +101,6 @@ describe('recurrences the editors cannot show', () => {
     expect(days(edited)).toEqual(lines[1]?.includes('20260126') ? ['1/5', '1/12', '1/19'] : ['1/5', '1/12', '1/19', '1/26']);
   });
 
-  // ical.js leaves DTSTART out of a series made of RDATEs only.
   it('leaves a new event made from an instance without the recurrence (a copy of one instance)', () => {
     const obj = series(LAST_WORK_DAY);
     const [occ] = expandEvent(obj, ...Q1);
@@ -112,8 +111,8 @@ describe('recurrences the editors cannot show', () => {
 
   it('keeps a series made of extra dates on a title edit', () => {
     const obj = series('RDATE;TZID=Europe/Berlin:20260302T090000,20260316T090000');
-    expect(days(obj)).toEqual(['3/2', '3/16']);
-    expect(days(saveAll(obj, (d) => ({ ...d, title: 'Visit' })))).toEqual(['3/2', '3/16']);
+    expect(days(obj)).toEqual(['1/5', '3/2', '3/16']);
+    expect(days(saveAll(obj, (d) => ({ ...d, title: 'Visit' })))).toEqual(['1/5', '3/2', '3/16']);
   });
 
   it('turns UNTIL of a rule kept as written into a date when the series becomes all-day', () => {
@@ -193,8 +192,8 @@ describe('recurrences the editors cannot show', () => {
 
   it('"delete this and following" of a series made of extra dates removes those dates', () => {
     const obj = series('RDATE;TZID=Europe/Berlin:20260302T090000,20260316T090000');
-    const [op] = deleteEvent(obj, expandEvent(obj, ...Q1)[1], 'future');
-    expect(days(written(op))).toEqual(['3/2']);
+    const [op] = deleteEvent(obj, expandEvent(obj, ...Q1)[2], 'future');
+    expect(days(written(op))).toEqual(['1/5', '3/2']);
     expect(eventPart(written(op))).toMatch(/^RDATE;TZID=Europe\/Berlin:20260302T090000$/m);
   });
 });

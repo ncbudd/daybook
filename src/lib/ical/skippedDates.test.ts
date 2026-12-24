@@ -32,3 +32,9 @@ it('a date that both the rule and RDATE give is shown once', () => {
 it('an extra date written as a period is shown, as long as the others', () => {
   expect(days(...WEEKLY, 'RDATE;VALUE=PERIOD:20260107T080000Z/PT2H,20260109T080000Z/20260109T110000Z')).toEqual(['1/5', '1/7', '1/9', '1/12', '1/19', '1/26', '2/2']);
 });
+
+it('a series made of extra dates begins on its own first date', () => {
+  expect(days(...WEEKLY.slice(0, 2), 'RDATE;TZID=Europe/Berlin:20260107T090000,20260114T090000')).toEqual(['1/5', '1/7', '1/14']);
+  expect(days(...WEEKLY.slice(0, 2), 'RDATE;TZID=Europe/Berlin:20260105T090000,20260114T090000')).toEqual(['1/5', '1/14']);
+  expect(days(...WEEKLY.slice(0, 2), 'RDATE;TZID=Europe/Berlin:20260114T090000', 'EXDATE;TZID=Europe/Berlin:20260105T090000')).toEqual(['1/14']);
+});

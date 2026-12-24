@@ -105,6 +105,7 @@ const SHOWN = Symbol('shown');
 
 interface Dates {
   next(): ICAL.Time | null;
+  dtstart: ICAL.Time;
   exDates: ICAL.Time[];
   _extractDates(comp: ICAL.Component, name: string): ICAL.Time[];
   [EXCLUDED]?: Set<string>;
@@ -127,13 +128,13 @@ if (!expansionProto[INSTALLED]) {
       return at;
     }
   };
-  // A period given as RDATE is a date too: its start, as long as the others. ical.js fails on it.
-  expansionProto._extractDates = (comp, name) =>
-    comp
-      .getAllProperties(name)
-      .flatMap((prop) => prop.getValues() as (ICAL.Time | ICAL.Period)[])
-      .map((v) => (v instanceof ICAL.Period ? v.start : v))
-      .sort((a, b) => a.compare(b));
+  // A period given as RDATE is a date too: its start, as long as the others. ical.js fails on it, and leaves out
+  // DTSTART, the first date of any series, of one made of extra dates only.
+  expansionProto._extractDates = function (this: Dates, comp, name) {
+    const first = name === 'rdate' && !comp.hasProperty('rrule') ? [this.dtstart] : [];
+    const listed = comp.getAllProperties(name).flatMap((prop) => prop.getValues() as (ICAL.Time | ICAL.Period)[]);
+    return [...first, ...listed.map((v) => (v instanceof ICAL.Period ? v.start : v))].sort((a, b) => a.compare(b));
+  };
   expansionProto[INSTALLED] = true;
 }
 
