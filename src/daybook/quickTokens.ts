@@ -70,10 +70,10 @@ export function extractQuickTokens(input: string): QuickTokens {
     return n >= 1 ? { repeat: { freq: UNIT_FREQ[m[2].toLowerCase()], interval: n } } : null;
   });
   take(/\severy\s(day|week|month|year)(?=\s)/i, (m) => ({ repeat: { freq: UNIT_FREQ[m[1].toLowerCase()], interval: 1 } }));
-  // "every monday": weekly on that day, and the word stays for the date to be read from.
-  take(new RegExp(`\\severy\\s${DAY_WORD}s?(?=\\s)`, 'i'), (m) => {
+  // "every monday": weekly on that day, and "on monday" stays for the date to be read from ("@ Cafe Monday" could be a name).
+  take(new RegExp(`\\s(?:on\\s)?every\\s${DAY_WORD}s?(?=\\s)`, 'i'), (m) => {
     const day = DAY_NAMES[m[1].toLowerCase()];
-    return day === undefined ? null : { repeat: { freq: 'WEEKLY', interval: 1, day }, keep: m[1] };
+    return day === undefined ? null : { repeat: { freq: 'WEEKLY', interval: 1, day }, keep: `on ${m[1]}` };
   });
 
   return { text: squeeze(text).trim(), calendarQuery, alarms, repeat };

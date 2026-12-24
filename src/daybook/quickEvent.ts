@@ -86,14 +86,17 @@ export function parseDateOnly(input: string, now = new Date()): Date | null {
   return out.title ? null : out.date;
 }
 
-/** A lone "3a" or "5th" that ends the name of a place ("Room 3a"), not a time or a day. */
-const NAME_END = /^\d{1,2}(?:[ap]|st|nd|rd|th)$/i;
+/** Begins with a "3a" or "5th" that ends the name of a place ("Room 3a", "Bar on 5th"), not with a time or a date ("3p to 4p", "5th of december"). */
+const NAME_END = new RegExp(`^(?:on\\s)?\\d{1,2}(?:[ap]|st|nd|rd|th)(?=\\s|$)(?!\\s(?:[-–]|(?:to|until|of|${MONTH})\\b))`, 'i');
+/** Words that can end a name as well as be a day or a time: "Ruby Tuesday", "High Noon", "Club on the 9", "Joe's 9/11". */
+const NAME_OR_WHEN = /^(?:sun|(?:sun|mon|tues|wednes|thurs|fri|satur)day|noon|midnight|(?:on\s)?the\s\d{1,2}|\d{1,2}\/\d{1,2})$/i;
 /** The most words a date and a time take: "the 5th of december from 3pm to 4pm". */
 const MAX_WHEN_WORDS = 9;
 
 /**
  * "Lunch @ Panera tomorrow 3pm" as "Lunch tomorrow 3pm @ Panera": the words after an @ place that are nothing but
- * a date or a time are read as one, unless the line has its own before the place ("sat 8pm @ Club Friday").
+ * a date or a time are read as one, unless the line has its own before the place ("sat 8pm @ Club Friday"), or has a
+ * day or a time there and the words may be part of the name ("3pm @ Ruby Tuesday").
  */
 function placeLast(text: string, now: Date): string {
   const m = /\s@\s?([^@]+?)\s*$/.exec(text);
@@ -105,9 +108,11 @@ function placeLast(text: string, now: Date): string {
     return { day: !!out.date, clock: e.understood && !e.allDay, only: e.understood && !out.title && !e.location };
   };
   const before = read(text.slice(0, m.index));
+  // "Panera friday" is no name: its words would both have a capital, or none.
+  const canBeName = (when: string, last: string) => NAME_OR_WHEN.test(when) && !(/^[a-z]+$/.test(when) && /^\p{Lu}/u.test(last));
   for (let i = Math.max(1, words.length - MAX_WHEN_WORDS); i < words.length; i++) {
     const when = words.slice(i).join(' ');
-    if (NAME_END.test(when)) continue;
+    if (NAME_END.test(when) || ((before.day || before.clock) && canBeName(when, words[i - 1]))) continue;
     const after = read(when);
     if (after.only && !(after.day && before.day) && !(after.clock && before.clock)) return `${text.slice(0, m.index)} ${when} @ ${words.slice(0, i).join(' ')} `;
   }

@@ -60,7 +60,7 @@ describe('extractQuickTokens', () => {
   });
 
   it('keeps the weekday of "every monday" for the date to be read from', () => {
-    expect(extractQuickTokens('Yoga every Monday 7am')).toMatchObject({ text: 'Yoga Monday 7am', repeat: { freq: 'WEEKLY', interval: 1, day: 1 } });
+    expect(extractQuickTokens('Yoga every Monday 7am')).toMatchObject({ text: 'Yoga on Monday 7am', repeat: { freq: 'WEEKLY', interval: 1, day: 1 } });
   });
 
   it('copes with tokens at the start and end, in any order', () => {
@@ -124,6 +124,8 @@ describe('parseQuickLine', () => {
     expect(e.start).toEqual(at(2026, 10, 9, 7, 0));
     expect(e.rrule).toEqual({ freq: 'WEEKLY', interval: 1, byDay: ['MO'] });
     expect(e.title).toBe('Yoga');
+    expect(line('Yoga on every Monday 7am')).toMatchObject({ title: 'Yoga', start: at(2026, 10, 9, 7, 0) });
+    expect(line('Yoga 7am @ Studio every Monday')).toMatchObject({ title: 'Yoga', start: at(2026, 10, 9, 7, 0), location: 'Studio' });
   });
 
   it('reads a place right when the # comes last', () => {

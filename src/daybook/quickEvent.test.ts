@@ -181,4 +181,33 @@ describe('a date, a time or a length after an @ place', () => {
     expect(p('Coffee 9am @ Cafe 5th')).toMatchObject({ location: 'Cafe 5th' });
     expect(p('Lunch fri @ Sunday Market')).toMatchObject({ start: at(2026, 10, 6), location: 'Sunday Market' });
   });
+
+  it.each([
+    ['Lunch 3pm @ Ruby Tuesday', at(2026, 10, 4, 15), 'Ruby Tuesday'],
+    ['Lunch 3pm @ ruby tuesday', at(2026, 10, 4, 15), 'ruby tuesday'],
+    ['Lunch 3pm @ Bar on 5th', at(2026, 10, 4, 15), 'Bar on 5th'],
+    ['Lunch tomorrow @ High Noon', at(2026, 10, 5), 'High Noon'],
+    ['Lunch 3pm @ Club on the 9', at(2026, 10, 4, 15), 'Club on the 9'],
+    ["Lunch 3pm @ Joe's 9/11", at(2026, 10, 4, 15), "Joe's 9/11"],
+    ['Lunch @ Room 3a tomorrow', at(2026, 10, 5), 'Room 3a'],
+    ['Lunch @ Bar on 5th tomorrow 3pm', at(2026, 10, 5, 15), 'Bar on 5th'],
+    ['Lunch 3pm @ Ruby Tuesday tomorrow', at(2026, 10, 5, 15), 'Ruby Tuesday'],
+  ])('leaves the end of a name to the place: %s', (line, start, location) => {
+    expect(p(line)).toMatchObject({ title: 'Lunch', start, location });
+  });
+
+  it.each([
+    ['Lunch 3pm @ Panera friday', at(2026, 10, 6, 15)],
+    ['Lunch 3pm @ Panera on Friday', at(2026, 10, 6, 15)],
+    ['Lunch 3pm @ Panera next Friday', at(2026, 10, 6, 15)],
+    ['Lunch 3pm @ Panera Fri', at(2026, 10, 6, 15)],
+    ['Lunch 3pm @ Panera on the 5th', at(2026, 10, 5, 15)],
+    ['Lunch 3pm @ Panera on 11/12', at(2026, 10, 12, 15)],
+    ['Lunch tomorrow @ Panera at noon', at(2026, 10, 5, 12)],
+    ['Lunch @ Panera Friday', at(2026, 10, 6)],
+    ['Lunch @ Panera 5th of december', at(2026, 11, 5)],
+    ['Lunch @ Panera 3p to 4p tomorrow', at(2026, 10, 5, 15)],
+  ])('still reads what is no name as the date or the time: %s', (line, start) => {
+    expect(p(line)).toMatchObject({ title: 'Lunch', start, location: 'Panera' });
+  });
 });
