@@ -1138,8 +1138,8 @@ export const useData = create<DataState>()(
         if (queueable && (held || pendingFor(cal.accountId).length > 0 || entryForUrl(url) || writing.has(url) || knownOffline())) {
           return queueWrite(cal, url, change, previous, true, links, noted);
         }
-        hold(writing, url);
         const note = noted ?? noteOf(cal, url, change, previous, links);
+        hold(writing, url);
         if (queueable) {
           if (!noted) noteSending([note]);
           unconfirmed.set(url, { calendarId: cal.id, previous });
@@ -1234,8 +1234,14 @@ export const useData = create<DataState>()(
       /** A change as it waits in the outbox, or would if the app were stopped before it is answered (`noteSending`). */
       const noteOf = (cal: Calendar, url: string, change: Change, previous: RawObject | undefined, links: Links): OutboxEntry => {
         const uid = change.type === 'delete' && previous ? uidOf(previous) : undefined;
-        return withLinks({ ...newEntry({ accountId: cal.accountId, calendarId: cal.id, url, change, baseEtag: previous?.etag, at: Date.now() }), ...(uid ? { uid } : {}) }, links);
+        // What is shown may still be on its way: found on the server, it is no change made elsewhere.
+        const tried = writing.has(url) && previous ? [previous.data] : undefined;
+        const at = Date.now();
+        // Two in the same millisecond keep their order.
+        lastNoted = Math.floor(lastNoted) === at ? lastNoted + 0.001 : at;
+        return withLinks({ ...newEntry({ accountId: cal.accountId, calendarId: cal.id, url, change, baseEtag: previous?.etag, at: lastNoted }), ...(uid ? { uid } : {}), ...(tried ? { tried } : {}) }, links);
       };
+      let lastNoted = 0;
 
       /** After a change was given up: what the server has, unless the item was changed again meanwhile. */
       const showUnlessChanged = (entry: OutboxEntry, server: { etag: string; data: string } | null) => {

@@ -236,6 +236,21 @@ describe.each(['before', 'after'] as const)('the app stopped %s the server did w
     await settled(next);
   });
 
+  it('an edit, with a move of the same item begun behind it', async () => {
+    const { app, url } = await start();
+    const hung = hang(app, 'putObject update', when);
+    void app.state().applyOps([{ type: 'update', url, etag: etagOf(app, url), data: ics('a', 'Later') }]);
+    await hung;
+    const copying = hang(app, 'putObject create', when);
+    void app.state().moveObject(url, app.cal('home').id, ics('a', 'Later'), 'a');
+    await copying;
+    const next = await restart(app);
+    expect([next.titles('work'), next.titles('home')]).toEqual([[], ['Later']]);
+    await next.sync();
+    expect([next.onServer('work'), next.onServer('home')]).toEqual([[], ['Later']]);
+    await settled(next);
+  });
+
   it('both parts of a series that is split', async () => {
     const { app, url } = await start();
     const hung = hang(app, 'putObject', when);

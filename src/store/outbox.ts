@@ -145,19 +145,24 @@ function mergeStored(stored: OutboxEntry[], current: OutboxEntry[]): OutboxEntry
       out.push(x);
       continue;
     }
-    const folded = fold(older, x.kind === 'delete' ? { type: 'delete' } : { type: x.kind, data: x.data ?? '' }, x.at);
-    if (folded) {
-      const keepConflict = folded.state === 'conflict' && x.state !== 'conflict';
-      out.push({
-        ...withLinks({ ...folded, original: folded.original ?? x.original, tried: union(folded.tried, x.tried) }, x),
-        id: x.id,
-        state: keepConflict ? folded.state : x.state,
-        error: keepConflict ? folded.error : x.error,
-        server: keepConflict ? folded.server : x.server,
-      });
-    }
+    const both = foldEntry(older, x);
+    if (both) out.push(both);
   }
   return out;
+}
+
+/** `x`, a change made after the one that waits as `older`, folded into it. */
+function foldEntry(older: OutboxEntry, x: OutboxEntry): OutboxEntry | null {
+  const folded = fold(older, x.kind === 'delete' ? { type: 'delete' } : { type: x.kind, data: x.data ?? '' }, x.at);
+  if (!folded) return null;
+  const keepConflict = folded.state === 'conflict' && x.state !== 'conflict';
+  return {
+    ...withLinks({ ...folded, original: folded.original ?? x.original, tried: union(folded.tried, x.tried) }, x),
+    id: x.id,
+    state: keepConflict ? folded.state : x.state,
+    error: keepConflict ? folded.error : x.error,
+    server: keepConflict ? folded.server : x.server,
+  };
 }
 
 /** Reads the copy on disk that could not be read before; true once it has been (or never needed to be). */
@@ -211,8 +216,8 @@ export function sendingDone(notes: OutboxEntry[]): void {
 /** `queued` once it is known that `note`, sent before it for the same item, got no answer: it may have arrived all the same. */
 export function afterUnanswered(queued: OutboxEntry, note: OutboxEntry): OutboxEntry {
   const sent: Partial<OutboxEntry> = { stalled: true };
-  if (note.kind !== 'delete') sent.tried = union(queued.tried, [note.data ?? '']);
-  else if (queued.kind !== 'delete') sent.remade = true;
+  sent.tried = union(union(note.tried, queued.tried), note.kind === 'delete' ? [] : [note.data ?? '']);
+  if (note.kind === 'delete' && queued.kind !== 'delete') sent.remade = true;
   // The very one that was being sent from this list, changed since or not.
   if (queued.id === note.id) return { ...queued, ...sent };
   // Made behind it: it has to go the way that one had to.
@@ -240,10 +245,17 @@ export async function takeCutOff(known: (note: OutboxEntry) => boolean, later: (
   if (!cutOff.length) return [];
   let entries = outboxEntries();
   const taken = cutOff.filter(known);
-  for (const note of taken) {
-    const queued = entries.find((e) => e.url === note.url);
-    if (queued) entries = entries.map((e) => (e === queued ? afterUnanswered(queued, note) : e));
-    else entries = [...entries, { ...note, stalled: true, ...(note.data === undefined ? {} : { tried: union(note.tried, [note.data]) }) }];
+  for (const url of new Set(taken.map((note) => note.url))) {
+    const queued = entries.find((e) => e.url === url);
+    // Changes of one item follow each other: an edit on its way, say, the delete of a move noted but not begun, one that waits.
+    const all = [...taken.filter((note) => note.url === url), ...(queued ? [queued] : [])].sort((a, b) => a.at - b.at);
+    let entry: OutboxEntry | null = null;
+    for (const [i, change] of all.entries()) {
+      if (!entry) entry = change === queued ? change : { ...change, stalled: true, tried: union(change.tried, change.data === undefined ? [] : [change.data]) };
+      else entry = all[i - 1] === queued ? foldEntry(entry, change) : afterUnanswered(change, entry);
+    }
+    const now = entry ? [entry] : [];
+    entries = queued ? entries.flatMap((e) => (e === queued ? now : [e])) : [...entries, ...now];
   }
   await setOutbox(entries, cutOff);
   return entries.filter((e) => taken.some((note) => note.url === e.url));
