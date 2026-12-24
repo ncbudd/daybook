@@ -12,7 +12,8 @@
 // The data store (store/data.ts) does the writing; this file holds the list,
 // its rules for folding several edits of one item into one, and its copy on disk.
 import { create } from 'zustand';
-import { loadQueue, saveQueue } from '@/lib/storage';
+import { runsAlone } from '@/lib/instance';
+import { deleteSending, loadQueue, loadSending, saveQueue, saveSending } from '@/lib/storage';
 
 export type OutboxState = 'pending' | 'conflict' | 'failed';
 
@@ -169,7 +170,7 @@ async function readUnreadable(): Promise<boolean> {
   return true;
 }
 
-function persist(entries: OutboxEntry[]): Promise<void> {
+function persist(entries: OutboxEntry[], answered: OutboxEntry[] = []): Promise<void> {
   const next = writeChain.then(async () => {
     if (loadPromise) {
       await loadPromise.catch(() => {});
@@ -180,10 +181,72 @@ function persist(entries: OutboxEntry[]): Promise<void> {
       if (!(await readUnreadable())) return;
       entries = useOutbox.getState().entries;
     }
-    await saveQueue(entries);
+    await saveQueue(entries, answered);
+    for (const note of answered) underWay.delete(note.id);
   });
   writeChain = next.catch((err) => console.warn('Could not save the changes waiting to sync', err));
   return next;
+}
+
+/**
+ * The changes this page has on their way to a server, by id. Each is noted on
+ * disk, as it would wait here, from the moment it is begun until it is
+ * answered or waits in the list: an app stopped in between (swiped away while
+ * a send hangs) would forget it otherwise.
+ */
+const underWay = new Set<string>();
+
+/** Changes about to be sent; those of one edit together. Not waited for: it runs alongside the request. */
+export function noteSending(notes: OutboxEntry[]): void {
+  for (const note of notes) underWay.add(note.id);
+  void saveSending(notes).catch((err) => console.warn('Could not note a change on its way', err));
+}
+
+/** Answered (or never sent after all). One that goes into the list instead is named to `setOutbox`: it must not be in neither. */
+export function sendingDone(notes: OutboxEntry[]): void {
+  for (const note of notes) underWay.delete(note.id);
+  void deleteSending(notes).catch((err) => console.warn('Could not clear the note of a change', err));
+}
+
+/** `queued` once it is known that `note`, sent before it for the same item, got no answer: it may have arrived all the same. */
+export function afterUnanswered(queued: OutboxEntry, note: OutboxEntry): OutboxEntry {
+  const sent: Partial<OutboxEntry> = { stalled: true };
+  if (note.kind !== 'delete') sent.tried = union(queued.tried, [note.data ?? '']);
+  else if (queued.kind !== 'delete') sent.remade = true;
+  // The very one that was being sent from this list, changed since or not.
+  if (queued.id === note.id) return { ...queued, ...sent };
+  // Made behind it: it has to go the way that one had to.
+  const kind = queued.kind === 'delete' ? 'delete' : note.kind === 'create' ? 'create' : 'update';
+  return withLinks({ ...queued, kind, etag: note.etag, original: queued.original ?? note.original, ...sent }, note);
+}
+
+/** No send takes longer: the server's proxy gives up after 90 seconds. */
+const LONGEST_SEND_MS = 120_000;
+
+/**
+ * Changes that were on their way when the app was stopped wait here from now
+ * on; returns those. `later` is called when there may be more: with other
+ * copies of the app possibly running (a browser without locks), a note is one
+ * of theirs until it is older than any send.
+ */
+export async function takeCutOff(known: (note: OutboxEntry) => boolean, later: () => void): Promise<OutboxEntry[]> {
+  // What waits is not known: a note may be older than a change that waits there. It stays for a later start.
+  if (unreadable) return [];
+  const age = (note: OutboxEntry) => Date.now() - note.at;
+  const notes = validEntries(await loadSending<OutboxEntry>()).filter((note) => !underWay.has(note.id));
+  const cutOff = notes.filter((note) => runsAlone() || age(note) < 0 || age(note) >= LONGEST_SEND_MS).sort((a, b) => a.at - b.at);
+  const others = notes.filter((note) => !cutOff.includes(note));
+  if (others.length) setTimeout(later, LONGEST_SEND_MS - Math.max(...others.map(age)));
+  if (!cutOff.length) return [];
+  let entries = outboxEntries();
+  const taken = cutOff.filter(known);
+  for (const note of taken) {
+    const queued = entries.find((e) => e.url === note.url);
+    if (queued) entries = entries.map((e) => (e === queued ? afterUnanswered(queued, note) : e));
+    else entries = [...entries, { ...note, stalled: true, ...(note.data === undefined ? {} : { tried: union(note.tried, [note.data]) }) }];
+  }
+  await setOutbox(entries, cutOff);
+  return entries.filter((e) => taken.some((note) => note.url === e.url));
 }
 
 /** True while the copy on disk could not be read yet (see retryUnreadOutbox). */
@@ -208,9 +271,10 @@ export function outboxEntries(): OutboxEntry[] {
   return useOutbox.getState().entries;
 }
 
-export function setOutbox(entries: OutboxEntry[]): Promise<void> {
+/** `answered`: changes on their way that are done with, or in the list now (noteSending). */
+export function setOutbox(entries: OutboxEntry[], answered?: OutboxEntry[]): Promise<void> {
   useOutbox.setState({ entries });
-  return persist(entries);
+  return persist(entries, answered);
 }
 
 /** Reads the list from disk; what was queued before a restart waits again. */

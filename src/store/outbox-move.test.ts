@@ -231,6 +231,8 @@ describe('outbox: a series split offline (audit 2026-12-21)', () => {
     app.offline();
     await app.state().moveObject(app.rest, app.cal('home').id, ics('r', 'Rest'), 'r');
     await app.sync().catch(() => {});
+    // One begun without the connection may still be running.
+    await app.sync().catch(() => {});
     app.fake.before = (call) => {
       if (call.startsWith('putObject create')) throw new app.BackendError('forbidden', 'No', { status: 403 });
     };

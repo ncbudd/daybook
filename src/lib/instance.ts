@@ -44,6 +44,13 @@ export interface Instance {
   takeOver: () => void;
 }
 
+let alone = false;
+
+/** True once no other copy of the app can be running: this page holds the lock, or is the only one there can be. */
+export function runsAlone(): boolean {
+  return alone;
+}
+
 function browserLocks(): LockManager | null {
   try {
     return typeof navigator !== 'undefined' && navigator.locks ? navigator.locks : null;
@@ -58,6 +65,7 @@ function browserLocks(): LockManager | null {
  */
 export function claimInstance(options: InstanceOptions): Instance {
   const locks = options.locks === undefined ? browserLocks() : options.locks;
+  if (options.locks === null) alone = true;
   if (!locks || typeof BroadcastChannel === 'undefined') return { ready: Promise.resolve(), takeOver: () => {} };
   const replaced = options.onReplaced ?? (() => window.location.reload());
 
@@ -70,6 +78,7 @@ export function claimInstance(options: InstanceOptions): Instance {
   const hold = (lock: Lock | null): Promise<void> | undefined => {
     if (!lock || granted) return undefined;
     granted = true;
+    alone = true;
     const channel = new BroadcastChannel(CHANNEL);
     channel.onmessage = (event: MessageEvent<unknown>) => {
       if ((event.data as { type?: unknown } | null)?.type !== GIVE_WAY) return;

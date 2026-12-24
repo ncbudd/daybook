@@ -31,6 +31,8 @@ const title = (data: string | undefined) => (data ? /^SUMMARY:(.*)$/m.exec(data)
 /** The app starting over whatever IndexedDB and localStorage hold; `fake` may carry over a server. */
 async function boot(server?: import('@/lib/backend/fake').FakeBackend) {
   vi.resetModules();
+  // The only copy of the app, as on the phone (lib/instance.ts).
+  (await import('@/lib/instance')).claimInstance({ locks: null, onWaiting: () => {} });
   const data = await import('./data');
   const outbox = await import('./outbox');
   const backends = await import('@/lib/backend');
@@ -317,7 +319,7 @@ describe('a new item that turned out to be on the server already, deleted here',
 });
 
 describe('the app stopped half-way', () => {
-  it('forgets a change no server answered for, also when another save of the calendar came after it', async () => {
+  it('does not take a change no server answered for as saved, also when another save of the calendar came after it: it waits', async () => {
     const app = await ready();
     const edited = app.fake.seed('work', 'a', ics('a', 'Old'));
     const deleted = app.fake.seed('work', 'd', ics('d', 'Still there'));
@@ -331,10 +333,13 @@ describe('the app stopped half-way', () => {
     await app.state().applyOps([{ type: 'create', calendarId: app.cal().id, uid: 'b', data: ics('b', 'Saved') }]);
     await vi.waitFor(async () => expect(((await app.storage.loadObjects(app.cal().id)) ?? []).map((o) => title(o.data))).toContain('Saved'));
 
+    expect((await app.storage.loadObjects(app.cal().id))!.map((o) => title(o.data)).sort()).toEqual(['Old', 'Saved', 'Still there']);
     app.online();
     const again = await boot(app.fake);
-    expect(again.titles()).toEqual(['Old', 'Saved', 'Still there']);
+    expect(again.titles()).toEqual(['Never sent', 'New', 'Saved']);
+    expect(again.entries().map((e) => e.kind).sort()).toEqual(['create', 'delete', 'update']);
     await again.sync();
+    expect(again.onServer()).toEqual(['Never sent', 'New', 'Saved']);
     expect(again.titles()).toEqual(again.onServer());
   });
 

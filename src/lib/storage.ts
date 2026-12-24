@@ -1,6 +1,6 @@
 // Persistent storage for calendar object data (IndexedDB). Raw ICS can easily
 // reach megabytes, which is why it does not live in localStorage.
-import { del, delMany, get, keys, set } from 'idb-keyval';
+import { del, delMany, get, getMany, keys, promisifyRequest, set, setMany } from 'idb-keyval';
 import type { RawObject } from './ical/parse';
 import { createManagedStore } from './idbStore';
 import { tabIsCurrent } from './tabs';
@@ -55,9 +55,46 @@ export async function loadQueue<T>(): Promise<T[] | null> {
   }
 }
 
-export async function saveQueue<T>(entries: T[]): Promise<void> {
+/** `answered`: notes of changes on their way (below) that go with the same write, both or neither. */
+export async function saveQueue<T>(entries: T[], answered: Sending[] = []): Promise<void> {
   if (!store || !tabIsCurrent()) return;
-  await set(QUEUE_KEY, entries, store);
+  await store('readwrite', (s) => {
+    s.put(entries, QUEUE_KEY);
+    for (const note of answered) s.delete(sendingKey(note));
+    return promisifyRequest(s.transaction);
+  });
+}
+
+/**
+ * Daybook: changes on their way to a server (store/outbox.ts), each under a
+ * key of its own, so that two tabs never write over each other's. No `|` here
+ * either.
+ */
+type Sending = { id: string; accountId: string };
+const SENDING = 'sending:';
+const sendingKey = (note: Sending) => `${SENDING}${note.accountId}:${note.id}`;
+
+/** All of them or none: half a move on disk could cost the item. */
+export async function saveSending(notes: Sending[]): Promise<void> {
+  if (!store || !notes.length || !tabIsCurrent()) return;
+  await setMany(
+    notes.map((note) => [sendingKey(note), note]),
+    store,
+  );
+}
+
+export async function deleteSending(notes: Sending[]): Promise<void> {
+  if (!store || !notes.length) return;
+  await delMany(notes.map(sendingKey), store);
+}
+
+/** Those of an account that goes. Never rejects. */
+export const deleteSendingOf = (accountId: string): Promise<void> => deleteObjectsWithPrefix(`${SENDING}${accountId}:`);
+
+export async function loadSending<T>(): Promise<T[]> {
+  if (!store) return [];
+  const all = (await keys<IDBValidKey>(store)).filter((k) => typeof k === 'string' && k.startsWith(SENDING));
+  return all.length ? (await getMany<T>(all, store)).filter((note): note is Awaited<T> & T => !!note) : [];
 }
 
 /** Daybook: a small value of its own under `key` (no `|`): the contacts cache. Null when it cannot be read. */
