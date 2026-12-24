@@ -1,6 +1,6 @@
 // @vitest-environment jsdom
 // Daybook: sends whose answer was lost, starts after the app was stopped half-way, and syncs that come in between.
-import { IDBFactory } from 'fake-indexeddb';
+import { IDBFactory, IDBObjectStore } from 'fake-indexeddb';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { createEventIcs } from '@/lib/ical/events';
 
@@ -313,5 +313,62 @@ describe('a new item that turned out to be on the server already, deleted here',
     await app.state().resolveConflict(app.entries()[0].id, 'mine');
     expect(app.entries()).toEqual([]);
     expect(app.onServer()).toEqual([]);
+  });
+});
+
+describe('the app stopped half-way', () => {
+  it('forgets a change no server answered for, also when another save of the calendar came after it', async () => {
+    const app = await ready();
+    const edited = app.fake.seed('work', 'a', ics('a', 'Old'));
+    const deleted = app.fake.seed('work', 'd', ics('d', 'Still there'));
+    await app.sync();
+    // These never reach the server, and nothing ever answers.
+    app.fake.before = (call) => (/\/(a|d|n)\.ics/.test(call) ? new Promise<void>(() => {}) : undefined);
+    void app.state().applyOps([{ type: 'update', url: edited, etag: etagOf(app, edited), data: ics('a', 'New') }]);
+    void app.state().applyOps([{ type: 'delete', url: deleted, etag: etagOf(app, deleted) }]);
+    void app.state().applyOps([{ type: 'create', calendarId: app.cal().id, uid: 'n', data: ics('n', 'Never sent') }]);
+    await vi.waitFor(() => expect(app.titles()).toEqual(['Never sent', 'New']));
+    await app.state().applyOps([{ type: 'create', calendarId: app.cal().id, uid: 'b', data: ics('b', 'Saved') }]);
+    await vi.waitFor(async () => expect(((await app.storage.loadObjects(app.cal().id)) ?? []).map((o) => title(o.data))).toContain('Saved'));
+
+    app.online();
+    const again = await boot(app.fake);
+    expect(again.titles()).toEqual(['Old', 'Saved', 'Still there']);
+    await again.sync();
+    expect(again.titles()).toEqual(again.onServer());
+  });
+
+  it('knows a change it kept for later, whichever of its two writes to the disk came through', async () => {
+    const app = await ready();
+    const url = app.fake.seed('work', 'a', ics('a', 'Old'));
+    await app.sync();
+    await vi.waitFor(async () => expect(await app.storage.loadObjects(app.cal().id)).toHaveLength(1));
+    const asBefore = await app.storage.loadObjects(app.cal().id);
+    app.offline();
+    await app.state().applyOps([{ type: 'update', url, etag: etagOf(app, url), data: ics('a', 'New') }]);
+    await app.state().applyOps([{ type: 'create', calendarId: app.cal().id, uid: 'n', data: ics('n', 'Another') }]);
+    await vi.waitFor(async () => expect(await app.storage.loadQueue()).toHaveLength(2));
+    await app.sync().catch(() => {});
+    await app.storage.saveObjects(app.cal().id, asBefore!);
+    const again = await boot(app.fake);
+    expect(again.titles()).toEqual(['Another', 'New']);
+  });
+
+  it('never keeps the item on disk before the change that is to send it', async () => {
+    const app = await ready();
+    const url = app.fake.seed('work', 'a', ics('a', 'Old'));
+    await app.sync();
+    await vi.waitFor(async () => expect(await app.storage.loadObjects(app.cal().id)).toHaveLength(1));
+    app.offline();
+    const writes: string[] = [];
+    const put = IDBObjectStore.prototype.put;
+    vi.spyOn(IDBObjectStore.prototype, 'put').mockImplementation(function (this: IDBObjectStore, value: unknown, key?: IDBValidKey) {
+      writes.push(String(key));
+      return put.call(this, value, key);
+    });
+    await app.state().applyOps([{ type: 'update', url, etag: etagOf(app, url), data: ics('a', 'New') }]);
+    await vi.waitFor(() => expect(writes).toContain(app.cal().id));
+    expect(writes.indexOf('outbox')).toBeGreaterThanOrEqual(0);
+    expect(writes.indexOf('outbox')).toBeLessThan(writes.indexOf(app.cal().id));
   });
 });

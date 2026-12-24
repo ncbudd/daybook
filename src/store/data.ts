@@ -484,6 +484,13 @@ const syncLocks = new Map<string, Promise<void>>();
 const epochs = new Map<string, number>();
 /** URLs with a write on its way to the backend; a sync leaves them alone. */
 const writing = new Map<string, number>();
+/**
+ * Daybook: writes on their way straight to a server, by URL: what was there
+ * before, and what was sent. Until one is answered, the copy on disk keeps the
+ * item as it was (`storeObjects`): an app stopped before that would show a
+ * change as saved from then on that no server ever got.
+ */
+const unconfirmed = new Map<string, { calendarId: string; previous?: RawObject; data?: string }>();
 /** Daybook: ids of outbox entries being sent right now. */
 const sendingEntries = new Set<string>();
 /** Daybook: a sync asked for shortly, per account, for a change that waited behind a write on its way. */
@@ -687,7 +694,15 @@ export const useData = create<DataState>()(
       /** Writes a calendar's objects as they are now to IndexedDB; rejects when that fails. */
       const storeObjects = (calId: string): Promise<void> => {
         const map = get().objects[calId];
-        return map ? saveObjects(calId, Object.values(map)) : Promise.resolve();
+        if (!map) return Promise.resolve();
+        const asWas = [...unconfirmed].filter(([, u]) => u.calendarId === calId);
+        if (!asWas.length) return saveObjects(calId, Object.values(map));
+        const known = { ...map };
+        for (const [url, { previous }] of asWas) {
+          if (previous) known[url] = previous;
+          else delete known[url];
+        }
+        return saveObjects(calId, Object.values(known));
       };
 
       /** Calendars whose copy on disk is behind the one in memory: their sync cursor stays where it is until it is not. */
@@ -1099,6 +1114,7 @@ export const useData = create<DataState>()(
           return queueWrite(cal, url, change, previous, true, links);
         }
         hold(writing, url);
+        if (backend.remote) unconfirmed.set(url, { calendarId: cal.id, previous, ...(change.type === 'delete' ? {} : { data: change.data }) });
         let released = false;
         const releaseWriting = () => {
           if (released) return;
@@ -1109,6 +1125,7 @@ export const useData = create<DataState>()(
           let saved: RemoteObject | null = null;
           if (change.type === 'delete') await backend.deleteObject(url, change.etag || undefined);
           else saved = await backend.putObject(cal, url, change.data, change.type, change.type === 'update' ? change.etag || undefined : undefined);
+          unconfirmed.delete(url);
           const queued = entryForUrl(url);
           if (queued) {
             // A newer change of this item queued while the direct write was on its way:
@@ -1116,7 +1133,7 @@ export const useData = create<DataState>()(
             if (change.type === 'delete') {
               await replaceEntry(queued.id, queued.kind === 'delete' ? null : { ...queued, kind: 'create', etag: '' });
             } else {
-              await replaceEntry(queued.id, { ...queued, kind: queued.kind === 'delete' ? 'delete' : 'update', etag: saved?.etag ?? '' });
+              await replaceEntry(queued.id, { ...queued, kind: queued.kind === 'delete' ? 'delete' : 'update', etag: saved?.etag ?? '', tried: undefined });
             }
           } else {
             // Stored but not readable back: what was sent stays on screen, without an etag, so the next sync fetches it.
@@ -1136,6 +1153,7 @@ export const useData = create<DataState>()(
           if (change.type !== 'delete' && !saved) void get().syncAccount(cal.accountId).catch(() => {});
           withdrawn.delete(url);
         } catch (err) {
+          unconfirmed.delete(url);
           // Daybook: out of reach, not refused: kept to send later.
           const queued = entryForUrl(url);
           if (queueable && (isBackendError(err, ...QUEUE_CODES) || isBusy(err))) {
@@ -1278,6 +1296,7 @@ export const useData = create<DataState>()(
         const at = Date.now();
         const waiting = entryForUrl(url);
         let entry: OutboxEntry | null;
+        let kept: Promise<void>;
         // The phone's background refresh leaves items with waiting changes alone, by UID (lib/reminders.ts).
         const uid = change.type === 'delete' && previous ? uidOf(previous) : undefined;
         // A send that found the server out of reach is marked: only then may the banner show with a connection.
@@ -1309,18 +1328,21 @@ export const useData = create<DataState>()(
             const original = waiting.original ?? (source && waiting.data !== undefined ? { calendarId: source.calendarId, url: source.url, data: waiting.data } : undefined);
             withdrawn.set(url, { gives: passedOn, original });
           }
-          void setOutbox(list);
+          kept = setOutbox(list);
         } else {
-          entry = mark(newEntry({ accountId: cal.accountId, calendarId: cal.id, url, change, baseEtag: previous?.etag, at }));
-          void setOutbox([...outboxEntries(), entry!]);
+          // Behind a write of the same item that is not answered yet: should the app be stopped before it is, that one is known too.
+          const ahead = unconfirmed.get(url)?.data;
+          entry = mark({ ...newEntry({ accountId: cal.accountId, calendarId: cal.id, url, change, baseEtag: previous?.etag, at }), ...(ahead === undefined ? {} : { tried: [ahead] }) });
+          kept = setOutbox([...outboxEntries(), entry!]);
         }
         if (again && entry) {
           withdrawn.delete(url);
           const back = withLinks({ ...entry, original: entry.original ?? again.original }, { gives: again.gives });
           entry = back;
-          void setOutbox(outboxEntries().map((e) => (e.id === back.id ? back : e)));
+          kept = setOutbox(outboxEntries().map((e) => (e.id === back.id ? back : e)));
         }
-        cacheObjects(cal.id);
+        // The change first, then the item as it is now: stopped in between, the app still knows that the server has not got it.
+        void kept.then(() => cacheObjects(cal.id)).catch(() => {});
         // Said only when the server is out of reach (no connection, or the send just failed): a change that merely
         // waits behind one still on its way (`trySoon`, with a connection) is sent in a moment and needs no notice.
         if (entry && (!trySoon || knownOffline())) notifyQueued(entry);
@@ -1675,6 +1697,13 @@ export const useData = create<DataState>()(
           // sync does a full download.
           if (remote && !Object.keys(map).length) continue;
           objects[cal.id] = map;
+        }
+        // A change that waits is shown whatever the copy on disk says: the app may have been stopped before that was written.
+        for (const e of outboxEntries()) {
+          if (!calendarById(e.calendarId)) continue;
+          const map = (objects[e.calendarId] ??= {});
+          if (e.kind === 'delete') delete map[e.url];
+          else if (e.data !== undefined && map[e.url]?.data !== e.data) map[e.url] = { url: e.url, etag: e.etag, calendarId: e.calendarId, data: e.data };
         }
         // Anything written while we were loading wins over the cache.
         set((s) => ({ objects: { ...objects, ...s.objects }, hydrated: true, revision: s.revision + 1 }));
