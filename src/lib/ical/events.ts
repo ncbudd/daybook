@@ -730,7 +730,6 @@ export function applyEventData(comp: ICAL.Component, data: EventData, opts: { rr
   const alarms = shownAlarms(comp);
   const was = comp.getFirstPropertyValue('dtstart');
   const first = opts.first && !data.allDay && zoneOf(opts.first.start) === tz && skippedSeconds(opts.first.start) ? opts.first : undefined;
-  const wasAllDay = was instanceof ICAL.Time ? was.isDate : data.allDay;
   setTimeProp(comp, 'dtstart', first?.start.clone() ?? dateToIcal(data.start, tz, data.allDay, was));
   comp.removeAllProperties('duration');
   let end = data.end;
@@ -742,7 +741,7 @@ export function applyEventData(comp: ICAL.Component, data: EventData, opts: { rr
   } else setTimeProp(comp, 'dtend', dateToIcal(end, tz, data.allDay, was));
 
   // An unchanged rule, or one the editor could only show, stays as written.
-  if (opts.rrule) applyRecurrence(comp, data, data.allDay, !data.allDay && data.timezone === 'floating', wasAllDay);
+  if (opts.rrule) applyRecurrence(comp, data, data.allDay, !data.allDay && data.timezone === 'floating', was instanceof ICAL.Time ? was : undefined);
 
   comp.removeAllProperties('categories');
   if (data.categories.length) {

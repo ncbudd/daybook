@@ -211,8 +211,7 @@ function applyTaskData(comp: ICAL.Component, data: TaskData, tz = localTimezone(
   const anchor = timeValue(comp, 'dtstart') ?? timeValue(comp, 'due');
   const allDayAnchor = anchor ? anchor.isDate : data.dueAllDay;
   const floatingAnchor = !!anchor && !anchor.isDate && zoneOf(anchor) === 'floating';
-  const wasAnchor = was.start ?? was.due;
-  applyRecurrence(comp, data.due || data.start ? data : {}, allDayAnchor, floatingAnchor, wasAnchor ? wasAnchor.isDate : allDayAnchor);
+  applyRecurrence(comp, data.due || data.start ? data : {}, allDayAnchor, floatingAnchor, was.start ?? was.due);
   // Given another date or rule by hand, the task repeats from there.
   if (!ruleDates(comp) || String(comp.getFirstPropertyValue('rrule')) !== ruleWas) clearRuleDates(comp);
 
@@ -369,7 +368,7 @@ function advanceTask(comp: ICAL.Component): boolean {
     const moved = timeValue(comp, 'dtstart') ?? timeValue(comp, 'due')!;
     const first = (given.start ?? given.due)!;
     // UNTIL took the form of the date moved to: read beside the other form it ends the task a day early, or late.
-    fitUntil(comp, first.isDate, !first.isDate && zoneOf(first) === 'floating', moved.isDate);
+    fitUntil(comp, first.isDate, !first.isDate && zoneOf(first) === 'floating', moved);
     if (given.due) setTimeProp(comp, 'due', given.due);
     else comp.removeAllProperties('due');
     if (given.start) setTimeProp(comp, 'dtstart', given.start);
