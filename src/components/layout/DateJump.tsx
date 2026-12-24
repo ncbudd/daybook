@@ -43,7 +43,7 @@ export function DateJump({ onGo }: { onGo: (date: Date) => void }) {
         aria-invalid={invalid || undefined}
         aria-describedby={`${id}-note`}
       />
-      <p id={`${id}-note`} aria-live="polite" className={`min-h-4 px-0.5 text-xs ${invalid ? 'text-danger' : 'text-text-weak'}`}>
+      <p id={`${id}-note`} aria-live="polite" className={`min-h-4 px-0.5 text-xs ${text.trim() ? '' : 'kp:hidden'} ${invalid ? 'text-danger' : 'text-text-weak'}`}>
         {invalid ? t('dateJump.invalid') : preview || t('dateJump.hint')}
       </p>
     </form>

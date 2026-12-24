@@ -5,6 +5,7 @@ import { createRoot, type Root } from 'react-dom/client';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { useData, type Calendar } from '@/store/data';
 import { useSettings } from '@/store/settings';
+import { useKeyboardUiState } from '@/hooks/useKeyboardUi';
 import { QuickAddEventHost, openQuickAddEvent } from './QuickAddEvent';
 
 const save = vi.hoisted(() => vi.fn(() => Promise.resolve(true)));
@@ -86,5 +87,51 @@ describe('Quick add event: calendar, reminder and repeat', () => {
     const data = (save.mock.calls[0] as unknown as [unknown, { alarms: number[]; rrule?: unknown }])[1];
     expect(data.alarms).toEqual([10]);
     expect(data.rrule).toBeUndefined();
+  });
+});
+
+describe('Quick add event on a keyboard phone', () => {
+  const real = window.matchMedia;
+  let tiny = false;
+  beforeEach(() => {
+    tiny = false;
+    window.matchMedia = ((query: string) => ({ matches: /device-width/.test(query) || (tiny && /max-height: 220px/.test(query)), media: query, addEventListener() {}, removeEventListener() {} })) as never;
+    useKeyboardUiState.setState({ typed: true });
+  });
+  afterEach(() => {
+    window.matchMedia = real;
+    useKeyboardUiState.setState({ typed: false });
+  });
+  const tab = async (input: HTMLInputElement) => {
+    await act(async () => void input.dispatchEvent(new KeyboardEvent('keydown', { key: 'Tab', bubbles: true, cancelable: true })));
+  };
+
+  it('Tab goes from calendar to calendar, and the event is added to the one chosen', async () => {
+    const input = await open();
+    // Nothing to add yet: Tab chooses nothing.
+    await tab(input);
+    await type(input, 'Lunch tomorrow noon');
+    expect(text('[data-quick-calendar]')).toContain('Calendar: Personal (default)');
+    await tab(input);
+    expect(text('[data-quick-calendar]')).toContain('Calendar: Work');
+    await act(async () => addButton().click());
+    expect((save.mock.calls[0] as unknown[])[2]).toBe('a|work');
+  });
+
+  it('a calendar named with # is not changed by Tab', async () => {
+    const input = await open();
+    await type(input, 'Lunch tomorrow noon #personal');
+    await tab(input);
+    expect(text('[data-quick-calendar]')).toContain('Calendar: Personal');
+  });
+
+  it('leaves the buttons out under an on-screen keyboard, for the preview', async () => {
+    tiny = true;
+    const input = await open();
+    await type(input, 'Lunch tomorrow noon');
+    expect(addButton()).toBeUndefined();
+    await act(async () => void input.dispatchEvent(new KeyboardEvent('keydown', { key: 'Enter', bubbles: true, cancelable: true })));
+    await act(async () => input.form?.requestSubmit?.());
+    expect(save).toHaveBeenCalled();
   });
 });

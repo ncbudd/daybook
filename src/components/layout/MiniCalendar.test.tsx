@@ -91,3 +91,19 @@ describe('MiniCalendar on a touch screen', () => {
     expect(day(28).querySelector('.rounded-full.h-1.w-1')).not.toBeNull();
   });
 });
+
+describe('MiniCalendar, paging', () => {
+  it('stays on the month paged to when it is drawn again, and comes back for Today', async () => {
+    const selected = new Date(2026, 9, 20);
+    const { host } = await show({ selected });
+    const next = [...host.querySelectorAll<HTMLButtonElement>('button[aria-label]')].find((b) => /next/i.test(b.getAttribute('aria-label')!))!;
+    next.click();
+    await vi.waitFor(() => expect(host.textContent).toContain('November'));
+    root!.render(h(MiniCalendar, { selected, onSelect: vi.fn() }));
+    await new Promise((r) => setTimeout(r, 50));
+    expect(host.textContent).toContain('November');
+    // Today, with that day still the selected one.
+    root!.render(h(MiniCalendar, { selected: new Date(2026, 9, 20), onSelect: vi.fn() }));
+    await vi.waitFor(() => expect(host.textContent).toContain('October'));
+  });
+});

@@ -4,6 +4,10 @@
    data-keys on <html>): shortcut hints, "Ctrl+Enter saves". */
 @custom-variant keys (&:where([data-keys], [data-keys] *));
 
+/* `kp:` styles apply on a phone with a keyboard under a small, near-square
+   screen (hooks/useKeyboardPhone.ts sets data-kp on <html>). */
+@custom-variant kp (&:where([data-kp], [data-kp] *));
+
 /* `short:` styles apply in a short viewport: a phone turned sideways, or one
    whose soft keyboard is up. Dialogs, search and the palette give up their
    margins and chrome there so that the part that matters keeps its room. */
@@ -60,6 +64,10 @@
 
 :root[data-density='compact'] {
   --hour-height: 40px;
+}
+/* A keyboard phone: about seven hours on screen instead of three (TimeGridView). */
+:root[data-kp] {
+  --hour-height: 31px;
 }
 
 /* Fingers need a larger target than a mouse pointer. */

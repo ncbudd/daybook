@@ -14,6 +14,8 @@ import { calendarsFor, useData } from '@/store/data';
 import { useSettings } from '@/store/settings';
 import { useUi } from '@/store/ui';
 import { useFormat, type Formatter } from '@/hooks/useFormat';
+import { useKeyboardPhone } from '@/hooks/useKeyboardPhone';
+import { useMediaQuery } from '@/hooks/useMediaQuery';
 import { useT } from '@/i18n';
 import { parseQuickLine } from './quickTokens';
 import { speechAvailable, startListening, type Listening } from './speech';
@@ -57,17 +59,23 @@ function QuickAddEventDialog({ onClose }: { onClose: () => void }) {
   // The calendars an event can go to (#name matches these).
   const writable = useMemo(() => calendarsFor('VEVENT', allCalendars).filter((c) => !c.readOnly), [allCalendars]);
   const parsed = useMemo(() => (text.trim() ? parseQuickLine(text, writable, new Date(), minutes) : null), [text, minutes, writable]);
-  // Where the event goes: the calendar named with #, else the default one.
-  const target = writable.find((c) => c.id === (parsed?.calendar?.id ?? defaultEventCalendarId()));
+  // Daybook: chosen with Tab on a keyboard phone, where a # takes two keys.
+  const keyboardPhone = useKeyboardPhone();
+  const tiny = useMediaQuery('(max-height: 220px)');
+  const [picked, setPicked] = useState<string | null>(null);
+  // Where the event goes: the calendar named with #, else the one chosen, else the default one.
+  const target = writable.find((c) => c.id === (parsed?.calendar?.id ?? picked ?? defaultEventCalendarId()));
+  const nextCalendar = () => setPicked(writable[(writable.findIndex((c) => c.id === target?.id) + 1) % writable.length].id);
 
   const draftFor = () => {
     if (!parsed) return null;
     const draft = newEventDraft(parsed.start, parsed.end, parsed.allDay);
     if (!draft) return null;
     draft.data = { ...draft.data, title: parsed.title || text.trim(), location: parsed.location };
-    if (parsed.calendar) {
-      draft.calendarId = parsed.calendar.id;
-      draft.data.alarms = defaultAlarmsFor(parsed.calendar.id, parsed.allDay);
+    const into = parsed.calendar?.id ?? picked;
+    if (into) {
+      draft.calendarId = into;
+      draft.data.alarms = defaultAlarmsFor(into, parsed.allDay);
     }
     if (parsed.alarms.length) draft.data.alarms = [...parsed.alarms];
     if (parsed.rrule) draft.data.rrule = parsed.rrule;
@@ -91,7 +99,7 @@ function QuickAddEventDialog({ onClose }: { onClose: () => void }) {
   // What a screen reader hears of the preview: a short line, said once typing pauses (not on every key).
   const alarmText = parsed?.alarms.map((m) => describeAlarm(m, parsed.allDay, t, fmt)).join(', ') ?? '';
   const repeatText = parsed?.rrule ? describeRule(parsed.rrule, t, fmt) : '';
-  const calendarText = !target ? '' : parsed?.unknownCalendar ? t('quick.calendarUnknown', { name: parsed.unknownCalendar, fallback: target.name }) : parsed?.calendar ? t('quick.calendarLine', { name: target.name }) : t('quick.calendarDefault', { name: target.name });
+  const calendarText = !target ? '' : parsed?.unknownCalendar ? t('quick.calendarUnknown', { name: parsed.unknownCalendar, fallback: target.name }) : parsed?.calendar || picked ? t('quick.calendarLine', { name: target.name }) : t('quick.calendarDefault', { name: target.name });
   const summary = parsed
     ? `${parsed.title || text.trim()}, ${describeWhen(fmt, parsed.start, parsed.end, parsed.allDay)}${parsed.location ? `, ${parsed.location}` : ''}${calendarText ? `, ${calendarText}` : ''}${repeatText ? `, ${t('quick.repeatLine', { rule: repeatText })}` : ''}${alarmText ? `, ${t('quick.reminderLine', { when: alarmText })}` : ''}`
     : '';
@@ -184,7 +192,8 @@ function QuickAddEventDialog({ onClose }: { onClose: () => void }) {
       title="Quick add event"
       size="md"
       initialFocus="#quick-add-event-input"
-      footer={
+      // An on-screen keyboard over a keyboard phone leaves 140 px: the preview needs them more than the buttons (Enter adds).
+      footer={keyboardPhone && tiny ? undefined : (
         <div className="flex w-full flex-wrap justify-end gap-2">
           <Button variant="ghost" onClick={more} disabled={!parsed}>
             More options
@@ -193,7 +202,7 @@ function QuickAddEventDialog({ onClose }: { onClose: () => void }) {
             Add event
           </Button>
         </div>
-      }
+      )}
     >
       <form
         onSubmit={(e) => {
@@ -210,6 +219,11 @@ function QuickAddEventDialog({ onClose }: { onClose: () => void }) {
             className={`field w-full ${canSpeak ? 'pr-12' : ''}`}
             value={text}
             onChange={(e) => setText(e.target.value)}
+            onKeyDown={(e) => {
+              if (!keyboardPhone || e.key !== 'Tab' || e.shiftKey || !parsed || parsed.calendar || writable.length < 2) return;
+              e.preventDefault();
+              nextCalendar();
+            }}
             readOnly={listening}
             placeholder={listening ? 'Listening…' : 'Lunch with Ola fri 12:30 at Panera'}
             autoComplete="off"
@@ -260,6 +274,7 @@ function QuickAddEventDialog({ onClose }: { onClose: () => void }) {
               <span data-quick-calendar className={`flex items-center gap-1.5 short:order-first ${parsed.unknownCalendar ? 'text-warning' : 'text-text-weak'}`}>
                 <span className="size-2.5 shrink-0 rounded-full" style={{ background: calendarColor(target.color) }} aria-hidden />
                 {calendarText}
+                {keyboardPhone && !parsed.calendar && writable.length > 1 && <kbd className="bg-bg border-border-weak ml-auto rounded border px-1 font-mono text-[0.6875rem]">Tab</kbd>}
               </span>
             )}
             {repeatText && (

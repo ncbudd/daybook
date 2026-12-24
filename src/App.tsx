@@ -7,6 +7,7 @@ import { useUi } from '@/store/ui';
 import { useIsNarrow } from '@/hooks/useMediaQuery';
 import { useFormat } from '@/hooks/useFormat';
 import { useKeyboardDetection } from '@/hooks/useKeyboardUi';
+import { useKeyboardPhone, useKeyboardPhoneMark } from '@/hooks/useKeyboardPhone';
 import { useT } from '@/i18n';
 import { isNative } from '@/lib/platform';
 import { tellFirstScreen } from '@/lib/display';
@@ -21,6 +22,7 @@ import { Header } from '@/components/layout/Header';
 import { AppRail } from '@/components/layout/AppRail';
 import { Fab } from '@/components/layout/Fab';
 import { ViewBar } from '@/components/layout/ViewBar';
+import { KeyHints } from '@/components/layout/KeyHints';
 import { PermissionNotice } from '@/components/settings/PermissionNotice';
 import { CalendarView } from '@/components/views/CalendarView';
 import { SyncActivity } from '@/components/views/SyncActivity';
@@ -165,6 +167,7 @@ function Root() {
   const t = useT();
   useAppearance();
   useKeyboardDetection();
+  useKeyboardPhoneMark();
   useBackButton();
   useDaybookStart();
   useIncomingLinks();
@@ -238,6 +241,7 @@ function TabTitle() {
 /** The calendar: layout, shortcuts, background sync, reminders. */
 function Shell() {
   const narrow = useIsNarrow();
+  const keyboardPhone = useKeyboardPhone();
   const mainRef = useRef<HTMLElement>(null);
   const surface = useSettings((s) => s.surface);
   const sidebarCollapsed = useSettings((s) => s.sidebarCollapsed);
@@ -277,10 +281,10 @@ function Shell() {
           <TasksPanel />
           {!narrow && <AppRail />}
         </div>
-        <ViewBar />
+        {keyboardPhone ? <KeyHints /> : <ViewBar />}
       </div>
 
-      <Fab />
+      {!keyboardPhone && <Fab />}
 
       <TaskCardHost />
       <Later />

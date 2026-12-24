@@ -18,6 +18,8 @@ import type { Task } from '@/lib/ical/types';
 import { BACK_DEPTH, useBackButtonLayer } from '@/components/onboarding/back';
 import { useBackdropDismiss } from '@/components/ui/backdrop';
 import { usePanelFocus } from '@/components/ui/panelFocus';
+import { isModalOpen } from '@/components/ui/Modal';
+import { useKeyboardUi } from '@/hooks/useKeyboardUi';
 import { placedStyle, popIn } from '@/components/ui/floating';
 import { IconButton } from '@/components/ui/Button';
 import { TOUCH_AREA } from '@/components/ui/touch';
@@ -250,6 +252,21 @@ function CardBody({ task, shownDue }: { task: Task; shownDue?: Date }) {
 function SnoozeRow({ task }: { task: Task }) {
   const fmt = useFormat();
   const choices = snoozeChoices(task);
+  const keys = useKeyboardUi();
+  const row = useRef<HTMLDivElement>(null);
+  // 1 to 4 pick a choice, as numbered.
+  useEffect(() => {
+    const onKey = (e: KeyboardEvent) => {
+      if (e.defaultPrevented || e.ctrlKey || e.metaKey || e.altKey || !/^[1-9]$/.test(e.key) || isModalOpen()) return;
+      if ((e.target as HTMLElement | null)?.closest?.('input, textarea, select')) return;
+      const button = row.current?.querySelectorAll('button')[Number(e.key) - 1];
+      if (!button) return;
+      e.preventDefault();
+      button.click();
+    };
+    window.addEventListener('keydown', onKey);
+    return () => window.removeEventListener('keydown', onKey);
+  }, []);
   if (!choices.length) return null;
   const describe = (due: Date, allDay: boolean, label: string) =>
     label === 'Later today' ? fmt.time(due) : `${fmt.date(due, { weekday: 'short' })}${allDay ? '' : ` ${fmt.time(due)}`}`;
@@ -259,8 +276,8 @@ function SnoozeRow({ task }: { task: Task }) {
         <AlarmClock size={14} aria-hidden className="ml-[1px] shrink-0" />
         Snooze
       </div>
-      <div className="flex flex-wrap gap-1.5">
-        {choices.map((c) => (
+      <div ref={row} className="flex flex-wrap gap-1.5">
+        {choices.map((c, i) => (
           <button
             key={c.id}
             type="button"
@@ -270,7 +287,10 @@ function SnoozeRow({ task }: { task: Task }) {
             }}
             className="border-border hover:bg-bg-weak flex flex-col items-start rounded-xl border px-3 py-1.5 text-left text-[0.8125rem]"
           >
-            <span className="font-semibold">{c.label}</span>
+            <span className="font-semibold">
+              {keys && <kbd className="text-text-weak mr-1.5 font-mono text-[0.6875rem]">{i + 1}</kbd>}
+              {c.label}
+            </span>
             <span className="text-text-weak text-[0.75rem]">{describe(c.due, c.allDay, c.label)}</span>
           </button>
         ))}

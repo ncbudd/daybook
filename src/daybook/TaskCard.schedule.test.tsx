@@ -62,3 +62,21 @@ describe('Schedule on the task card', () => {
     expect(ops[0].data).toContain('SUMMARY:Write report');
   });
 });
+
+describe('the number keys on the task card', () => {
+  const press = (key: string, init: KeyboardEventInit = {}) => flushSync(() => void document.body.dispatchEvent(new KeyboardEvent('keydown', { key, bubbles: true, cancelable: true, ...init })));
+
+  it('snooze: 2 is the second choice, tomorrow', async () => {
+    root = createRoot(document.body.appendChild(document.createElement('div')));
+    flushSync(() => root!.render(h(TaskCardHost)));
+    flushSync(() => openTaskCard(readTask(getParsedObject(raw.url)!)!));
+    await new Promise((r) => setTimeout(r, 20));
+    press('2', { ctrlKey: true });
+    press('9');
+    expect(applyOps).not.toHaveBeenCalled();
+    press('2');
+    await vi.waitFor(() => expect(applyOps).toHaveBeenCalledTimes(1));
+    const [ops] = applyOps.mock.calls[0] as unknown as [{ data: string }[]];
+    expect(ops[0].data).toMatch(/DUE[^:]*:20261110/);
+  });
+});

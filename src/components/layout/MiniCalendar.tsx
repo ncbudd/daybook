@@ -25,6 +25,7 @@ export function MiniCalendar({ selected, highlight, onSelect, tone = 'frame', mi
   const fmt = useFormat();
   const t = useT();
 
+  // Every new Date brings its month back, the same day again too (Today, after paging away). A caller keeps its Date between renders.
   useEffect(() => setMonth(startOfMonth(selected)), [selected]);
 
   const days = useMemo(() => {
@@ -62,7 +63,8 @@ export function MiniCalendar({ selected, highlight, onSelect, tone = 'frame', mi
   const arrow = `flex items-center justify-center rounded-md p-1.5 pointer-coarse:size-11 ${hover}`;
 
   return (
-    <div className="select-none">
+    // On a keyboard phone all six weeks fit under the "go to date" line only with lower rows.
+    <div className="select-none kp:[&_button]:h-[1.625rem]! kp:[&_button>span]:size-[1.625rem]!">
       {/* On a touch screen the grid fills its box (see the drawer): the month name keeps its place by itself. */}
       <div className="mb-1 flex items-center justify-between pl-2 pointer-coarse:pl-3">
         <span className="font-semibold capitalize">{fmt.date(month, { month: 'long', year: 'numeric' })}</span>

@@ -5,6 +5,7 @@ import { useCalendarMap, useOccurrences, useTasks } from '@/hooks/useCalendarDat
 import { useFormat } from '@/hooks/useFormat';
 import { useNow } from '@/hooks/useNow';
 import { useIsMobile } from '@/hooks/useMediaQuery';
+import { useKeyboardPhone } from '@/hooks/useKeyboardPhone';
 import { usePeriodTransition } from '@/hooks/usePeriodTransition';
 import { claimSwipe } from '@/hooks/useSwipePager';
 import { isSameDay, minutesOfDay, roundToStep, setMinutesOfDay, wallMinutes, weekNumber } from '@/lib/date';
@@ -24,6 +25,7 @@ import { BarChip, TaskChip, TimedChipContent } from './EventChip';
 import { chipColors } from './chipColors';
 import { DEFAULT_TASK_COLOR, eventColor } from '@/lib/color';
 import { shownTitle } from '@/lib/hidden';
+import { handleEventKeys } from '@/daybook/eventKeys';
 import { handleKeyMove } from '@/daybook/keyMove';
 import { KeyMovePreview } from './KeyMovePreview';
 import { dragStartMinute, secondaryHourLabel, wallSpan } from './gridMath';
@@ -93,8 +95,8 @@ function layoutDays(occurrences: Occurrence[], tasks: Task[], days: Date[], show
 }
 
 /** Where an all-day item sits in a strip of `n` days. */
-function allDayBox(b: { startCol: number; span: number; lane: number }, n: number) {
-  return { left: `calc(${(b.startCol / n) * 100}% + 2px)`, width: `calc(${(b.span / n) * 100}% - 5px)`, top: 4 + b.lane * ALL_DAY_LANE, height: ALL_DAY_LANE - 3 };
+function allDayBox(b: { startCol: number; span: number; lane: number }, n: number, laneHeight: number) {
+  return { left: `calc(${(b.startCol / n) * 100}% + 2px)`, width: `calc(${(b.span / n) * 100}% - 5px)`, top: 4 + b.lane * laneHeight, height: laneHeight - 3 };
 }
 
 /**
@@ -137,13 +139,14 @@ function peerSide(side: -1 | 1): string {
 }
 
 /** A day's name and number above its column. */
-function DayHead({ day, today, fmt, narrow = false }: { day: Date; today: boolean; fmt: ReturnType<typeof useFormat>; narrow?: boolean }) {
+function DayHead({ day, today, fmt, narrow = false, single = false }: { day: Date; today: boolean; fmt: ReturnType<typeof useFormat>; narrow?: boolean; single?: boolean }) {
   return (
     <>
       {/* In a very narrow column (seven days on a small screen with large text) the names and numbers tighten so that they do not run together. */}
-      <span className={`text-[0.6875rem] font-semibold tracking-wide uppercase @max-[2.2rem]:text-[0.5625rem] @max-[2.2rem]:tracking-normal ${today ? 'text-primary' : 'text-text-weak'}`}>{fmt.weekdayShort(day)}</span>
-      <span className={`flex h-8 min-w-8 db-serif items-center justify-center rounded-full px-1 text-lg leading-none font-semibold @max-[2.2rem]:h-7 @max-[2.2rem]:min-w-7 @max-[2.2rem]:px-0 @max-[2.2rem]:text-base ${today ? 'bg-primary text-primary-contrast' : ''}`}>{day.getDate()}</span>
-      <DayWeather day={day} compact={narrow} />
+      <span className={`text-[0.6875rem] font-semibold tracking-wide uppercase kp:leading-3 @max-[2.2rem]:text-[0.5625rem] @max-[2.2rem]:tracking-normal ${today ? 'text-primary' : 'text-text-weak'}`}>{fmt.weekdayShort(day)}</span>
+      <span className={`flex h-8 min-w-8 db-serif items-center justify-center rounded-full px-1 text-lg leading-none font-semibold @max-[2.2rem]:h-7 @max-[2.2rem]:min-w-7 @max-[2.2rem]:px-0 @max-[2.2rem]:text-base kp:h-5! kp:min-w-5! kp:text-sm! ${today ? 'bg-primary text-primary-contrast' : ''}`}>{day.getDate()}</span>
+      {/* On a keyboard phone only a single day has the height for it. */}
+      <DayWeather day={day} compact={narrow} className={single ? '' : 'kp:hidden'} />
     </>
   );
 }
@@ -185,7 +188,10 @@ export function TimeGridView({ days, peers = null }: { days: Date[]; peers?: { b
   const popover = useUi((s) => s.popover);
   const quickCreate = useUi((s) => s.quickCreate);
   const phone = useIsMobile();
-  const hourHeight = settings.density === 'compact' ? 40 : 56; // matches --hour-height
+  const keyboardPhone = useKeyboardPhone();
+  const hourHeight = keyboardPhone ? 31 : settings.density === 'compact' ? 40 : 56; // matches --hour-height
+  const laneHeight = keyboardPhone ? 19 : ALL_DAY_LANE;
+  const maxLanes = keyboardPhone ? 2 : MAX_ALL_DAY_LANES;
   const pxPerMin = hourHeight / 60;
 
   const range = useMemo(() => rangeOfDays(days), [days]);
@@ -210,10 +216,10 @@ export function TimeGridView({ days, peers = null }: { days: Date[]; peers?: { b
   /** Day columns being selected in the all-day strip (drag to span several days). */
   const [stripSel, setStripSel] = useState<{ from: number; to: number } | null>(null);
   const laneCount = allDayItems.reduce((m, b) => Math.max(m, b.lane + 1), 0);
-  const visibleLanes = allDayExpanded ? laneCount : Math.min(laneCount, MAX_ALL_DAY_LANES);
+  const visibleLanes = allDayExpanded ? laneCount : Math.min(laneCount, maxLanes);
   const hiddenPerDay = days.map((_, i) => allDayItems.filter((b) => b.lane >= visibleLanes && b.startCol <= i && b.startCol + b.span > i).length);
   const hasHidden = hiddenPerDay.some((n) => n > 0);
-  const allDayHeight = Math.max(1, visibleLanes + (hasHidden && !allDayExpanded ? 1 : 0)) * ALL_DAY_LANE + 8;
+  const allDayHeight = Math.max(1, visibleLanes + (hasHidden && !allDayExpanded ? 1 : 0)) * laneHeight + 8;
 
   // ---------------------------------------------------------------------------
   // Scrolling
@@ -241,7 +247,12 @@ export function TimeGridView({ days, peers = null }: { days: Date[]; peers?: { b
     if (!scrollRef.current || initialScrollDone.current) return;
     const todayVisible = days.some((d) => isSameDay(d, new Date()));
     const hour = todayVisible ? Math.max(0, Math.min(settings.dayStartHour, new Date().getHours() - 1)) : settings.dayStartHour;
-    scrollRef.current.scrollTop = Math.max(0, hour * hourHeight - 12);
+    const el = scrollRef.current;
+    const top = Math.max(0, hour * hourHeight - 12);
+    // Where the screen is too short for the morning and now together (evenings, a small phone), now wins.
+    const nowAt = (minutesOfDay(new Date()) / 60) * hourHeight;
+    const nowBelow = todayVisible && el.clientHeight > 0 && nowAt > top + el.clientHeight - hourHeight;
+    el.scrollTop = nowBelow ? nowAt - el.clientHeight / 3 : top;
     initialScrollDone.current = true;
   }, [days, hourHeight, settings.dayStartHour]);
 
@@ -543,15 +554,15 @@ export function TimeGridView({ days, peers = null }: { days: Date[]; peers?: { b
         <div className="min-w-0 flex-1 overflow-x-clip">
           <div ref={headRef} data-pager className="relative grid" style={{ gridTemplateColumns: `repeat(${days.length}, minmax(0, 1fr))` }}>
             {days.map((d) => (
-              <button key={d.toISOString()} type="button" onClick={() => goTo(d, 'day')} className="@container hover:bg-bg-weak flex flex-col items-center gap-0.5 py-2 transition-colors">
-                <DayHead day={d} today={isSameDay(d, now)} fmt={fmt} narrow={phone && days.length > 4} />
+              <button key={d.toISOString()} type="button" onClick={() => goTo(d, 'day')} className={`@container hover:bg-bg-weak flex flex-col items-center gap-0.5 py-2 transition-colors kp:gap-0 kp:py-0.5 ${days.length === 1 ? 'kp:flex-row kp:justify-center kp:gap-2' : ''}`}>
+                <DayHead day={d} today={isSameDay(d, now)} fmt={fmt} narrow={phone && days.length > 4} single={days.length === 1} />
               </button>
             ))}
             {peerLayouts?.map((p) => (
               <div key={p.side} data-pager-peer={p.side} inert aria-hidden className={`${peerSide(p.side)} grid`} style={{ gridTemplateColumns: `repeat(${p.days.length}, minmax(0, 1fr))` }}>
                 {p.days.map((d) => (
-                  <div key={d.toISOString()} className="@container flex flex-col items-center gap-0.5 py-2">
-                    <DayHead day={d} today={isSameDay(d, now)} fmt={fmt} narrow={phone && days.length > 4} />
+                  <div key={d.toISOString()} className={`@container flex flex-col items-center gap-0.5 py-2 kp:gap-0 kp:py-0.5 ${p.days.length === 1 ? 'kp:flex-row kp:justify-center kp:gap-2' : ''}`}>
+                    <DayHead day={d} today={isSameDay(d, now)} fmt={fmt} narrow={phone && days.length > 4} single={days.length === 1} />
                   </div>
                 ))}
               </div>
@@ -564,7 +575,7 @@ export function TimeGridView({ days, peers = null }: { days: Date[]; peers?: { b
       <div className="border-border-weak flex shrink-0 border-b" style={{ scrollbarGutter: 'stable', overflowY: 'hidden', overflowX: 'hidden' }}>
         <div className={`${gutter} text-text-hint flex shrink-0 flex-col items-center justify-start px-1 pt-1.5 text-center text-[0.6875rem] leading-tight`}>
           <span>{t('grid.allDay')}</span>
-          {laneCount > MAX_ALL_DAY_LANES && (
+          {laneCount > maxLanes && (
             <button
               type="button"
               aria-label={allDayExpanded ? t('sidebar.collapse') : t('sidebar.expand')}
@@ -648,7 +659,7 @@ export function TimeGridView({ days, peers = null }: { days: Date[]; peers?: { b
             {allDayItems
               .filter((b) => b.lane < visibleLanes)
               .map((b) => {
-                const style = allDayBox(b, days.length);
+                const style = allDayBox(b, days.length, laneHeight);
                 if (b.item.kind === 'task') {
                   const task = b.item.task;
                   const readOnly = !!calendars.get(task.calendarId)?.readOnly;
@@ -667,7 +678,7 @@ export function TimeGridView({ days, peers = null }: { days: Date[]; peers?: { b
                     className="absolute text-left"
                     style={style}
                     // Daybook: Alt+←/→ moves it a day (src/daybook/keyMove.ts).
-                    onKeyDown={(e) => void handleKeyMove(e, occ, { resizable: false })}
+                    onKeyDown={(e) => void (handleKeyMove(e, occ, { resizable: false }) || handleEventKeys(e, occ))}
                     onClick={(e) => {
                       const r = e.currentTarget.getBoundingClientRect();
                       openPopover({ occurrence: occ, anchor: { x: r.left, y: r.top, width: r.width, height: r.height }, viaKeyboard: e.detail === 0 });
@@ -695,7 +706,7 @@ export function TimeGridView({ days, peers = null }: { days: Date[]; peers?: { b
                     type="button"
                     data-more
                     className="text-text-weak hover:bg-bg-weak absolute rounded px-1.5 text-left text-[0.6875rem] font-semibold"
-                    style={{ left: `calc(${(i / days.length) * 100}% + 2px)`, width: `calc(${100 / days.length}% - 5px)`, top: 4 + visibleLanes * ALL_DAY_LANE, height: ALL_DAY_LANE - 4 }}
+                    style={{ left: `calc(${(i / days.length) * 100}% + 2px)`, width: `calc(${100 / days.length}% - 5px)`, top: 4 + visibleLanes * laneHeight, height: laneHeight - 4 }}
                     onClick={() => setAllDayExpanded(true)}
                   >
                     {t('grid.more', { n })}
@@ -709,7 +720,7 @@ export function TimeGridView({ days, peers = null }: { days: Date[]; peers?: { b
                   left: `calc(${(Math.min(stripSel.from, stripSel.to) / days.length) * 100}% + 2px)`,
                   width: `calc(${((Math.abs(stripSel.to - stripSel.from) + 1) / days.length) * 100}% - 5px)`,
                   top: 4,
-                  height: ALL_DAY_LANE - 3,
+                  height: laneHeight - 3,
                 }}
               />
             )}
@@ -721,7 +732,7 @@ export function TimeGridView({ days, peers = null }: { days: Date[]; peers?: { b
                   left: `calc(${(allDayGhost.first / days.length) * 100}% + 2px)`,
                   width: `calc(${((allDayGhost.last - allDayGhost.first + 1) / days.length) * 100}% - 5px)`,
                   top: 4,
-                  height: ALL_DAY_LANE - 3,
+                  height: laneHeight - 3,
                 }}
               >
                 <BarChip dense={phone} title={quickCreate!.title || t('grid.noTitle')} color={quickCreate!.color ?? ''} eventStyle={settings.eventStyle} />
@@ -738,7 +749,7 @@ export function TimeGridView({ days, peers = null }: { days: Date[]; peers?: { b
                 {p.allDayItems
                   .filter((b) => b.lane < visibleLanes)
                   .map((b) => (
-                    <div key={b.item.kind === 'task' ? taskItemKey(b.item.task) : b.item.occ.key} className="absolute" style={allDayBox(b, p.days.length)}>
+                    <div key={b.item.kind === 'task' ? taskItemKey(b.item.task) : b.item.occ.key} className="absolute" style={allDayBox(b, p.days.length, laneHeight)}>
                       {b.item.kind === 'task' ? (
                         <TaskChip title={b.item.task.title || t('grid.noTitle')} color={calendars.get(b.item.task.calendarId)?.color ?? DEFAULT_TASK_COLOR} completed={b.item.task.completed} onToggle={() => {}} dense={phone} preview />
                       ) : (
@@ -840,7 +851,7 @@ export function TimeGridView({ days, peers = null }: { days: Date[]; peers?: { b
                           aria-label={`${shownTitle(occ, t)}, ${fmt.date(occ.start, { weekday: 'long', month: 'long', day: 'numeric' })}, ${fmt.timeRange(occ.start, occ.end)}${occ.status === 'CANCELLED' ? `, ${t('event.cancelled')}` : ''}${occ.status === 'TENTATIVE' ? `, ${t('event.tentative')}` : ''}${occ.location && !occ.hidden ? `, ${occ.location}` : ''}`}
                           onKeyDown={(e) => {
                             // Daybook: Alt+arrows move it, Shift+Alt+↑/↓ resize it (src/daybook/keyMove.ts).
-                            if (handleKeyMove(e, occ, { resizable })) return;
+                            if (handleKeyMove(e, occ, { resizable }) || handleEventKeys(e, occ)) return;
                             if (e.key === 'Enter' || e.key === ' ') {
                               // Space would also scroll the grid.
                               e.preventDefault();

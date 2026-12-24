@@ -123,7 +123,7 @@ function SearchPanel() {
 
   return createPortal(
     // The height is the visible part of the page, so that the results keep the room an on-screen keyboard leaves.
-    <div className="animate-fade fixed inset-0 z-50 flex items-start justify-center p-3 pt-[8vh] short:p-0! short:pt-0!" style={{ background: 'var(--backdrop)', height: visible }} onMouseDown={(e) => e.target === e.currentTarget && close()}>
+    <div className="animate-fade fixed inset-0 z-50 flex items-start justify-center p-3 pt-[8vh] short:p-0! short:pt-[var(--safe-top)]!" style={{ background: 'var(--backdrop)', height: visible }} onMouseDown={(e) => e.target === e.currentTarget && close()}>
       <div
         ref={dialogRef}
         className="animate-pop bg-bg-elevated text-text shadow-elevated flex max-h-[80vh] w-full max-w-[640px] flex-col overflow-hidden rounded-2xl short:max-h-full! short:rounded-none"

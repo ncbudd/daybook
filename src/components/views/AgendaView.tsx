@@ -7,6 +7,8 @@ import { useNow } from '@/hooks/useNow';
 import { usePeriodTransition } from '@/hooks/usePeriodTransition';
 import { isSameDay, viewRange } from '@/lib/date';
 import { toggleTask } from '@/lib/actions';
+import { useKeyboardPhone } from '@/hooks/useKeyboardPhone';
+import { handleEventKeys } from '@/daybook/eventKeys';
 import { openTaskCard } from '@/daybook/TaskCard';
 import { taskItemKey, tasksInRange } from '@/lib/ical/tasks';
 import type { Occurrence, Task } from '@/lib/ical/types';
@@ -62,6 +64,7 @@ export function AgendaView() {
   const tasks = useTasks();
   const calendars = useCalendarMap();
   const list = useRef<HTMLDivElement>(null);
+  const keyboardPhone = useKeyboardPhone();
   // Another stretch of days fades in.
   usePeriodTransition([list], range.start.getTime(), 'fade');
 
@@ -98,12 +101,12 @@ export function AgendaView() {
   return (
     <div className="h-full overflow-x-hidden overflow-y-auto">
       {/* At the bottom on a phone, room for the last day to scroll out from under the new-event button. */}
-      <div ref={list} data-pager className="mx-auto max-w-3xl px-3 pt-2 pb-20 sm:px-6 sm:pb-2">
+      <div ref={list} data-pager className="mx-auto max-w-3xl px-3 pt-2 pb-20 kp:pt-0 kp:pb-1 sm:px-6 sm:pb-2">
         {groups.map(([k, rows]) => {
           const day = new Date(k);
           const today = isSameDay(day, now);
           return (
-            <section key={k} className="border-border-weak flex gap-4 border-b py-3 last:border-b-0">
+            <section key={k} className="border-border-weak flex gap-4 border-b py-3 last:border-b-0 kp:gap-2 kp:py-1.5">
               {/* Daybook: the date stays at the top of the screen while its day scrolls past. */}
               <div className="sticky top-2 flex w-14 shrink-0 flex-col items-stretch gap-1 self-start sm:w-24">
               <button type="button" data-agenda-day-header onClick={() => goTo(day, 'day')} className="flex flex-col items-center gap-0.5 pt-0.5 sm:flex-row sm:gap-2.5">
@@ -127,7 +130,7 @@ export function AgendaView() {
                     const readOnly = !!calendars.get(task.calendarId)?.readOnly;
                     const c = calendarColor(calendars.get(task.calendarId)?.color ?? DEFAULT_TASK_COLOR, DEFAULT_TASK_COLOR);
                     return (
-                      <li key={taskItemKey(task)} data-agenda-task className="@container hover:bg-bg-weak flex items-start gap-3 rounded-lg px-2 py-2">
+                      <li key={taskItemKey(task)} data-agenda-task className="@container hover:bg-bg-weak flex items-start gap-3 rounded-lg px-2 py-2 kp:py-1">
                         {/* The ring ticks the task off; its hit area reaches beyond it (44 px for a finger). */}
                         <button
                           type="button"
@@ -143,7 +146,7 @@ export function AgendaView() {
                         </button>
                         <button type="button" className="flex min-w-0 flex-1 flex-wrap items-start gap-x-3 text-left @max-[15rem]:gap-y-0.5" onClick={(e) => openTaskCard(task, e.currentTarget)}>
                           {/* When the row is narrow (a small screen, large text) the time sits above the title and the title may take two lines. */}
-                          <span className="text-text-weak w-[5.5rem] shrink-0 pt-px text-[0.8125rem] tabular-nums sm:w-28 @max-[15rem]:w-auto @max-[15rem]:min-w-0 @max-[15rem]:shrink @max-[15rem]:grow @max-[15rem]:basis-0">{task.dueAllDay ? '' : fmt.time(task.due!)}</span>
+                          <span className="text-text-weak w-[5.5rem] shrink-0 pt-px kp:w-[4.25rem] text-[0.8125rem] tabular-nums sm:w-28 @max-[15rem]:w-auto @max-[15rem]:min-w-0 @max-[15rem]:shrink @max-[15rem]:grow @max-[15rem]:basis-0">{task.dueAllDay ? '' : fmt.time(task.due!)}</span>
                           <span className={`block min-w-0 flex-1 truncate font-semibold @max-[15rem]:basis-full @max-[15rem]:line-clamp-2 @max-[15rem]:break-words @max-[15rem]:whitespace-normal ${task.completed ? 'text-text-weak line-through' : ''}`}>{task.title || t('grid.noTitle')}</span>
                         </button>
                       </li>
@@ -159,12 +162,15 @@ export function AgendaView() {
                   if (occ.allDay) time = t('grid.allDay');
                   else if (multiDay && !isSameDay(occ.start, day)) time = isSameDay(new Date(occ.end.getTime() - 1), day) ? `– ${fmt.time(occ.end)}` : t('grid.allDay');
                   else if (multiDay) time = `${fmt.time(occ.start)} –`;
-                  else time = fmt.timeRange(occ.start, occ.end);
+                  // The start alone on a keyboard phone: a range takes two lines there, and half the days on screen.
+                  else time = keyboardPhone ? fmt.time(occ.start) : fmt.timeRange(occ.start, occ.end);
                   return (
                     <li key={occ.key + k} className="@container">
                       <button
                         type="button"
-                        className="hover:bg-bg-weak flex w-full flex-wrap items-start gap-x-3 rounded-lg px-2 py-2 text-left @max-[15rem]:gap-y-0.5"
+                        data-occ={occ.key}
+                        onKeyDown={(e) => void handleEventKeys(e, occ)}
+                        className="hover:bg-bg-weak flex w-full flex-wrap items-start gap-x-3 rounded-lg px-2 py-2 text-left kp:py-1 @max-[15rem]:gap-y-0.5"
                         onClick={(e) => {
                           const r = e.currentTarget.getBoundingClientRect();
                           openPopover({ occurrence: occ, anchor: { x: r.left, y: r.top, width: Math.min(r.width, 320), height: r.height }, viaKeyboard: e.detail === 0 });
@@ -172,7 +178,7 @@ export function AgendaView() {
                       >
                         <EventDot color={color} reply={occ.selfStatus} className="mt-1.5 h-2.5 w-2.5" />
                         {/* When the row is narrow (a small screen, large text) the time sits above the title and the title may take two lines. */}
-                        <span className="text-text-weak w-[5.5rem] shrink-0 pt-px text-[0.8125rem] tabular-nums sm:w-28 @max-[15rem]:w-auto @max-[15rem]:min-w-0 @max-[15rem]:shrink @max-[15rem]:grow @max-[15rem]:basis-0">{keepTimesWhole(time)}</span>
+                        <span className="text-text-weak w-[5.5rem] shrink-0 pt-px kp:w-[4.25rem] text-[0.8125rem] tabular-nums sm:w-28 @max-[15rem]:w-auto @max-[15rem]:min-w-0 @max-[15rem]:shrink @max-[15rem]:grow @max-[15rem]:basis-0">{keepTimesWhole(time)}</span>
                         <span className="min-w-0 flex-1 @max-[15rem]:basis-full @max-[15rem]:pl-[1.375rem]">
                           <span className={`block truncate font-semibold @max-[15rem]:line-clamp-2 @max-[15rem]:break-words @max-[15rem]:whitespace-normal ${past ? 'text-text-weak' : ''} ${occ.status === 'CANCELLED' || declined ? 'line-through' : ''}`}>
                             {shownTitle(occ, t)}

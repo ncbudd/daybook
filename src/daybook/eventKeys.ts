@@ -1,0 +1,54 @@
+// Daybook: keys for the event (or task) the keyboard is on.
+//   E edits it, Delete or Backspace deletes it (after the usual question).
+//   J / K (and the arrows, on a keyboard phone) go from one to the next.
+// "On" is the browser's own focus: the outline shows it, Enter opens it, and
+// Alt+arrows move it (keyMove.ts) without anything more to keep in step.
+import type { KeyboardEvent as ReactKeyboardEvent } from 'react';
+import { deleteOccurrence, openEditEvent } from '@/lib/actions';
+import type { Occurrence } from '@/lib/ical/types';
+import { useData } from '@/store/data';
+
+/** What J and K stop at: events, and the titles of tasks. */
+const STOPS = '[data-occ], [data-task] button:not([role="checkbox"]), [data-agenda-task] button:not([role="checkbox"])';
+
+/** An event chip's own keys. True when the press was one of them. */
+export function handleEventKeys(e: ReactKeyboardEvent, occ: Occurrence): boolean {
+  if (e.ctrlKey || e.metaKey || e.altKey || e.shiftKey) return false;
+  const edit = e.key.toLowerCase() === 'e';
+  if (!edit && e.key !== 'Delete' && e.key !== 'Backspace') return false;
+  if (useData.getState().calendars.find((c) => c.id === occ.calendarId)?.readOnly) return false;
+  e.preventDefault();
+  if (edit) openEditEvent(occ);
+  else void deleteOccurrence(occ);
+  return true;
+}
+
+function onScreen(el: HTMLElement, box: DOMRect): boolean {
+  const r = el.getBoundingClientRect();
+  return r.bottom > box.top + 4 && r.top < box.bottom - 4;
+}
+
+/**
+ * Moves the focus to the next (1) or previous (-1) event. With none focused it
+ * starts at the first (or last) one on screen, a timed one before the all-day
+ * ones above the hours. False when there is none further.
+ */
+export function selectEvent(dir: 1 | -1): boolean {
+  const main = document.querySelector('main');
+  if (!main) return false;
+  const stops = [...main.querySelectorAll<HTMLElement>(STOPS)].filter((el) => !el.closest('[data-pager-peer]'));
+  const at = stops.indexOf(document.activeElement as HTMLElement);
+  let next: HTMLElement | undefined;
+  if (at >= 0) next = stops[at + dir];
+  else {
+    const box = main.getBoundingClientRect();
+    const seen = stops.filter((el) => onScreen(el, box));
+    const timed = seen.filter((el) => !el.closest('[data-all-day]'));
+    const from = timed.length ? timed : seen.length ? seen : stops;
+    next = dir === 1 ? from[0] : from[from.length - 1];
+  }
+  if (!next) return false;
+  next.focus({ preventScroll: true });
+  next.scrollIntoView({ block: 'nearest' });
+  return true;
+}

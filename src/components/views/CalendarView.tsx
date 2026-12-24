@@ -2,11 +2,13 @@ import { startTransition, useEffect, useMemo, useRef, useState } from 'react';
 import { isWeekend } from 'date-fns';
 import { useUi } from '@/store/ui';
 import { useSettings, type ViewType } from '@/store/settings';
+import { useKeyboardPhone } from '@/hooks/useKeyboardPhone';
 import { useSwipePager } from '@/hooks/useSwipePager';
 import { daysInRange, stepDate, viewRange, type WeekStart } from '@/lib/date';
 import { BACK_DEPTH, useBackButtonLayer } from '@/components/onboarding/back';
 import { TimeGridView } from './TimeGridView';
 import { MonthView } from './MonthView';
+import { KeyMonth } from './KeyMonth';
 import { YearView } from './YearView';
 import { AgendaView } from './AgendaView';
 
@@ -22,6 +24,7 @@ export function CalendarView() {
   const weekStartsOn = useSettings((s) => s.weekStartsOn);
   const showWeekends = useSettings((s) => s.showWeekends);
   const customDays = useSettings((s) => s.customDays);
+  const keyboardPhone = useKeyboardPhone();
   const isGrid = view === 'day' || view === 'days' || view === 'week';
 
   const days = useMemo(() => (isGrid ? gridDays(view, date, weekStartsOn, showWeekends, customDays) : []), [isGrid, view, date, weekStartsOn, showWeekends, customDays]);
@@ -56,7 +59,7 @@ export function CalendarView() {
         <TimeGridView key={view} days={days} peers={peers} />
       ) : view === 'month' ? (
         // The same month view for every month: changing month redraws it rather than building it anew.
-        <MonthView peek={peek} />
+        keyboardPhone ? <KeyMonth peek={peek} /> : <MonthView peek={peek} />
       ) : view === 'year' ? (
         <YearView />
       ) : (

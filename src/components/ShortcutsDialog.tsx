@@ -2,6 +2,7 @@ import type React from 'react';
 import { useUi } from '@/store/ui';
 import { useT, type MessageKey } from '@/i18n';
 import { Modal } from '@/components/ui/Modal';
+import { useKeyboardPhone } from '@/hooks/useKeyboardPhone';
 
 const GROUPS: { title: MessageKey; items: { keys: string[]; label: MessageKey }[] }[] = [
   {
@@ -40,8 +41,42 @@ const GROUPS: { title: MessageKey; items: { keys: string[]; label: MessageKey }[
   },
 ];
 
+/** The keys of a keyboard phone (useShortcuts.ts `phoneKey`), short enough for its whole screen. */
+const PHONE_KEYS: { keys: string; label: MessageKey }[] = [
+  { keys: 'A D X W M', label: 'keys.views' },
+  { keys: '← →', label: 'keys.page' },
+  { keys: 'J K', label: 'keys.select' },
+  { keys: 'Enter', label: 'keys.open' },
+  { keys: 'E', label: 'keys.edit' },
+  { keys: '⌫', label: 'keys.delete' },
+  { keys: 'N', label: 'keys.quickAdd' },
+  { keys: '⇧ N', label: 'keys.newTask' },
+  { keys: 'G', label: 'keys.tasks' },
+  { keys: 'T', label: 'keys.today' },
+  { keys: '⇧ G', label: 'keys.goToDate' },
+  { keys: '/', label: 'keys.search' },
+  { keys: 'U', label: 'keys.undo' },
+  { keys: 'S', label: 'keys.settings' },
+];
+
+function PhoneKeyList() {
+  const t = useT();
+  return (
+    <ul className="grid grid-cols-2 gap-x-4 gap-y-1.5 text-[0.8125rem]">
+      {PHONE_KEYS.map((item) => (
+        <li key={item.keys} className="flex items-center justify-between gap-2">
+          <span className="truncate">{t(item.label)}</span>
+          <kbd className="bg-bg-weak border-border-weak shrink-0 rounded-md border px-1.5 font-mono text-[0.6875rem] leading-5">{item.keys}</kbd>
+        </li>
+      ))}
+    </ul>
+  );
+}
+
 export function ShortcutList() {
   const t = useT();
+  const keyboardPhone = useKeyboardPhone();
+  if (keyboardPhone) return <PhoneKeyList />;
   return (
     <div className="grid gap-6 py-2 sm:grid-cols-2">
       {GROUPS.map((g) => (

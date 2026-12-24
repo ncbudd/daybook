@@ -4,6 +4,7 @@ import { createRoot, type Root } from 'react-dom/client';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { useSettings } from '@/store/settings';
 import { useUi } from '@/store/ui';
+import { registerUndo } from '@/lib/undoStack';
 import { useShortcuts } from './useShortcuts';
 
 const actions = vi.hoisted(() => ({
@@ -116,5 +117,73 @@ describe('useShortcuts', () => {
     useUi.getState().openSettings('general');
     press('m');
     expect(useUi.getState().view).toBe('week');
+  });
+});
+
+describe('on a keyboard phone', () => {
+  beforeEach(() => document.documentElement.setAttribute('data-kp', ''));
+  afterEach(() => document.documentElement.removeAttribute('data-kp'));
+  const day = () => useUi.getState().date.toDateString();
+
+  it('the arrows move the day in the month, and Enter opens it', async () => {
+    await mount();
+    useUi.setState({ view: 'month', date: new Date(2026, 9, 14) });
+    press('ArrowRight');
+    expect(day()).toBe(new Date(2026, 9, 15).toDateString());
+    press('ArrowDown');
+    expect(day()).toBe(new Date(2026, 9, 22).toDateString());
+    press('h');
+    press('ArrowUp');
+    expect(day()).toBe(new Date(2026, 9, 14).toDateString());
+    press('Enter');
+    expect(useUi.getState().view).toBe('day');
+    expect(day()).toBe(new Date(2026, 9, 14).toDateString());
+  });
+
+  it('Enter opens the day the arrows went to, not the button tapped before', async () => {
+    await mount();
+    useUi.setState({ view: 'month', date: new Date(2026, 9, 14) });
+    const tapped = document.body.appendChild(document.createElement('button'));
+    tapped.focus();
+    press('ArrowRight', {}, tapped);
+    expect(document.activeElement).toBe(document.body);
+    // The browser sends a key to what has the focus.
+    press('Enter', {}, document.activeElement!);
+    expect(useUi.getState().view).toBe('day');
+    expect(day()).toBe(new Date(2026, 9, 15).toDateString());
+  });
+
+  it('H and L turn the page elsewhere, and nothing of this happens while typing', async () => {
+    await mount();
+    useUi.setState({ view: 'day', date: new Date(2026, 9, 14) });
+    press('l');
+    expect(day()).toBe(new Date(2026, 9, 15).toDateString());
+    press('h');
+    expect(day()).toBe(new Date(2026, 9, 14).toDateString());
+    press('l', {}, document.getElementById('field')!);
+    expect(day()).toBe(new Date(2026, 9, 14).toDateString());
+  });
+
+  it('U undoes there, without Ctrl, and only there', async () => {
+    await mount();
+    const run = vi.fn();
+    registerUndo('Event deleted', run);
+    document.documentElement.removeAttribute('data-kp');
+    press('u');
+    expect(run).not.toHaveBeenCalled();
+    document.documentElement.setAttribute('data-kp', '');
+    press('u');
+    expect(run).toHaveBeenCalledOnce();
+  });
+
+  it('leaves J, K and L as they were on every other screen', async () => {
+    document.documentElement.removeAttribute('data-kp');
+    await mount();
+    useUi.setState({ view: 'day', date: new Date(2026, 9, 14) });
+    expect(press('l').defaultPrevented).toBe(false);
+    expect(day()).toBe(new Date(2026, 9, 14).toDateString());
+    // J and K turn the page there, as ever.
+    press('j');
+    expect(day()).toBe(new Date(2026, 9, 13).toDateString());
   });
 });

@@ -71,6 +71,7 @@ Daybook is a modified version of [Calendar CE](https://github.com/sysoppl/Calend
 - Offline first: changes wait in an outbox and are sent when you are back online. If an item changed elsewhere, you
   keep yours, keep the other, or keep both.
 - Three themes (Hearth, Pine and Lamplight) and keyboard shortcuts for nearly everything (press `?`).
+- A layout of its own for a small phone with a keyboard and a near-square screen (Minimal Phone 2): more calendar, and keys to go through events and tasks.
 - The web app signs in with a password and an authenticator code. Your Fastmail password stays on the server and never
   reaches a browser.
 

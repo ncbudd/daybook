@@ -111,7 +111,7 @@ function CommandPalette({ onClose }: { onClose: () => void }) {
   const headed = items.map((c, i) => ({ c, i, heading: i === 0 || items[i - 1].group !== c.group ? c.group : null }));
 
   return createPortal(
-    <div className="animate-fade fixed inset-0 z-50 flex items-start justify-center p-3 pt-[8vh] short:p-0! short:pt-0!" style={{ background: 'var(--backdrop)', height: visible }} onMouseDown={(e) => e.target === e.currentTarget && onClose()}>
+    <div className="animate-fade fixed inset-0 z-50 flex items-start justify-center p-3 pt-[8vh] short:p-0! short:pt-[var(--safe-top)]!" style={{ background: 'var(--backdrop)', height: visible }} onMouseDown={(e) => e.target === e.currentTarget && onClose()}>
       <div
         ref={dialog}
         role="dialog"

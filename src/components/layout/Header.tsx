@@ -297,12 +297,13 @@ function PhoneHeader({ title, todayShown }: { title: ReactNode; todayShown: bool
   const { due, overdue } = useMemo(() => dueTasks(tasks, now), [tasks, now]);
 
   return (
-    <header className={`bg-frame text-frame-text flex h-14 shrink-0 items-center gap-1 pr-1 pl-2 ${TOUCH_AREA}`}>
+    <header className={`bg-frame text-frame-text flex h-14 shrink-0 items-center gap-1 pr-1 pl-2 kp:h-10 ${TOUCH_AREA}`}>
       <IconButton tone="frame" label={t('nav.menu')} onClick={() => setSidebarOpen(true)}>
         <MenuIcon size={20} />
       </IconButton>
-      <div className="flex min-w-0 flex-1 flex-col justify-center">
-        <h1 className="flex min-w-0" aria-live="polite">
+      {/* On a keyboard phone's slim header the next event is beside the month, not under it (with no room for 4rem of it: on a second line, out of sight). */}
+      <div className="flex min-w-0 flex-1 flex-col justify-center kp:h-10 kp:flex-row kp:flex-wrap kp:content-start kp:items-center kp:justify-start kp:[clip-path:inset(-0.375rem)]">
+        <h1 className="flex min-w-0 kp:h-10 kp:shrink-0 kp:items-center" aria-live="polite">
           {title}
         </h1>
         <PhoneNextEvent />
@@ -383,7 +384,7 @@ function PhoneNextEvent() {
   const next = useNextEvent();
   if (!next) return null;
   return (
-    <span data-next-event title={next.text} className="text-frame-weak pointer-events-none -mt-1.5 truncate pl-1 text-[0.6875rem] leading-3 font-medium">
+    <span data-next-event title={next.text} className="text-frame-weak pointer-events-none -mt-1.5 truncate pl-1 text-[0.6875rem] leading-3 font-medium kp:mt-0 kp:h-10 kp:min-w-0 kp:flex-[1_1_4rem] kp:leading-10">
       {next.text}
     </span>
   );

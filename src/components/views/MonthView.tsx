@@ -21,6 +21,7 @@ import { Popover } from '@/components/ui/Menu';
 import { BarChip, DotChip, TaskChip } from './EventChip';
 import { DEFAULT_TASK_COLOR, eventColor } from '@/lib/color';
 import { shownTitle } from '@/lib/hidden';
+import { handleEventKeys } from '@/daybook/eventKeys';
 import { handleKeyMove } from '@/daybook/keyMove';
 
 /** 'ghost' is the event being created in the quick-create popover. */
@@ -303,7 +304,7 @@ const MonthGrid = memo(function MonthGrid({ month, height, peer }: { month: Date
         data-item
         data-keymove={occ.key}
         // Daybook: Alt+←/→ moves it a day, Alt+↑/↓ a week (src/daybook/keyMove.ts).
-        onKeyDown={(e) => void handleKeyMove(e, occ, { byWeek: true, resizable: false })}
+        onKeyDown={(e) => void (handleKeyMove(e, occ, { byWeek: true, resizable: false }) || handleEventKeys(e, occ))}
         className={`block h-full w-full text-left ${dragging?.occ.key === occ.key ? 'opacity-40' : ''} ${popover?.occurrence.key === occ.key ? 'ring-primary rounded-md ring-2' : ''}`}
         onPointerDown={(e) => {
           if (e.pointerType !== 'mouse' || e.button !== 0 || calendars.get(occ.calendarId)?.readOnly) return;

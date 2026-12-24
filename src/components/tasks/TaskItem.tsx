@@ -87,7 +87,7 @@ export function TaskItem({
       draggable={draggable || undefined}
       onDragStart={draggable ? (e) => startTaskDrag(e, task) : undefined}
       title={draggable ? 'Drag onto the calendar to schedule' : undefined}
-      className="group hover:bg-bg-weak flex cursor-pointer items-start gap-3 rounded-lg px-3 py-2 transition-colors"
+      className="group hover:bg-bg-weak flex cursor-pointer items-start gap-3 rounded-lg px-3 py-2 transition-colors kp:py-1"
       style={{ paddingLeft: 12 + depth * 24 }}
     >
       <div className="pt-0.5">
@@ -95,7 +95,7 @@ export function TaskItem({
       </div>
       <div className="min-w-0 flex-1">
         {/* The title is the row's button for the keyboard (Enter and Space); the checkbox beside it is a control of its own. */}
-        <button type="button" className={`block w-full text-left break-words ${task.completed ? 'text-text-hint line-through' : ''}`}>
+        <button type="button" data-task-title={task.objectUrl} className={`block w-full text-left break-words ${task.completed ? 'text-text-hint line-through' : ''}`}>
           {task.title || t('grid.noTitle')}
         </button>
         {(dueLabel || startsLabel || showList || task.isRecurring || subtaskCount > 0 || task.description || task.percent > 0) && (

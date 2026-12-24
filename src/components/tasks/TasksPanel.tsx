@@ -1,4 +1,4 @@
-import { useMemo, useRef, useState } from 'react';
+import { useEffect, useMemo, useRef, useState } from 'react';
 import { X, Plus, ChevronDown, ListTodo, CheckCircle2, ArrowUpDown } from 'lucide-react';
 import { useTasks, useCalendarMap } from '@/hooks/useCalendarData';
 import { useIsCompact } from '@/hooks/useMediaQuery';
@@ -8,7 +8,10 @@ import { useT } from '@/i18n';
 import { MAX_TASK_DEPTH, taskKey, taskTree } from '@/lib/ical/tasks';
 import { quickParse } from '@/lib/quickParse';
 import { normalizeItemColor } from '@/lib/color';
-import { defaultTaskListId, openNewTask, quickAddTask } from '@/lib/actions';
+import { defaultTaskListId, deleteTask, openEditTask, openNewTask, quickAddTask, toggleTask } from '@/lib/actions';
+import { isTaskCardOpen, openTaskCard } from '@/daybook/TaskCard';
+import { isModalOpen } from '@/components/ui/Modal';
+import { keyboardPhone, useKeyboardPhone } from '@/hooks/useKeyboardPhone';
 import type { Task } from '@/lib/ical/types';
 import { IconButton } from '@/components/ui/Button';
 import { Menu } from '@/components/ui/Menu';
@@ -39,6 +42,40 @@ export function TasksPanel() {
 }
 
 
+/**
+ * Daybook: the list's keys on a keyboard phone. J, K and the arrows go from
+ * task to task, Space ticks one off, E edits it, S opens its card, where 1 to
+ * 4 snooze it (TaskCard.tsx), Backspace deletes it, N goes to the line for a
+ * new one and G closes the list.
+ */
+function onTaskKeys(e: KeyboardEvent, panel: HTMLElement, tasks: Task[], readOnly: (task: Task) => boolean, close: () => void) {
+  if (!keyboardPhone() || e.defaultPrevented || isModalOpen() || isTaskCardOpen() || e.ctrlKey || e.metaKey || e.altKey || e.shiftKey) return;
+  const target = e.target as HTMLElement;
+  // Not while typing, and not from a menu opened from here. With a ticked-off row gone the page itself has the focus.
+  if ((target !== document.body && !panel.contains(target)) || ['INPUT', 'TEXTAREA', 'SELECT'].includes(target.tagName)) return;
+  const k = e.key.length === 1 ? e.key.toLowerCase() : e.key;
+  const rows = [...panel.querySelectorAll<HTMLElement>('[data-task-title]')];
+  const at = rows.indexOf(target);
+  const task = at < 0 ? undefined : tasks.find((x) => x.objectUrl === target.dataset.taskTitle);
+  const go = (row?: HTMLElement) => {
+    row?.focus({ preventScroll: true });
+    row?.scrollIntoView({ block: 'nearest' });
+  };
+  if (k === 'j' || k === 'ArrowDown') go(rows[at + 1]);
+  else if (k === 'k' || k === 'ArrowUp') go(at < 0 ? rows[rows.length - 1] : rows[at - 1]);
+  else if (k === 'g') close();
+  else if (k === 'n') panel.querySelector<HTMLElement>('[data-task-add]')?.focus();
+  else if (task && !readOnly(task) && k === ' ') {
+    // The row goes with the task: the next one takes the keyboard.
+    go(rows[at + 1] ?? rows[at - 1]);
+    void toggleTask(task);
+  } else if (task && k === 's') openTaskCard(task, target);
+  else if (task && !readOnly(task) && k === 'e') openEditTask(task);
+  else if (task && !readOnly(task) && (k === 'Backspace' || k === 'Delete')) void deleteTask(task);
+  else return;
+  e.preventDefault();
+}
+
 /** The panel over the page on a phone or a narrow window: keyboard focus stays in it while it is open. */
 function TasksSheet({ backdrop, onClose }: { backdrop: ReturnType<typeof useBackdropDismiss>; onClose: () => void }) {
   const t = useT();
@@ -62,6 +99,15 @@ function TasksSheet({ backdrop, onClose }: { backdrop: ReturnType<typeof useBack
 
 function PanelContent() {
   const t = useT();
+  const keyboardPhone = useKeyboardPhone();
+  const content = useRef<HTMLDivElement>(null);
+  // On the window: the focus starts on the sheet around this, not in it.
+  const keys = useRef<(e: KeyboardEvent) => void>(() => {});
+  useEffect(() => {
+    const onKey = (e: KeyboardEvent) => keys.current(e);
+    window.addEventListener('keydown', onKey);
+    return () => window.removeEventListener('keydown', onKey);
+  }, []);
   const tasks = useTasks();
   const calendarMap = useCalendarMap();
   const calendars = useData((s) => s.calendars);
@@ -126,9 +172,14 @@ function PanelContent() {
     return fmt.date(g.day!, { weekday: 'long', month: 'short', day: 'numeric', ...(g.day!.getFullYear() === now.getFullYear() ? {} : { year: 'numeric' }) });
   };
 
+  keys.current = (e) => {
+    const panel = content.current?.closest<HTMLElement>('aside');
+    if (panel) onTaskKeys(e, panel, tasks, (x) => !!calendarMap.get(x.calendarId)?.readOnly, () => update({ tasksPanelOpen: false }));
+  };
+
   return (
-    <>
-      <div className="flex h-14 shrink-0 items-center gap-1 pr-2 pl-4">
+    <div ref={content} className="flex min-h-0 flex-1 flex-col">
+      <div className="flex h-14 shrink-0 items-center gap-1 pr-2 pl-4 kp:h-10">
         <h2 className="text-base font-semibold">{t('tasks.title')}</h2>
         {openCount > 0 && <span className="bg-bg-strong text-text-weak ml-1 rounded-full px-2 text-xs font-semibold">{openCount}</span>}
         <div className="flex-1" />
@@ -147,7 +198,7 @@ function PanelContent() {
         </div>
       ) : (
         <>
-          <div className="px-3 pb-2">
+          <div className="px-3 pb-2 kp:pb-1">
             <SegmentedControl<SmartList>
               full
               fit
@@ -166,7 +217,7 @@ function PanelContent() {
               }))}
             />
           </div>
-          <div className="flex items-center justify-between gap-2 px-4 pb-2">
+          <div className="flex items-center justify-between gap-2 px-4 pb-2 kp:pb-0 kp:[&_button]:min-h-8">
             <Menu
               placement="bottom-start"
               trigger={
@@ -213,9 +264,9 @@ function PanelContent() {
                 void submit();
               }}
             >
-              <div className="field flex items-center gap-2 py-1.5">
+              <div className="field flex items-center gap-2 py-1.5 kp:min-h-9 kp:py-0.5">
                 <Plus size={18} className="text-primary shrink-0" />
-                <input className="field-plain py-0.5" value={input} onChange={(e) => setInput(e.target.value)} placeholder={t('tasks.addPlaceholder')} aria-label={t('tasks.add')} />
+                <input data-task-add className="field-plain py-0.5" value={input} onChange={(e) => setInput(e.target.value)} placeholder={t('tasks.addPlaceholder')} aria-label={t('tasks.add')} />
               </div>
             </form>
           )}
@@ -230,7 +281,7 @@ function PanelContent() {
               <section key={g.id} className="mb-1">
                 <button
                   type="button"
-                  className={`hover:bg-bg-weak pointer-coarse:min-h-11 flex w-full items-center gap-1.5 rounded-lg px-3 py-1.5 text-left text-[0.75rem] font-semibold tracking-wide uppercase ${g.kind === 'overdue' ? 'text-danger' : 'text-text-weak'}`}
+                  className={`hover:bg-bg-weak pointer-coarse:min-h-11 kp:min-h-7! kp:py-0.5 flex w-full items-center gap-1.5 rounded-lg px-3 py-1.5 text-left text-[0.75rem] font-semibold tracking-wide uppercase ${g.kind === 'overdue' ? 'text-danger' : 'text-text-weak'}`}
                   onClick={() => setCollapsed((c) => ({ ...c, [g.id]: !c[g.id] }))}
                   aria-expanded={!collapsed[g.id]}
                 >
@@ -242,8 +293,25 @@ function PanelContent() {
               </section>
             ))}
           </div>
+          {keyboardPhone && (
+            <div data-key-hints className="bg-bg-weak text-text-weak flex h-6 shrink-0 flex-wrap content-start justify-center gap-x-3 overflow-hidden px-2 text-[0.6875rem] whitespace-nowrap">
+              {(
+                [
+                  ['J K', 'hint.select'],
+                  ['Space', 'hint.done'],
+                  ['S', 'hint.snooze'],
+                  ['N', 'hint.add'],
+                  ['G', 'hint.close'],
+                ] as const
+              ).map(([key, label]) => (
+                <span key={key} className="leading-6">
+                  <b className="text-text font-semibold">{key}</b> {t(label)}
+                </span>
+              ))}
+            </div>
+          )}
         </>
       )}
-    </>
+    </div>
   );
 }
