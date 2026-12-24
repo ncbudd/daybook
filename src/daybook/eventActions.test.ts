@@ -98,6 +98,16 @@ describe('move to calendar', () => {
     expect(moveObject).toHaveBeenLastCalledWith('local://work/gym.ics', 'home', obj.data, 'gym');
   });
 
+  it('whose copy was changed since, stays as it is', async () => {
+    const { obj, occs } = load(base());
+    await moveToCalendar(occs[0], 'work');
+    useData.setState({ objects: { work: { 'local://work/gym.ics': { url: 'local://work/gym.ics', etag: '"3"', calendarId: 'work', data: obj.data.replace(/SUMMARY:.*/, 'SUMMARY:Pool') } } } });
+    moveObject.mockClear();
+    useUi.getState().toasts.at(-1)!.action!.run();
+    expect(moveObject).not.toHaveBeenCalled();
+    expect(useUi.getState().toasts.at(-1)).toMatchObject({ kind: 'error', message: 'It was changed again since, so it was left as it is.' });
+  });
+
   it('chosen in the form, takes every date along with the changes, and Undo brings the event back as it was', async () => {
     const { obj, occs } = load(base({ rrule: { freq: 'DAILY', interval: 1, count: 5 } }));
     const data = { ...base({ rrule: { freq: 'DAILY', interval: 1, count: 5 } }), title: 'Pool' };

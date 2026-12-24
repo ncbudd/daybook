@@ -259,7 +259,9 @@ export async function moveWithUndo(obj: ParsedObject, calendarId: string, data: 
     label: t('toast.undo'),
     run: () => {
       const moved = Object.values(useData.getState().objects[calendarId] ?? {}).find((raw) => uidOf(raw) === obj.uid);
-      if (moved) void useData.getState().moveObject(moved.url, obj.calendarId, obj.data, obj.uid).catch((err) => toast(errorMessage(err), 'error'));
+      // Changed again since, here or on another device: the old version would undo that too.
+      if (!moved || !saysTheSame(moved.data, data)) toast(t('undo.changedSince'), 'error');
+      else void useData.getState().moveObject(moved.url, obj.calendarId, obj.data, obj.uid).catch((err) => toast(errorMessage(err), 'error'));
     },
   });
 }
