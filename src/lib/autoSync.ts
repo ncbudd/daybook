@@ -64,6 +64,11 @@ function track(map: Map<string, Track>, id: string): Track {
   return t;
 }
 
+/** How long ago it was last asked for. A clock that was put back since says nothing: then it is due. */
+function since(t: Track, now: number): number {
+  return now < t.lastAttempt ? Infinity : now - t.lastAttempt;
+}
+
 /** Stopped by a failure that more requests would not mend, and nothing changed since. */
 function stopped(a: Account): boolean {
   const t = accounts.get(a.id);
@@ -115,7 +120,7 @@ function refreshFeeds(now: number, gap?: number): Promise<void>[] {
   for (const cal of listed) {
     const t = track(feeds, cal.id);
     const wait = gap ?? Math.min(FEED_RETRY_MS * 2 ** Math.min(Math.max(t.failures - 1, 0), 16), BACKOFF_MAX_MS);
-    if (now - t.lastAttempt < wait) continue;
+    if (since(t, now) < wait) continue;
     t.lastAttempt = now;
     jobs.push(
       refreshSubscription(cal.id).then(
@@ -139,7 +144,7 @@ function tick(now = Date.now()): void {
   for (const a of remoteAccounts()) {
     if (stopped(a) || syncing[a.id]) continue;
     const t = accounts.get(a.id);
-    if (t && now - t.lastAttempt < interval(t.failures)) continue;
+    if (t && since(t, now) < interval(t.failures)) continue;
     quietly(attempt(a, now));
   }
   for (const job of refreshFeeds(now)) quietly(job);
@@ -159,7 +164,7 @@ function catchUp(fresh = false, now = Date.now()): void {
   for (const a of remoteAccounts()) {
     if (stopped(a)) continue;
     const t = accounts.get(a.id);
-    if (t && now - t.lastAttempt < TRIGGER_GAP_MS) continue;
+    if (t && since(t, now) < TRIGGER_GAP_MS) continue;
     quietly(attempt(a, now));
   }
   for (const job of refreshFeeds(now, TRIGGER_GAP_MS)) quietly(job);

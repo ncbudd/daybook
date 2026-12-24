@@ -65,6 +65,19 @@ describe('subscribed feeds in the browser', () => {
     expect(calls.map((c) => c.url)).toEqual([FEED, '/dav-proxy', '/dav-proxy']);
   });
 
+  it('are fetched again when the last time was with the clock ahead', async () => {
+    network(() => new Response(ICS, { status: 200 }));
+    const data = await boot();
+    const cal = await data.getState().addSubscription({ url: FEED, name: 'Team', color: '#2d772a' });
+    await data.getState().refreshSubscription(cal.id);
+    expect(calls).toHaveLength(1);
+    data.setState((s) => ({ calendars: s.calendars.map((c) => (c.id === cal.id ? { ...c, lastFetched: Date.now() + 86_400_000 } : c)) }));
+    await data.getState().refreshSubscription(cal.id);
+    expect(calls).toHaveLength(2);
+    await data.getState().refreshSubscription(cal.id);
+    expect(calls).toHaveLength(2);
+  });
+
   it('keep trying the browser first while the proxy fails too (offline)', async () => {
     network(
       () => new TypeError('Failed to fetch'),

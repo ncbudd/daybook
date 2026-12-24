@@ -143,6 +143,20 @@ describe('a CalDAV server', () => {
     expect(syncsOf('dav')).toEqual([0, 121, 155]);
   });
 
+  it('is asked again soon after the clock was put back', async () => {
+    const auto = await load([{ id: 'dav' }], [{ id: 'feed', subscriptionUrl: 'https://feeds.example.net/a.ics' }]);
+    stop = auto.startAutoSync();
+    await wait(1_000);
+    expect([syncsOf('dav').length, feedsOf('feed').length]).toEqual([1, 1]);
+    // A phone whose clock was a day ahead gets the right time from the network.
+    vi.setSystemTime(Date.now() - 86_400_000);
+    await wait(5_000);
+    expect([syncsOf('dav').length, feedsOf('feed').length]).toEqual([2, 2]);
+    // And from then on as always.
+    await wait(30_000);
+    expect(syncsOf('dav')).toHaveLength(3);
+  });
+
   it('is asked at once when the window gets the focus or the app is resumed, unless it was just asked', async () => {
     world.native = true;
     const auto = await load([{ id: 'dav' }]);

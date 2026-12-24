@@ -2100,7 +2100,9 @@ export const useData = create<DataState>()(
         refreshSubscription: async (calId, force = false) => {
           const cal = calendarById(calId);
           if (!cal?.subscriptionUrl) return;
-          if (!force && cal.lastFetched && Date.now() - cal.lastFetched < SUBSCRIPTION_TTL) return;
+          // One from the future was fetched with the clock ahead: that says nothing about how old the copy is.
+          const age = Date.now() - (cal.lastFetched ?? 0);
+          if (!force && age >= 0 && age < SUBSCRIPTION_TTL) return;
           let objects: ObjectMap;
           try {
             objects = await fetchFeed(cal);
