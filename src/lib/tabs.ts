@@ -16,7 +16,7 @@
 // While a tab is in the middle of such a change, the mark says so. A tab
 // that loads during it reads a state that is half old and half new, and
 // writes nothing until the change is over (and then loads again).
-import { isEphemeral, isSignedOutHere } from '@/daybook/device';
+import { isEphemeral, isSignedOutHere, registerWipeHook } from '@/daybook/device';
 
 const KEY = 'calendar.accountGen';
 const BUSY = /^busy:(\d+):/;
@@ -47,6 +47,10 @@ function randomMark(): string {
 // Read while this module loads, which the stores that keep anything import:
 // before any of them reads what it keeps.
 let seen = read();
+// Wiped by this page itself (Gate.tsx, a session ended elsewhere), before the app started on it: nothing here is out of date.
+registerWipeHook(() => {
+  seen = read();
+});
 let outdated = false;
 let reloading = false;
 /** Changes of this tab under way; the mark says "busy" while there are any. */

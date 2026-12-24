@@ -76,3 +76,18 @@ it('takes down the task reminders still on screen', async () => {
     Reflect.deleteProperty(navigator, 'serviceWorker');
   }
 });
+
+it('goes on after the sign-in that follows a session ended elsewhere, without loading the page a second time', async () => {
+  // An account was removed on this device once.
+  localStorage.setItem('calendar.accountGen', 'mark');
+  localStorage.setItem('calendar.data', '{}');
+  // Gate.tsx: it looks for unsent changes, wipes, and the app then starts on the same page.
+  const { loadQueue } = await import('@/lib/storage');
+  const { wipeLocalData } = await import('./device');
+  expect(await loadQueue()).toEqual([]);
+  await wipeLocalData();
+  const { useData } = await import('@/store/data');
+  useData.setState({ calendars: [] });
+  expect(reload).not.toHaveBeenCalled();
+  expect(localStorage.getItem('calendar.data')).not.toBeNull();
+});
