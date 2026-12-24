@@ -9,6 +9,9 @@ import org.json.JSONObject;
 import java.util.ArrayList;
 import java.util.Collection;
 import java.util.Collections;
+import java.util.HashMap;
+import java.util.HashSet;
+import java.util.Iterator;
 import java.util.List;
 import java.util.Map;
 import java.util.Set;
@@ -33,6 +36,8 @@ public final class AgendaStore {
     private static final String VAULT_CALENDARS = "daybook.agendaCalendars";
     private static final Object LOCK = new Object();
     private static List<Item> cached;
+    /** By calendar, when the background refresh began whose items these are; the app's own are not in it. */
+    private static Map<String, Long> cachedServerAt = Collections.emptyMap();
     /** When the app last wrote the agenda, in this process (one that ended took its refresh with it). */
     private static long appWroteAt;
 
@@ -169,7 +174,7 @@ public final class AgendaStore {
         synchronized (LOCK) {
             List<Item> now = read(context);
             List<Item> next = without(now, calendar, uid, due);
-            if (next.size() != now.size()) store(context, next);
+            if (next.size() != now.size()) store(context, next, cachedServerAt);
         }
         AgendaWidgetProvider.refresh(context);
     }
@@ -199,7 +204,9 @@ public final class AgendaStore {
             if (cached != null) return new ArrayList<>(cached);
             try {
                 String json = SecretVault.get(context).getString(VAULT_AGENDA);
-                cached = json == null ? new ArrayList<>() : parse(new JSONObject(json).optJSONArray("items"));
+                JSONObject root = json == null ? new JSONObject() : new JSONObject(json);
+                cachedServerAt = times(root.optJSONObject("serverAt"));
+                cached = parse(root.optJSONArray("items"));
             } catch (VaultException | JSONException e) {
                 return new ArrayList<>();
             }
@@ -207,13 +214,50 @@ public final class AgendaStore {
         }
     }
 
-    /** Replaces everything (the app, which knows every calendar). */
-    public static void write(Context context, List<Item> items) {
+    private static Map<String, Long> times(JSONObject o) {
+        Map<String, Long> out = new HashMap<>();
+        if (o == null) return out;
+        Iterator<String> keys = o.keys();
+        while (keys.hasNext()) {
+            String key = keys.next();
+            out.put(key, o.optLong(key));
+        }
+        return out;
+    }
+
+    /**
+     * Replaces everything (the app, which knows every calendar), but for the calendars ({@code shown}: those
+     * the app shows) the background refresh read later than the app's copy of them ({@code copies}): of these
+     * only the items changed in the app. Returns whether there was one, as ReminderStore.replaceAllSets.
+     */
+    static boolean write(Context context, List<Item> items, Set<String> shown, Map<String, AppCopy> copies) {
+        boolean behind;
         synchronized (LOCK) {
-            noteAppWrite(System.currentTimeMillis());
-            store(context, items);
+            long now = System.currentTimeMillis();
+            Map<String, List<Item>> kept = newer(read(context), cachedServerAt, shown, copies, now);
+            Map<String, Set<String>> changed = new HashMap<>();
+            Map<String, Long> serverAt = new HashMap<>();
+            for (String calendar : kept.keySet()) {
+                changed.put(calendar, copies.get(calendar).changed);
+                serverAt.put(calendar, cachedServerAt.get(calendar));
+            }
+            behind = !kept.isEmpty();
+            noteAppWrite(now);
+            store(context, merged(items, kept, changed), serverAt);
         }
         AgendaWidgetProvider.refresh(context);
+        return behind;
+    }
+
+    /** The stored items of each calendar shown that a refresh read later than the app's copy of it. */
+    static Map<String, List<Item>> newer(List<Item> stored, Map<String, Long> serverAt, Set<String> shown, Map<String, AppCopy> copies, long now) {
+        Map<String, List<Item>> out = new HashMap<>();
+        for (Map.Entry<String, Long> e : serverAt.entrySet()) {
+            AppCopy copy = copies.get(e.getKey());
+            if (copy != null && shown.contains(e.getKey()) && copy.olderThan(e.getValue(), now)) out.put(e.getKey(), new ArrayList<>());
+        }
+        for (Item item : stored) if (out.containsKey(item.calendar)) out.get(item.calendar).add(item);
+        return out;
     }
 
     static void noteAppWrite(long at) {
@@ -239,7 +283,10 @@ public final class AgendaStore {
     static void replaceCalendars(Context context, Map<String, List<Item>> fresh, Map<String, Set<String>> waiting, long since) {
         synchronized (LOCK) {
             if (appWroteAfter(since)) return;
-            store(context, merged(read(context), fresh, waiting));
+            List<Item> next = merged(read(context), fresh, waiting);
+            Map<String, Long> serverAt = new HashMap<>(cachedServerAt);
+            for (String calendar : fresh.keySet()) serverAt.put(calendar, since);
+            store(context, next, serverAt);
         }
         AgendaWidgetProvider.refresh(context);
     }
@@ -306,7 +353,7 @@ public final class AgendaStore {
         }
     }
 
-    private static void store(Context context, List<Item> items) {
+    private static void store(Context context, List<Item> items, Map<String, Long> serverAt) {
         List<Item> kept = withoutDone(items, PendingDone.peek(context));
         List<Item> list = new ArrayList<>(kept.size() > MAX_ITEMS ? kept.subList(0, MAX_ITEMS) : kept);
         sort(list);
@@ -316,8 +363,10 @@ public final class AgendaStore {
             JSONObject root = new JSONObject();
             root.put("items", arr);
             root.put("updatedAt", System.currentTimeMillis());
+            root.put("serverAt", new JSONObject(serverAt));
             SecretVault.get(context).putString(VAULT_AGENDA, root.toString());
             cached = list;
+            cachedServerAt = serverAt;
         } catch (JSONException | VaultException e) {
             // Kept as it was; the next write tries again.
         }

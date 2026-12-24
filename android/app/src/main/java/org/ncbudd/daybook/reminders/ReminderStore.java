@@ -137,11 +137,14 @@ public class ReminderStore {
     public static class ReminderSet {
         public final String source;
         public final long updatedAt;
+        /** Daybook: when the background refresh began whose word this is, in whole or in part; 0 in a set all the app's. */
+        final long serverAt;
         public final List<Reminder> items;
 
-        ReminderSet(String source, long updatedAt, List<Reminder> items) {
+        ReminderSet(String source, long updatedAt, long serverAt, List<Reminder> items) {
             this.source = source;
             this.updatedAt = updatedAt;
+            this.serverAt = serverAt;
             this.items = Collections.unmodifiableList(items);
         }
     }
@@ -175,7 +178,9 @@ public class ReminderStore {
                 while (keys.hasNext()) {
                     String calendarKey = keys.next();
                     JSONObject set = root.getJSONObject(calendarKey);
-                    out.put(calendarKey, new ReminderSet(set.optString("source"), set.optLong("updatedAt"), parseItems(set.optJSONArray("items"))));
+                    // One the refresh of an earlier version wrote: as of when it was written.
+                    long serverAt = set.optLong("serverAt", "worker".equals(set.optString("source")) ? set.optLong("updatedAt") : 0);
+                    out.put(calendarKey, new ReminderSet(set.optString("source"), set.optLong("updatedAt"), serverAt, parseItems(set.optJSONArray("items"))));
                 }
             } catch (JSONException ignored) {
                 // Corrupt state: start from scratch.
@@ -193,6 +198,7 @@ public class ReminderStore {
                 JSONObject set = new JSONObject();
                 set.put("source", e.getValue().source);
                 set.put("updatedAt", e.getValue().updatedAt);
+                set.put("serverAt", e.getValue().serverAt);
                 set.put("items", itemsJson(e.getValue().items));
                 root.put(e.getKey(), set);
             }
@@ -210,8 +216,8 @@ public class ReminderStore {
             && a.persistent == b.persistent && a.task == b.task && a.readOnly == b.readOnly && a.uid.equals(b.uid) && a.calendar.equals(b.calendar);
     }
 
-    private static boolean same(ReminderSet set, List<Reminder> items, String source) {
-        if (set == null || !set.source.equals(source) || set.items.size() != items.size()) return false;
+    private static boolean same(ReminderSet set, List<Reminder> items, String source, boolean server) {
+        if (set == null || !set.source.equals(source) || (set.serverAt > 0) != server || set.items.size() != items.size()) return false;
         for (int i = 0; i < items.size(); i++) {
             if (!same(set.items.get(i), items.get(i))) return false;
         }
@@ -226,23 +232,46 @@ public class ReminderStore {
 
     /** Replaces every set with the given ones (used by the app). */
     public void replaceAllSets(Map<String, List<Reminder>> incoming, String source) throws VaultException {
+        replaceAllSets(incoming, source, Collections.emptyMap());
+    }
+
+    /**
+     * As above; Daybook: of a calendar the background refresh read later than the app's copy of it
+     * ({@code copies}), only the items changed in the app are replaced. Returns whether there was such a
+     * calendar: the app then hands over everything again after its next sync.
+     */
+    boolean replaceAllSets(Map<String, List<Reminder>> incoming, String source, Map<String, AppCopy> copies) throws VaultException {
         synchronized (LOCK) {
+            // What stays has to be in today's zone as well.
+            rezone(TimeZone.getDefault());
             Map<String, ReminderSet> current = loadSets();
             Map<String, ReminderSet> next = new HashMap<>();
             long now = System.currentTimeMillis();
             boolean changed = current.size() != incoming.size();
+            boolean behind = false;
             for (Map.Entry<String, List<Reminder>> e : incoming.entrySet()) {
                 ReminderSet old = current.get(e.getKey());
-                List<Reminder> items = withLate(old, e.getValue(), now);
+                List<Reminder> items = e.getValue();
+                AppCopy copy = copies.get(e.getKey());
+                boolean kept = old != null && copy != null && copy.olderThan(old.serverAt, now);
+                if (kept) {
+                    behind = true;
+                    List<Reminder> mixed = new ArrayList<>();
+                    for (Reminder r : items) if (copy.changed.contains(r.uid)) mixed.add(r);
+                    for (Reminder r : old.items) if (r.at >= now && !copy.changed.contains(r.uid)) mixed.add(r);
+                    items = mixed;
+                }
+                items = withLate(old, items, now);
                 // The app pushes its full list often and mostly unchanged; an
                 // identical set is kept as it is, so nothing has to be encrypted again.
-                boolean keep = same(old, items, source);
-                next.put(e.getKey(), keep ? old : new ReminderSet(source, now, new ArrayList<>(items)));
+                boolean keep = same(old, items, source, kept);
+                next.put(e.getKey(), keep ? old : new ReminderSet(source, now, kept ? old.serverAt : 0, new ArrayList<>(items)));
                 changed |= !keep;
             }
             if (changed) writeSets(next);
-            // Every set is fresh, so every wall-clock time in it was computed in today's zone.
+            // Every wall-clock time in the sets was computed in today's zone, or moved to it above.
             prefs.putString(KEY_ZONE, TimeZone.getDefault().getID());
+            return behind;
         }
     }
 
@@ -295,9 +324,10 @@ public class ReminderStore {
                 items = next;
             }
             items = withLate(old, items, now);
-            if (same(old, items, source)) return true;
+            boolean server = "worker".equals(source);
+            if (same(old, items, source, server)) return true;
             Map<String, ReminderSet> next = new HashMap<>(current);
-            next.put(calendarKey, new ReminderSet(source, now, new ArrayList<>(items)));
+            next.put(calendarKey, new ReminderSet(source, now, server ? Math.min(now, since) : 0, new ArrayList<>(items)));
             writeSets(next);
             return true;
         }
@@ -480,7 +510,7 @@ public class ReminderStore {
                         moved |= shifted != r;
                         items.add(shifted);
                     }
-                    next.put(e.getKey(), moved ? new ReminderSet(e.getValue().source, e.getValue().updatedAt, items) : e.getValue());
+                    next.put(e.getKey(), moved ? new ReminderSet(e.getValue().source, e.getValue().updatedAt, e.getValue().serverAt, items) : e.getValue());
                     changed |= moved;
                 }
                 if (changed) writeSets(next);

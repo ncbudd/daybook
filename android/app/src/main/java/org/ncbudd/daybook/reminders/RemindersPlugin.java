@@ -29,9 +29,11 @@ import org.json.JSONObject;
 
 import java.util.ArrayList;
 import java.util.HashMap;
+import java.util.HashSet;
 import java.util.Iterator;
 import java.util.List;
 import java.util.Map;
+import java.util.Set;
 
 import org.ncbudd.daybook.R;
 import org.ncbudd.daybook.vault.VaultException;
@@ -116,6 +118,7 @@ public class RemindersPlugin extends Plugin {
     public void setReminders(PluginCall call) {
         JSObject sets = call.getObject("sets", new JSObject());
         boolean enabled = Boolean.TRUE.equals(call.getBoolean("enabled", true));
+        Map<String, AppCopy> copies = AppCopy.parse(call.getObject("copies"));
         Context context = getContext();
         getBridge().execute(() -> {
             try {
@@ -135,12 +138,13 @@ public class RemindersPlugin extends Plugin {
                 }
                 ReminderStore store = ReminderStore.get(context);
                 store.setEnabled(enabled);
-                store.replaceAllSets(parsed, "app");
+                boolean behind = store.replaceAllSets(parsed, "app", copies);
                 // Daybook: reminders turned off take persistent notifications down too.
                 if (!enabled) ReminderNotifier.cancelStanding(context, StandingStore.get(context).removeWhere(r -> true));
                 int scheduled = ReminderScheduler.rescheduleAll(context);
                 JSObject res = new JSObject();
                 res.put("scheduled", scheduled);
+                res.put("behind", behind);
                 call.resolve(res);
             } catch (Exception e) {
                 call.reject(e.getMessage(), e);
@@ -158,13 +162,18 @@ public class RemindersPlugin extends Plugin {
         JSONArray items = call.getArray("items", new JSArray());
         JSONArray calendars = call.getArray("calendars", null);
         String clock = call.getString("clock");
+        Map<String, AppCopy> copies = AppCopy.parse(call.getObject("copies"));
         Context context = getContext();
         getBridge().execute(() -> {
             if (clock != null) Clock.save(context, clock);
             // Daybook: the calendars first, for the widgets' choice of them.
-            if (calendars != null) AgendaStore.writeCalendars(context, AgendaStore.parseCalendars(calendars));
-            AgendaStore.write(context, AgendaStore.parse(items));
-            call.resolve();
+            List<AgendaStore.Cal> cals = AgendaStore.parseCalendars(calendars);
+            if (calendars != null) AgendaStore.writeCalendars(context, cals);
+            Set<String> shown = new HashSet<>();
+            for (AgendaStore.Cal c : cals) shown.add(c.id);
+            JSObject res = new JSObject();
+            res.put("behind", AgendaStore.write(context, AgendaStore.parse(items), shown, copies));
+            call.resolve(res);
         });
     }
 

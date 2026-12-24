@@ -3,7 +3,11 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
 const calls = vi.hoisted(() => [] as string[]);
-const agendas = vi.hoisted(() => [] as { clock?: string }[]);
+type Handed = { clock?: string; copies?: Record<string, { at: number; changed: string[] }> };
+const agendas = vi.hoisted(() => [] as Handed[]);
+const handed = vi.hoisted(() => [] as Handed[]);
+/** What the phone answers: it kept what its background refresh read later than this page's last sync. */
+const phone = vi.hoisted(() => ({ behind: false }));
 vi.mock('@/lib/platform', () => ({ isNative: true, transportFor: () => ({}) }));
 vi.mock('./platform', () => ({ isNative: true, transportFor: () => ({}) }));
 vi.mock('@capacitor/app', () => ({ App: { addListener: () => Promise.resolve({ remove: () => Promise.resolve() }) } }));
@@ -11,7 +15,7 @@ vi.mock('./nativeReminders', () => ({
   NativeReminders: new Proxy(
     {},
     {
-      get: (_t, name: string) => (name === 'addListener' ? () => Promise.resolve({ remove: () => Promise.resolve() }) : (options: object) => (calls.push(name), name === 'setAgenda' && agendas.push(options), Promise.resolve({ permission: true, standing: [], snoozed: [], items: [], scheduled: 0 }))),
+      get: (_t, name: string) => (name === 'addListener' ? () => Promise.resolve({ remove: () => Promise.resolve() }) : (options: object) => (calls.push(name), name === 'setAgenda' && agendas.push(options), name === 'setReminders' && handed.push(options), Promise.resolve({ behind: phone.behind, permission: true, standing: [], snoozed: [], items: [], scheduled: 0 }))),
     },
   ),
 }));
@@ -40,6 +44,7 @@ beforeEach(async () => {
   calls.length = 0;
 });
 afterEach(() => {
+  phone.behind = false;
   stop?.();
   vi.useRealTimers();
   visible('visible');
@@ -72,6 +77,47 @@ describe('a poll that brought nothing', () => {
     useData.setState((s) => ({ calendars: s.calendars.map((c) => ({ ...c, visible: false })) }));
     await vi.advanceTimersByTimeAsync(5000);
     expect(count('setSyncConfig')).toBe(1);
+  });
+});
+
+describe('a page that knows less than the background refresh', () => {
+  const event = (uid: string, title: string) => ({
+    url: `${uid}.ics`,
+    etag: title,
+    calendarId: cal.id,
+    data: `BEGIN:VCALENDAR\nVERSION:2.0\nBEGIN:VEVENT\nUID:${uid}\nDTSTART:20261014T100000Z\nSUMMARY:${title}\nEND:VEVENT\nEND:VCALENDAR`,
+  });
+  const objects = (...list: ReturnType<typeof event>[]) => useData.setState((s) => ({ objects: { [cal.id]: Object.fromEntries(list.map((o) => [o.url, o])) }, revision: s.revision + 1 }));
+
+  it('says when it last synced and what was changed here since', async () => {
+    objects(event('kept', 'Dentist'), event('gone', 'Vet'), event('moved', 'Call'));
+    synced(1000);
+    objects(event('kept', 'Dentist'), event('moved', 'Call Sam'), event('new', 'Lunch'));
+    await vi.advanceTimersByTimeAsync(5000);
+    const said = { at: 1000, changed: ['gone', 'moved', 'new'] };
+    const sorted = (h: Handed) => ({ at: h.copies![cal.id].at, changed: [...h.copies![cal.id].changed].sort() });
+    expect(sorted(handed.at(-1)!)).toEqual(said);
+    expect(sorted(agendas.at(-1)!)).toEqual(said);
+    // The next sync has it all.
+    synced(2000);
+    useData.setState((s) => ({ revision: s.revision + 1 }));
+    await vi.advanceTimersByTimeAsync(5000);
+    expect(handed.at(-1)!.copies).toEqual({ [cal.id]: { at: 2000, changed: [] } });
+  });
+
+  it('hands everything over again after the next sync when the phone kept something newer', async () => {
+    phone.behind = true;
+    useData.setState((s) => ({ revision: s.revision + 1 }));
+    await vi.advanceTimersByTimeAsync(5000);
+    phone.behind = false;
+    calls.length = 0;
+    synced(50);
+    await vi.advanceTimersByTimeAsync(5000);
+    expect(count('setReminders')).toBe(1);
+    expect(count('setAgenda')).toBe(1);
+    synced(51);
+    await vi.advanceTimersByTimeAsync(5000);
+    expect(count('setReminders')).toBe(1);
   });
 });
 

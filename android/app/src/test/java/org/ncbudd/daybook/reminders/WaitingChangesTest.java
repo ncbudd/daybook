@@ -167,6 +167,53 @@ public class WaitingChangesTest {
     }
 
     @Test
+    public void anAppThatKnowsLessKeepsWhatTheRefreshBrought() throws Exception {
+        // Made on another device, read by the background refresh; then the app is opened without a network.
+        store.replaceSet("cal", Arrays.asList(worker("elsewhere", 30), worker("moved", 30)), "worker");
+        Map<String, AppCopy> hourOld = AppCopy.parse(new JSONObject("{\"cal\":{\"at\":" + (now - HOUR) + ",\"changed\":[\"moved\",\"made\",\"deleted\"]}}"));
+        Map<String, List<Reminder>> push = Collections.singletonMap("cal", Arrays.asList(app("moved", 60), app("made", 30), app("goneElsewhere", 30)));
+        assertTrue(store.replaceAllSets(push, "app", hourOld));
+        assertEquals(Arrays.asList("App made", "App moved", "Server elsewhere"), titles(store.nextUnfired(now, 10)));
+        // And the next time, though the app has written the set in between.
+        assertTrue(store.replaceAllSets(push, "app", hourOld));
+        assertEquals(Arrays.asList("App made", "App moved", "Server elsewhere"), titles(store.nextUnfired(now, 10)));
+        // Its next sync is newer than the refresh: the app has the last word on everything.
+        Map<String, AppCopy> synced = Collections.singletonMap("cal", new AppCopy(System.currentTimeMillis() + 1, Collections.emptySet()));
+        assertFalse(store.replaceAllSets(push, "app", synced));
+        assertEquals(Arrays.asList("App goneElsewhere", "App made", "App moved"), titles(store.nextUnfired(now, 10)));
+        assertFalse(store.replaceAllSets(push, "app", hourOld));
+    }
+
+    @Test
+    public void aRefreshFromAClockSetForwardDoesNotShutTheAppOut() {
+        AppCopy copy = new AppCopy(now - HOUR, Collections.emptySet());
+        assertTrue(copy.olderThan(now, now));
+        assertFalse(copy.olderThan(now - 2 * HOUR, now));
+        assertFalse(copy.olderThan(0, now));
+        assertFalse(copy.olderThan(now + 24 * HOUR, now));
+    }
+
+    @Test
+    public void theWidgetKeepsWhatTheRefreshBroughtToo() {
+        AgendaStore.Item elsewhere = new AgendaStore.Item("Elsewhere", start, start + HOUR, false, false, "", "", "cal", "elsewhere", false);
+        AgendaStore.Item before = new AgendaStore.Item("Before", start, start + HOUR, false, false, "", "", "cal", "moved", false);
+        AgendaStore.Item moved = new AgendaStore.Item("Moved", start + HOUR, start + 2 * HOUR, false, false, "", "", "cal", "moved", false);
+        AgendaStore.Item stale = new AgendaStore.Item("Stale", start, start + HOUR, false, false, "", "", "cal", "stale", false);
+        AgendaStore.Item other = new AgendaStore.Item("Other", start + 3 * HOUR, start + 4 * HOUR, false, false, "", "", "local", "other", false);
+        Map<String, Long> serverAt = Collections.singletonMap("cal", now);
+        Set<String> shown = new HashSet<>(Arrays.asList("cal", "local"));
+        Map<String, AppCopy> copies = Collections.singletonMap("cal", new AppCopy(now - HOUR, Collections.singleton("moved")));
+        Map<String, List<AgendaStore.Item>> kept = AgendaStore.newer(Arrays.asList(elsewhere, before), serverAt, shown, copies, now);
+        List<AgendaStore.Item> next = AgendaStore.merged(Arrays.asList(moved, stale, other), kept, Collections.singletonMap("cal", copies.get("cal").changed));
+        List<String> titles = new ArrayList<>();
+        for (AgendaStore.Item i : next) titles.add(i.title);
+        assertEquals(Arrays.asList("Elsewhere", "Moved", "Other"), titles);
+        // A calendar hidden in the app leaves the widget all the same, and after a sync the app's items are the newer ones.
+        assertTrue(AgendaStore.newer(Arrays.asList(elsewhere, before), serverAt, Collections.singleton("local"), copies, now).isEmpty());
+        assertTrue(AgendaStore.newer(Arrays.asList(elsewhere, before), serverAt, shown, Collections.singletonMap("cal", new AppCopy(now + 1, Collections.emptySet())), now).isEmpty());
+    }
+
+    @Test
     public void theAgendaKnowsWhenTheAppWroteIt() {
         AgendaStore.noteAppWrite(now);
         assertTrue(AgendaStore.appWroteAfter(now - 1));

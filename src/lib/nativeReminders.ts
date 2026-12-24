@@ -53,6 +53,16 @@ export interface SyncCalendarConfig {
   waiting?: string[];
 }
 
+/**
+ * Daybook: how far the app's copy of a server calendar goes: when its account
+ * last synced (ms), and the UIDs of the items changed here since. The phone's
+ * background refresh may have read the calendar later than that.
+ */
+export interface AppCopy {
+  at: number;
+  changed: string[];
+}
+
 export interface ReminderStatus {
   permission: 'granted' | 'denied' | 'prompt';
   /** Android: whether this install ever put the system's permission dialog on screen. */
@@ -84,12 +94,13 @@ export interface PendingDoneItem {
 }
 
 interface RemindersPlugin {
-  setReminders(options: { sets: Record<string, NativeReminder[]>; enabled: boolean }): Promise<{ scheduled: number }>;
+  /** `behind`: of a calendar in `copies` the phone kept what its background refresh read later (AppCopy.java). */
+  setReminders(options: { sets: Record<string, NativeReminder[]>; enabled: boolean; copies?: Record<string, AppCopy> }): Promise<{ scheduled: number; behind?: boolean }>;
   setSyncConfig(options: {
     config: { enabled: boolean; horizonDays: number; calendars: SyncCalendarConfig[]; phoneCalendar?: boolean; summary?: { enabled: boolean; minutes: number } };
   }): Promise<void>;
   /** Daybook: the coming days, for the home-screen widget and the morning summary (src/daybook/agenda.ts). */
-  setAgenda(options: { items: AgendaItem[]; calendars?: { id: string; name: string; color: string }[]; /** The 12/24-hour setting, for the times Android writes. */ clock?: '12h' | '24h' | 'auto' }): Promise<void>;
+  setAgenda(options: { items: AgendaItem[]; calendars?: { id: string; name: string; color: string }[]; /** The 12/24-hour setting, for the times Android writes. */ clock?: '12h' | '24h' | 'auto'; copies?: Record<string, AppCopy> }): Promise<{ behind?: boolean }>;
   runBackgroundSync(): Promise<void>;
   getStatus(): Promise<ReminderStatus>;
   /**

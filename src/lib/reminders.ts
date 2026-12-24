@@ -23,12 +23,12 @@ import { useUi } from '@/store/ui';
 import { makeFormatter, type Formatter } from '@/hooks/useFormat';
 import { expandEvent } from './ical/events';
 import { shownTitle } from './hidden';
-import { mayOverlap, parseObject } from './ical/parse';
+import { mayOverlap, parseObject, type RawObject } from './ical/parse';
 import { readTask } from './ical/tasks';
 import { selfEmailsByAccount } from './identity';
 import { isNative } from './platform';
 import { App as CapApp } from '@capacitor/app';
-import { NativeReminders, type NativeReminder, type PendingDoneItem } from './nativeReminders';
+import { NativeReminders, type AppCopy, type NativeReminder, type PendingDoneItem } from './nativeReminders';
 import { SUMMARY_SET, agendaCalendars, computeAgenda, summaryReminders } from '@/daybook/agenda';
 import { standingToken } from './persistent';
 import { leaveKeySuffix, leaveNowAt } from './travel';
@@ -614,6 +614,48 @@ function scheduleWeb(enabled: boolean) {
   }
 }
 
+/** What each server calendar held when its account last synced, or when it was loaded, and when that sync was. */
+const syncedCopies = new Map<string, { at: number; objects: Record<string, RawObject> }>();
+
+/** Looks whether an account has synced since: what its calendars hold now is what the server has. */
+function noteSynced() {
+  const { accounts, calendars, objects, hydrated } = useData.getState();
+  if (!hydrated) return;
+  for (const cal of calendars) {
+    const account = accounts.find((a) => a.id === cal.accountId);
+    if (account?.kind !== 'caldav') continue;
+    const at = account.lastSync ?? 0;
+    if (syncedCopies.get(cal.id)?.at !== at) syncedCopies.set(cal.id, { at, objects: objects[cal.id] ?? {} });
+  }
+}
+
+/**
+ * How far this page's copies of the server calendars go. Before the first sync
+ * is through, or without a network, the background refresh may know more: the
+ * phone then takes only the changed items from here (AppCopy.java).
+ */
+function appCopies(): Record<string, AppCopy> {
+  const { calendars, objects } = useData.getState();
+  const waiting = waitingItems();
+  const out: Record<string, AppCopy> = {};
+  for (const cal of calendars) {
+    const synced = syncedCopies.get(cal.id);
+    if (!synced) continue;
+    const now = objects[cal.id] ?? {};
+    const changed = new Set(waiting.get(cal.id));
+    for (const url of new Set([...Object.keys(synced.objects), ...Object.keys(now)])) {
+      if (synced.objects[url]?.data === now[url]?.data) continue;
+      const uid = parseObject(now[url] ?? synced.objects[url])?.uid;
+      if (uid) changed.add(uid);
+    }
+    out[cal.id] = { at: synced.at, changed: [...changed] };
+  }
+  return out;
+}
+
+/** The phone kept what its background refresh knew better: everything is handed over again after the next sync. */
+let behind = false;
+
 async function scheduleNative(enabled: boolean) {
   const sets: Record<string, NativeReminder[]> = {};
   // Every calendar gets an entry (possibly empty) so removed reminders are cleared.
@@ -627,12 +669,14 @@ async function scheduleNative(enabled: boolean) {
   // Daybook: the morning summary, one reminder a day (src/daybook/agenda.ts).
   const s = useSettings.getState();
   sets[SUMMARY_SET] = summaryReminders(enabled && s.morningSummary, s.morningSummaryMinutes, new Date());
-  await NativeReminders.setReminders({ sets, enabled });
+  const copies = appCopies();
+  const reminders = await NativeReminders.setReminders({ sets, enabled, ...(enabled && { copies }) });
   // Daybook: persistent notifications of items dealt with here (done, deleted, turned off) go.
   if (enabled) await sweepNativeStanding().catch(() => {});
   if (enabled) await sweepSnoozed().catch(() => {});
   // Daybook: and the coming days, for the home-screen widget and the summary's text.
-  await NativeReminders.setAgenda({ items: computeAgenda(new Date()), calendars: agendaCalendars(), clock: s.timeFormat });
+  const agenda = await NativeReminders.setAgenda({ items: computeAgenda(new Date()), calendars: agendaCalendars(), clock: s.timeFormat, copies });
+  behind = !!reminders.behind || !!agenda.behind;
 }
 
 /** Daybook: the calendars with changes waiting to be sent, each with the UIDs of the changed items. */
@@ -751,6 +795,7 @@ function sweepSoon() {
  * notification permission is `startNotificationAccess`'s (lib/notificationAccess.ts).
  */
 export function startReminders(): () => void {
+  if (isNative) noteSynced();
   rescheduleReminders();
   if (isNative) void pushSyncConfig().catch(() => {});
   // Daybook: the copy in the phone's calendar follows changes made here (a few seconds after the last).
@@ -765,10 +810,12 @@ export function startReminders(): () => void {
   /** The hour came round while the app was off screen (see `hourly`): made up for by the first sync back on screen. */
   let hourMissed = false;
   const unsubData = useData.subscribe((s, prev) => {
+    if (isNative && (s.accounts !== prev.accounts || s.hydrated !== prev.hydrated)) noteSynced();
     // Those alone are looked at then: a poll every 30 s must not work out and hand over every reminder again.
     if (isNative && s.accounts !== prev.accounts && syncedAt(s.accounts) !== syncedAt(prev.accounts)) {
-      if (hourMissed) {
+      if (hourMissed || behind) {
         hourMissed = false;
+        behind = false;
         rescheduleReminders();
       } else sweepSoon();
     }
