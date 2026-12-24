@@ -89,6 +89,8 @@ public class ReminderStore {
     private String configJson;
     private String workerError;
     private boolean workerErrorLoaded;
+    /** When the app last handed over all its sets, in this process (one that ended took its refresh with it). */
+    private long appReplacedAt;
 
     /** For tests; the app uses {@link #get}, because the cached copies need a single instance. */
     ReminderStore(KeyValues prefs, SecretVault vault) {
@@ -269,6 +271,7 @@ public class ReminderStore {
                 changed |= !keep;
             }
             if (changed) writeSets(next);
+            if ("app".equals(source)) appReplacedAt = now;
             if (isEnabled()) forgetGone(now);
             // Every wall-clock time in the sets was computed in today's zone, or moved to it above.
             prefs.putString(KEY_ZONE, TimeZone.getDefault().getID());
@@ -334,11 +337,11 @@ public class ReminderStore {
         }
     }
 
-    /** Whether the app wrote the calendar's set after {@code since}. */
+    /** Whether the app wrote the calendar's set after {@code since}, or handed over its sets without it (it was removed). */
     boolean appWroteAfter(String calendarKey, long since) throws VaultException {
         synchronized (LOCK) {
             ReminderSet set = loadSets().get(calendarKey);
-            return set != null && "app".equals(set.source) && set.updatedAt > since;
+            return set == null ? appReplacedAt > since : "app".equals(set.source) && set.updatedAt > since;
         }
     }
 

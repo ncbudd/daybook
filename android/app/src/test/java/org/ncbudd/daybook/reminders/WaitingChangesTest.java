@@ -128,6 +128,20 @@ public class WaitingChangesTest {
     }
 
     @Test
+    public void aCalendarRemovedDuringARefreshDoesNotComeBack() throws Exception {
+        appWrites(app("e", 30));
+        long since = System.currentTimeMillis();
+        Thread.sleep(2);
+        // The account is removed while the refresh, begun with it, is still downloading.
+        store.replaceAllSets(Collections.emptyMap(), "app");
+        assertFalse(store.replaceSet("cal", Collections.singletonList(worker("e", 30)), "worker", Collections.emptySet(), since));
+        assertTrue(store.nextUnfired(now, 10).isEmpty());
+        // A calendar the app has not handed over yet, in a refresh begun since, is taken.
+        assertTrue(store.replaceSet("cal", Collections.singletonList(worker("e", 30)), "worker", Collections.emptySet(), System.currentTimeMillis() + 1));
+        assertEquals(1, store.nextUnfired(now, 10).size());
+    }
+
+    @Test
     public void theRefreshReadsTheWaitingItemsFromTheConfiguration() throws Exception {
         appWrites(app("new", 30));
         JSONObject cal = new JSONObject().put("key", "cal").put("name", "cal").put("url", "https://dav.example.org/cal/").put("components", new JSONArray().put("VEVENT"))
