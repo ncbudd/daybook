@@ -3,7 +3,7 @@
 // - The first run adds the server-managed Fastmail account (no welcome screen).
 // - A session that ends while the app is open (expired, or signed out from
 //   another device) shows a bar to sign in again; nothing is reloaded under an
-//   open editor.
+//   open editor, except on a device that isn't mine.
 // - While the app stays open, the server confirms the session now and then, as
 //   it does at every start.
 // - A notice from the sign-in (a recovery code was used) is shown once.
@@ -16,7 +16,7 @@ import { useUi } from '@/store/ui';
 import { daybookApi, SIGNED_OUT_EVENT } from './api';
 import { ensureManagedAccount } from './account';
 import { startBirthdaySync } from './birthdays';
-import { readMarker, writeMarker } from './device';
+import { isEphemeral, readMarker, writeMarker } from './device';
 import { daybookMode, takeStartNotice } from './mode';
 
 /** The server's last word on the session is not older than this while the app is on screen. */
@@ -81,7 +81,12 @@ export function DaybookSignedOutBar() {
   const [signedOut, setSignedOut] = useState(false);
   useEffect(() => {
     if (!daybookMode().enabled) return;
-    const onSignedOut = () => setSignedOut(true);
+    const onSignedOut = () => {
+      // "Not my device": it was said that the sign-in ends after its hours, so the calendar does not stay on that screen.
+      // Nothing typed here could be kept until the next sign-in either. The start wipes what the tab holds and says why.
+      if (isEphemeral()) window.location.reload();
+      else setSignedOut(true);
+    };
     window.addEventListener(SIGNED_OUT_EVENT, onSignedOut);
     return () => window.removeEventListener(SIGNED_OUT_EVENT, onSignedOut);
   }, []);

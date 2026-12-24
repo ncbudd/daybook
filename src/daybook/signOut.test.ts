@@ -1,7 +1,9 @@
 // @vitest-environment jsdom
 // Signing out on this device: what the app does between the wipe and the new page.
 import { IDBFactory } from 'fake-indexeddb';
-import { afterEach, beforeEach, expect, it, vi } from 'vitest';
+import { act, createElement } from 'react';
+import { createRoot } from 'react-dom/client';
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
 let reload: ReturnType<typeof vi.fn>;
 
@@ -90,4 +92,33 @@ it('goes on after the sign-in that follows a session ended elsewhere, without lo
   useData.setState({ calendars: [] });
   expect(reload).not.toHaveBeenCalled();
   expect(localStorage.getItem('calendar.data')).not.toBeNull();
+});
+
+describe('a session that ends while the app is open', () => {
+  async function endSession() {
+    vi.stubGlobal('IS_REACT_ACT_ENVIRONMENT', true);
+    const { DaybookSignedOutBar } = await import('./DaybookRuntime');
+    const { setDaybookMode } = await import('./mode');
+    const { SIGNED_OUT_EVENT } = await import('./api');
+    setDaybookMode({ enabled: true, offline: false });
+    const container = document.body.appendChild(document.createElement('div'));
+    const root = createRoot(container);
+    await act(async () => root.render(createElement(DaybookSignedOutBar)));
+    await act(async () => void window.dispatchEvent(new Event(SIGNED_OUT_EVENT)));
+    const text = container.textContent;
+    await act(async () => root.unmount());
+    return text;
+  }
+
+  it('leaves the calendar on screen on the own device, where changes are kept', async () => {
+    expect(await endSession()).toContain('Changes you make are kept on this device');
+    expect(reload).not.toHaveBeenCalled();
+  });
+
+  it('takes the calendar off the screen of a device that isn’t mine, where nothing is kept', async () => {
+    sessionStorage.setItem('daybook.ephemeral', '1');
+    expect(await endSession()).toBe('');
+    // The start wipes what this tab holds and shows the sign-in (Gate.tsx).
+    expect(reload).toHaveBeenCalledOnce();
+  });
 });
