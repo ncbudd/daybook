@@ -4,6 +4,7 @@ import { createElement as h } from 'react';
 import { act } from 'react';
 import { createRoot, type Root } from 'react-dom/client';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
+import { makeFormatter } from '@/hooks/useFormat';
 import { useSettings } from '@/store/settings';
 import { useUi } from '@/store/ui';
 import type { Occurrence } from '@/lib/ical/types';
@@ -70,5 +71,17 @@ describe('Agenda day headers', () => {
       // Still a button that opens the day.
       expect(head.tagName).toBe('BUTTON');
     }
+  });
+});
+
+describe('An event of no length', () => {
+  it('at midnight has a time of its own, not one that goes on to another day', async () => {
+    useSettings.setState({ timeFormat: '24h' });
+    const midnight = new Date(2026, 10, 5);
+    data.occurrences = [{ ...occ('Launch', 5), start: midnight, end: midnight }];
+    root = createRoot(document.getElementById('root')!);
+    await act(async () => root!.render(h(AgendaView)));
+    const time = document.querySelector('[data-occ="Launch"] span.tabular-nums')!.textContent;
+    expect(time).toBe(makeFormatter('en', '24h').timeRange(midnight, midnight));
   });
 });

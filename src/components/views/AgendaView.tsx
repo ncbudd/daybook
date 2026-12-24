@@ -157,7 +157,7 @@ export function AgendaView() {
                   const declined = occ.selfStatus === 'DECLINED';
                   // Past ones keep their contrast: weaker text, not faded out.
                   const past = (settings.dimPastEvents && occ.end < now) || declined;
-                  const multiDay = !isSameDay(occ.start, new Date(occ.end.getTime() - 1));
+                  const multiDay = occ.end > occ.start && !isSameDay(occ.start, new Date(occ.end.getTime() - 1));
                   let time: string;
                   if (occ.allDay) time = t('grid.allDay');
                   else if (multiDay && !isSameDay(occ.start, day)) time = isSameDay(new Date(occ.end.getTime() - 1), day) ? `– ${fmt.time(occ.end)}` : t('grid.allDay');
