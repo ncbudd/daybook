@@ -1761,9 +1761,13 @@ export const useData = create<DataState>()(
           // a later sync puts it back if both writes fail.
           moving.add(url);
           try {
-            await editRestores((list) => [...list.filter((o) => o.url !== url), obj]);
-            const forget = () => editRestores((list) => list.filter((o) => o.url !== url)).catch((e) => console.warn('Could not update the items to put back', e));
+            // Noted anew before anything else: stopped here, the app would forget the move.
             const notes = noteOps([remove, copy], edit, original);
+            await editRestores((list) => [...list.filter((o) => o.url !== url), obj]).catch((full) => {
+              if (notes) sendingDone(notes);
+              throw full;
+            });
+            const forget = () => editRestores((list) => list.filter((o) => o.url !== url)).catch((e) => console.warn('Could not update the items to put back', e));
             try {
               // Linked, like above: sent without an answer it waits, and is given up with the copy.
               await applyAll([removeNow()], edit, notes);

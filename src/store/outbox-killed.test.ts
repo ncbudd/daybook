@@ -399,6 +399,19 @@ describe('the app stopped between two of its writes to the disk', () => {
     expect([next.onServer('work'), next.onServer('home')]).toEqual([[], []]);
   });
 
+  it('a move whose copy has to wait for the original to go is not forgotten (one UID per account)', async () => {
+    const { app, url } = await start({ uniqueUids: true });
+    stopWriting((key, value) => (key === 'pending-restore' && (value as unknown[]).length ? 'stop' : 'write'));
+    const hung = hang(app, 'deleteObject', 'before');
+    void app.state().moveObject(url, app.cal('home').id, ics('a', 'Dentist at noon'), 'a');
+    await hung;
+    await moment();
+    vi.restoreAllMocks();
+    const next = await restart(app);
+    await settled(next);
+    expect([next.onServer('work'), next.onServer('home')]).toEqual([[], ['Dentist at noon']]);
+  });
+
   it('a move whose original is gone already comes back though its note did not fit on the disk (one UID per account)', async () => {
     const { app, url } = await start({ uniqueUids: true });
     const put = IDBObjectStore.prototype.put;
