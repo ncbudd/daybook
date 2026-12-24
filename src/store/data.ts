@@ -994,6 +994,8 @@ export const useData = create<DataState>()(
           return left;
         });
 
+      const holds = (c: Calendar, uid: string | undefined) => !!uid && Object.values(get().objects[c.id] ?? {}).some((o) => uidOf(o) === uid);
+
       /**
        * After a sync of the account: what a move left nowhere goes back to
        * its calendar, unless it turned up in one after all (a write whose
@@ -1007,9 +1009,8 @@ export const useData = create<DataState>()(
           const uid = uidOf(item);
           // A move only needs this for items with a UID; without one it could not be put back.
           if (!uid) continue;
-          const held = (c: Calendar) => Object.values(get().objects[c.id] ?? {}).some((o) => uidOf(o) === uid);
           // A calendar that is gone took the item with it.
-          if (cal && !get().calendars.some((c) => c.accountId === accountId && held(c))) {
+          if (cal && !get().calendars.some((c) => c.accountId === accountId && holds(c, uid))) {
             const to = writable(cal, 'data.calendarMissing');
             try {
               // Where it was: sent later, over one that was there all along, it is then the same item.
@@ -1780,7 +1781,13 @@ export const useData = create<DataState>()(
         // The copy that waits has its original with it, and gives it back should it be given up. Put back by a sync
         // as well (`putBack`), it would turn up again after the user deleted the copy.
         const kept = new Set(cutOff.map((e) => e.original?.url));
-        if (cutOff.some((e) => e.original)) await editRestores((list) => list.filter((o) => !kept.has(o.url))).catch((err) => console.warn('Could not update the items to put back', errorKind(err)));
+        // Nor is there anything to put back of a move that was done, but for the note of that.
+        const done = (o: RawObject) => {
+          const accountId = calendarById(o.calendarId)?.accountId;
+          return get().calendars.some((c) => c.accountId === accountId && holds(c, uidOf(o)));
+        };
+        if ((await loadObjects(RESTORE_KEY))?.length)
+          await editRestores((list) => list.filter((o) => !kept.has(o.url) && !done(o))).catch((err) => console.warn('Could not update the items to put back', errorKind(err)));
         for (const { original } of cutOff) {
           const map = original && calendarById(original.calendarId)?.accountId === LOCAL_ACCOUNT_ID ? get().objects[original.calendarId] : undefined;
           if (!original || map?.[original.url]?.data !== original.data) continue;

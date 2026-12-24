@@ -383,6 +383,21 @@ describe('the app stopped between two of its writes to the disk', () => {
     expect(next.titles()).toEqual(['Dentist']);
     await settled(next);
   });
+
+  it('an item deleted after a move that was all but done does not either (one UID per account)', async () => {
+    const { app, url } = await start({ uniqueUids: true });
+    stopWriting((key, value) => (key === 'pending-restore' && !(value as unknown[]).length ? 'stop' : 'write'));
+    await app.state().moveObject(url, app.cal('home').id, ics('a', 'Dentist'), 'a');
+    await moment();
+    vi.restoreAllMocks();
+    const next = await restart(app);
+    const [moved] = Object.values(next.state().objects[next.cal('home').id]);
+    vi.spyOn(navigator, 'onLine', 'get').mockReturnValue(false);
+    await next.state().applyOps([{ type: 'delete', url: moved.url, etag: moved.etag }]);
+    vi.spyOn(navigator, 'onLine', 'get').mockReturnValue(true);
+    await settled(next);
+    expect([next.onServer('work'), next.onServer('home')]).toEqual([[], []]);
+  });
 });
 
 describe('the copy on disk after such a start', () => {
