@@ -1494,6 +1494,11 @@ export const useData = create<DataState>()(
               if (cur && cur.state === 'pending' && (!cur.stalled || remade || untold(cur, sent))) await replaceEntry(cur.id, { ...withTried(cur, sent), stalled: true, ...(remade ? { remade } : {}) }).catch(() => {});
               throw err;
             }
+            // A new item refused, and deleted here meanwhile: it was never there.
+            if (sent.kind === 'create' && isBackendError(err, 'forbidden', 'conflict') && (err.uidConflict || err.code === 'forbidden') && outboxEntries().find((e) => e.id === sent.id)?.kind === 'delete') {
+              await replaceEntry(sent.id, null);
+              continue;
+            }
             // A server with one UID per account (iCloud, SOGo, ...) refuses the
             // copy of a move while the original is there: the delete that waits
             // goes first, then the copy is tried once more. Never a conflict:

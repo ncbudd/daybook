@@ -432,3 +432,24 @@ describe('an item moved right after it was edited', () => {
     expect([app.titles('work'), app.titles('home')]).toEqual([['Theirs'], []]);
   });
 });
+
+describe('a new item the server refuses, deleted here while it was on its way', () => {
+  it.each([{ status: 403 }, { status: 403, uidConflict: true }])('is gone, with nothing to ask about (%o)', async (answer) => {
+    const app = await ready();
+    await app.sync();
+    vi.spyOn(navigator, 'onLine', 'get').mockReturnValue(false);
+    const [url] = await app.state().applyOps([{ type: 'create', calendarId: app.cal().id, uid: 'n', data: ics('n', 'New') }]);
+    vi.spyOn(navigator, 'onLine', 'get').mockReturnValue(true);
+    let refuse = () => {};
+    app.fake.before = (call) =>
+      call.startsWith('putObject') ? new Promise<void>((_, reject) => (refuse = () => reject(new app.BackendError('forbidden', 'No', answer)))) : undefined;
+    const sync = app.sync();
+    await vi.waitFor(() => expect(app.fake.calls.some((call) => call.startsWith('putObject'))).toBe(true));
+    await app.state().applyOps([{ type: 'delete', url, etag: '' }]);
+    refuse();
+    await sync;
+    app.fake.before = undefined;
+    expect(app.entries()).toEqual([]);
+    expect(app.titles()).toEqual([]);
+  });
+});
