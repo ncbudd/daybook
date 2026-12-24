@@ -12,7 +12,7 @@ import { useData, type Calendar } from '@/store/data';
 import { useSettings } from '@/store/settings';
 import { TaskCardHost, openTaskCard } from './TaskCard';
 
-vi.mock('@/lib/actions', () => ({ openNewEvent: vi.fn(), openNewTask: vi.fn(), deleteTask: vi.fn(), moveTask: vi.fn(), openEditTask: vi.fn(), toggleTask: vi.fn() }));
+vi.mock('@/lib/actions', () => ({ startNewEvent: vi.fn(), openNewTask: vi.fn(), deleteTask: vi.fn(), moveTask: vi.fn(), openEditTask: vi.fn(), toggleTask: vi.fn() }));
 
 const list: Calendar = { id: 'local|tasks', accountId: 'local', remoteId: 'tasks', name: 'Tasks', color: '#2d772a', components: ['VTODO'], readOnly: false, visible: true, order: 0 };
 const raw = { url: 't.ics', etag: '1', calendarId: list.id, data: ['BEGIN:VCALENDAR', 'VERSION:2.0', 'BEGIN:VTODO', 'UID:u1', 'SUMMARY:Write report', 'DUE;VALUE=DATE:20261112', 'END:VTODO', 'END:VCALENDAR', ''].join('\r\n') };
