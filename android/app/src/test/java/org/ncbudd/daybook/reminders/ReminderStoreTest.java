@@ -593,7 +593,7 @@ public class ReminderStoreTest {
         long now = System.currentTimeMillis();
         Reminder late = new Reminder("late", now - 5 * 60000, "Late", "");
         Reminder shown = new Reminder("shown", now - 4 * 60000, "Shown", "");
-        Reminder old = new Reminder("old", now - ReminderScheduler.MISSED_GRACE_MS - 60000, "Too old", "");
+        Reminder old = new Reminder("old", now - ReminderScheduler.MISSED_AFTER_BOOT_MS - 60000, "Too old", "");
         Reminder coming = new Reminder("coming", now + 60000, "Coming", "");
         store.replaceAllSets(sets("a", new Reminder[] {old, late, shown, coming}), "app");
         store.markFired("shown");
@@ -609,6 +609,20 @@ public class ReminderStoreTest {
         store.markFired("late");
         store.replaceAllSets(sets("a", coming), "app");
         assertEquals(Collections.singletonList("coming"), keysOf(store.getSets().get("a").items));
+    }
+
+    @Test
+    public void whatWasMissedWhilePoweredOffOutlivesAPushBeforeTheCheckAfterBoot() throws Exception {
+        long now = System.currentTimeMillis();
+        // The phone was off from the evening on; a reminder was due two hours ago.
+        store.replaceAllSets(sets("a", new Reminder("night", now - 2 * 3600000L, "Night train", ""), "b", new Reminder("bins", now - 3600000L, "Bins out", "")), "app");
+        restart();
+        // Unlocked, the app is opened (or the refresh runs) before the system announces the start.
+        store.replaceAllSets(sets("a", new Reminder("coming", now + 60000, "Coming", ""), "b", new Reminder[0]), "app");
+        store.replaceSet("b", Collections.emptyList(), "worker");
+        assertEquals(Arrays.asList("night", "bins"), keysOf(store.missedBetween(now - ReminderScheduler.MISSED_AFTER_BOOT_MS, now)));
+        // Without a restart they stay quiet: too late for an alarm.
+        assertEquals(Collections.singletonList("coming"), keysOf(store.nextUnfired(now - ReminderScheduler.MISSED_GRACE_MS, 64)));
     }
 
     private static List<String> keysOf(List<Reminder> items) {

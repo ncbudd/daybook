@@ -281,10 +281,11 @@ public class ReminderStore {
 
     /**
      * {@code items} after the reminders of {@code old} that came due less
-     * than {@link ReminderScheduler#MISSED_GRACE_MS} ago, have not been shown
-     * and are not among them. The app and the worker list reminders from now
-     * on, and an alarm the system delivers late (Doze, an inexact alarm) has
-     * to find its reminder still there, under the key it was set with.
+     * than {@link ReminderScheduler#MISSED_AFTER_BOOT_MS} ago, have not been
+     * shown and are not among them. The app and the worker list reminders from
+     * now on, and an alarm the system delivers late (Doze, an inexact alarm)
+     * has to find its reminder still there, under the key it was set with; so
+     * does the check after a boot, which may come after either of them.
      */
     private List<Reminder> withLate(ReminderSet old, List<Reminder> items, long now) {
         if (old == null) return items;
@@ -292,7 +293,7 @@ public class ReminderStore {
         List<Reminder> late = new ArrayList<>();
         Set<String> keys = null;
         for (Reminder r : old.items) {
-            if (r.at >= now || r.at < now - ReminderScheduler.MISSED_GRACE_MS || shown(fired, r, now)) continue;
+            if (r.at >= now || r.at < now - ReminderScheduler.MISSED_AFTER_BOOT_MS || shown(fired, r, now)) continue;
             if (keys == null) {
                 keys = new HashSet<>();
                 for (Reminder i : items) keys.add(i.key);
