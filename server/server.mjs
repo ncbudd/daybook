@@ -274,6 +274,9 @@ export function createAppServer(options) {
   // (Node's own limits are 60 s and 300 s). The largest upload is a 10 MiB calendar object.
   server.headersTimeout = 15_000;
   server.requestTimeout = 120_000;
+  // An idle connection stays open longer than the reverse proxy keeps it (cloudflared 90 s, Caddy 120 s), so it is the
+  // proxy that closes it. After Node's own 5 s, a request sent at that moment was lost: a 502 out of nowhere.
+  server.keepAliveTimeout = 130_000;
   const writes = new Set();
   writesInFlight.set(server, writes);
   server.on('request', (req, res) => {

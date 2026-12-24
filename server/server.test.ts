@@ -167,6 +167,9 @@ describe('server', () => {
     // A request sent a byte at a time must not hold its connection for Node's 60 s and 300 s.
     expect(createAppServer().headersTimeout).toBe(15_000);
     expect(createAppServer().requestTimeout).toBe(120_000);
+    // Longer than the reverse proxies keep an idle connection for their next request (cloudflared 90 s, Caddy 120 s):
+    // one that is closed here first fails that request now and then, and a PUT or REPORT is not sent again by itself.
+    expect(createAppServer().keepAliveTimeout).toBeGreaterThan(120_000);
   });
 
   describe('headers', () => {
