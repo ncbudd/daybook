@@ -5,6 +5,7 @@ import { createRoot, type Root } from 'react-dom/client';
 import { afterEach, beforeAll, beforeEach, describe, expect, it, vi } from 'vitest';
 import type { Calendar } from '@/store/data';
 import type { Occurrence, Task } from '@/lib/ical/types';
+import { moveOccurrence } from '@/lib/actions';
 import { useSettings } from '@/store/settings';
 import { useUi } from '@/store/ui';
 import { lanesThatFit, monthMetrics, MonthView } from './MonthView';
@@ -48,6 +49,7 @@ beforeEach(() => {
   });
   useSettings.setState({ weekStartsOn: 1, showWeekNumbers: false, textSize: 'system', showTasksInCalendar: false, showCompletedTasks: false, dimPastEvents: false, eventStyle: 'filled' });
   useUi.setState({ view: 'month', date: new Date(2026, 9, 16), popover: null, quickCreate: null });
+  vi.mocked(moveOccurrence).mockClear();
   data.tasks = [];
   data.occurrences = Array.from({ length: 6 }, (_, i) => ({
     key: `e${i}`,
@@ -237,6 +239,27 @@ describe('dragging an event to another day', () => {
     flushSync(() => window.dispatchEvent(new Event('blur')));
     flushSync(() => window.dispatchEvent(pointer('pointerup', 20, 20)));
     expect(useUi.getState().quickCreate).toBeNull();
+  });
+
+  it('out of the "+N more" list counts from the day of the list, not from the cell the list covers', async () => {
+    width = 1280;
+    const host = month();
+    flushSync(() => cellOf(host, new Date(2026, 9, 14)).parentElement!.querySelector<HTMLElement>('[data-more]')!.click());
+    const item = [...document.querySelectorAll<HTMLElement>('[data-floating-ui-portal] [data-item]')].find((el) => el.textContent?.includes('Car service 5'))!;
+    // The list lies over the week below; Friday the 16th is beside it.
+    document.elementsFromPoint = (x: number) => (x < 100 ? [item, cellOf(host, new Date(2026, 9, 21))] : [cellOf(host, new Date(2026, 9, 16))]);
+    const drag = (toX: number) => {
+      flushSync(() => item.dispatchEvent(pointer('pointerdown', 10, 10)));
+      flushSync(() => window.dispatchEvent(pointer('pointermove', 20, 10)));
+      flushSync(() => window.dispatchEvent(pointer('pointermove', toX, 10)));
+      flushSync(() => window.dispatchEvent(pointer('pointerup', toX, 10)));
+    };
+    // Let go of over the list itself: nothing.
+    drag(40);
+    expect(moveOccurrence).not.toHaveBeenCalled();
+    drag(400);
+    expect(moveOccurrence).toHaveBeenCalledTimes(1);
+    expect(moveOccurrence).toHaveBeenCalledWith(expect.objectContaining({ key: 'e5' }), new Date(2026, 9, 16, 13), new Date(2026, 9, 16, 14));
   });
 
   it('dismisses an open popover on empty-cell pointerdown without starting a new selection', () => {

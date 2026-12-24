@@ -49,9 +49,11 @@ function monthColumns(mobile: boolean, weekNumbers: boolean): string {
   return mobile ? 'grid-cols-[22px_repeat(7,minmax(0,1fr))]' : 'grid-cols-[28px_repeat(7,minmax(0,1fr))]';
 }
 
-/** Day cell under a point. Chips sit in an overlay above the cells, so look through them. */
+/** Day cell under a point. Chips sit in an overlay above the cells, so look through them, but not through the "+N more" list. */
 function dayAt(x: number, y: number): Date | null {
-  const cell = document.elementsFromPoint(x, y).find((el) => el instanceof HTMLElement && el.dataset.day);
+  const under = document.elementsFromPoint(x, y);
+  if (under[0]?.closest('[data-floating-ui-portal]')) return null;
+  const cell = under.find((el) => el instanceof HTMLElement && el.dataset.day);
   return cell ? new Date(Number((cell as HTMLElement).dataset.day)) : null;
 }
 
@@ -273,7 +275,8 @@ const MonthGrid = memo(function MonthGrid({ month, height, peer }: { month: Date
   const colorOf = (occ: Occurrence) => eventColor(occ.color, calendars.get(occ.calendarId)?.color);
   const visibleDays = (row: Date) => Array.from({ length: 7 }, (_, i) => addDays(row, i));
 
-  const renderItem = (b: SpanBox<Item>, compact: boolean) => {
+  /** `day`: the one whose "+N more" list it is in. */
+  const renderItem = (b: SpanBox<Item>, compact: boolean, day?: Date) => {
     if (b.item.kind === 'ghost') {
       return (
         <div data-quick-ghost className="shadow-elevated h-full rounded-md">
@@ -317,7 +320,7 @@ const MonthGrid = memo(function MonthGrid({ month, height, peer }: { month: Date
           if (e.pointerType !== 'mouse' || e.button !== 0 || calendars.get(occ.calendarId)?.readOnly) return;
           const startX = e.clientX;
           const startY = e.clientY;
-          const fromDay = dayAt(e.clientX, e.clientY) ?? startOfDay(occ.start);
+          const fromDay = day ?? dayAt(e.clientX, e.clientY) ?? startOfDay(occ.start);
           // Gone with the press: released or cancelled, a stray listener would start a drag by a later move.
           stopPreDrag.current?.();
           const stop = () => {
@@ -520,7 +523,7 @@ const MonthGrid = memo(function MonthGrid({ month, height, peer }: { month: Date
                             <div className="flex max-h-72 flex-col gap-0.5 overflow-y-auto">
                               {dayItems.map((b) => (
                                 <div key={itemKey(b.item)} style={{ height: LANE }}>
-                                  {renderItem({ ...b, continuesBefore: false, continuesAfter: false }, false)}
+                                  {renderItem({ ...b, continuesBefore: false, continuesAfter: false }, false, d)}
                                 </div>
                               ))}
                             </div>
