@@ -56,10 +56,16 @@ export interface OutboxEntry {
   awaits?: string[];
   /** The original of a move that is gone already, or is about to go, before this copy is stored: giving the copy up puts it back. */
   original?: { calendarId: string; url: string; data: string };
+  /**
+   * Of the delete that ends a move: where the item went, and the copy as the
+   * move wrote it. `same`: the move changed the calendar alone, so a change
+   * made to the original elsewhere can go along with it.
+   */
+  moved?: { calendarId: string; url: string; data: string; same: boolean };
 }
 
 /** The edits a change belongs to (see OutboxEntry). */
-export type Links = Pick<OutboxEntry, 'gives' | 'awaits'>;
+export type Links = Pick<OutboxEntry, 'gives' | 'awaits' | 'moved'>;
 
 const union = (a: string[] | undefined, b: string[] | undefined): string[] | undefined => {
   const all = [...new Set([...(a ?? []), ...(b ?? [])])];
@@ -72,8 +78,9 @@ const shares = (a: string[] | undefined, b: string[] | undefined): boolean => !!
 export function withLinks(entry: OutboxEntry, links: Links): OutboxEntry {
   const gives = entry.kind === 'delete' ? undefined : union(entry.gives, links.gives);
   const awaits = union(entry.awaits, links.awaits)?.filter((g) => !gives?.includes(g));
-  const { gives: _g, awaits: _a, original, ...rest } = entry;
-  return { ...rest, ...(gives ? { gives } : {}), ...(awaits?.length ? { awaits } : {}), ...(original && entry.kind !== 'delete' ? { original } : {}) };
+  const { gives: _g, awaits: _a, original, moved: before, ...rest } = entry;
+  const moved = entry.kind === 'delete' ? (before ?? links.moved) : undefined;
+  return { ...rest, ...(gives ? { gives } : {}), ...(awaits?.length ? { awaits } : {}), ...(original && entry.kind !== 'delete' ? { original } : {}), ...(moved ? { moved } : {}) };
 }
 
 /** The changes `entry` has to wait for: those that bring what it takes away from elsewhere. */

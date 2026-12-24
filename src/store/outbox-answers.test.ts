@@ -418,7 +418,7 @@ describe('an item moved right after it was edited', () => {
     expect([app.titles('work'), app.titles('home')]).toEqual([[], ['Later']]);
   });
 
-  it('but not over a change another device made meanwhile', async () => {
+  it('with a change another device made meanwhile, not over it', async () => {
     const app = await ready();
     app.fake.addCalendar('home', { components: ['VEVENT', 'VTODO'] });
     const url = app.fake.seed('work', 'a', ics('a', 'Dentist'));
@@ -428,9 +428,10 @@ describe('an item moved right after it was edited', () => {
       app.fake.after = undefined;
       app.fake.seed('work', 'a', ics('a', 'Theirs'));
     };
-    await expect(app.state().moveObject(url, app.cal('home').id, ics('a', 'Dentist'), 'a')).rejects.toMatchObject({ code: 'conflict' });
+    await app.state().moveObject(url, app.cal('home').id, ics('a', 'Dentist'), 'a');
     await app.sync();
-    expect([app.titles('work'), app.titles('home')]).toEqual([['Theirs'], []]);
+    expect([app.onServer('work'), app.onServer('home')]).toEqual([[], ['Theirs']]);
+    expect([app.titles('work'), app.titles('home')]).toEqual([[], ['Theirs']]);
   });
 });
 

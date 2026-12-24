@@ -170,6 +170,14 @@ function VersionCard({ label, data }: { label: string; data: string | undefined 
   );
 }
 
+/** What happened to an item both here and elsewhere; `movedTo`: the calendar it was moved to here. */
+export function conflictText({ mine, theirs, movedTo }: { mine?: string; theirs?: string; movedTo?: string }): string {
+  if (movedTo !== undefined && theirs !== undefined) return `You moved this to ${movedTo} while offline, but it was changed on another device. If you keep this device’s, that change is lost.`;
+  if (theirs === undefined) return 'You changed this while offline, but it was deleted on another device.';
+  if (mine === undefined) return 'You deleted this while offline, but it was changed on another device.';
+  return 'You changed this while offline, and it was also changed on another device.';
+}
+
 function EntryRow({ entry, server }: { entry: OutboxEntry; server: string }) {
   const [busy, setBusy] = useState(false);
   const busyRef = useRef(false);
@@ -187,7 +195,10 @@ function EntryRow({ entry, server }: { entry: OutboxEntry; server: string }) {
     }
   };
   const store = useData.getState();
-  const mine = entry.kind === 'delete' ? undefined : entry.data;
+  const { moved } = entry;
+  const copy = useData((s) => (moved ? s.objects[moved.calendarId]?.[moved.url]?.data : undefined));
+  const target = useData((s) => (moved ? s.calendars.find((c) => c.id === moved.calendarId)?.name : undefined));
+  const mine = moved ? copy : entry.kind === 'delete' ? undefined : entry.data;
   const theirs = entry.server === null ? undefined : entry.server?.data;
 
   if (entry.state === 'failed') {
@@ -209,12 +220,13 @@ function EntryRow({ entry, server }: { entry: OutboxEntry; server: string }) {
     );
   }
 
-  const both = mine !== undefined && theirs !== undefined;
-  const differ = both ? itemDifferences(mine, theirs) : [];
+  // A moved item is not kept twice.
+  const both = mine !== undefined && theirs !== undefined && !moved;
+  const differ = mine !== undefined && theirs !== undefined ? itemDifferences(mine, theirs) : [];
   return (
     <li className="flex flex-col gap-3 py-4">
       <p className="text-[0.8125rem]">
-        {theirs === undefined ? 'You changed this while offline, but it was deleted on another device.' : mine === undefined ? 'You deleted this while offline, but it was changed on another device.' : 'You changed this while offline, and it was also changed on another device.'}
+        {conflictText({ mine, theirs, movedTo: copy === undefined ? undefined : target })}
       </p>
       <div className="flex flex-col gap-3 sm:flex-row">
         <VersionCard label="This device" data={mine} />

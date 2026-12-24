@@ -652,6 +652,9 @@ function feedObjects(cal: Calendar, res: DavResponseRaw): ObjectMap {
 
 type Change = { type: 'create' | 'update'; data: string; etag?: string } | { type: 'delete'; etag?: string };
 
+/** `moved`: for the delete that ends a move (OutboxEntry). */
+type Op = WriteOp & Pick<OutboxEntry, 'moved'>;
+
 interface Applied {
   calendarId: string;
   url: string;
@@ -1228,6 +1231,16 @@ export const useData = create<DataState>()(
         return { calendarId: cal.id, url, type: change.type, previous };
       };
 
+      /**
+       * Whether `now`, the original of a move as another device left it, can go
+       * along with the move of `was` unasked: the same item, without dates of
+       * its own in a series and without guests, whom it would write to.
+       */
+      const goesAlong = (was: string, now: string): boolean => {
+        const uid = (data: string) => uidOf({ url: '', etag: '', calendarId: '', data });
+        return !!uid(was) && uid(was) === uid(now) && ![was, now].some((data) => /^(RECURRENCE-ID|ATTENDEE|ORGANIZER)[;:]/m.test(data));
+      };
+
       /** Shows an item as the server has it now (`null`: gone there). */
       const showServerVersion = (calId: string, url: string, server: { etag: string; data: string } | null) => {
         if (!calendarById(calId)) return;
@@ -1410,6 +1423,51 @@ export const useData = create<DataState>()(
       const withTried = (cur: OutboxEntry, sent: OutboxEntry): OutboxEntry => (untold(cur, sent) ? { ...cur, tried: [...(cur.tried ?? []), sent.data!] } : cur);
 
       /**
+       * The original of a move was changed on another device before it was
+       * deleted (`server`: as it is now). When the move changed the calendar
+       * alone and the copy is still as it wrote it, the copy takes that over,
+       * and only then is the original free to go: true. False when it is the
+       * user's to say; rejects when the server is out of reach.
+       */
+      const takeOver = async (entry: OutboxEntry, server: { etag: string; data: string }): Promise<boolean> => {
+        const { moved } = entry;
+        const target = moved && calendarById(moved.calendarId);
+        if (!moved?.same || !target?.remoteId || target.readOnly || target.accountId !== entry.accountId || !goesAlong(moved.data, server.data)) return false;
+        const done = (entries: OutboxEntry[]) => entries.map((e) => (e.id === entry.id && e.moved ? { ...e, etag: server.etag, moved: { ...moved, data: server.data } } : e));
+        const waiting = entryForUrl(moved.url);
+        if (waiting) {
+          // Not stored yet (a server with one UID per account): it is sent as the original is now.
+          if (waiting.kind !== 'create' || waiting.state !== 'pending' || waiting.data !== moved.data || writing.has(moved.url)) return false;
+          await setOutbox(done(outboxEntries()).map((e) => (e.id === waiting.id ? { ...e, data: server.data } : e)));
+          showServerVersion(target.id, moved.url, { etag: '', data: server.data });
+          return true;
+        }
+        if (writing.has(moved.url) || !get().objects[target.id]?.[moved.url]) return false;
+        // A change of the copy made here meanwhile waits behind this.
+        hold(writing, moved.url);
+        try {
+          const backend = backendFor(accountById(target.accountId)!);
+          const [copy] = await backend.getObjects(target.remoteId, [moved.url]);
+          if (!copy || entryForUrl(moved.url)) return false;
+          let saved: { etag: string; data: string } | null = copy;
+          // It may have it already: the app was stopped before the original was deleted.
+          if (!isWhatWasSent(server.data, copy.data)) {
+            if (!copy.etag || !isWhatWasSent(moved.data, copy.data)) return false;
+            saved = await backend.putObject(target, moved.url, server.data, 'update', copy.etag);
+            notifyServerWrite(target.id);
+          }
+          if (!entryForUrl(moved.url)) showServerVersion(target.id, moved.url, saved ? { etag: saved.etag, data: saved.data } : { etag: '', data: server.data });
+        } catch (err) {
+          if (isBackendError(err, ...QUEUE_CODES) || isBusy(err)) throw err;
+          return false;
+        } finally {
+          release(writing, moved.url);
+        }
+        await setOutbox(done(outboxEntries()));
+        return true;
+      };
+
+      /**
        * Daybook: sends what waits for the account, oldest first. A change the
        * server took a different turn on becomes a conflict, one it refuses
        * becomes failed; both wait for the user. Out of reach: stops and throws,
@@ -1425,6 +1483,8 @@ export const useData = create<DataState>()(
         }
         let order = pendingFor(accountId).map((e) => e.id);
         const deferred = new Set<string>();
+        /** Deletes of a move whose copy took over what changed in the original: tried once more, then it is the user's to say. */
+        const caughtUp = new Set<string>();
         /** Held ones, looked at again once something arrived. */
         let held: string[] = [];
         let arrived = false;
@@ -1529,8 +1589,9 @@ export const useData = create<DataState>()(
                 continue;
               }
               const cur = { ...sent, ...(outboxEntries().find((e) => e.id === sent.id) ?? {}) };
-              // The delete that makes room did not get through this time (a busy server): both go with the next sync.
-              if (pendingFor(accountId).some((e) => e.kind === 'delete' && heldBy(e, [cur]).length)) {
+              // The delete that makes room did not get through this time (a busy server): both go with the next sync. Or it
+              // needs the user's choice, which settles this one too.
+              if (outboxEntries().some((e) => e.accountId === accountId && e.kind === 'delete' && e.state !== 'failed' && heldBy(e, [cur]).length)) {
                 await replaceEntry(sent.id, { ...cur, stalled: true });
                 continue;
               }
@@ -1583,7 +1644,20 @@ export const useData = create<DataState>()(
                 order.unshift(sent.id);
                 continue;
               }
-              await replaceEntry(sent.id, { ...sent, ...(now ?? {}), state: 'conflict', server });
+              if (server && now?.moved && !caughtUp.has(sent.id)) {
+                caughtUp.add(sent.id);
+                const taken = await takeOver(now, server).catch((busy) => {
+                  if (isBusy(busy)) return undefined;
+                  throw busy;
+                });
+                if (taken) order.unshift(sent.id);
+                // Busy: as it is, for the next sync.
+                if (taken !== false) continue;
+              }
+              const latest = { ...sent, ...(outboxEntries().find((e) => e.id === sent.id) ?? {}) };
+              // Moved, and the copy deleted here since: to the user the item is deleted.
+              const { moved, ...rest } = latest;
+              await replaceEntry(sent.id, { ...(moved && !get().objects[moved.calendarId]?.[moved.url] ? rest : latest), state: 'conflict', server });
             } else {
               await replaceEntry(sent.id, { ...sent, ...(outboxEntries().find((e) => e.id === sent.id) ?? {}), state: 'failed', error: clip(errorText(err), MAX_ERROR) });
             }
@@ -1596,8 +1670,8 @@ export const useData = create<DataState>()(
       };
 
       /** Where and how `op` is written. `edit`: the edit of several changes it is part of, for the outbox (see Links). */
-      const writeOf = (op: WriteOp, edit?: string): { cal: Calendar; backend: CalendarBackend; url: string; change: Change; links: Links } => {
-        const links: Links = !edit ? {} : op.type === 'create' ? { gives: [edit] } : { awaits: [edit] };
+      const writeOf = (op: Op, edit?: string): { cal: Calendar; backend: CalendarBackend; url: string; change: Change; links: Links } => {
+        const links: Links = !edit ? {} : op.type === 'create' ? { gives: [edit] } : { awaits: [edit], ...(op.moved ? { moved: op.moved } : {}) };
         if (op.type === 'create') {
           const { cal, backend } = writable(calendarById(op.calendarId), 'data.calendarMissing');
           return { cal, backend, url: backend.objectUrl(cal, op.uid), change: { type: 'create', data: op.data }, links };
@@ -1613,7 +1687,7 @@ export const useData = create<DataState>()(
        * partly on the device; its writes to a server are noted one by one.
        * `original`: of a move, for its copy (OutboxEntry).
        */
-      const noteOps = (ops: WriteOp[], edit?: string, original?: OutboxEntry['original']): OutboxEntry[] | undefined => {
+      const noteOps = (ops: Op[], edit?: string, original?: OutboxEntry['original']): OutboxEntry[] | undefined => {
         try {
           const notes = ops.map((op) => {
             const { cal, backend, url, change, links } = writeOf(op, edit);
@@ -1634,7 +1708,7 @@ export const useData = create<DataState>()(
        * Applies `ops` as one edit: all of them, or none (as far as that is
        * possible). `notes`: made before, for these and what follows them.
        */
-      const applyAll = async (ops: WriteOp[], edit?: string, notes = noteOps(ops, edit)): Promise<string[]> => {
+      const applyAll = async (ops: Op[], edit?: string, notes = noteOps(ops, edit)): Promise<string[]> => {
         const applied: Applied[] = [];
         try {
           for (const [i, op] of ops.entries()) {
@@ -1652,6 +1726,133 @@ export const useData = create<DataState>()(
           throw err;
         }
         return applied.map((a) => a.url);
+      };
+
+      /** One try at a move; `moved`: what its delete notes of the copy. */
+      const move = async (source: Calendar, obj: RawObject, targetCalendarId: string, data: string, uid: string, moved: OutboxEntry['moved']) => {
+        const { url } = obj;
+        const copy: Op = { type: 'create', calendarId: targetCalendarId, uid, data };
+        const remove: Op = { type: 'delete', url, etag: obj.etag, moved };
+        // An edit made just before the move may have arrived since: the same item, under a new etag.
+        const removeNow = (): WriteOp => {
+          const cur = get().objects[source.id]?.[url];
+          return { ...remove, etag: (cur && isWhatWasSent(obj.data, cur.data) && cur.etag) || obj.etag };
+        };
+        // Waiting in the outbox, the delete is held until the copy has arrived.
+        const edit = crypto.randomUUID();
+        const original = { calendarId: source.id, url, data: obj.data };
+        // Both steps are noted before the first. From the device, the original goes only once the copy is stored or waits:
+        // an app stopped before that takes it away at the next start (`finishMoves`).
+        const both = noteOps([copy, remove], edit);
+        const making = unconfirmed.get(url);
+        if (making && !making.previous) movedEarly.set(edit, url);
+        let copied: string;
+        try {
+          [copied] = await applyAll([copy], edit, both ?? noteOps([copy], edit, original));
+        } catch (err) {
+          movedEarly.delete(edit);
+          // Servers that enforce one UID per account (iCloud, SOGo, ...)
+          // reject the copy with a no-uid-conflict precondition. Delete
+          // first in that case and restore the original if the copy fails.
+          if (!(err instanceof BackendError && err.uidConflict)) throw err;
+          // From the delete on, until the copy or the original is stored
+          // again, the item exists only here; it is written down first, and
+          // a later sync puts it back if both writes fail.
+          moving.add(url);
+          try {
+            await editRestores((list) => [...list.filter((o) => o.url !== url), obj]);
+            const forget = () => editRestores((list) => list.filter((o) => o.url !== url)).catch((e) => console.warn('Could not update the items to put back', e));
+            const notes = noteOps([remove, copy], edit, original);
+            try {
+              // Linked, like above: sent without an answer it waits, and is given up with the copy.
+              await applyAll([removeNow()], edit, notes);
+            } catch (third) {
+              await forget();
+              throw third;
+            }
+            try {
+              const [late] = await applyAll([copy], edit, notes?.slice(1));
+              // The connection went in between: the copy waits, and the original with it.
+              const queued = entryForUrl(late);
+              if (queued) await replaceEntry(queued.id, { ...queued, original });
+            } catch (second) {
+              try {
+                await get().applyOps([{ type: 'create', calendarId: source.id, uid, data: obj.data }]);
+                await forget();
+              } catch (restore) {
+                console.warn('Could not put the item back yet', errorKind(restore));
+              }
+              // What the user tried to do is what failed.
+              throw second;
+            }
+            await forget();
+          } finally {
+            moving.delete(url);
+          }
+          return;
+        }
+        try {
+          // A calendar on the device has no delete to hold: the original goes at once, and is kept with the copy that waits.
+          const queued = source.accountId === LOCAL_ACCOUNT_ID ? entryForUrl(copied) : undefined;
+          if (queued) await replaceEntry(queued.id, { ...queued, original });
+          await applyAll([removeNow()], edit, both?.slice(1));
+        } catch (err) {
+          // Otherwise the item would now be in both calendars.
+          const stray = get().objects[targetCalendarId]?.[copied];
+          if (stray) await get().applyOps([{ type: 'delete', url: copied, etag: stray.etag }]).catch(() => {});
+          throw err;
+        } finally {
+          movedEarly.delete(edit);
+        }
+      };
+
+      /**
+       * Of a move whose original was changed elsewhere, the original is kept:
+       * it stays where it is, and the copy goes, unless that was changed since
+       * or is the only one left. Both are asked for now; out of reach, it
+       * rejects and the choice is still open.
+       */
+      const keepOriginal = async (entry: OutboxEntry, moved: NonNullable<OutboxEntry['moved']>) => {
+        const now = async (calendarId: string, url: string): Promise<{ etag: string; data: string } | undefined> => {
+          const cal = calendarById(calendarId);
+          const account = cal && accountById(cal.accountId);
+          if (!cal || !account) return undefined;
+          const backend = backendFor(account);
+          if (!backend.remote) return get().objects[cal.id]?.[url];
+          return cal.remoteId ? (await backend.getObjects(cal.remoteId, [url]))[0] : undefined;
+        };
+        const original = await now(entry.calendarId, entry.url);
+        const waiting = entryForUrl(moved.url);
+        const copy = original && !waiting ? await now(moved.calendarId, moved.url) : undefined;
+        if (!outboxEntries().some((e) => e.id === entry.id && e.state === 'conflict')) return;
+        const show = () => showUnlessChanged(entry, original ? { etag: original.etag, data: original.data } : null);
+        if (original && waiting?.kind === 'create' && waiting.data === moved.data) {
+          // Not on the server yet, or without an answer.
+          await giveUp([waiting, entry], async (_dropped, sent) => {
+            show();
+            await showServerAgain(sent ? { ...waiting, stalled: true } : waiting, [entry.url]);
+          });
+          return;
+        }
+        const target = calendarById(moved.calendarId);
+        const shown = get().objects[moved.calendarId]?.[moved.url];
+        if (!original || !copy || !target || !shown || entryForUrl(moved.url) || writing.has(moved.url) || !isWhatWasSent(moved.data, copy.data) || !isWhatWasSent(moved.data, shown.data)) {
+          await giveUp([entry], show);
+          return;
+        }
+        if (target.accountId === LOCAL_ACCOUNT_ID) {
+          await giveUp([entry], show);
+          await get().applyOps([{ type: 'delete', url: moved.url, etag: shown.etag }]);
+          return;
+        }
+        // In one go: stopped in between, the app would leave the item in both calendars.
+        const remove = { ...newEntry({ accountId: target.accountId, calendarId: target.id, url: moved.url, change: { type: 'delete', etag: copy.etag }, at: madeNow() }), uid: uidOf(shown) };
+        clearSyncCursor(entry.calendarId);
+        showServerVersion(target.id, moved.url, null);
+        const kept = setOutbox(outboxEntries().map((e) => (e.id === entry.id ? remove : e)));
+        show();
+        await kept;
+        if (!knownOffline()) await syncAfresh(target.accountId).catch(() => {});
       };
 
       /** Drops the changes of a calendar or an account that goes, and those elsewhere that waited for one of them: a move's original stays. */
@@ -2117,6 +2318,10 @@ export const useData = create<DataState>()(
         resolveConflict: async (entryId, choice) => {
           const entry = outboxEntries().find((e) => e.id === entryId);
           if (!entry || entry.state !== 'conflict') return;
+          if (choice === 'theirs' && entry.moved) {
+            await keepOriginal(entry, entry.moved);
+            return;
+          }
           // "Keep mine" sends over the copy the user saw; theirs is shown as the server has it now.
           const server = choice === 'mine' ? (entry.server ?? null) : await serverCopyNow(entry);
           if (choice === 'theirs') {
@@ -2141,7 +2346,7 @@ export const useData = create<DataState>()(
             return;
           }
           const next: OutboxEntry = server
-            ? { ...entry, kind: entry.kind === 'delete' ? 'delete' : 'update', etag: server.etag, state: 'pending', server: undefined, tried: undefined }
+            ? { ...entry, kind: entry.kind === 'delete' ? 'delete' : 'update', etag: server.etag, state: 'pending', server: undefined, tried: undefined, ...(entry.moved ? { moved: { ...entry.moved, same: false } } : {}) }
             : { ...entry, kind: 'create', etag: '', state: 'pending', server: undefined, tried: undefined };
           await replaceEntry(entry.id, next);
           const account = accountById(entry.accountId);
@@ -2175,79 +2380,24 @@ export const useData = create<DataState>()(
           const obj = source ? get().objects[source.id][url] : undefined;
           if (!source || !obj) throw new Error(t('data.itemMissing'));
           if (source.id === targetCalendarId) return;
-          const copy: WriteOp = { type: 'create', calendarId: targetCalendarId, uid, data };
-          const remove: WriteOp = { type: 'delete', url, etag: obj.etag };
-          // An edit made just before the move may have arrived since: the same item, under a new etag.
-          const removeNow = (): WriteOp => {
-            const cur = get().objects[source.id]?.[url];
-            return { ...remove, etag: (cur && isWhatWasSent(obj.data, cur.data) && cur.etag) || obj.etag };
-          };
-          // Waiting in the outbox, the delete is held until the copy has arrived.
-          const edit = crypto.randomUUID();
-          const original = { calendarId: source.id, url, data: obj.data };
-          // Both steps are noted before the first. From the device, the original goes only once the copy is stored or waits:
-          // an app stopped before that takes it away at the next start (`finishMoves`).
-          const both = noteOps([copy, remove], edit);
-          const making = unconfirmed.get(url);
-          if (making && !making.previous) movedEarly.set(edit, url);
-          let copied: string;
+          const to = writeOf({ type: 'create', calendarId: targetCalendarId, uid, data }).url;
+          // Nothing of this device's own goes with it.
+          const same = !!obj.etag && !entryForUrl(url) && !writing.has(url) && isWhatWasSent(obj.data, data);
+          let sent = data;
           try {
-            [copied] = await applyAll([copy], edit, both ?? noteOps([copy], edit, original));
+            await move(source, obj, targetCalendarId, data, uid, { calendarId: targetCalendarId, url: to, data, same });
           } catch (err) {
-            movedEarly.delete(edit);
-            // Servers that enforce one UID per account (iCloud, SOGo, ...)
-            // reject the copy with a no-uid-conflict precondition. Delete
-            // first in that case and restore the original if the copy fails.
-            if (!(err instanceof BackendError && err.uidConflict)) throw err;
-            // From the delete on, until the copy or the original is stored
-            // again, the item exists only here; it is written down first, and
-            // a later sync puts it back if both writes fail.
-            moving.add(url);
-            try {
-              await editRestores((list) => [...list.filter((o) => o.url !== url), obj]);
-              const forget = () => editRestores((list) => list.filter((o) => o.url !== url)).catch((e) => console.warn('Could not update the items to put back', e));
-              const notes = noteOps([remove, copy], edit, original);
-              try {
-                // Linked, like above: sent without an answer it waits, and is given up with the copy.
-                await applyAll([removeNow()], edit, notes);
-              } catch (third) {
-                await forget();
-                throw third;
-              }
-              try {
-                const [late] = await applyAll([copy], edit, notes?.slice(1));
-                // The connection went in between: the copy waits, and the original with it.
-                const queued = entryForUrl(late);
-                if (queued) await replaceEntry(queued.id, { ...queued, original });
-              } catch (second) {
-                try {
-                  await get().applyOps([{ type: 'create', calendarId: source.id, uid, data: obj.data }]);
-                  await forget();
-                } catch (restore) {
-                  console.warn('Could not put the item back yet', errorKind(restore));
-                }
-                // What the user tried to do is what failed.
-                throw second;
-              }
-              await forget();
-            } finally {
-              moving.delete(url);
-            }
-            return;
+            // Changed on another device since the last sync. Nothing was moved; the item goes as it is there now.
+            if (!same || !isBackendError(err, 'conflict') || !source.remoteId || entryForUrl(url) || entryForUrl(to) || get().objects[targetCalendarId]?.[to]) throw err;
+            const [now] = await backendFor(accountById(source.accountId)!).getObjects(source.remoteId, [url]).catch(() => []);
+            if (!now || now.etag === obj.etag || !goesAlong(data, now.data) || entryForUrl(url) || writing.has(url)) throw err;
+            showServerVersion(source.id, url, { etag: now.etag, data: now.data });
+            sent = now.data;
+            await move(source, get().objects[source.id][url], targetCalendarId, sent, uid, { calendarId: targetCalendarId, url: to, data: sent, same });
           }
-          try {
-            // A calendar on the device has no delete to hold: the original goes at once, and is kept with the copy that waits.
-            const queued = source.accountId === LOCAL_ACCOUNT_ID ? entryForUrl(copied) : undefined;
-            if (queued) await replaceEntry(queued.id, { ...queued, original });
-            await applyAll([removeNow()], edit, both?.slice(1));
-          } catch (err) {
-            // Otherwise the item would now be in both calendars.
-            const stray = get().objects[targetCalendarId]?.[copied];
-            if (stray) await get().applyOps([{ type: 'delete', url: copied, etag: stray.etag }]).catch(() => {});
-            throw err;
-          } finally {
-            movedEarly.delete(edit);
-          }
+          // An earlier move of the item that is not done yet: this is where it went.
+          if (outboxEntries().some((e) => e.moved?.url === url))
+            await setOutbox(outboxEntries().map((e) => (e.moved?.url === url ? { ...e, moved: { calendarId: targetCalendarId, url: to, data: sent, same: e.moved.same && isWhatWasSent(e.moved.data, sent) } } : e)));
         },
 
         addSubscription: async ({ url, name, color }) => {
