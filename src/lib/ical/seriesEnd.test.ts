@@ -1,9 +1,14 @@
 // A series that ends on a day (UNTIL) and is moved to another time of day: it ends on the same day as before. The
 // tests run on Europe/Berlin clocks.
-import { expect, it } from 'vitest';
+import { afterEach, describe, expect, it } from 'vitest';
 import { deleteEvent, eventDataFor, expandEvent, updateEvent, type WriteOp } from './events';
 import { parseObject, type ParsedObject } from './parse';
 import type { EditScope, EventData } from './types';
+
+const TZ = process.env.TZ;
+afterEach(() => {
+  process.env.TZ = TZ;
+});
 
 let n = 0;
 const parse = (data: string): ParsedObject => parseObject({ url: `https://x.test/cal/e${n++}.ics`, etag: '"1"', calendarId: 'cal', data })!;
@@ -57,4 +62,49 @@ it('an end written as a day only is that whole day, before and after an edit', (
   expect(renamed.data).toContain('UNTIL=20260119T225959Z');
   const [cut] = deleteEvent(obj, expandEvent(obj, ...Q1)[2], 'future');
   expect(times(parse((cut as WriteOp & { data: string }).data))).toEqual(['1/5 9', '1/12 9']);
+});
+
+describe('a series given another zone, another time or both keeps all its dates', () => {
+  const NY = 'America/New_York';
+  const TOKYO = 'Asia/Tokyo';
+  const LONDON = 'Europe/London';
+  const ALL_DAY = 'all day';
+  // The device; the zone and the hour of a series from 5 January; its rule; the hours its start is moved by here and the
+  // zone it is given; how many dates it has, and its first and last after that, as seen here.
+  it.each([
+    [NY, NY, '20', 'DAILY;UNTIL=20260117T045959Z', -5, LONDON, 12, '1/5 15', '1/16 15'],
+    [NY, NY, '20', 'DAILY;UNTIL=20260117T045959Z', -14, TOKYO, 12, '1/5 6', '1/16 6'],
+    [NY, TOKYO, '01', 'WEEKLY;UNTIL=20260201T160000Z', 14, NY, 5, '1/5 1', '2/2 1'],
+    [NY, TOKYO, '09', 'DAILY;UNTIL=20260116T000000Z', 14, NY, 12, '1/5 9', '1/16 9'],
+    [NY, ALL_DAY, '', 'DAILY;UNTIL=20260116', 20, LONDON, 12, '1/5 20', '1/16 20'],
+    [NY, ALL_DAY, '', 'WEEKLY;UNTIL=20260202', 20, TOKYO, 5, '1/5 20', '2/2 20'],
+    [NY, TOKYO, '01', 'DAILY;UNTIL=20260115T160000Z', -8, TOKYO, 12, '1/4 3', '1/15 3'],
+    [NY, TOKYO, '20', 'MONTHLY;UNTIL=20260305T110000Z', 13, TOKYO, 3, '1/5 19', '3/5 19'],
+    [NY, LONDON, '01', 'WEEKLY;BYDAY=MO;BYSETPOS=1;UNTIL=20260202T010000Z', -8, LONDON, 5, '1/5 12', '2/2 12'],
+    [TOKYO, TOKYO, '20', 'DAILY;UNTIL=20260116T145959Z', 9, LONDON, 12, '1/6 5', '1/17 5'],
+    [TOKYO, TOKYO, '20', 'DAILY;UNTIL=20260116T145959Z', 14, NY, 12, '1/6 10', '1/17 10'],
+    [TOKYO, NY, '01', 'WEEKLY;UNTIL=20260202T060000Z', -14, TOKYO, 5, '1/5 1', '2/2 1'],
+    [TOKYO, ALL_DAY, '', 'DAILY;UNTIL=20260116', 9, NY, 12, '1/5 9', '1/16 9'],
+    [TOKYO, NY, '01', 'DAILY;UNTIL=20260116T060000Z', -8, NY, 12, '1/5 7', '1/16 7'],
+    [TOKYO, NY, '09', 'MONTHLY;UNTIL=20260305T140000Z', -15, NY, 3, '1/5 8', '3/5 8'],
+  ])('in %s: %s %s, %s, by %i hours to %s', (device, zone, hour, rule, hours, timezone, count, first, last) => {
+    process.env.TZ = device;
+    const allDay = zone === ALL_DAY;
+    const obj = allDay
+      ? parse(series(`FREQ=${rule}`).data.replace(/;TZID=Europe\/Berlin:(\d{8})T\d{6}/g, (_, day) => `;VALUE=DATE:${day}`).replace('DTEND;VALUE=DATE:20260105', 'DTEND;VALUE=DATE:20260106'))
+      : series(`FREQ=${rule}`, `;TZID=${zone}`, hour);
+    expect(times(obj)).toHaveLength(count);
+    const [moved] = move(obj, 0, hours, 'all', { allDay: false, timezone }).map(times);
+    expect([moved.length, moved[0], moved.at(-1)]).toEqual([count, first, last]);
+    const [old, fresh] = move(obj, 1, hours, 'future', { allDay: false, timezone }).map(times);
+    expect([old.length, fresh.length, fresh.at(-1)]).toEqual([1, count - 1, last]);
+  });
+
+  it('but ends on the day it did when its start is moved to another day', () => {
+    process.env.TZ = NY;
+    const obj = series('FREQ=DAILY;UNTIL=20260116T000000Z', ';TZID=Asia/Tokyo');
+    expect(times(obj).at(-1)).toBe('1/15 19');
+    const [moved] = move(obj, 0, 24, 'all').map(times);
+    expect([moved.length, moved[0], moved.at(-1)]).toEqual([11, '1/5 19', '1/15 19']);
+  });
 });

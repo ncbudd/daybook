@@ -713,8 +713,9 @@ function touch(comp: ICAL.Component, bumpSequence = true) {
  * the first instance of a series and how long its instances are. When it is in
  * the hour the clocks skip, that is written instead of the times in `data`: a
  * night at 02:30 starts at 03:30 that once, and at 02:30 all the others.
+ * `from`: the date of the series that `data` changes, when not its first.
  */
-export function applyEventData(comp: ICAL.Component, data: EventData, opts: { rrule: boolean; first?: { start: ICAL.Time; length: ICAL.Duration } }) {
+export function applyEventData(comp: ICAL.Component, data: EventData, opts: { rrule: boolean; first?: { start: ICAL.Time; length: ICAL.Duration }; from?: ICAL.Time }) {
   setTextProp(comp, 'summary', data.title.trim());
   setTextProp(comp, 'description', data.description);
   setTextProp(comp, 'location', data.location);
@@ -741,7 +742,7 @@ export function applyEventData(comp: ICAL.Component, data: EventData, opts: { rr
   } else setTimeProp(comp, 'dtend', dateToIcal(end, tz, data.allDay, was));
 
   // An unchanged rule, or one the editor could only show, stays as written.
-  if (opts.rrule) applyRecurrence(comp, data, data.allDay, !data.allDay && data.timezone === 'floating', was instanceof ICAL.Time ? was : undefined);
+  if (opts.rrule) applyRecurrence(comp, data, data.allDay, !data.allDay && data.timezone === 'floating', was instanceof ICAL.Time ? was : undefined, opts.from);
 
   comp.removeAllProperties('categories');
   if (data.categories.length) {
@@ -1410,7 +1411,7 @@ export function updateEvent(
   const series = masterOf(created)!;
   series.updatePropertyWithValue('created', nowUtc());
   for (const prop of [...rules, ...later]) series.addProperty(prop);
-  applyEventData(series, { ...carried, uid }, { rrule: true, first });
+  applyEventData(series, { ...carried, uid }, { rrule: true, first, from: rid });
   series.updatePropertyWithValue('sequence', 0);
   const occStart = dateToIcal(occ.start, zoneOf(masterStart), masterStart.isDate, masterStart);
   const moveFrom = rid.isDate

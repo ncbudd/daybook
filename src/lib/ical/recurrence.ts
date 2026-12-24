@@ -525,22 +525,40 @@ export function floatingTime(d: Date): ICAL.Time {
   return ICAL.Time.fromData({ year: d.getFullYear(), month: d.getMonth() + 1, day: d.getDate(), hour: d.getHours(), minute: d.getMinutes(), second: d.getSeconds(), isDate: false });
 }
 
+/** Days on the calendar between two times, each on its own clock, or both on the device's. */
+function daysBetween(from: ICAL.Time, to: ICAL.Time, here = false): number {
+  const day = (t: ICAL.Time) => {
+    const d = here ? t.toJSDate() : new Date(t.year, t.month - 1, t.day);
+    return Date.UTC(d.getFullYear(), d.getMonth(), d.getDate()) / 86400000;
+  };
+  return day(to) - day(from);
+}
+
 /**
  * Gives UNTIL the form it has to have beside `now`, the DTSTART after a move between all-day and timed, or between
- * floating and zoned, and the same last day after a move to another time of day. `was`: DTSTART before the move.
+ * floating and zoned, and the same last day after a move to another time of day. `was`: DTSTART before the move;
+ * `from`: the date that became `now`, where that is a later one of the series.
  */
-export function fitUntil(comp: ICAL.Component, now: ICAL.Time | undefined, was: ICAL.Time | undefined): void {
+export function fitUntil(comp: ICAL.Component, now: ICAL.Time | undefined, was: ICAL.Time | undefined, from = was): void {
   if (!now) return;
+  // In another zone the same dates can be other days, and the end goes along with the start. It stays for the days the
+  // start was moved by hand: those it moved both on its own calendar and on this device's.
+  const days = from ? daysBetween(from, now) : 0;
+  const daysHere = from ? daysBetween(from, now, true) : 0;
+  const along = days * daysHere > 0 ? days - Math.sign(days) * Math.min(Math.abs(days), Math.abs(daysHere)) : days;
   for (const prop of comp.getAllProperties('rrule')) {
     const recur = prop.getFirstValue();
     if (!(recur instanceof ICAL.Recur) || !recur.until) continue;
     const { until } = recur;
-    // The last day on the calendar of `now`, for a series that starts at `start`.
-    const lastDay = (start: ICAL.Time) => {
-      const t = dateToIcal(untilDate(recur, start.isDate, timeOfDay(recur, start)), start.isDate ? 'floating' : zoneOf(now), false, now);
+    // The last day of a series that starts at `start`, on its own calendar.
+    const lastDay = (start: ICAL.Time, more = 0) => {
+      const t = dateToIcal(untilDate(recur, start.isDate, timeOfDay(recur, start)), zoneOf(start), false, start);
+      t.adjust(more, 0, 0, 0);
       return { year: t.year, month: t.month, day: t.day };
     };
-    const last = lastDay(was ?? now);
+    // Days the rule names ("the first Monday") are the same in every zone.
+    const { BYDAY, BYMONTHDAY, BYYEARDAY } = recur.parts as Record<string, unknown[] | undefined>;
+    const last = lastDay(was ?? now, BYDAY || BYMONTHDAY || BYYEARDAY ? 0 : along);
     const fits = until.isDate === now.isDate && (now.isDate || (zoneOf(until) === 'floating') === (zoneOf(now) === 'floating'));
     if (fits && (now.isDate || JSON.stringify(lastDay(now)) === JSON.stringify(last))) continue;
     const fixed = recur.clone();
@@ -561,11 +579,11 @@ export function endOfDayLocal(d: Date): Date {
  * does an unchanged rule it shows in full, with the EXDATEs of either. Any
  * other choice replaces RRULE, RDATE and EXRULE; "does not repeat" also drops
  * the EXDATEs, which then exclude nothing. `was`: DTSTART before this edit,
- * which says how the UNTIL of the series reads (untilDate).
+ * which says how the UNTIL of the series reads (untilDate); `from`: see fitUntil.
  */
-export function applyRecurrence(comp: ICAL.Component, data: { rrule?: RecurrenceRule; ruleAsWritten?: RuleAsWritten }, allDay: boolean, floating = false, was?: ICAL.Time) {
+export function applyRecurrence(comp: ICAL.Component, data: { rrule?: RecurrenceRule; ruleAsWritten?: RuleAsWritten }, allDay: boolean, floating = false, was?: ICAL.Time, from = was) {
   // As written, except for UNTIL.
-  if ((!data.rrule && data.ruleAsWritten) || leavesRule(comp, data.rrule, was)) return fitUntil(comp, recurrenceStart(comp), was);
+  if ((!data.rrule && data.ruleAsWritten) || leavesRule(comp, data.rrule, was)) return fitUntil(comp, recurrenceStart(comp), was, from);
   comp.removeAllProperties('rrule');
   comp.removeAllProperties('rdate');
   comp.removeAllProperties('exrule');
