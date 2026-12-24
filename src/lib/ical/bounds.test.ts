@@ -16,6 +16,18 @@ const timed = <T>(f: () => T) => {
   return { value, ms: performance.now() - started };
 };
 
+describe('a calendar full of rules that never match', () => {
+  it('costs a few budgets, not one for each of its series', () => {
+    const never = (i: number) => parseObject({ ...raw(`BEGIN:VCALENDAR\nBEGIN:VEVENT\nUID:n${i}\nDTSTART:20200101T000000Z\nRRULE:FREQ=SECONDLY;BYMONTH=2;BYMONTHDAY=30\nSUMMARY:x\nEND:VEVENT\nEND:VCALENDAR`), calendarId: 'hostile' })!;
+    const show = (o: ReturnType<typeof never>) => expandEvent(o, new Date(2026, 9, 1), new Date(2026, 10, 1));
+    const first = timed(() => Array.from({ length: 10 }, (_, i) => show(never(i))));
+    const rest = timed(() => Array.from({ length: 200 }, (_, i) => show(never(100 + i))));
+    expect(rest.ms).toBeLessThan(Math.max(first.ms * 6, 500));
+    // Another calendar's series have theirs in full.
+    expect(starts(`BEGIN:VCALENDAR\nBEGIN:VEVENT\nUID:w\nDTSTART:20200106T080000Z\nRRULE:FREQ=WEEKLY\nSUMMARY:x\nEND:VEVENT\nEND:VCALENDAR`)).toHaveLength(4);
+  });
+});
+
 const event = (tzid: string, extra = '') => `BEGIN:VEVENT
 UID:zone
 DTSTART;TZID=${tzid}:20261012T090000

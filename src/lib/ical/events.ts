@@ -7,7 +7,7 @@ import { PERSISTENT_PROPERTY, readPersistent, writePersistent } from '../persist
 import { readSince, SINCE_PROPERTY, writeSince } from '../milestone';
 import { readTravel, writeTravel } from '../travel';
 import { cloneRoot, newUid, parseIcs, wrapCalendar, type ParsedObject } from './parse';
-import { applyRecurrence, budgetExpansion, budgetRecurrence, floatingTime, keepsRule, readRecurrence, recurToIcal } from './recurrence';
+import { applyRecurrence, budgetExpansion, budgetRecurrence, EXPANSION_STEPS, floatingTime, keepsRule, readRecurrence, recurToIcal } from './recurrence';
 import { dateToIcal, nowUtc, setTextProp, setTimeProp, zoneOf } from './time';
 import { buildVTimezone, clockSeconds, skippedSeconds } from './timezone';
 import type { Attendee, EditScope, EventData, EventStatus, Occurrence, PartStat, RecurrenceRule } from './types';
@@ -21,6 +21,20 @@ const DAY_MS = 86400000;
  * unknown rather than costing the same search again on every render.
  */
 const exhausted = new WeakMap<ParsedObject, number>();
+
+/**
+ * How many series of each calendar ran out of budget. A real calendar has none or a few (a rule that
+ * never matches); one made to stall the app has thousands, each of which would cost its full budget.
+ * After `FULL_BUDGETS` of them the next ones get half as much each time, down to `LEAST_STEPS`.
+ */
+const cutSeries = new Map<string, number>();
+const FULL_BUDGETS = 10;
+const LEAST_STEPS = 500;
+
+function stepsFor(calendarId: string): number {
+  const over = (cutSeries.get(calendarId) ?? 0) - FULL_BUDGETS;
+  return over < 0 ? EXPANSION_STEPS : Math.max(LEAST_STEPS, EXPANSION_STEPS / 2 ** (over + 1));
+}
 
 // -----------------------------------------------------------------------------
 // Reading
@@ -480,7 +494,7 @@ function seriesOccurrences(obj: ParsedObject, master: ICAL.Component, vevents: I
   const length = lengthIn(master);
   const durationMs = Math.max(0, length.toSeconds() * 1000);
   const iterator = event.iterator();
-  const budget = budgetExpansion(iterator);
+  const budget = budgetExpansion(iterator, stepsFor(obj.calendarId));
   const stop = exhausted.get(obj) ?? Infinity;
   // Nothing is known past `stop`. A range that begins after it would only pay
   // for the walk up to there, which costs as much as it did the first time.
@@ -520,7 +534,10 @@ function seriesOccurrences(obj: ParsedObject, master: ICAL.Component, vevents: I
   // The instances found are real; the series is shown up to there, and not
   // searched past it again. The same goes for one that reached the most
   // instances shown of a series: nothing after them would be shown either.
-  if (budget.cut || n > MAX_ITERATIONS) exhausted.set(obj, last);
+  if (budget.cut || n > MAX_ITERATIONS) {
+    if (budget.cut && !exhausted.has(obj)) cutSeries.set(obj.calendarId, (cutSeries.get(obj.calendarId) ?? 0) + 1);
+    exhausted.set(obj, last);
+  }
 
   // Overrides moved into the range from an instance outside of it.
   for (const c of vevents) {

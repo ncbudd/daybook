@@ -198,13 +198,17 @@ final class TaskCompleter {
     /** Lines with folding undone. */
     static List<String> unfold(String ics) {
         List<String> out = new ArrayList<>();
+        // One buffer per logical line: an inline attachment is folded into tens of thousands of them.
+        StringBuilder logical = null;
         for (String line : ics.replace("\r\n", "\n").split("\n", -1)) {
-            if (!out.isEmpty() && (line.startsWith(" ") || line.startsWith("\t"))) {
-                out.set(out.size() - 1, out.get(out.size() - 1) + line.substring(1));
+            if (logical != null && (line.startsWith(" ") || line.startsWith("\t"))) {
+                logical.append(line, 1, line.length());
             } else {
-                out.add(line);
+                if (logical != null) out.add(logical.toString());
+                logical = new StringBuilder(line);
             }
         }
+        if (logical != null) out.add(logical.toString());
         while (!out.isEmpty() && out.get(out.size() - 1).isEmpty()) out.remove(out.size() - 1);
         return out;
     }
@@ -247,11 +251,14 @@ final class TaskCompleter {
 
     /** First and last line (BEGIN, END) of the main VTODO, or null. */
     static int[] taskRange(List<String> lines) {
+        // Every task is looked through once; a file of tasks that never end would be so from each of them.
+        long left = 4L * lines.size() + 1000;
         for (int i = 0; i < lines.size(); i++) {
             if (!lines.get(i).trim().equalsIgnoreCase("BEGIN:VTODO")) continue;
             int depth = 0;
             boolean override = false;
             for (int j = i + 1; j < lines.size(); j++) {
+                if (--left < 0) return null;
                 String l = lines.get(j).trim();
                 if (l.toUpperCase(Locale.ROOT).startsWith("BEGIN:")) depth++;
                 else if (l.equalsIgnoreCase("END:VTODO") && depth == 0) {

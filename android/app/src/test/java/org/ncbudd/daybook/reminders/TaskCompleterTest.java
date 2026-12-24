@@ -81,6 +81,20 @@ public class TaskCompleterTest {
         assertEquals("x".repeat(75) + "\r\n", ascii.toString());
     }
 
+    /** Reading one of these must not hold the phone up: an inline picture, and tasks that never end. */
+    @Test(timeout = 5000)
+    public void readsHugeAndBrokenTasksInTimeThatGrowsWithTheirSize() {
+        String picture = "ATTACH;ENCODING=BASE64;VALUE=BINARY:" + ("A".repeat(74) + "\r\n ").repeat(60_000) + "\r\n";
+        String task = TASK.replace("STATUS:", picture + "STATUS:");
+        assertNull(TaskCompleter.check(task, "t1", DUE));
+        assertEquals("t1", TaskCompleter.uidOf(task));
+
+        assertNull(TaskCompleter.taskRange(TaskCompleter.unfold("BEGIN:VTODO\r\n".repeat(100_000))));
+        // Dates changed on their own before the task itself are looked through as before.
+        String changed = "BEGIN:VTODO\r\nUID:t1\r\nRECURRENCE-ID:20261012T070000Z\r\nEND:VTODO\r\n".repeat(500);
+        assertEquals("t1", TaskCompleter.uidOf(TASK.replace("BEGIN:VTODO", changed + "BEGIN:VTODO")));
+    }
+
     @Test
     public void readsAMultistatusAsAServerWritesIt() throws Exception {
         String xml = "<?xml version=\"1.0\" encoding=\"utf-8\"?>\n"

@@ -29,6 +29,9 @@ import java.util.Set;
 import java.util.TimeZone;
 import java.util.function.BooleanSupplier;
 
+import org.ncbudd.daybook.vault.SecretVault;
+import org.ncbudd.daybook.vault.VaultException;
+
 /**
  * Daybook: copies the events of the app's CalDAV calendars into a read-only
  * calendar of Android's own (CalendarContract), so that Android Auto, widgets
@@ -54,6 +57,7 @@ public final class PhoneCalendarMirror {
     private static final String PREFS = "daybook_phone_calendar";
     /** Whether the Daybook account may have calendars in Android's calendar (unknown counts as yes). */
     private static final String KEY_PRESENT = "present";
+    private static final String VAULT_ERROR = "daybook.phoneCalendarError";
     /**
      * Set the moment the app turns the copy off (setEnabled), before the sync configuration reaches the
      * vault: a run that started with the old configuration reads it at its start and again before it
@@ -499,10 +503,15 @@ public final class PhoneCalendarMirror {
 
     private static void record(Context context, int events, String error) {
         SharedPreferences.Editor e = context.getSharedPreferences(PREFS, Context.MODE_PRIVATE).edit();
-        e.putLong("lastRun", System.currentTimeMillis()).putInt("events", events);
-        if (error == null) e.remove("lastError");
-        else e.putString("lastError", error);
-        e.apply();
+        // An earlier version kept the error here, in the clear: it names the user's calendars.
+        e.putLong("lastRun", System.currentTimeMillis()).putInt("events", events).remove("lastError").apply();
+        SecretVault vault = SecretVault.get(context);
+        try {
+            if (error == null) vault.remove(VAULT_ERROR);
+            else vault.putString(VAULT_ERROR, error);
+        } catch (VaultException ignored) {
+            // The settings screen then shows the last run without its error.
+        }
     }
 
     /** What the settings screen shows: when it last ran, how many instances, the last error. */
@@ -510,12 +519,13 @@ public final class PhoneCalendarMirror {
         SharedPreferences p = context.getSharedPreferences(PREFS, Context.MODE_PRIVATE);
         JSONObject out = new JSONObject();
         try {
+            out.put("permission", hasPermission(context));
             out.put("lastRun", p.getLong("lastRun", 0));
             out.put("events", p.getInt("events", 0));
-            if (p.contains("lastError")) out.put("lastError", p.getString("lastError", ""));
-            out.put("permission", hasPermission(context));
+            String error = SecretVault.get(context).getString(VAULT_ERROR);
+            if (error != null) out.put("lastError", error);
         } catch (Exception ignored) {
-            // A JSONObject.put of these types does not fail.
+            // The vault cannot be read: the status without its error.
         }
         return out;
     }

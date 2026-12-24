@@ -56,6 +56,30 @@ describe('import/export', () => {
     expect(performance.now() - started).toBeLessThan(6000);
   });
 
+  it('splits thousands of items that say the same and have no UID in linear time', () => {
+    const file = `BEGIN:VCALENDAR\nVERSION:2.0\n${'BEGIN:VEVENT\nDTSTART:20261012T090000Z\nSUMMARY:Same\nEND:VEVENT\n'.repeat(4000)}END:VCALENDAR`;
+    const started = performance.now();
+    const items = splitIcsFile(file);
+    expect(new Set(items.map((i) => i.uid)).size).toBe(4000);
+    expect(performance.now() - started).toBeLessThan(5000);
+  });
+
+  it('gives no item a time zone of hundreds of kilobytes', () => {
+    const zone = `BEGIN:VTIMEZONE\nTZID:Europe/Berlin\nX-FILL:${'x'.repeat(100_000)}\nBEGIN:STANDARD\nDTSTART:19700101T000000\nTZOFFSETFROM:+0100\nTZOFFSETTO:+0100\nEND:STANDARD\nEND:VTIMEZONE\n`;
+    const [item] = splitIcsFile(`BEGIN:VCALENDAR\nVERSION:2.0\n${zone}BEGIN:VEVENT\nUID:a\nDTSTART;TZID=Europe/Berlin:20261012T090000\nSUMMARY:A\nEND:VEVENT\nEND:VCALENDAR`);
+    // The platform's own takes its place.
+    expect(item.data).toMatch(/BEGIN:VTIMEZONE\r\nTZID:Europe\/Berlin/);
+    expect(item.data.length).toBeLessThan(20_000);
+  });
+
+  it('leaves out of a file from elsewhere what only the user may ask for', () => {
+    const file = 'BEGIN:VCALENDAR\nVERSION:2.0\nBEGIN:VEVENT\nUID:a\nDTSTART:20261012T090000Z\nX-DAYBOOK-PERSISTENT:TRUE\nX-PATRYKPRO-HIDDEN:TRUE\nX-DAYBOOK-TRAVEL:20\nEND:VEVENT\nEND:VCALENDAR';
+    expect(splitIcsFile(file, { foreign: true })[0].data).not.toMatch(/PERSISTENT|HIDDEN/);
+    expect(splitIcsFile(file, { foreign: true })[0].data).toMatch(/X-DAYBOOK-TRAVEL:20/);
+    // A backup of the user's own keeps them.
+    expect(splitIcsFile(file)[0].data).toMatch(/PERSISTENT:TRUE[\s\S]*HIDDEN:TRUE/);
+  });
+
   it('takes in every calendar of a file that holds several (audit 2026-12-21)', () => {
     const cal = (uid: string, extra = '') => `BEGIN:VCALENDAR\r\nVERSION:2.0\r\nPRODID:x\r\nBEGIN:VEVENT\r\nUID:${uid}\r\nDTSTAMP:20260101T000000Z\r\nDTSTART:20260105T100000Z\r\n${extra}SUMMARY:${uid}\r\nEND:VEVENT\r\nEND:VCALENDAR\r\n`;
     const items = splitIcsFile(cal('one') + cal('two') + cal('one', 'RECURRENCE-ID:20260112T100000Z\r\n'));

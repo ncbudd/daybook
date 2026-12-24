@@ -327,6 +327,9 @@ describe('addresses in answers', () => {
     expect(siteOf('cal.firma.com.br')).toBe('firma.com.br');
     expect(siteOf('Mail.Example.PL.')).toBe('example.pl');
     expect(siteOf('192.168.1.10')).toBe('192.168.1.10');
+    // Names anybody can have one under: the neighbour's server is not this one's.
+    expect(siteOf('dav.home.duckdns.org')).toBe('home.duckdns.org');
+    expect(siteOf('nas.synology.me')).toBe('nas.synology.me');
     expect(siteOf('[::1]')).toBe('[::1]');
     expect(siteOf('nas')).toBe('nas');
   });

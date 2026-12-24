@@ -577,7 +577,7 @@ export const en = {
   'data.feedHttp': 'Could not load the subscribed calendar (HTTP {status}).',
   'data.feedNotIcs': 'The address did not return an iCalendar (.ics) file.',
   'data.feedTimeout': 'The subscribed calendar did not load in time.',
-  'data.feedTooLarge': 'The subscribed calendar is larger than {mib} MiB.',
+  'data.feedTooLarge': 'The calendar is larger than {mib} MiB.',
   'data.readOnly': '"{name}" is read-only.',
   'data.accountMissing': 'This account is no longer on this device.',
   'data.calendarMissing': 'The calendar could not be found. It may have been removed.',

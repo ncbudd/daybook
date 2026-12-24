@@ -91,7 +91,7 @@ function AddFromFile({ text, name }: { text: string; name?: string }) {
   const calendars = useData((s) => s.calendars);
   const parsed = useMemo(() => {
     try {
-      return { items: splitIcsFile(text), invite: /^METHOD:REQUEST/im.test(text), error: '' };
+      return { items: splitIcsFile(text, { foreign: true }), invite: /^METHOD:REQUEST/im.test(text), error: '' };
     } catch (err) {
       return { items: [] as ImportItem[], invite: false, error: errorMessage(err) };
     }

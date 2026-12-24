@@ -71,19 +71,33 @@ export class DavAddressRefused extends DavNetworkError {
  * registrations (co.uk, com.pl, com.br): a domain registered there has three
  * labels. A stand-in for the public suffix list, which the app does not carry.
  */
-const SECOND_LEVEL_SUFFIXES = new Set(['ac', 'co', 'com', 'edu', 'gov', 'gob', 'ltd', 'mil', 'net', 'ne', 'nom', 'or', 'org', 'plc', 'sch']);
+const SECOND_LEVEL_SUFFIXES = new Set(['ac', 'co', 'com', 'edu', 'go', 'gov', 'gob', 'gouv', 'id', 'ltd', 'me', 'mil', 'net', 'ne', 'nom', 'or', 'org', 'plc', 'sch']);
+
+/**
+ * Names under which anybody can have one of their own: dynamic DNS, NAS makers' addresses, tunnels
+ * and hosting. Two hosts there belong to two people (home.duckdns.org, other.duckdns.org).
+ */
+const SHARED_SUFFIXES = new Set(
+  (
+    'asuscomm.com azurewebsites.net chickenkiller.com cloudfront.net crabdance.com ddns.net ddnsfree.com dedyn.io diskstation.me dnsalias.com dscloud.biz dscloud.me ' +
+    'dsmynas.com duckdns.org dyndns.org dynu.net eu.org fly.dev freeddns.org github.io goip.de herokuapp.com homeip.net homelinux.org hopto.org i234.me ignorelist.com ' +
+    'mooo.com my-router.de myds.me myfritz.net myqnapcloud.com netlify.app ngrok-free.app ngrok.app ngrok.io nip.io no-ip.org onrender.com pages.dev remotewd.com ' +
+    'selfhost.eu servebeer.com spdns.de sslip.io strangled.net synology.me sytes.net tplinkdns.com trycloudflare.com ts.net us.to vercel.app web.app webhop.me workers.dev zapto.org'
+  ).split(' '),
+);
 
 /**
  * The registrable domain of a host, roughly: its last two labels, or three
- * under a country's second level (`SECOND_LEVEL_SUFFIXES`). An IP address or
- * a name of one label is itself.
+ * under a country's second level (`SECOND_LEVEL_SUFFIXES`) or a name shared
+ * by many (`SHARED_SUFFIXES`). An IP address or a name of one label is itself.
  */
 export function siteOf(hostname: string): string {
   const host = hostname.toLowerCase().replace(/\.$/, '');
   if (host.includes(':') || host.startsWith('[') || /^\d+(\.\d+){3}$/.test(host)) return host;
   const labels = host.split('.');
   const country = labels.length > 2 && labels[labels.length - 1].length === 2 && SECOND_LEVEL_SUFFIXES.has(labels[labels.length - 2]);
-  return labels.slice(-(country ? 3 : 2)).join('.');
+  const site = labels.slice(-(country ? 3 : 2)).join('.');
+  return SHARED_SUFFIXES.has(site) ? labels.slice(-3).join('.') : site;
 }
 
 /**

@@ -6,6 +6,9 @@ import { errorMessage, useUi } from '@/store/ui';
 import { isNative } from './platform';
 import { addMissingTimezones } from './ical/events';
 import { hash } from './backend/names';
+import { HIDDEN_PROPERTY } from './hidden';
+import { PERSISTENT_PROPERTY } from './persistent';
+import { LEGACY_HIDDEN, LEGACY_PERSISTENT } from './ical/xprops';
 import { parseCalendars, parseIcs, wrapCalendar, type RawObject } from './ical/parse';
 
 export interface ImportItem {
@@ -19,18 +22,29 @@ export interface ImportItem {
  * gets the same UID each time the file is read (a feed refreshed every 15
  * minutes, the same file imported twice), so it keeps its address, its
  * reminders and what is shown of it. A second item that says the same in one
- * file gets -2, the next -3, in the order of the file.
+ * file gets -2, the next -3, in the order of the file; `numbers` holds the
+ * next one of each, so that thousands alike do not each count from 2 again.
  */
-function uidFromContent(comp: ICAL.Component, taken: (uid: string) => boolean): string {
+function uidFromContent(comp: ICAL.Component, taken: (uid: string) => boolean, numbers: Map<string, number>): string {
   const said = ['dtstart', 'due', 'summary', 'rrule', 'recurrence-id'].map((name) => comp.getFirstProperty(name)?.toICALString() ?? '');
   const base = `nouid-${hash([comp.name, ...said].join('|'))}`;
   let uid = `${base}@daybook.ncbudd.org`;
-  for (let n = 2; taken(uid); n++) uid = `${base}-${n}@daybook.ncbudd.org`;
+  let n = numbers.get(base) ?? 2;
+  while (taken(uid)) uid = `${base}-${n++}@daybook.ncbudd.org`;
+  numbers.set(base, n);
   return uid;
 }
 
-/** Splits an .ics file into storable calendar objects. */
-export function splitIcsFile(text: string): ImportItem[] {
+/** A VTIMEZONE longer than this is left out: the platform's own zones are a tenth of it, and every item gets a copy. */
+const MAX_TIMEZONE = 64 * 1024;
+/** What the items of one file may come to, their copies of its time zones included, in characters. */
+const MAX_SPLIT = 64 * 1024 * 1024;
+
+/** What only the user may ask for: a notification that stays, a title that is not shown. A file or feed from elsewhere must not. */
+const OWN_CHOICES = [PERSISTENT_PROPERTY, LEGACY_PERSISTENT, HIDDEN_PROPERTY, LEGACY_HIDDEN];
+
+/** Splits an .ics file into storable calendar objects. `foreign`: written by somebody else, so without `OWN_CHOICES`. */
+export function splitIcsFile(text: string, { foreign = false } = {}): ImportItem[] {
   const roots = parseCalendars(text);
   // By TZID once, and each object pushed onto its group: a file of many objects sharing one UID stays linear.
   // The first definition of a zone counts, as in one calendar.
@@ -39,10 +53,12 @@ export function splitIcsFile(text: string): ImportItem[] {
   const items = [...roots.flatMap((root) => root.getAllSubcomponents('vevent')), ...roots.flatMap((root) => root.getAllSubcomponents('vtodo'))];
   const written = new Set(items.map((c) => c.getFirstPropertyValue('uid')).filter(Boolean).map(String));
   const derived = new Set<string>();
+  const numbers = new Map<string, number>();
   for (const comp of items) {
+    if (foreign) for (const name of OWN_CHOICES) comp.removeAllProperties(name);
     let uid = comp.getFirstPropertyValue('uid') as string | null;
     if (!uid) {
-      uid = uidFromContent(comp, (candidate) => written.has(candidate) || derived.has(candidate));
+      uid = uidFromContent(comp, (candidate) => written.has(candidate) || derived.has(candidate), numbers);
       derived.add(uid);
       comp.updatePropertyWithValue('uid', uid);
     }
@@ -51,6 +67,18 @@ export function splitIcsFile(text: string): ImportItem[] {
     else groups.set(uid, [comp]);
   }
   const out: ImportItem[] = [];
+  // Written once each; an oversized one is dropped, and the item then gets the platform's (addMissingTimezones).
+  const zoneText = new Map<string, string | null>();
+  const textOfZone = (id: string, tz: ICAL.Component) => {
+    let known = zoneText.get(id);
+    if (known === undefined) {
+      const text = tz.toString();
+      known = text.length > MAX_TIMEZONE ? null : text;
+      zoneText.set(id, known);
+    }
+    return known;
+  };
+  let size = 0;
   for (const [uid, comps] of groups) {
     const usedTz = new Set<string>();
     for (const c of comps) {
@@ -62,11 +90,16 @@ export function splitIcsFile(text: string): ImportItem[] {
     const cal = wrapCalendar();
     for (const id of usedTz) {
       const tz = timezones.get(id);
-      if (tz) cal.addSubcomponent(ICAL.Component.fromString(tz.toString()));
+      const text = tz && textOfZone(id, tz);
+      if (text) cal.addSubcomponent(ICAL.Component.fromString(text));
     }
     for (const c of comps) cal.addSubcomponent(ICAL.Component.fromString(c.toString()));
     addMissingTimezones(cal);
-    out.push({ uid, data: cal.toString() + '\r\n', kind: comps[0].name === 'vtodo' ? 'task' : 'event' });
+    const data = cal.toString() + '\r\n';
+    // A small file can name one zone thousands of times over, and its items would fill the memory.
+    size += data.length;
+    if (size > MAX_SPLIT) throw new Error(t('data.feedTooLarge', { mib: MAX_SPLIT / 1024 / 1024 }));
+    out.push({ uid, data, kind: comps[0].name === 'vtodo' ? 'task' : 'event' });
   }
   return out;
 }

@@ -601,7 +601,7 @@ function feedObjects(cal: Calendar, res: DavResponseRaw): ObjectMap {
   if (res.status >= 400) throw new DavHttpError(res.status, t('data.feedHttp', { status: res.status }), res.body);
   if (!res.body.includes('BEGIN:VCALENDAR')) throw new Error(t('data.feedNotIcs'));
   const map: ObjectMap = {};
-  for (const item of splitIcsFile(res.body)) {
+  for (const item of splitIcsFile(res.body, { foreign: true })) {
     const objUrl = `sub://${cal.id}/${encodeURIComponent(item.uid)}`;
     map[objUrl] = { url: objUrl, etag: String(item.data.length), calendarId: cal.id, data: item.data };
   }
