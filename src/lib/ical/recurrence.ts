@@ -106,6 +106,7 @@ const SHOWN = Symbol('shown');
 interface Dates {
   next(): ICAL.Time | null;
   exDates: ICAL.Time[];
+  _extractDates(comp: ICAL.Component, name: string): ICAL.Time[];
   [EXCLUDED]?: Set<string>;
   [SHOWN]?: number;
 }
@@ -126,6 +127,13 @@ if (!expansionProto[INSTALLED]) {
       return at;
     }
   };
+  // A period given as RDATE is a date too: its start, as long as the others. ical.js fails on it.
+  expansionProto._extractDates = (comp, name) =>
+    comp
+      .getAllProperties(name)
+      .flatMap((prop) => prop.getValues() as (ICAL.Time | ICAL.Period)[])
+      .map((v) => (v instanceof ICAL.Period ? v.start : v))
+      .sort((a, b) => a.compare(b));
   expansionProto[INSTALLED] = true;
 }
 

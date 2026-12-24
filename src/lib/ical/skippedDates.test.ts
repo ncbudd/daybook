@@ -28,3 +28,7 @@ describe('a date taken out of a series', () => {
 it('a date that both the rule and RDATE give is shown once', () => {
   expect(days(...WEEKLY, 'RDATE;TZID=Europe/Berlin:20260112T090000,20260114T090000')).toEqual(['1/5', '1/12', '1/14', '1/19', '1/26', '2/2']);
 });
+
+it('an extra date written as a period is shown, as long as the others', () => {
+  expect(days(...WEEKLY, 'RDATE;VALUE=PERIOD:20260107T080000Z/PT2H,20260109T080000Z/20260109T110000Z')).toEqual(['1/5', '1/7', '1/9', '1/12', '1/19', '1/26', '2/2']);
+});
