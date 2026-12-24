@@ -37,6 +37,11 @@ export interface OutboxEntry {
   stalled?: boolean;
   /** Made again after a delete that was sent without an answer: gone from the server, it was this device that deleted it. */
   remade?: boolean;
+  /**
+   * What was sent for this item without an answer since `etag`. The server may
+   * have stored one of these: finding it there is no change made elsewhere.
+   */
+  tried?: string[];
   /** For a conflict: the server's version now; null when it was deleted there. */
   server?: { etag: string; data: string } | null;
   /**
@@ -143,7 +148,7 @@ function mergeStored(stored: OutboxEntry[], current: OutboxEntry[]): OutboxEntry
     if (folded) {
       const keepConflict = folded.state === 'conflict' && x.state !== 'conflict';
       out.push({
-        ...withLinks({ ...folded, original: folded.original ?? x.original }, x),
+        ...withLinks({ ...folded, original: folded.original ?? x.original, tried: union(folded.tried, x.tried) }, x),
         id: x.id,
         state: keepConflict ? folded.state : x.state,
         error: keepConflict ? folded.error : x.error,

@@ -24,7 +24,7 @@ import { assertHttpUrl, assertNoCredentials, DavHttpError, DirectFetchUnavailabl
 import { holidaysIn } from '@/lib/holidays';
 import { createEventIcs, type WriteOp } from '@/lib/ical/events';
 import { clearParseCache, errorKind, parseObject, type RawObject } from '@/lib/ical/parse';
-import { saysTheSame } from '@/lib/ical/same';
+import { isWhatWasSent, saysTheSame } from '@/lib/ical/same';
 import { splitIcsFile } from '@/lib/importExport';
 import { isNative, transportFor } from '@/lib/platform';
 import { readSecret, sealSecret, type SecretFailure } from '@/lib/secretBox';
@@ -1134,10 +1134,12 @@ export const useData = create<DataState>()(
             if (queued) {
               // A newer change of this item is already queued behind this direct write.
               // Keep the newer change's data instead of folding the older write over it.
+              // It may have arrived all the same: a delete is still sent, and what was sent is known when it turns up there.
+              const sent = { stalled: true, ...(change.type === 'delete' ? { remade: true } : { tried: [change.data] }) };
               if (change.type === 'create') {
-                await replaceEntry(queued.id, queued.kind === 'delete' ? null : withLinks({ ...queued, kind: 'create', etag: '', stalled: true }, links));
+                await replaceEntry(queued.id, withLinks({ ...queued, kind: queued.kind === 'delete' ? 'delete' : 'create', etag: '', ...sent }, links));
               } else {
-                await replaceEntry(queued.id, withLinks({ ...queued, kind: queued.kind === 'delete' ? 'delete' : 'update', etag: previous?.etag ?? '', stalled: true }, links));
+                await replaceEntry(queued.id, withLinks({ ...queued, kind: queued.kind === 'delete' ? 'delete' : 'update', etag: previous?.etag ?? '', ...sent }, links));
               }
               cacheObjects(cal.id);
               return { calendarId: cal.id, url, type: change.type, previous };
@@ -1270,7 +1272,8 @@ export const useData = create<DataState>()(
         // The phone's background refresh leaves items with waiting changes alone, by UID (lib/reminders.ts).
         const uid = change.type === 'delete' && previous ? uidOf(previous) : undefined;
         // A send that found the server out of reach is marked: only then may the banner show with a connection.
-        const mark = (e: OutboxEntry | null): OutboxEntry | null => (e ? withLinks({ ...e, ...(uid ? { uid } : {}), ...(trySoon ? {} : { stalled: true }) }, links) : null);
+        const failed = trySoon ? {} : { stalled: true, ...(change.type === 'delete' ? {} : { tried: [change.data] }) };
+        const mark = (e: OutboxEntry | null): OutboxEntry | null => (e ? withLinks({ ...e, ...(uid ? { uid } : {}), ...failed }, links) : null);
         const again = change.type === 'create' ? withdrawn.get(url) : undefined;
         if (waiting) {
           // A create on its way to the server cannot be called back: deleting it
@@ -1317,6 +1320,10 @@ export const useData = create<DataState>()(
         if (trySoon && !knownOffline()) void syncAfresh(cal.accountId).catch(() => {});
         return { calendarId: cal.id, url, type: change.type, previous, queued: true };
       };
+
+      /** Whether `cur` does not know yet that `sent` went out without an answer. */
+      const untold = (cur: OutboxEntry, sent: OutboxEntry): boolean => sent.data !== undefined && !cur.tried?.includes(sent.data);
+      const withTried = (cur: OutboxEntry, sent: OutboxEntry): OutboxEntry => (untold(cur, sent) ? { ...cur, tried: [...(cur.tried ?? []), sent.data!] } : cur);
 
       /**
        * Daybook: sends what waits for the account, oldest first. A change the
@@ -1389,7 +1396,7 @@ export const useData = create<DataState>()(
               const now = outboxEntries().find((e) => e.id === sent.id);
               if (now?.kind === 'delete') await replaceEntry(sent.id, null);
               // Made again (an undo) while the delete was on its way: the server has nothing there now.
-              else if (now) await replaceEntry(sent.id, { ...now, kind: 'create', etag: '' });
+              else if (now) await replaceEntry(sent.id, { ...now, kind: 'create', etag: '', tried: undefined });
               continue;
             }
             const saved = await backend.putObject(cal, sent.url, sent.data ?? '', sent.kind, sent.kind === 'update' ? sent.etag || undefined : undefined);
@@ -1403,14 +1410,14 @@ export const useData = create<DataState>()(
               if (!saved) void syncAfresh(accountId).catch(() => {});
             } else if (now) {
               // Changed again while it was on its way: what waits now builds on what was just stored, and nothing waits for it any more.
-              await replaceEntry(sent.id, { ...now, kind: now.kind === 'delete' ? 'delete' : 'update', etag: saved?.etag ?? '', gives: undefined, original: undefined });
+              await replaceEntry(sent.id, { ...now, kind: now.kind === 'delete' ? 'delete' : 'update', etag: saved?.etag ?? '', tried: undefined, gives: undefined, original: undefined });
             }
           } catch (err) {
             if (isBackendError(err, ...QUEUE_CODES)) {
               // Out of reach: the banner may now say it waits, even with a connection.
               const cur = outboxEntries().find((e) => e.id === sent.id);
               const remade = sent.kind === 'delete' && !!cur && cur.kind !== 'delete';
-              if (cur && cur.state === 'pending' && (!cur.stalled || remade)) await replaceEntry(cur.id, { ...cur, stalled: true, ...(remade ? { remade } : {}) }).catch(() => {});
+              if (cur && cur.state === 'pending' && (!cur.stalled || remade || untold(cur, sent))) await replaceEntry(cur.id, { ...withTried(cur, sent), stalled: true, ...(remade ? { remade } : {}) }).catch(() => {});
               throw err;
             }
             // A server with one UID per account (iCloud, SOGo, ...) refuses the
@@ -1438,7 +1445,7 @@ export const useData = create<DataState>()(
             // the server always fails on does not hold up the account.
             if (err instanceof BackendError && err.status !== undefined && [502, 503, 504].includes(err.status)) {
               const cur = outboxEntries().find((e) => e.id === sent.id);
-              if (cur && !cur.stalled) await replaceEntry(cur.id, { ...cur, stalled: true }).catch(() => {});
+              if (cur && (!cur.stalled || untold(cur, sent))) await replaceEntry(cur.id, { ...withTried(cur, sent), stalled: true }).catch(() => {});
               continue;
             }
             const gone = isBackendError(err, 'not-found');
@@ -1459,18 +1466,25 @@ export const useData = create<DataState>()(
                 continue;
               }
               if (!server && now?.remade) {
-                await replaceEntry(sent.id, { ...now, kind: 'create', etag: '', remade: undefined });
+                await replaceEntry(sent.id, { ...now, kind: 'create', etag: '', remade: undefined, tried: undefined });
                 order.push(sent.id);
                 continue;
               }
               // The same as here: an earlier send arrived and only its answer was lost.
-              if (server && sent.data !== undefined && server.data === sent.data) {
+              if (server && sent.data !== undefined && isWhatWasSent(sent.data, server.data)) {
+                arrived = true;
                 if (now && now.kind === sent.kind && now.data === sent.data) {
                   showServerVersion(cal.id, sent.url, server);
                   await replaceEntry(sent.id, null);
                 } else if (now) {
-                  await replaceEntry(sent.id, { ...now, kind: now.kind === 'delete' ? 'delete' : 'update', etag: server.etag });
+                  await replaceEntry(sent.id, { ...now, kind: now.kind === 'delete' ? 'delete' : 'update', etag: server.etag, tried: undefined });
                 }
+                continue;
+              }
+              // Or one before it, changed here again since: this change goes over that.
+              if (server && now?.tried?.some((data) => isWhatWasSent(data, server.data))) {
+                await replaceEntry(sent.id, { ...now, kind: now.kind === 'delete' ? 'delete' : 'update', etag: server.etag, tried: undefined, gives: undefined, original: undefined });
+                order.unshift(sent.id);
                 continue;
               }
               await replaceEntry(sent.id, { ...sent, ...(now ?? {}), state: 'conflict', server });
@@ -1922,8 +1936,8 @@ export const useData = create<DataState>()(
             return;
           }
           const next: OutboxEntry = server
-            ? { ...entry, kind: entry.kind === 'delete' ? 'delete' : 'update', etag: server.etag, state: 'pending', server: undefined }
-            : { ...entry, kind: 'create', etag: '', state: 'pending', server: undefined };
+            ? { ...entry, kind: entry.kind === 'delete' ? 'delete' : 'update', etag: server.etag, state: 'pending', server: undefined, tried: undefined }
+            : { ...entry, kind: 'create', etag: '', state: 'pending', server: undefined, tried: undefined };
           await replaceEntry(entry.id, next);
           const account = accountById(entry.accountId);
           // Fresh: one running now may be past its sending step ("keep mine" waited 30 s for the next round).

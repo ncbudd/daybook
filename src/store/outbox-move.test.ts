@@ -446,6 +446,8 @@ describe('outbox: moves and splits given up (review 2026-12-21)', () => {
     ]);
     await app.sync().catch(() => {});
     refuse(app, 'putObject create fake://work/r');
+    // One begun without the connection may still be running.
+    await app.sync().catch(() => {});
     await app.sync();
     await app.state().discardChange(failed(app).id);
     app.online();

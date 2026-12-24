@@ -1,0 +1,179 @@
+// @vitest-environment jsdom
+// Daybook: sends whose answer was lost, starts after the app was stopped half-way, and syncs that come in between.
+import { IDBFactory } from 'fake-indexeddb';
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
+import { createEventIcs } from '@/lib/ical/events';
+
+vi.setConfig({ testTimeout: 30_000 });
+
+const USER = 'user1';
+const SERVER = { id: USER, kind: 'caldav' as const, name: 'Server', serverUrl: 'https://dav.example.org/', username: 'me', password: 'secret', useProxy: false };
+
+function ics(uid: string, title = uid): string {
+  return createEventIcs({
+    uid,
+    title,
+    description: '',
+    location: '',
+    start: new Date(2026, 10, 12, 9, 0),
+    end: new Date(2026, 10, 12, 10, 0),
+    allDay: false,
+    timezone: 'America/New_York',
+    alarms: [],
+    busy: true,
+    attendees: [],
+    categories: [],
+  });
+}
+
+const title = (data: string | undefined) => (data ? /^SUMMARY:(.*)$/m.exec(data)?.[1].trim() : undefined);
+
+/** The app starting over whatever IndexedDB and localStorage hold; `fake` may carry over a server. */
+async function boot(server?: import('@/lib/backend/fake').FakeBackend) {
+  vi.resetModules();
+  const data = await import('./data');
+  const outbox = await import('./outbox');
+  const backends = await import('@/lib/backend');
+  const storage = await import('@/lib/storage');
+  const { FakeBackend } = await import('@/lib/backend/fake');
+  const { BackendError } = await import('@/lib/backend/types');
+  const fake = server ?? new FakeBackend();
+  backends.registerBackend('caldav', () => fake);
+  const { useData } = data;
+  await useData.getState().init();
+  useData.setState((s) => ({ accounts: [...s.accounts.filter((a) => a.id !== USER), SERVER] }));
+  const state = () => useData.getState();
+  const cal = (remoteId = 'work') => state().calendars.find((c) => c.remoteId === remoteId)!;
+  const titles = (remoteId = 'work') =>
+    Object.values(state().objects[cal(remoteId)?.id] ?? {})
+      .map((o) => title(o.data))
+      .sort();
+  const onServer = (remoteId = 'work') =>
+    [...fake.calendars.get(remoteId)!.objects.values()].map((o) => title(o.data)).sort();
+  const entries = () => outbox.outboxEntries();
+  /** The connection drops: every call fails as a network failure would. */
+  const offline = () => {
+    fake.before = () => {
+      throw new BackendError('network', 'No connection');
+    };
+  };
+  const online = () => {
+    fake.before = undefined;
+  };
+  return { ...data, ...outbox, storage, fake, BackendError, state, cal, titles, onServer, entries, offline, online, sync: () => state().syncAccount(USER) };
+}
+
+beforeEach(() => {
+  localStorage.clear();
+  vi.stubGlobal('indexedDB', new IDBFactory());
+  vi.spyOn(console, 'warn').mockImplementation(() => {});
+});
+
+afterEach(() => {
+  vi.unstubAllGlobals();
+  vi.restoreAllMocks();
+});
+
+async function ready() {
+  const app = await boot();
+  app.fake.addCalendar('work', { components: ['VEVENT', 'VTODO'] });
+  return app;
+}
+type App = Awaited<ReturnType<typeof boot>>;
+
+/** The next write is stored, but the connection drops before its answer is here. */
+function loseAnswer(app: App) {
+  app.fake.after = () => {
+    app.fake.after = undefined;
+    app.offline();
+    throw new app.BackendError('network', 'The answer is lost');
+  };
+}
+
+/** From here on the server keeps items in words of its own, as most do. */
+function reword(app: App) {
+  const server = app.fake as unknown as { write: (stored: unknown, url: string, data: string) => unknown };
+  const write = server.write.bind(app.fake);
+  server.write = (stored, url, data) => write(stored, url, data.replace('BEGIN:VEVENT\r\n', 'BEGIN:VEVENT\r\nX-SERVER-NOTE:1\r\n'));
+}
+
+const etagOf = (app: App, url: string) => app.state().objects[app.cal().id][url].etag;
+
+describe('a save that arrived, but whose answer was lost', () => {
+  it('is no conflict with itself on a server that words items its own way', async () => {
+    const app = await ready();
+    reword(app);
+    await app.sync();
+    loseAnswer(app);
+    await app.state().applyOps([{ type: 'create', calendarId: app.cal().id, uid: 'a', data: ics('a', 'Once') }]);
+    await app.sync().catch(() => {});
+    app.online();
+    await app.sync();
+    expect(app.entries()).toEqual([]);
+    expect(app.onServer()).toEqual(['Once']);
+    expect(app.titles()).toEqual(['Once']);
+  });
+
+  it('is no conflict with a further edit made before the connection came back', async () => {
+    const app = await ready();
+    await app.sync();
+    loseAnswer(app);
+    const [url] = await app.state().applyOps([{ type: 'create', calendarId: app.cal().id, uid: 'a', data: ics('a', 'First') }]);
+    await app.state().applyOps([{ type: 'update', url, etag: '', data: ics('a', 'Second') }]);
+    await app.sync().catch(() => {});
+    app.online();
+    await app.sync();
+    expect(app.entries()).toEqual([]);
+    expect(app.onServer()).toEqual(['Second']);
+    expect(app.titles()).toEqual(['Second']);
+  });
+
+  it('nor with a delete', async () => {
+    const app = await ready();
+    const url = app.fake.seed('work', 'a', ics('a', 'Old'));
+    await app.sync();
+    loseAnswer(app);
+    await app.state().applyOps([{ type: 'update', url, etag: etagOf(app, url), data: ics('a', 'New') }]);
+    await app.state().applyOps([{ type: 'delete', url, etag: '' }]);
+    await app.sync().catch(() => {});
+    app.online();
+    await app.sync();
+    expect(app.entries()).toEqual([]);
+    expect(app.onServer()).toEqual([]);
+  });
+
+  it('is one with what another device made of it since', async () => {
+    const app = await ready();
+    await app.sync();
+    loseAnswer(app);
+    const [url] = await app.state().applyOps([{ type: 'create', calendarId: app.cal().id, uid: 'a', data: ics('a', 'First') }]);
+    await app.state().applyOps([{ type: 'update', url, etag: '', data: ics('a', 'Second') }]);
+    await app.sync().catch(() => {});
+    app.fake.seed('work', 'a', ics('a', 'Theirs'));
+    app.online();
+    await app.sync();
+    expect(app.entries()).toMatchObject([{ state: 'conflict' }]);
+    expect(app.onServer()).toEqual(['Theirs']);
+  });
+
+  it('does not bring an item back that was deleted while it was on its way', async () => {
+    const app = await ready();
+    await app.sync();
+    let drop = () => {};
+    app.fake.after = async () => {
+      await new Promise<void>((resolve) => (drop = resolve));
+      throw new app.BackendError('network', 'The answer is lost');
+    };
+    const saving = app.state().applyOps([{ type: 'create', calendarId: app.cal().id, uid: 'a', data: ics('a', 'Changed my mind') }]);
+    await vi.waitFor(() => expect(app.onServer()).toEqual(['Changed my mind']));
+    app.fake.after = undefined;
+    await app.state().applyOps([{ type: 'delete', url: 'fake://work/a.ics', etag: '' }]);
+    drop();
+    await saving;
+    await app.sync();
+    await app.sync();
+    expect(app.entries()).toEqual([]);
+    expect(app.titles()).toEqual([]);
+    expect(app.onServer()).toEqual([]);
+  });
+});
