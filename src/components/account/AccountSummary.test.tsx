@@ -94,7 +94,7 @@ describe('The sidebar status line', () => {
     useData.setState({ accounts: [local, { ...dav, error: 'down', errorCode: 'network' }] });
     useSyncStatus.setState({ online: false });
     await render(h(SidebarAccount));
-    expect(line().textContent).toBe("Offline - changes can't be saved");
+    expect(line().textContent).toBe('Offline - changes sync later');
     expect(document.querySelector('[data-dot]')).toBeNull();
   });
 

@@ -148,7 +148,7 @@ describe('The state of an account', () => {
     useSyncStatus.setState({ online: false });
     try {
       await card(account({ password: 'secret', passwordBox: 'v1.a.b', lastSync: Date.now() }));
-      expect(status()?.textContent).toBe("Offline - changes can't be saved");
+      expect(status()?.textContent).toBe('Offline - changes sync later');
     } finally {
       useSyncStatus.setState({ online: true });
     }

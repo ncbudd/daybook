@@ -38,7 +38,7 @@ describe('The status line (one state, the most important first)', () => {
   it('puts offline before the accounts', () => {
     const i = input({ online: false, accounts: [local, dav({ error: 'x', errorCode: 'network' })] });
     expect(states(i)).toEqual(['offline', 'unreachable', 'ok']);
-    expect(text(i)).toBe("Offline - changes can't be saved");
+    expect(text(i)).toBe('Offline - changes sync later');
   });
 
   it('says nothing about being offline with nothing to sync', () => {

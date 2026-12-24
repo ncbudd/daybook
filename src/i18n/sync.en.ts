@@ -6,7 +6,7 @@ export const syncEn = {
   'status.synced.server': 'Synced with {name}',
   'status.synced.servers': 'Synced with your servers',
   'status.synced': 'Synced',
-  'status.offline': "Offline - changes can't be saved",
+  'status.offline': 'Offline - changes sync later',
   'status.password': 'Enter the password for {name} again',
   'status.unreachable': "Couldn't reach the server",
   'status.error': "Couldn't sync {name}",
