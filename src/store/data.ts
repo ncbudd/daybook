@@ -1405,7 +1405,8 @@ export const useData = create<DataState>()(
             const now = outboxEntries().find((e) => e.id === sent.id);
             if (now && now.data === sent.data && now.kind === sent.kind) {
               // Shown before the entry goes: a change made while that is written to disk builds on it.
-              if (saved) showServerVersion(cal.id, sent.url, { etag: saved.etag, data: saved.data });
+              // Stored but not readable back: without an etag, the one it had is of the version before.
+              showServerVersion(cal.id, sent.url, saved ? { etag: saved.etag, data: saved.data } : { etag: '', data: sent.data ?? '' });
               await replaceEntry(sent.id, null);
               if (!saved) void syncAfresh(accountId).catch(() => {});
             } else if (now) {

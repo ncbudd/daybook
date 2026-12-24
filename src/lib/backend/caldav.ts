@@ -114,8 +114,9 @@ export class CalDavBackend implements CalendarBackend {
     return mapped(async () => {
       const saved = await this.client.putObject(url, data, mode, etag);
       if (saved) return { url, etag: saved, data };
-      // No etag in the answer: the server may have rewritten the data.
-      const fresh = await this.client.getObject(url);
+      // No etag in the answer: the server may have rewritten the data. It is stored
+      // whatever becomes of this request: a failure here must not read as a failed save.
+      const fresh = await this.client.getObject(url).catch(() => undefined);
       return fresh ? { url, etag: fresh.etag, data: fresh.data } : null;
     });
   }

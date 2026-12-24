@@ -195,3 +195,27 @@ describe('an item locked on the server for the moment (423)', () => {
     expect(app.onServer()).toEqual(['Dentist']);
   });
 });
+
+describe('a change that was stored but could not be read back', () => {
+  it('can be edited again at once: its old etag is not used for that', async () => {
+    const app = await ready();
+    const url = app.fake.seed('work', 'a', ics('a', 'Old'));
+    await app.sync();
+    app.offline();
+    await app.state().applyOps([{ type: 'update', url, etag: etagOf(app, url), data: ics('a', 'First') }]);
+    app.online();
+    const put = app.fake.putObject.bind(app.fake);
+    vi.spyOn(app.fake, 'putObject').mockImplementationOnce(async (...args) => {
+      await put(...args);
+      return null;
+    });
+    // The sync that is to read it does not get through.
+    app.fake.before = (call) => {
+      if (call === 'listCalendars') throw new app.BackendError('network', 'No connection');
+    };
+    await app.sync().catch(() => {});
+    expect(app.entries()).toEqual([]);
+    await app.state().applyOps([{ type: 'update', url, etag: etagOf(app, url), data: ics('a', 'Second') }]);
+    expect(app.onServer()).toEqual(['Second']);
+  });
+});

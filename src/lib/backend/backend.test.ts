@@ -259,6 +259,17 @@ describe('CalDavBackend', () => {
     expect(await backendFor(account()).putObject(calendar(), 'https://dav.example.com/alice/work/a.ics', 'DATA', 'create')).toBeNull();
   });
 
+  it('counts a write as stored when only reading it back fails', async () => {
+    for (const reading of [{ status: 503 }, { status: 429 }, 'cut'] as const) {
+      const { backendFor, DavNetworkError } = await load((req) => {
+        if (req.method === 'PUT') return { status: 204 };
+        if (reading === 'cut') throw new DavNetworkError('The connection dropped');
+        return reading;
+      });
+      expect(await backendFor(account()).putObject(calendar(), 'https://dav.example.com/alice/work/a.ics', 'DATA', 'update', '"old"')).toBeNull();
+    }
+  });
+
   it('turns refusals into backend errors', async () => {
     const answers: Record<string, Answer> = {
       'a.ics': { status: 412 },
