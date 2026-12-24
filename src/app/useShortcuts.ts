@@ -2,7 +2,7 @@ import { useEffect } from 'react';
 import { canDeleteItems, useData } from '@/store/data';
 import { useSettings, VIEWS } from '@/store/settings';
 import { errorMessage, useUi } from '@/store/ui';
-import { deleteOccurrence, openEditEvent, openNewTask, startNewEvent } from '@/lib/actions';
+import { openEditEvent, openNewTask, startNewEvent } from '@/lib/actions';
 import { refreshNow } from '@/lib/autoSync';
 import { t } from '@/i18n';
 import { isModalOpen } from '@/components/ui/Modal';
@@ -15,7 +15,7 @@ import { isPaletteOpen } from '@/components/paletteState';
 import { openDatePicker } from '@/lib/commands';
 import { undoLast } from '@/lib/undoStack';
 import { addDays } from 'date-fns';
-import { selectEvent } from '@/daybook/eventKeys';
+import { deleteAndGoOn, selectEvent } from '@/daybook/eventKeys';
 import { keyboardPhone } from '@/hooks/useKeyboardPhone';
 
 /**
@@ -139,7 +139,7 @@ export function useShortcuts() {
         openQuickAddEvent();
       }
       else if (k === 'e' && editable) openEditEvent(selected);
-      else if ((k === 'Delete' || k === 'Backspace') && deletable) void deleteOccurrence(selected);
+      else if ((k === 'Delete' || k === 'Backspace') && deletable) void deleteAndGoOn(selected);
       // Daybook: Shift+G goes to a typed date (D is the day view).
       else if (k === 'g' && e.shiftKey) {
         e.preventDefault();

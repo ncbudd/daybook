@@ -61,7 +61,7 @@ describe('the keys right after a move with the arrows, not saved yet', () => {
   });
 
   it('E saves the move first and opens the event where it is then', async () => {
-    actions.moveOccurrence.mockImplementationOnce(async () => store(at(10)));
+    actions.moveOccurrence.mockImplementationOnce(async () => void store(at(10)));
     handleEventKeys(press('e'), gym);
     await vi.advanceTimersByTimeAsync(KEY_MOVE_SETTLE_MS + 10);
     expect(actions.moveOccurrence).toHaveBeenCalledOnce();
@@ -101,6 +101,33 @@ describe('going from event to event', () => {
       expect(on()).toBe(id);
     }
     expect(selectEvent(-1)).toBe(false);
+  });
+
+  it('goes to the next one when the one it was on is deleted, and to the last one left at the end', async () => {
+    const remove = async (id: string) => {
+      const el = document.getElementById(id)!;
+      el.focus();
+      actions.deleteOccurrence.mockImplementationOnce(async () => el.remove());
+      handleEventKeys(press('Delete', { currentTarget: el }), { ...occ('mine'), key: el.dataset.occ! });
+      await new Promise((done) => setTimeout(done, 50));
+    };
+    await remove('early');
+    expect(on()).toBe('lunch');
+    document.getElementById('bins')!.remove();
+    await remove('lunch');
+    expect(on()).toBe('trip');
+  });
+
+  it('leaves the keyboard where it went meanwhile', async () => {
+    const early = document.getElementById('early')!;
+    early.focus();
+    actions.deleteOccurrence.mockImplementationOnce(async () => {
+      early.remove();
+      document.getElementById('outside')!.focus();
+    });
+    handleEventKeys(press('Delete', { currentTarget: early }), { ...occ('mine'), key: 'e' });
+    await new Promise((done) => setTimeout(done, 50));
+    expect(on()).toBe('outside');
   });
 
   it('does nothing without events', () => {

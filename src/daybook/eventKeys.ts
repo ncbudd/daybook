@@ -13,6 +13,26 @@ import { cancelKeyMove, flushKeyMove, useKeyMovePreview } from './keyMove';
 /** What J and K stop at: events, and the titles of tasks. */
 const STOPS = '[data-occ], [data-task] button:not([role="checkbox"]), [data-agenda-task] button:not([role="checkbox"])';
 
+/** Events and tasks on the page, in order; the pages beside it are not among them. */
+const stopsOn = (main: Element, which = STOPS) => [...main.querySelectorAll<HTMLElement>(which)].filter((el) => !el.closest('[data-pager-peer]'));
+
+/** Deletes the event the keyboard is on. Once it has gone the keyboard is on the next one, not back at the top of the page. */
+export async function deleteAndGoOn(occ: Occurrence): Promise<void> {
+  // The month's chips on a computer carry the event's key under another name.
+  const list = () => [...document.querySelectorAll('main')].flatMap((main) => stopsOn(main, `${STOPS}, [data-keymove]`));
+  const isOn = (el: HTMLElement) => (el.dataset.occ ?? el.dataset.keymove) === occ.key;
+  const before = list();
+  const active = document.activeElement as HTMLElement;
+  const at = isOn(active) ? before.indexOf(active) : before.findIndex(isOn);
+  await deleteOccurrence(occ);
+  if (at < 0) return;
+  requestAnimationFrame(() => {
+    if (before[at].isConnected || document.activeElement !== document.body) return;
+    const left = list();
+    (left[at] ?? left[at - 1])?.focus({ preventScroll: true });
+  });
+}
+
 /** An event chip's own keys. True when the press was one of them. */
 export function handleEventKeys(e: ReactKeyboardEvent, occ: Occurrence): boolean {
   if (e.ctrlKey || e.metaKey || e.altKey || e.shiftKey) return false;
@@ -28,7 +48,7 @@ export function handleEventKeys(e: ReactKeyboardEvent, occ: Occurrence): boolean
     else openEditEvent(occ);
   } else {
     if (moving) cancelKeyMove();
-    void deleteOccurrence(occ);
+    void deleteAndGoOn(occ);
   }
   return true;
 }
@@ -46,7 +66,7 @@ function onScreen(el: HTMLElement, box: DOMRect): boolean {
 export function selectEvent(dir: 1 | -1): boolean {
   const main = document.querySelector('main');
   if (!main) return false;
-  const stops = [...main.querySelectorAll<HTMLElement>(STOPS)].filter((el) => !el.closest('[data-pager-peer]'));
+  const stops = stopsOn(main);
   const at = stops.indexOf(document.activeElement as HTMLElement);
   let next: HTMLElement | undefined;
   if (at >= 0) next = stops[at + dir];
