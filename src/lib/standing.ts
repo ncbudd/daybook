@@ -102,15 +102,15 @@ function masterOf(obj: ParsedObject) {
 
 /**
  * The tokens of the items in a calendar that still want their persistent
- * notification, and the UIDs of every item there.
+ * notification, and every item there by its UID.
  */
-function calendarState(calendarId: string, self: ReadonlySet<string> | undefined): { outstanding: Set<string>; uids: Set<string> } {
+function calendarState(calendarId: string, self: ReadonlySet<string> | undefined): { outstanding: Set<string>; items: Map<string, ParsedObject> } {
   const outstanding = new Set<string>();
-  const uids = new Set<string>();
+  const items = new Map<string, ParsedObject>();
   for (const raw of Object.values(useData.getState().objects[calendarId] ?? {})) {
     const obj = parseObject(raw);
     if (!obj) continue;
-    uids.add(obj.uid);
+    items.set(obj.uid, obj);
     try {
       if (obj.kind === 'event') {
         const master = masterOf(obj);
@@ -125,15 +125,16 @@ function calendarState(calendarId: string, self: ReadonlySet<string> | undefined
       // An item that cannot be read says nothing either way.
     }
   }
-  return { outstanding, uids };
+  return { outstanding, items };
 }
 
 /**
  * The records whose items are dealt with: the task done (or moved on to its
  * next date), the event cancelled or declined, the item no longer persistent,
- * or its calendar removed. An item missing altogether counts only once its
- * calendar was brought up to date after the notification came: the background
- * refresh can show one the app has not downloaded yet.
+ * or its calendar removed. An item changed here since the notification came
+ * counts at once; one that is missing, or was like that before, only once its
+ * calendar was brought up to date: the background refresh can show an item, or
+ * a change of one, that the app has not downloaded yet.
  */
 export function dealtWith(records: readonly StandingRecord[]): number[] {
   const { accounts, calendars, hydrated } = useData.getState();
@@ -150,11 +151,8 @@ export function dealtWith(records: readonly StandingRecord[]): number[] {
     let state = states.get(cal.id);
     if (!state) states.set(cal.id, (state = calendarState(cal.id, self.get(cal.accountId))));
     if (state.outstanding.has(r.token)) continue;
-    if (state.uids.has(r.uid)) {
-      out.push(r.notice);
-      continue;
-    }
-    if (knownSince(cal, r.shownAt)) out.push(r.notice);
+    const item = state.items.get(r.uid);
+    if (knownSince(cal, r.shownAt) || (item && changedSince(item, r.shownAt))) out.push(r.notice);
   }
   return out;
 }

@@ -267,6 +267,24 @@ describe('dealtWith', () => {
     expect(dealtWith([record({ uid: 'new', token: 'new', shownAt: 1000 })])).toEqual([1]);
   });
 
+  it('keeps the one of a task moved, or an event made persistent, elsewhere until the app has synced too', () => {
+    // The background refresh had the new due time and the new choice, and showed both; the app is opened without a network.
+    const old = (ics: string) => ics.replace(/LAST-MODIFIED:\S+/g, 'LAST-MODIFIED:20200101T000000Z');
+    const shownAt = Date.now();
+    const account = (lastSync: number) => ({ accounts: [{ id: 'acc', kind: 'caldav', name: 'Fastmail', useProxy: false, lastSync } as never] });
+    useData.setState((s) => ({
+      ...account(shownAt - 3600_000),
+      objects: { c1: Object.fromEntries(Object.entries(s.objects.c1).map(([url, o]) => [url, { ...o, data: old(o.data) }])) },
+    }));
+    const records = [
+      record({ notice: 1, uid: 'task', token: standingToken('task', due.getTime() - 86400_000), task: true, shownAt }),
+      record({ notice: 2, uid: 'off', token: 'off', shownAt }),
+    ];
+    expect(dealtWith(records)).toEqual([]);
+    useData.setState(account(shownAt + 1000));
+    expect(dealtWith(records)).toEqual([1, 2]);
+  });
+
   it('judges nothing before the data is loaded', () => {
     useData.setState({ hydrated: false });
     expect(dealtWith([record({ cal: 'gone' })])).toEqual([]);
