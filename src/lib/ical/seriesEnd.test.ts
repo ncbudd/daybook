@@ -7,8 +7,8 @@ import type { EditScope, EventData } from './types';
 
 let n = 0;
 const parse = (data: string): ParsedObject => parseObject({ url: `https://x.test/cal/e${n++}.ics`, etag: '"1"', calendarId: 'cal', data })!;
-const series = (rule: string, zone = ';TZID=Europe/Berlin') =>
-  parse(['BEGIN:VCALENDAR', 'VERSION:2.0', 'PRODID:test', 'BEGIN:VEVENT', 'UID:u', 'SUMMARY:Swimming', `DTSTART${zone}:20260105T090000`, `DTEND${zone}:20260105T100000`, `RRULE:${rule}`, 'END:VEVENT', 'END:VCALENDAR', ''].join('\r\n'));
+const series = (rule: string, zone = ';TZID=Europe/Berlin', hour = '09') =>
+  parse(['BEGIN:VCALENDAR', 'VERSION:2.0', 'PRODID:test', 'BEGIN:VEVENT', 'UID:u', 'SUMMARY:Swimming', `DTSTART${zone}:20260105T${hour}0000`, `DTEND${zone}:20260105T${hour}3000`, `RRULE:${rule}`, 'END:VEVENT', 'END:VCALENDAR', ''].join('\r\n'));
 const Q1: [Date, Date] = [new Date(2026, 0, 1), new Date(2026, 3, 1)];
 const times = (o: ParsedObject) => expandEvent(o, ...Q1).map((x) => `${x.start.getMonth() + 1}/${x.start.getDate()} ${x.start.getHours()}`);
 
@@ -39,4 +39,11 @@ it('a series cut by "this and following" gets no date back at an earlier time', 
 it('its end stays as written while its time of day stays', () => {
   const obj = series('FREQ=WEEKLY;UNTIL=20260119T080000Z');
   expect(move(obj, 0, 0, 'all', { title: 'Diving' })[0].data).toContain('RRULE:FREQ=WEEKLY;UNTIL=20260119T080000Z');
+});
+
+it('the day it ends on is one of its own zone, not of this device', () => {
+  // Mondays and Wednesdays 14:00 in Honolulu, 1:00 of the next day here; two hours earlier is the day before here.
+  const obj = series('FREQ=WEEKLY;BYDAY=MO,WE;UNTIL=20260114T120000Z', ';TZID=Pacific/Honolulu', '14');
+  expect(times(obj)).toEqual(['1/6 1', '1/8 1', '1/13 1']);
+  expect(move(obj, 0, -2, 'all').map(times)).toEqual([['1/5 23', '1/7 23', '1/12 23']]);
 });

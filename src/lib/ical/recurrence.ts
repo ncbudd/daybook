@@ -470,6 +470,21 @@ export function readRecurrence(comp: ICAL.Component): { rrule?: RecurrenceRule; 
   return rrule ? { rrule } : { ruleAsWritten: { rules: rules.map((r) => writtenRule(r, start)), extraDates, excludeRules } };
 }
 
+/** Whether `rule` is the editor's version of the component's recurrence. `was`: the DTSTART its end was read with, when it moved since. */
+function leavesRule(comp: ICAL.Component, rule: RecurrenceRule | undefined, was?: ICAL.Time): boolean {
+  let model: RecurrenceRule | undefined;
+  try {
+    model = readRecurrence(comp).rrule;
+  } catch {
+    return false; // unreadable: replaced
+  }
+  if (model?.until && was) {
+    const recur = comp.getFirstPropertyValue('rrule') as ICAL.Recur;
+    model = { ...model, until: untilDate(recur.until!, was.isDate, timeOfDay(recur, was)) };
+  }
+  return !!model && sameRule(model, rule);
+}
+
 /**
  * True when the component's recurrence can stay as it is for `rule`, the
  * editor's version of it: the editor shows that recurrence in full and the
@@ -481,13 +496,7 @@ export function readRecurrence(comp: ICAL.Component): { rrule?: RecurrenceRule; 
  * (a yearly rule naming 5 January is replaced when the start moves to May).
  */
 export function keepsRule(comp: ICAL.Component, rule: RecurrenceRule | undefined, allDay: boolean, floating = false): boolean {
-  let model: RecurrenceRule | undefined;
-  try {
-    model = readRecurrence(comp).rrule;
-  } catch {
-    return false; // unreadable: replaced
-  }
-  if (!model || !sameRule(model, rule)) return false;
+  if (!leavesRule(comp, rule)) return false;
   // UNTIL has to be a DATE exactly when DTSTART is one, and floating exactly when DTSTART is floating.
   const until = (comp.getFirstPropertyValue('rrule') as ICAL.Recur).until;
   return !until || (until.isDate === allDay && (allDay || (zoneOf(until) === 'floating') === floating));
@@ -501,28 +510,27 @@ export function floatingTime(d: Date): ICAL.Time {
   return ICAL.Time.fromData({ year: d.getFullYear(), month: d.getMonth() + 1, day: d.getDate(), hour: d.getHours(), minute: d.getMinutes(), second: d.getSeconds(), isDate: false });
 }
 
-/** The day `d` as a DATE for an all-day series, otherwise as a UTC (floating: zoneless) DATE-TIME at the end of that day. */
-function untilAs(d: Date, allDay: boolean, floating: boolean): ICAL.Time {
-  return allDay
-    ? ICAL.Time.fromData({ year: d.getFullYear(), month: d.getMonth() + 1, day: d.getDate(), isDate: true })
-    : floating
-      ? floatingTime(endOfDayLocal(d))
-      : ICAL.Time.fromJSDate(endOfDayLocal(d), true);
-}
-
 /**
- * Gives UNTIL the form it has to have beside DTSTART, after a move between all-day and timed, or between floating
- * and zoned, and the same last day after a move to another time of day. `was`: DTSTART before the move.
+ * Gives UNTIL the form it has to have beside `now`, the DTSTART after a move between all-day and timed, or between
+ * floating and zoned, and the same last day after a move to another time of day. `was`: DTSTART before the move.
  */
-export function fitUntil(comp: ICAL.Component, allDay: boolean, floating: boolean, was: ICAL.Time | undefined): void {
+export function fitUntil(comp: ICAL.Component, now: ICAL.Time | undefined, was: ICAL.Time | undefined): void {
+  if (!now) return;
   for (const prop of comp.getAllProperties('rrule')) {
     const recur = prop.getFirstValue();
     if (!(recur instanceof ICAL.Recur) || !recur.until) continue;
-    const last = untilDate(recur.until, was ? was.isDate : allDay, timeOfDay(recur, was));
-    const sameDay = () => untilDate(recur.until!, allDay, timeOfDay(recur, recurrenceStart(comp))).toDateString() === last.toDateString();
-    if (recur.until.isDate === allDay && (allDay || ((zoneOf(recur.until) === 'floating') === floating && sameDay()))) continue;
+    const { until } = recur;
+    // The last day on the calendar of `now`, for a series that starts at `start`.
+    const lastDay = (start: ICAL.Time) => {
+      const t = dateToIcal(untilDate(until, start.isDate, timeOfDay(recur, start)), start.isDate ? 'floating' : zoneOf(now), false, now);
+      return { year: t.year, month: t.month, day: t.day };
+    };
+    const last = lastDay(was ?? now);
+    const fits = until.isDate === now.isDate && (now.isDate || (zoneOf(until) === 'floating') === (zoneOf(now) === 'floating'));
+    if (fits && (now.isDate || JSON.stringify(lastDay(now)) === JSON.stringify(last))) continue;
     const fixed = recur.clone();
-    fixed.until = untilAs(last, allDay, floating);
+    const end = now.isDate ? ICAL.Time.fromData({ ...last, isDate: true }) : ICAL.Time.fromData({ ...last, hour: 23, minute: 59, second: 59, isDate: false }, now.zone);
+    fixed.until = now.isDate || zoneOf(now) === 'floating' ? end : ICAL.Time.fromJSDate(end.toJSDate(), true);
     prop.setValue(fixed);
   }
 }
@@ -542,8 +550,7 @@ export function endOfDayLocal(d: Date): Date {
  */
 export function applyRecurrence(comp: ICAL.Component, data: { rrule?: RecurrenceRule; ruleAsWritten?: RuleAsWritten }, allDay: boolean, floating = false, was?: ICAL.Time) {
   // As written, except for UNTIL.
-  if (!data.rrule && data.ruleAsWritten) return fitUntil(comp, allDay, floating, was);
-  if (keepsRule(comp, data.rrule, allDay, floating)) return;
+  if ((!data.rrule && data.ruleAsWritten) || leavesRule(comp, data.rrule, was)) return fitUntil(comp, recurrenceStart(comp), was);
   comp.removeAllProperties('rrule');
   comp.removeAllProperties('rdate');
   comp.removeAllProperties('exrule');

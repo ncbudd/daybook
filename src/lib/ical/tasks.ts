@@ -368,7 +368,7 @@ function advanceTask(comp: ICAL.Component): boolean {
     const moved = timeValue(comp, 'dtstart') ?? timeValue(comp, 'due')!;
     const first = (given.start ?? given.due)!;
     // UNTIL took the form of the date moved to: read beside the other form it ends the task a day early, or late.
-    fitUntil(comp, first.isDate, !first.isDate && zoneOf(first) === 'floating', moved);
+    fitUntil(comp, first, moved);
     if (given.due) setTimeProp(comp, 'due', given.due);
     else comp.removeAllProperties('due');
     if (given.start) setTimeProp(comp, 'dtstart', given.start);
