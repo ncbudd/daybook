@@ -456,6 +456,24 @@ describe('account-wide lock on codes (wrong codes with the right password)', () 
     expect((await rightCode('198.51.100.10')).status).toBe(200);
   });
 
+  it('still counts and locks, and says nothing about the password, while the disk is full', async () => {
+    await new Promise<void>((resolve) => server.close(() => resolve()));
+    const store = ((await start()) as unknown as { store: { write: (name: string, value: unknown) => Promise<void> } }).store;
+    expect((await api('session')).json.setup).toBe(true);
+    vi.spyOn(console, 'warn').mockImplementation(() => {});
+    vi.spyOn(console, 'error').mockImplementation(() => {});
+    const write = vi.spyOn(store, 'write').mockRejectedValue(Object.assign(new Error('no space left on device'), { code: 'ENOSPC' }));
+    for (let i = 0; i < 5; i++) {
+      const res = await wrongCode(`198.51.100.${i + 1}`);
+      expect([res.status, res.json.code]).toEqual([401, 'credentials']);
+    }
+    // Space again: the five wrong codes have not been forgotten.
+    write.mockRestore();
+    expect((await rightCode('192.0.2.77')).status).toBe(401);
+    clock += 15 * MIN + 1000;
+    expect((await rightCode('192.0.2.78')).status).toBe(200);
+  });
+
   it('counts wrong codes on the Fastmail settings page too', async () => {
     const cookie = await signIn();
     for (let i = 0; i < 5; i++) {

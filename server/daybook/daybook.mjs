@@ -740,7 +740,14 @@ export function createDaybook(options = {}) {
           'The password may be known to someone else: change it (cli.mjs set-password). Recovery codes still work; cli.mjs unlock ends the lock.',
       );
     }
-    await writeAuth({ ...auth, codeLock: { count, lastAt: t, until } });
+    const next = { ...auth, codeLock: { count, lastAt: t, until } };
+    try {
+      await writeAuth(next);
+    } catch (err) {
+      // A full disk: the count goes on in memory, and the answer stays the usual one (a 500 would say that the password was right).
+      console.error('daybook: could not save the count of wrong codes', err);
+      if (authCache.at === readAt) authCache = { ...authCache, value: next };
+    }
   }
 
   /**
