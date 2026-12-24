@@ -47,8 +47,8 @@ function TaskForm({ state }: { state: TaskEditorState }) {
   const calendars = useData((s) => s.calendars);
   const lists = useMemo(() => calendarsFor('VTODO', calendars).filter((c) => !c.readOnly || c.id === state.calendarId), [calendars, state.calendarId]);
   const allTasks = useTasks({ includeHidden: true });
-  const [data, setData] = useState<TaskData>(state.data);
-  const [calendarId, setCalendarId] = useState(state.calendarId);
+  const [data, setData] = useState<TaskData>((state.draft ?? state).data);
+  const [calendarId, setCalendarId] = useState((state.draft ?? state).calendarId);
   const [saving, setSaving] = useState(false);
   const savingRef = useRef(false);
   const [subtaskInput, setSubtaskInput] = useState('');
@@ -84,8 +84,7 @@ function TaskForm({ state }: { state: TaskEditorState }) {
     try {
       // A subtask typed but not entered yet is meant too; one that cannot be added keeps the form open.
       if (state.mode === 'edit' && !(await addSubtask())) return;
-      const ok = await saveTask(state, { ...data, title: data.title.trim() }, calendarId);
-      if (ok) close();
+      await saveTask(state, { ...data, title: data.title.trim() }, calendarId, close);
     } finally {
       savingRef.current = false;
       setSaving(false);

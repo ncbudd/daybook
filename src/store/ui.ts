@@ -77,6 +77,8 @@ export interface EventEditorState {
   customRepeat?: boolean;
   /** `data` holds what was typed in the form this one was opened from: closing asks even with nothing changed here. */
   typed?: boolean;
+  /** Typed in this form before and not saved: shown in place of `data`, which stays what the changes are measured from. */
+  draft?: { data: EventData; calendarId: string };
   /** The item as it was when the form opened: a sync may change it meanwhile, and saving keeps both changes (lib/actions.ts). */
   opened?: string;
 }
@@ -88,6 +90,7 @@ export interface TaskEditorState {
   objectUrl?: string;
   /** As for an event. */
   opened?: string;
+  draft?: { data: TaskData; calendarId: string };
 }
 
 export interface PopoverState {

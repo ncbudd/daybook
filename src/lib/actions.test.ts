@@ -1,5 +1,5 @@
 // @vitest-environment jsdom
-import { afterEach, describe, expect, it, vi } from 'vitest';
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { createEventIcs, eventDataFor, expandEvent } from '@/lib/ical/events';
 import { parseObject } from '@/lib/ical/parse';
 import { createTaskIcs, emptyTask, readTask } from '@/lib/ical/tasks';
@@ -28,11 +28,11 @@ describe('saving an item that is gone', () => {
     const missing = 'The item could not be found. It may have been deleted on the server.';
 
     const { occ, data } = goneEvent();
-    expect(await saveEvent({ mode: 'edit', data, calendarId: occ.calendarId, occurrence: occ }, data, occ.calendarId)).toBe(false);
+    expect(await saveEvent({ mode: 'edit', data, calendarId: occ.calendarId, occurrence: occ }, data, occ.calendarId, () => {})).toBe(false);
     expect(useUi.getState().toasts.at(-1)).toMatchObject({ message: missing, kind: 'error' });
 
     const task = emptyTask({ uid: 'gone-task', title: 'Gone' });
-    expect(await saveTask({ mode: 'edit', data: task, calendarId: 'local|tasks', objectUrl: 'https://dav.example.com/tasks/gone.ics' }, task, 'local|tasks')).toBe(false);
+    expect(await saveTask({ mode: 'edit', data: task, calendarId: 'local|tasks', objectUrl: 'https://dav.example.com/tasks/gone.ics' }, task, 'local|tasks', () => {})).toBe(false);
     expect(useUi.getState().toasts.at(-1)).toMatchObject({ message: missing, kind: 'error' });
   });
 });
@@ -94,7 +94,7 @@ describe('an item changed elsewhere while it is open here (audit 2026-12-21)', (
     openEditEvent(expandEvent(obj, new Date(2026, 9, 1), new Date(2026, 10, 1))[0]);
     const form = useUi.getState().eventEditor!;
     hold(url, ics('Lunch', 'There'));
-    expect(await saveEvent(form, { ...form.data, title: 'Dinner' }, CAL)).toBe(true);
+    expect(await saveEvent(form, { ...form.data, title: 'Dinner' }, CAL, () => {})).toBe(true);
     expect(held(url)).toMatch(/SUMMARY:Dinner/);
     expect(held(url)).toMatch(/LOCATION:There/);
   });
@@ -108,7 +108,7 @@ describe('an item changed elsewhere while it is open here (audit 2026-12-21)', (
     openEditTask(readTask(parseObject(useData.getState().objects[CAL][url])!)!);
     const form = useUi.getState().taskEditor!;
     hold(url, task({ due, rrule, description: 'Green one' }));
-    expect(await saveTask(form, { ...form.data, title: 'Bins out', completed: true, status: 'COMPLETED', completedAt: new Date() }, CAL)).toBe(true);
+    expect(await saveTask(form, { ...form.data, title: 'Bins out', completed: true, status: 'COMPLETED', completedAt: new Date() }, CAL, () => {})).toBe(true);
     expect(held(url)).toMatch(/SUMMARY:Bins out/);
     expect(held(url)).toMatch(/DESCRIPTION:Green one/);
     expect(held(url)).not.toMatch(/STATUS:COMPLETED/);
@@ -227,7 +227,7 @@ describe('a task with subtasks', () => {
     load();
     openEditTask(task('trip'));
     const form = useUi.getState().taskEditor!;
-    expect(await saveTask(form, form.data, 'b')).toBe(true);
+    expect(await saveTask(form, form.data, 'b', () => {})).toBe(true);
     expect(move.mock.calls.map(([url, to]) => [url, to])).toEqual([['local://a/trip.ics', 'b'], ['local://a/pack.ics', 'b'], ['local://a/socks.ics', 'b']]);
     useUi.setState({ taskEditor: null });
   });
@@ -251,8 +251,68 @@ describe('a task with subtasks', () => {
     load();
     useData.setState({ calendars: [list('a', false)] });
     const data = emptyTask({ title: 'New' });
-    await saveTask({ mode: 'create', data, calendarId: 'a' }, data, 'a');
+    await saveTask({ mode: 'create', data, calendarId: 'a' }, data, 'a', () => {});
     expect(useUi.getState().toasts.at(-1)?.message).toBe('Task created in Home, which is hidden');
+  });
+});
+
+describe('a form whose save takes long', () => {
+  const original = useData.getState().applyOps;
+  const data = { ...emptyTask({ uid: 'n', title: 'Bins' }) };
+  let answer: { ok: () => void; refuse: () => void };
+  beforeEach(() => {
+    vi.useFakeTimers();
+    const writing = new Promise<string[]>((ok, no) => (answer = { ok: () => ok(['local://a/n.ics']), refuse: () => no(new Error('No room left on the server')) }));
+    useData.setState({ calendars: [{ id: 'a', accountId: 'local', name: 'Home', color: '#000', components: ['VTODO'], readOnly: false, visible: true, order: 0 }], applyOps: () => writing });
+  });
+  afterEach(() => {
+    vi.useRealTimers();
+    useData.setState({ calendars: [], applyOps: original });
+    useUi.setState({ taskEditor: null, eventEditor: null });
+  });
+  const last = () => useUi.getState().toasts.at(-1);
+
+  it('closes at once, and only that form', async () => {
+    const close = vi.fn();
+    const saved = saveTask({ mode: 'create', data, calendarId: 'a' }, data, 'a', close);
+    expect(close).not.toHaveBeenCalled();
+    await vi.advanceTimersByTimeAsync(100);
+    expect(close).toHaveBeenCalledOnce();
+    expect(last()).toBeUndefined();
+    // Another form may be open by the time the server answers.
+    answer.ok();
+    expect(await saved).toBe(true);
+    expect(close).toHaveBeenCalledOnce();
+    expect(last()).toMatchObject({ kind: 'success', message: 'Task created' });
+  });
+
+  it('stays open when the change is refused right away', async () => {
+    const close = vi.fn();
+    const saved = saveTask({ mode: 'create', data, calendarId: 'a' }, data, 'a', close);
+    answer.refuse();
+    expect(await saved).toBe(false);
+    await vi.advanceTimersByTimeAsync(1000);
+    expect(close).not.toHaveBeenCalled();
+    expect(last()).toMatchObject({ kind: 'error', message: 'No room left on the server', action: undefined });
+  });
+
+  it('can be opened again as it was typed when the change is refused later, without closing another form', async () => {
+    const typed = { ...data, title: 'Bins and glass' };
+    const state = { mode: 'edit' as const, data, calendarId: 'a', objectUrl: 'local://a/n.ics', opened: 'x' };
+    useData.setState({ objects: { a: { 'local://a/n.ics': { url: 'local://a/n.ics', etag: '"1"', calendarId: 'a', data: createTaskIcs(data) } } } });
+    const saved = saveTask(state, typed, 'a', () => useUi.getState().openTaskEditor(null));
+    await vi.advanceTimersByTimeAsync(100);
+    const other = { mode: 'create' as const, data: emptyTask({ title: 'Other' }), calendarId: 'a' };
+    useUi.getState().openTaskEditor(other);
+    answer.refuse();
+    expect(await saved).toBe(false);
+    expect(useUi.getState().taskEditor).toBe(other);
+    expect(last()).toMatchObject({ kind: 'error', message: 'No room left on the server', action: { label: 'Open again' } });
+    last()!.action!.run();
+    expect(useUi.getState().taskEditor).toBe(other);
+    useUi.getState().openTaskEditor(null);
+    // `data` stays as it was: what the changes are measured from.
+    expect(useUi.getState().taskEditor).toEqual({ ...state, draft: { data: typed, calendarId: 'a' } });
   });
 });
 

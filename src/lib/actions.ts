@@ -209,11 +209,59 @@ async function chooseScope(occ: Occurrence, kind: 'edit' | 'delete'): Promise<Ed
   return useUi.getState().askScope(kind, true);
 }
 
-/** Saves the event editor. Returns true when the editor can close. */
-export async function saveEvent(state: EventEditorState, data: EventData, calendarId: string): Promise<boolean> {
+/** Runs `open` once no other form is open: what is typed in that one is not thrown away for it. */
+function whenNoForm(open: () => void) {
+  const free = () => {
+    const { eventEditor, taskEditor, quickCreate } = useUi.getState();
+    return !eventEditor && !taskEditor && !quickCreate;
+  };
+  if (free()) return open();
+  const stop = useUi.subscribe(() => {
+    if (!free()) return;
+    stop();
+    open();
+  });
+}
+
+/** How long a form waits for the server: what is refused at once is said with the form still there. */
+const FORM_WAIT_MS = 100;
+
+/**
+ * Daybook: saves a form without keeping it open for as long as the server takes: the change shows in the calendar
+ * already. `save` gets the function that sends it, after anything it has to ask. A change refused once the form has
+ * closed is offered to be opened again (`reopen`), as it was typed.
+ */
+async function saveForm(save: (send: (write: Promise<unknown>) => Promise<void>) => Promise<boolean>, close: () => void, reopen: () => void): Promise<boolean> {
+  let closed = false;
+  const closeOnce = () => {
+    if (closed) return;
+    closed = true;
+    close();
+  };
   try {
+    const saved = await save(async (write) => {
+      const timer = setTimeout(closeOnce, FORM_WAIT_MS);
+      try {
+        await write;
+      } finally {
+        clearTimeout(timer);
+      }
+    });
+    if (saved) closeOnce();
+    return saved;
+  } catch (err) {
+    toast(errorMessage(err), 'error', closed ? { label: t('toast.openAgain'), run: () => whenNoForm(reopen) } : undefined);
+    return false;
+  }
+}
+
+/** Saves the event editor and closes it with `close`. Returns whether it was saved. */
+export function saveEvent(state: EventEditorState, data: EventData, calendarId: string, close: () => void): Promise<boolean> {
+  const typed = data;
+  const reopen = () => useUi.getState().openEventEditor({ ...state, draft: { data: typed, calendarId } });
+  return saveForm(async (send) => {
     if (state.mode === 'create') {
-      await applyWithUndo([{ type: 'create', calendarId, uid: data.uid, data: createEventIcs(data) }], createdMessage(calendarId, t('toast.eventCreated')));
+      await send(applyWithUndo([{ type: 'create', calendarId, uid: data.uid, data: createEventIcs(data) }], createdMessage(calendarId, t('toast.eventCreated'))));
       return true;
     }
     const occ = state.occurrence!;
@@ -228,19 +276,16 @@ export async function saveEvent(state: EventEditorState, data: EventData, calend
     if (calendarId !== occ.calendarId) {
       // Moving calendars always moves the whole series (the form says so).
       const [op] = updateEvent(obj, occ, data, 'all');
-      await moveWithUndo(obj, calendarId, (op as { data: string }).data, t('toast.eventSaved'));
+      await send(moveWithUndo(obj, calendarId, (op as { data: string }).data, t('toast.eventSaved')));
       return true;
     }
 
     const chosen = await chooseScope(occ, 'edit');
     if (!chosen) return false;
     const scope = scopeThatFits(occ, state.data, data, chosen);
-    await applyWithUndo(updateEvent(obj, occ, data, scope), t(scope === chosen ? 'toast.eventSaved' : 'toast.eventSavedOnce'));
+    await send(applyWithUndo(updateEvent(obj, occ, data, scope), t(scope === chosen ? 'toast.eventSaved' : 'toast.eventSavedOnce')));
     return true;
-  } catch (err) {
-    toast(errorMessage(err), 'error');
-    return false;
-  }
+  }, close, reopen);
 }
 
 /**
@@ -420,10 +465,13 @@ function completion(obj: ParsedObject, task: Task, calendarId: string): { data: 
   return { data, record: [{ type: 'create', calendarId, uid: done.uid, data: createTaskIcs(done) }] };
 }
 
-export async function saveTask(state: TaskEditorState, data: TaskData, calendarId: string): Promise<boolean> {
-  try {
+/** As saveEvent, for the task editor. */
+export function saveTask(state: TaskEditorState, data: TaskData, calendarId: string, close: () => void): Promise<boolean> {
+  const typed = data;
+  const reopen = () => useUi.getState().openTaskEditor({ ...state, draft: { data: typed, calendarId } });
+  return saveForm(async (send) => {
     if (state.mode === 'create') {
-      await applyWithUndo([{ type: 'create', calendarId, uid: data.uid, data: createTaskIcs(data) }], createdMessage(calendarId, t('toast.taskCreated')));
+      await send(applyWithUndo([{ type: 'create', calendarId, uid: data.uid, data: createTaskIcs(data) }], createdMessage(calendarId, t('toast.taskCreated'))));
       return true;
     }
     const obj = getParsedObject(state.objectUrl!);
@@ -445,7 +493,7 @@ export async function saveTask(state: TaskEditorState, data: TaskData, calendarI
     if (calendarId !== state.calendarId) {
       // Found before the move: its subtasks go with it (a subtask belongs to a task of its own list).
       const below = subtasksOf(obj.uid, state.calendarId);
-      await useData.getState().moveObject(obj.url, calendarId, ics, obj.uid);
+      await send(useData.getState().moveObject(obj.url, calendarId, ics, obj.uid));
       // The task itself is moved by now: a subtask that could not follow is said, and the others still go.
       let failure: unknown;
       for (const sub of below) await useData.getState().moveObject(sub.url, calendarId, sub.data, sub.uid).catch((err: unknown) => (failure = err));
@@ -453,13 +501,10 @@ export async function saveTask(state: TaskEditorState, data: TaskData, calendarI
       if (failure) toast(errorMessage(failure), 'error');
       else toast(t('toast.taskSaved'), 'success');
     } else {
-      await applyWithUndo([{ type: 'update', url: obj.url, etag: obj.etag, data: ics }, ...ops], t('toast.taskSaved'));
+      await send(applyWithUndo([{ type: 'update', url: obj.url, etag: obj.etag, data: ics }, ...ops], t('toast.taskSaved')));
     }
     return true;
-  } catch (err) {
-    toast(errorMessage(err), 'error');
-    return false;
-  }
+  }, close, reopen);
 }
 
 /** Every task below the one with this UID, in its list. */

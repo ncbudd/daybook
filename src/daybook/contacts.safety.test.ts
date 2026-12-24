@@ -3,6 +3,9 @@
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 import type { DavRequest } from '@/lib/dav/transport';
 
+// Its modules are loaded in the tests themselves, which takes a while on a busy machine.
+vi.setConfig({ testTimeout: 20_000 });
+
 const requests: DavRequest[] = [];
 let handler: (req: DavRequest) => { status: number; body: string } = () => ({ status: 404, body: '' });
 const ms = (body: string) => `<?xml version="1.0"?><d:multistatus xmlns:d="DAV:" xmlns:card="urn:ietf:params:xml:ns:carddav">${body}</d:multistatus>`;

@@ -52,15 +52,16 @@ function EditorForm({ state }: { state: EventEditorState }) {
   const close = () => useUi.getState().openEventEditor(null);
   const calendars = useData((s) => s.calendars);
   const writable = useMemo(() => calendarsFor('VEVENT', calendars).filter((c) => !c.readOnly || c.id === state.calendarId), [calendars, state.calendarId]);
-  const [data, setData] = useState<EventData>(state.data);
-  const [calendarId, setCalendarId] = useState(state.calendarId);
+  const first = state.draft ?? state;
+  const [data, setData] = useState<EventData>(first.data);
+  const [calendarId, setCalendarId] = useState(first.calendarId);
   const [saving, setSaving] = useState(false);
   const savingRef = useRef(false);
   // Bumped when a birth date makes the event yearly: the repeat control then starts again from the rule.
   const [repeatSet, setRepeatSet] = useState(0);
-  const [showTz, setShowTz] = useState(!state.data.allDay && state.data.timezone !== localTimezone() && state.data.timezone !== 'floating');
+  const [showTz, setShowTz] = useState(!first.data.allDay && first.data.timezone !== localTimezone() && first.data.timezone !== 'floating');
   // Kept as typed: the parsed list would drop the comma the moment it is entered.
-  const [categories, setCategories] = useState(state.data.categories.join(', '));
+  const [categories, setCategories] = useState(first.data.categories.join(', '));
   const timezones = useMemo(allTimezones, []);
   const calendar = calendars.find((c) => c.id === calendarId);
 
@@ -69,7 +70,7 @@ function EditorForm({ state }: { state: EventEditorState }) {
   // chosen and the kind of event (timed or all-day). Changed ones stay, and an
   // existing event's are never touched. A draft that comes with others than
   // the defaults counts as changed.
-  const [alarmsTouched, setAlarmsTouched] = useState(() => state.mode !== 'create' || !sameAlarms(state.data.alarms, defaultAlarmsFor(state.calendarId, state.data.allDay)));
+  const [alarmsTouched, setAlarmsTouched] = useState(() => state.mode !== 'create' || !sameAlarms(first.data.alarms, defaultAlarmsFor(first.calendarId, first.data.allDay)));
   const set = (patch: Partial<EventData>) =>
     setData((d) => {
       const allDayChanged = patch.allDay !== undefined && patch.allDay !== d.allDay;
@@ -106,8 +107,7 @@ function EditorForm({ state }: { state: EventEditorState }) {
     savingRef.current = true;
     setSaving(true);
     try {
-      const ok = await saveEvent(state, data, calendarId);
-      if (ok) close();
+      await saveEvent(state, data, calendarId, close);
     } finally {
       savingRef.current = false;
       setSaving(false);

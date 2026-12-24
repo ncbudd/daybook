@@ -8,7 +8,7 @@ import { useSettings } from '@/store/settings';
 import { useKeyboardUiState } from '@/hooks/useKeyboardUi';
 import { QuickAddEventHost, openQuickAddEvent } from './QuickAddEvent';
 
-const save = vi.hoisted(() => vi.fn(() => Promise.resolve(true)));
+const save = vi.hoisted(() => vi.fn((_state: unknown, _data: unknown, _calendar: string, close: () => void) => (close(), Promise.resolve(true))));
 vi.mock('@/lib/actions', async (orig) => ({ ...(await orig<typeof import('@/lib/actions')>()), saveEvent: save }));
 
 (globalThis as { IS_REACT_ACT_ENVIRONMENT?: boolean }).IS_REACT_ACT_ENVIRONMENT = true;

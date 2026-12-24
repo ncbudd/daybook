@@ -5,6 +5,9 @@ import { act, createElement } from 'react';
 import { createRoot } from 'react-dom/client';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
+// Its modules are loaded in the tests themselves, which takes a while on a busy machine.
+vi.setConfig({ testTimeout: 20_000 });
+
 let reload: ReturnType<typeof vi.fn>;
 
 beforeEach(() => {

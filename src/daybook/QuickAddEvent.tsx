@@ -88,8 +88,7 @@ function QuickAddEventDialog({ onClose }: { onClose: () => void }) {
     busyRef.current = true;
     setBusy(true);
     try {
-      const ok = await saveEvent(draft, draft.data, draft.calendarId);
-      if (ok) onClose();
+      await saveEvent(draft, draft.data, draft.calendarId, onClose);
     } finally {
       busyRef.current = false;
       setBusy(false);

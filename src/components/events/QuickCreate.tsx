@@ -223,8 +223,7 @@ function QuickCreateForm({ qc }: { qc: QuickCreateState }) {
     savingRef.current = true;
     setSaving(true);
     try {
-      const ok = await saveEvent(draft, event(), calendarId);
-      if (ok) close();
+      await saveEvent(draft, event(), calendarId, close);
     } finally {
       savingRef.current = false;
       setSaving(false);

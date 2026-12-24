@@ -303,6 +303,7 @@ export const en = {
   'toast.taskCompleted': 'Task completed',
   'toast.taskReopened': 'Task reopened',
   'toast.undo': 'Undo',
+  'toast.openAgain': 'Open again',
   'toast.syncFailed': 'Sync failed: {error}',
   'toast.calendarSaved': 'Calendar saved',
   'toast.calendarDeleted': 'Calendar deleted',

@@ -111,7 +111,7 @@ describe('move to calendar', () => {
   it('chosen in the form, takes every date along with the changes, and Undo brings the event back as it was', async () => {
     const { obj, occs } = load(base({ rrule: { freq: 'DAILY', interval: 1, count: 5 } }));
     const data = { ...base({ rrule: { freq: 'DAILY', interval: 1, count: 5 } }), title: 'Pool' };
-    expect(await saveEvent({ mode: 'edit', data, calendarId: 'home', occurrence: occs[0] }, data, 'work')).toBe(true);
+    expect(await saveEvent({ mode: 'edit', data, calendarId: 'home', occurrence: occs[0] }, data, 'work', () => {})).toBe(true);
     const moved = moveObject.mock.calls[0][2];
     expect(moved).toMatch(/SUMMARY:Pool/);
     useData.setState({ objects: { work: { 'local://work/gym.ics': { url: 'local://work/gym.ics', etag: '"2"', calendarId: 'work', data: moved } } } });
