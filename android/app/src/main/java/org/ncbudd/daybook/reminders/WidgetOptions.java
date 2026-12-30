@@ -26,6 +26,8 @@ public final class WidgetOptions {
     public static final String LOOK_SYSTEM = "system";
     public static final String LOOK_LIGHT = "light";
     public static final String LOOK_DARK = "dark";
+    /** Daybook: Android 12+ dynamic palette from the wallpaper (follows light/dark and wallpaper changes). */
+    public static final String LOOK_PHONE = "phone";
 
     public static final String ADD_EVENT = "event";
     public static final String ADD_TASK = "task";
@@ -47,7 +49,7 @@ public final class WidgetOptions {
         this.tasks = tasks;
         this.places = places;
         this.calendars = calendars == null ? null : Collections.unmodifiableSet(new LinkedHashSet<>(calendars));
-        this.look = LOOK_LIGHT.equals(look) || LOOK_DARK.equals(look) ? look : LOOK_SYSTEM;
+        this.look = LOOK_LIGHT.equals(look) || LOOK_DARK.equals(look) || LOOK_PHONE.equals(look) ? look : LOOK_SYSTEM;
         this.opacity = Math.max(0, Math.min(100, opacity));
         this.add = ADD_TASK.equals(add) || ADD_NONE.equals(add) ? add : ADD_EVENT;
     }

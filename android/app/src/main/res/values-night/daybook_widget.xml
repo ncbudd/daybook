@@ -9,6 +9,14 @@
     <color name="widget_accent_contrast">#1C1612</color>
     <color name="widget_danger">#F2907F</color>
     <color name="widget_divider">#332B24</color>
+    <!-- Daybook: Phone colors defaults below Android 12 (values-night-v31 uses the dark system palette). -->
+    <color name="widget_phone_bg">@color/widget_bg</color>
+    <color name="widget_phone_header">@color/widget_header</color>
+    <color name="widget_phone_text">@color/widget_text</color>
+    <color name="widget_phone_text_weak">@color/widget_text_weak</color>
+    <color name="widget_phone_accent">@color/widget_accent</color>
+    <color name="widget_phone_accent_contrast">@color/widget_accent_contrast</color>
+    <color name="widget_phone_danger">@color/widget_danger</color>
     <!-- Dark icons on the light settings screen, light ones on the dark. -->
     <bool name="widget_light_bars">false</bool>
 </resources>

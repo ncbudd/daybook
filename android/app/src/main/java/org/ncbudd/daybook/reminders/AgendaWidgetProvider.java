@@ -27,7 +27,8 @@ import org.ncbudd.daybook.R;
  * the agenda the app and the background refresh keep (AgendaStore). Each
  * widget is set up on its own (WidgetConfigActivity, WidgetOptions): days,
  * tasks, places, calendars, look, background and the +. A tap on the date
- * opens the app; on an item, that item's day; the check of a task marks it done without opening the app.
+ * opens the app; on a day heading, that day; on an event or task, that item
+ * (or its day for an older row); the check of a task marks it done without opening the app.
  */
 public class AgendaWidgetProvider extends AppWidgetProvider {
     /** Daybook: whether any agenda widget is on the home screen (the worker keeps those fresh even with reminders off). */
@@ -189,12 +190,12 @@ public class AgendaWidgetProvider extends AppWidgetProvider {
     private static void style(RemoteViews v, WidgetOptions options, WidgetLook look) {
         if (look != null) {
             v.setImageViewResource(R.id.widget_bg, look.background);
-            v.setTextColor(R.id.widget_weekday, look.accent);
-            v.setTextColor(R.id.widget_date, look.text);
-            v.setTextColor(R.id.widget_empty, look.textWeak);
+            look.setTextColor(v, R.id.widget_weekday, look.accent, look.accentRes);
+            look.setTextColor(v, R.id.widget_date, look.text, look.textRes);
+            look.setTextColor(v, R.id.widget_empty, look.textWeak, look.textWeakRes);
             v.setInt(R.id.widget_add, "setBackgroundResource", look.addBackground);
             v.setImageViewResource(R.id.widget_add, R.drawable.widget_add_icon_plain);
-            v.setInt(R.id.widget_add, "setColorFilter", look.accentContrast);
+            look.setColorFilter(v, R.id.widget_add, look.accentContrast, look.accentContrastRes);
         }
         v.setInt(R.id.widget_bg, "setImageAlpha", Math.round(options.opacity * 255 / 100f));
         // A see-through widget has no header band: it would sit on the wallpaper alone.
@@ -202,7 +203,7 @@ public class AgendaWidgetProvider extends AppWidgetProvider {
         else if (look != null) v.setInt(R.id.widget_header, "setBackgroundResource", look.header);
     }
 
-    /** The template of the list's taps (WidgetActionActivity): the row's fill-in says open a day or mark a task done. */
+    /** The template of the list's taps (WidgetActionActivity): the row's fill-in says open an item, open a day, or mark a task done. */
     static Intent actionTarget(Context context) {
         return new Intent(context, WidgetActionActivity.class).setFlags(Intent.FLAG_ACTIVITY_NEW_TASK | Intent.FLAG_ACTIVITY_NO_ANIMATION);
     }

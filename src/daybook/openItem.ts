@@ -1,4 +1,4 @@
-// Daybook: a tapped reminder opens what it is about: its day in the calendar,
+// Daybook: a tapped reminder (or widget row) opens what it is about: its day in the calendar,
 // with the event's details or the task's card on top. From Android's
 // IncomingPlugin and from web notifications.
 import { isModalOpen } from '@/components/ui/Modal';
@@ -18,6 +18,8 @@ export interface ItemRef {
   uid: string;
   /** The event's start or the task's due time the reminder was for (ms). */
   start: number;
+  /** From the widget: the day it was tapped under, which the calendar goes to (an overdue task is under today there). */
+  day?: number;
 }
 
 /** How long an item the app has not downloaded yet is waited for (the background refresh reminded of it). */
@@ -74,7 +76,9 @@ export function openItem(ref: ItemRef, wait = WAIT_MS): void {
   ui.openQuickCreate(null);
   closeTaskCard();
   const item = findItem(ref);
-  const day = item && !isTask(item) ? item.start : new Date(ref.start);
+  const at = item && !isTask(item) ? item.start.getTime() : ref.start;
+  // One that was moved since is shown where it is now.
+  const day = new Date(at === ref.start ? (ref.day ?? at) : at);
   ui.goTo(day, ui.view === 'year' || ui.view === 'agenda' ? 'week' : ui.view);
   if (item) return show(item);
 
@@ -95,8 +99,9 @@ export function openItem(ref: ItemRef, wait = WAIT_MS): void {
 }
 
 /** `ref` as it came from outside the page, when it names an item. */
-export function itemRef(ref: { cal?: unknown; uid?: unknown; start?: unknown }): ItemRef | null {
-  const { cal, uid, start } = ref;
+export function itemRef(ref: { cal?: unknown; uid?: unknown; start?: unknown; day?: unknown }): ItemRef | null {
+  const { cal, uid, start, day } = ref;
+  const time = (x: unknown): x is number => typeof x === 'number' && Math.abs(x) <= 8.64e15;
   if (typeof cal !== 'string' || !cal || typeof uid !== 'string' || !uid) return null;
-  return typeof start === 'number' && Math.abs(start) <= 8.64e15 ? { cal, uid, start } : null;
+  return time(start) ? { cal, uid, start, ...(time(day) ? { day } : {}) } : null;
 }

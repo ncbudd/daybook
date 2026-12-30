@@ -6,6 +6,7 @@ import android.content.Intent;
 import android.content.res.ColorStateList;
 import android.graphics.Typeface;
 import android.graphics.drawable.GradientDrawable;
+import android.os.Build;
 import android.os.Bundle;
 import android.util.TypedValue;
 import android.view.Gravity;
@@ -48,6 +49,7 @@ public class WidgetConfigActivity extends AppCompatActivity {
     private SwitchCompat tasks;
     private SwitchCompat places;
     private RadioGroup look;
+    private List<WidgetLook.Choice> lookChoices;
     private RadioGroup opacity;
     private RadioGroup add;
     private CheckBox allCalendars;
@@ -132,8 +134,10 @@ public class WidgetConfigActivity extends AppCompatActivity {
         calendarList.setPadding(dp(16), 0, 0, 0);
         root.addView(calendarList);
 
-        look = choices(root, "Look", new String[] {"As the phone", "Light", "Dark"},
-            WidgetOptions.LOOK_LIGHT.equals(start.look) ? 1 : WidgetOptions.LOOK_DARK.equals(start.look) ? 2 : 0, text, weak, accent);
+        lookChoices = WidgetLook.choices(Build.VERSION.SDK_INT);
+        String[] lookLabels = new String[lookChoices.size()];
+        for (int i = 0; i < lookChoices.size(); i++) lookLabels[i] = lookChoices.get(i).label;
+        look = choices(root, "Look", lookLabels, WidgetLook.indexOf(lookChoices, start.look), text, weak, accent);
         opacity = choices(root, "Background", new String[] {"Solid", "85%", "60%", "35%", "None"}, indexOf(WidgetOptions.OPACITY_CHOICES, start.opacity, 0), text, weak, accent);
         add = choices(root, "The + button", new String[] {"New event", "New task", "Hidden"},
             WidgetOptions.ADD_TASK.equals(start.add) ? 1 : WidgetOptions.ADD_NONE.equals(start.add) ? 2 : 0, text, weak, accent);
@@ -245,10 +249,9 @@ public class WidgetConfigActivity extends AppCompatActivity {
         List<Boolean> ticked = new ArrayList<>();
         for (CheckBox box : calendarBoxes) ticked.add(box.isChecked());
         Set<String> chosen = WidgetOptions.chosenCalendars(allCalendars.isChecked(), calendarsListed, calendarIds, ticked, start.calendars);
-        String[] looks = {WidgetOptions.LOOK_SYSTEM, WidgetOptions.LOOK_LIGHT, WidgetOptions.LOOK_DARK};
         String[] adds = {WidgetOptions.ADD_EVENT, WidgetOptions.ADD_TASK, WidgetOptions.ADD_NONE};
         WidgetOptions options = new WidgetOptions(WidgetOptions.DAY_CHOICES[checkedIndex(days)], tasks.isChecked(), places.isChecked(), chosen,
-            looks[checkedIndex(look)], WidgetOptions.OPACITY_CHOICES[checkedIndex(opacity)], adds[checkedIndex(add)]);
+            lookChoices.get(checkedIndex(look)).value, WidgetOptions.OPACITY_CHOICES[checkedIndex(opacity)], adds[checkedIndex(add)]);
         WidgetOptions.save(this, widgetId, options);
         AgendaWidgetProvider.refreshOne(this, widgetId);
         setResult(Activity.RESULT_OK, new Intent().putExtra(AppWidgetManager.EXTRA_APPWIDGET_ID, widgetId));

@@ -25,8 +25,8 @@ export type Incoming =
   | { kind: 'action'; action: 'new-event' | 'new-task' | 'open-today' | 'open-tasks' }
   /** A day tapped in the widget (its local midnight, ms), or content://com.android.calendar/time/<ms>. */
   | { kind: 'action'; action: 'open-day'; day: number }
-  /** A tapped reminder: its event or task (openItem.ts). */
-  | { kind: 'action'; action: 'open-item'; cal: string; uid: string; start: number }
+  /** A tapped reminder, or a row of the widget: its event or task (openItem.ts). */
+  | { kind: 'action'; action: 'open-item'; cal: string; uid: string; start: number; day?: number }
   /** Another app's new calendar event ("Add to calendar" on a date in a message): the editor, filled in. */
   | ({ kind: 'new-event' } & EventPrefill);
 

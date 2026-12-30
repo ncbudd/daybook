@@ -1,6 +1,7 @@
 package org.ncbudd.daybook.reminders;
 
 import static org.junit.Assert.assertEquals;
+import static org.junit.Assert.assertFalse;
 import static org.junit.Assert.assertNull;
 import static org.junit.Assert.assertTrue;
 
@@ -358,5 +359,224 @@ public class DaybookAgendaTest {
         assertEquals(1, out.size());
         assertEquals("", out.get(0).uid);
         assertEquals(false, out.get(0).completable());
+    }
+
+    @Test
+    public void rowsCarryItemIdentityAndStartForTimedAllDayFloatingRepeatingAndTasks() {
+        long day = thursday();
+        long now = day + 7 * HOUR;
+        List<AgendaStore.Item> items = new ArrayList<>();
+        // Timed event, two-day all-day event, overdue task, today's timed task, old event without uid, and item without calendar.
+        long timedStart = day + 11 * HOUR;
+        items.add(new AgendaStore.Item("Dentist", timedStart, timedStart + HOUR, false, false, "#9c4219", "", "cal", "ev-1", false));
+        items.add(new AgendaStore.Item("Trip", day, day + 2 * DAY, true, false, "", "", "cal", "allday-1", true));
+        items.add(new AgendaStore.Item("Pay rent", day - DAY, day - DAY, true, true, "", "", "tasks", "t-over", true));
+        items.add(new AgendaStore.Item("Call", day + 15 * HOUR, day + 15 * HOUR, false, true, "", "", "tasks", "t-timed", false));
+        items.add(event("Old event", day + 16 * HOUR, day + 17 * HOUR));
+        items.add(new AgendaStore.Item("No cal", day + 17 * HOUR, day + 18 * HOUR, false, false, "", "", "", "ev-nocal", false));
+        items.add(task("Read-only task", day + 18 * HOUR, false));
+        // Repeating event instances (regular and moved override) sharing one UID, as CalDAV expansion delivers them.
+        String series = "BEGIN:VCALENDAR\r\n"
+            + "BEGIN:VEVENT\r\nUID:standup\r\nSUMMARY:Standup\r\nDTSTART:20261105T090000Z\r\nDTEND:20261105T093000Z\r\nEND:VEVENT\r\n"
+            + "BEGIN:VEVENT\r\nUID:standup\r\nRECURRENCE-ID:20261106T090000Z\r\nSUMMARY:Standup\r\nDTSTART:20261106T150000Z\r\nDTEND:20261106T153000Z\r\nEND:VEVENT\r\n"
+            + "END:VCALENDAR\r\n";
+        ReminderSyncWorker.collectAgendaEvents("work", "#336699", series, day, day + AgendaStore.DAYS * DAY, "(No title)", "Busy", items);
+        AgendaStore.sort(items);
+
+        AgendaWidgetService.Words words = new AgendaWidgetService.Words() {
+            @Override
+            public String time(long millis) {
+                return HOURS.time(millis);
+            }
+
+            @Override
+            public String day(long dayStart, int index) {
+                return "D" + index;
+            }
+        };
+        List<AgendaWidgetService.Row> rows = AgendaWidgetService.rows(items, now, words);
+
+        Map<String, List<AgendaWidgetService.Row>> byTitle = new HashMap<>();
+        for (AgendaWidgetService.Row r : rows) {
+            if (!r.isHeading()) byTitle.computeIfAbsent(r.title, k -> new ArrayList<>()).add(r);
+        }
+
+        // Timed event: carries calendar, uid, own start; never completable.
+        AgendaWidgetService.Row dentist = byTitle.get("Dentist").get(0);
+        assertEquals("cal", dentist.calendar);
+        assertEquals("ev-1", dentist.uid);
+        assertEquals(timedStart, dentist.start);
+        assertTrue(dentist.opensItem());
+        assertFalse(dentist.completable());
+
+        // Multi-day all-day event: both day 0 and day 1 rows carry the event's own start (day 0 midnight).
+        List<AgendaWidgetService.Row> trips = byTitle.get("Trip");
+        assertEquals(2, trips.size());
+        assertEquals(day, trips.get(0).day);
+        assertEquals(day, trips.get(0).start);
+        assertEquals(day + DAY, trips.get(1).day);
+        assertEquals(day, trips.get(1).start);
+        assertEquals("allday-1", trips.get(1).uid);
+        assertTrue(trips.get(1).opensItem());
+        assertFalse(trips.get(1).completable());
+
+        // Repeating event: each instance carries the shared UID and its own instance start.
+        List<AgendaWidgetService.Row> standups = byTitle.get("Standup");
+        assertEquals(2, standups.size());
+        assertEquals("work", standups.get(0).calendar);
+        assertEquals("standup", standups.get(0).uid);
+        assertEquals(day + 9 * HOUR, standups.get(0).start);
+        assertEquals("standup", standups.get(1).uid);
+        assertEquals(day + DAY + 15 * HOUR, standups.get(1).start);
+        assertFalse(standups.get(0).completable());
+        assertFalse(standups.get(1).completable());
+
+        // Tasks: carry calendar, uid, own due time (even when overdue under Today), and stay completable.
+        AgendaWidgetService.Row overdue = byTitle.get("Pay rent").get(0);
+        assertEquals(day, overdue.day);
+        assertEquals("tasks", overdue.calendar);
+        assertEquals("t-over", overdue.uid);
+        assertEquals(day - DAY, overdue.start);
+        assertTrue(overdue.opensItem());
+        assertTrue(overdue.completable());
+
+        AgendaWidgetService.Row timedTask = byTitle.get("Call").get(0);
+        assertEquals("tasks", timedTask.calendar);
+        assertEquals("t-timed", timedTask.uid);
+        assertEquals(day + 15 * HOUR, timedTask.start);
+        assertTrue(timedTask.opensItem());
+        assertTrue(timedTask.completable());
+
+        // Old rows without uid or calendar, and read-only tasks without uid, do not open an item.
+        for (String name : new String[] {"Old event", "No cal", "Read-only task"}) {
+            AgendaWidgetService.Row unnamed = byTitle.get(name).get(0);
+            assertEquals("", unnamed.calendar);
+            assertEquals("", unnamed.uid);
+            assertEquals(Reminder.NO_START, unnamed.start);
+            assertFalse(unnamed.opensItem());
+            assertFalse(unnamed.completable());
+        }
+    }
+
+    @Test
+    public void rowsShiftFloatingAndAllDayStartsAfterATimeZoneChange() {
+        TimeZone ny = TimeZone.getTimeZone("America/New_York");
+        TimeZone berlin = TimeZone.getTimeZone("Europe/Berlin");
+        TimeZone.setDefault(ny);
+
+        Calendar c = Calendar.getInstance(ny);
+        c.clear();
+        c.set(2026, Calendar.NOVEMBER, 5, 0, 0, 0);
+        long nyMidnight = c.getTimeInMillis();
+        long nyNine = nyMidnight + 9 * HOUR;
+        long nyTen = nyMidnight + 10 * HOUR;
+        long nyFourteen = nyMidnight + 14 * HOUR;
+
+        List<AgendaStore.Item> items = Arrays.asList(
+            new AgendaStore.Item("Fixed", nyTen, nyTen + HOUR, false, false, "", "", "cal", "u-fixed", false),
+            new AgendaStore.Item("Floating", nyNine, nyNine + HOUR, false, false, "", "", "cal", "u-float", true),
+            new AgendaStore.Item("Holiday", nyMidnight, nyMidnight + DAY, true, false, "", "", "cal", "u-allday", true),
+            new AgendaStore.Item("Errand", nyFourteen, nyFourteen, false, true, "", "", "tasks", "u-task", true));
+
+        TimeZone.setDefault(berlin);
+        Calendar bc = Calendar.getInstance(berlin);
+        bc.clear();
+        bc.set(2026, Calendar.NOVEMBER, 5, 7, 0, 0);
+        long berlinNow = bc.getTimeInMillis();
+
+        AgendaWidgetService.Words words = new AgendaWidgetService.Words() {
+            @Override
+            public String time(long millis) {
+                return String.valueOf(millis);
+            }
+
+            @Override
+            public String day(long dayStart, int index) {
+                return "D" + index;
+            }
+        };
+        Map<String, AgendaWidgetService.Row> byTitle = new HashMap<>();
+        for (AgendaWidgetService.Row r : AgendaWidgetService.rows(items, berlinNow, words)) {
+            if (!r.isHeading()) byTitle.put(r.title, r);
+        }
+
+        // Fixed instant stays the same instant; floating and all-day starts move to Berlin's clock.
+        assertEquals(nyTen, byTitle.get("Fixed").start);
+        assertEquals(ReminderStore.inZone(nyNine, true, "America/New_York", berlin), byTitle.get("Floating").start);
+        assertEquals(ReminderStore.inZone(nyMidnight, true, "America/New_York", berlin), byTitle.get("Holiday").start);
+        AgendaWidgetService.Row errand = byTitle.get("Errand");
+        assertEquals(ReminderStore.inZone(nyFourteen, true, "America/New_York", berlin), errand.start);
+        // The task's check still keeps the stored due time and its original zone for DoneRequest.
+        assertEquals(nyFourteen, errand.due);
+        assertTrue(errand.floating);
+        assertEquals("America/New_York", errand.zone);
+    }
+
+    @Test
+    public void tapExtrasOpenItemsHeadingsAndOldRows() {
+        long day = thursday();
+        long eventStart = day + 11 * HOUR;
+        long taskDue = day + 15 * HOUR;
+
+        AgendaWidgetService.Row evRow = AgendaWidgetService.Row.event("11:00", "Dentist", "", "", day,
+            new AgendaStore.Item("Dentist", eventStart, eventStart + HOUR, false, false, "", "", "cal", "ev-1", false));
+        Map<String, Object> evTap = WidgetActions.tapExtras(evRow);
+        assertEquals(OpenItem.ACTION, evTap.get(AgendaWidgetProvider.EXTRA_ACTION));
+        assertEquals("cal", evTap.get(OpenItem.EXTRA_CAL));
+        assertEquals("ev-1", evTap.get(OpenItem.EXTRA_UID));
+        assertEquals(eventStart, evTap.get(OpenItem.EXTRA_START));
+        assertEquals(day, evTap.get(AgendaWidgetProvider.EXTRA_DAY));
+
+        AgendaWidgetService.Row taskRow = AgendaWidgetService.Row.task("15:00", "Pay rent", "", false, day,
+            new AgendaStore.Item("Pay rent", taskDue, taskDue, false, true, "", "", "tasks", "t-1", false));
+        Map<String, Object> taskTap = WidgetActions.tapExtras(taskRow);
+        assertEquals(OpenItem.ACTION, taskTap.get(AgendaWidgetProvider.EXTRA_ACTION));
+        assertEquals("tasks", taskTap.get(OpenItem.EXTRA_CAL));
+        assertEquals("t-1", taskTap.get(OpenItem.EXTRA_UID));
+        assertEquals(taskDue, taskTap.get(OpenItem.EXTRA_START));
+        assertEquals(day, taskTap.get(AgendaWidgetProvider.EXTRA_DAY));
+
+        AgendaWidgetService.Row heading = AgendaWidgetService.Row.heading("Today", day);
+        Map<String, Object> headingTap = WidgetActions.tapExtras(heading);
+        assertEquals(AgendaWidgetProvider.ACTION_OPEN_DAY, headingTap.get(AgendaWidgetProvider.EXTRA_ACTION));
+        assertEquals(day, headingTap.get(AgendaWidgetProvider.EXTRA_DAY));
+        assertFalse(headingTap.containsKey(OpenItem.EXTRA_UID));
+
+        AgendaWidgetService.Row oldRow = AgendaWidgetService.Row.event("11:00", "Legacy", "", "", day, event("Legacy", eventStart, eventStart + HOUR));
+        Map<String, Object> oldTap = WidgetActions.tapExtras(oldRow);
+        assertEquals(AgendaWidgetProvider.ACTION_OPEN_DAY, oldTap.get(AgendaWidgetProvider.EXTRA_ACTION));
+        assertEquals(day, oldTap.get(AgendaWidgetProvider.EXTRA_DAY));
+        assertFalse(oldTap.containsKey(OpenItem.EXTRA_UID));
+
+        assertTrue(WidgetActions.tapExtras(AgendaWidgetService.Row.item("11:00", "No day", "", false, false)).isEmpty());
+
+        String over = "x".repeat(Reminder.MAX_KEY + 1);
+        Map<String, Object> oversizedTap = WidgetActions.openItemExtras("cal", over, eventStart, day);
+        assertEquals(AgendaWidgetProvider.ACTION_OPEN_DAY, oversizedTap.get(AgendaWidgetProvider.EXTRA_ACTION));
+        assertEquals(day, oversizedTap.get(AgendaWidgetProvider.EXTRA_DAY));
+    }
+
+    @Test
+    public void phoneColorsLookSurvivesJsonAndIsOfferedFromSdk31() throws Exception {
+        WidgetOptions phone = new WidgetOptions(7, true, false, null, WidgetOptions.LOOK_PHONE, 100, WidgetOptions.ADD_EVENT);
+        WidgetOptions back = WidgetOptions.fromJson(new org.json.JSONObject(phone.toJson().toString()));
+        assertEquals(WidgetOptions.LOOK_PHONE, back.look);
+
+        assertEquals(WidgetOptions.LOOK_SYSTEM, WidgetOptions.fromJson(new org.json.JSONObject("{\"look\":\"unknown\"}")).look);
+        assertEquals(WidgetOptions.LOOK_SYSTEM, new WidgetOptions(7, true, false, null, "", 100, WidgetOptions.ADD_EVENT).look);
+        assertEquals(WidgetOptions.LOOK_SYSTEM, new WidgetOptions(7, true, false, null, null, 100, WidgetOptions.ADD_EVENT).look);
+
+        assertFalse(WidgetLook.supportsPhoneColors(30));
+        assertTrue(WidgetLook.supportsPhoneColors(31));
+
+        List<WidgetLook.Choice> below31 = WidgetLook.choices(30);
+        assertEquals(3, below31.size());
+        assertEquals(0, WidgetLook.indexOf(below31, WidgetOptions.LOOK_PHONE));
+
+        List<WidgetLook.Choice> sdk31 = WidgetLook.choices(31);
+        assertEquals(4, sdk31.size());
+        assertEquals(WidgetOptions.LOOK_PHONE, sdk31.get(3).value);
+        assertEquals("Phone colors", sdk31.get(3).label);
+        assertEquals(3, WidgetLook.indexOf(sdk31, WidgetOptions.LOOK_PHONE));
     }
 }

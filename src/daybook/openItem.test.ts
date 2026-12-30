@@ -85,6 +85,16 @@ describe('a tapped reminder', () => {
     expect(day()).toBe(new Date(at(21)).toDateString());
   });
 
+  it('goes to the day a widget row was under, unless the event was moved since', () => {
+    put(raw('t', ['BEGIN:VTODO', 'UID:bins', 'DTSTAMP:20270101T000000Z', `DUE:${local(at(2))}`, 'SUMMARY:Bins', 'END:VTODO']), raw('d', event('dentist', at(25))));
+    // Overdue: under today in the widget.
+    handleIncoming({ kind: 'action', action: 'open-item', cal: CAL, uid: 'bins', start: at(2), day: at(9) });
+    expect(card.openTaskCard).toHaveBeenCalledWith(expect.objectContaining({ uid: 'bins' }));
+    expect(day()).toBe(new Date(at(9)).toDateString());
+    openItem({ cal: CAL, uid: 'dentist', start: at(20), day: at(20) });
+    expect(day()).toBe(new Date(at(25)).toDateString());
+  });
+
   it('leaves the views without a day grid, and Settings', () => {
     put(raw('d', event('dentist', at(20))));
     useUi.setState({ view: 'year', settings: 'general', searchOpen: true });
@@ -141,6 +151,8 @@ describe('an item the app has not downloaded yet', () => {
 describe('itemRef', () => {
   it('takes only what names an item', () => {
     expect(itemRef({ cal: 'c', uid: 'u', start: 0 })).toEqual({ cal: 'c', uid: 'u', start: 0 });
+    expect(itemRef({ cal: 'c', uid: 'u', start: 0, day: 5 })).toEqual({ cal: 'c', uid: 'u', start: 0, day: 5 });
+    expect(itemRef({ cal: 'c', uid: 'u', start: 0, day: 'x' })).toEqual({ cal: 'c', uid: 'u', start: 0 });
     for (const bad of [{}, { cal: '', uid: 'u', start: 1 }, { cal: 'c', uid: 3, start: 1 }, { cal: 'c', uid: 'u' }, { cal: 'c', uid: 'u', start: NaN }, { cal: 'c', uid: 'u', start: 9e15 }]) expect(itemRef(bad)).toBeNull();
   });
 });

@@ -9,7 +9,8 @@ import java.util.Map;
  * Daybook: what a tap in the widget's list asks for. A list gets one
  * PendingIntent template, so every row's tap goes to the same no-screen
  * activity (WidgetActionActivity), and the row's own fill-in extras say what to
- * do: open the app on a day, or mark a task done without opening it.
+ * do: open an event or task, open a day, or mark a task done without opening
+ * the app.
  */
 final class WidgetActions {
     /** With AgendaWidgetProvider.EXTRA_ACTION: mark the task done, as Done on its notification does. */
@@ -17,7 +18,7 @@ final class WidgetActions {
 
     private WidgetActions() {}
 
-    /** The extras of a tap on a row or heading: open the app on {@code day} (none for a row without a day: the app opens as it is). */
+    /** The extras of a tap on a heading or an unnamed row: open the app on {@code day} (none for a row without a day: the app opens as it is). */
     static Map<String, Object> openDayExtras(long day) {
         Map<String, Object> extras = new LinkedHashMap<>();
         if (day > 0) {
@@ -25,6 +26,24 @@ final class WidgetActions {
             extras.put(AgendaWidgetProvider.EXTRA_DAY, day);
         }
         return extras;
+    }
+
+    /** The extras of a tap on an item row: open that event or task (OpenItem) on {@code day}, the day it was tapped under; when it is not named, that day alone. */
+    static Map<String, Object> openItemExtras(String calendar, String uid, long start, long day) {
+        if (!OpenItem.named(calendar, uid, start)) return openDayExtras(day);
+        Map<String, Object> extras = new LinkedHashMap<>();
+        extras.put(AgendaWidgetProvider.EXTRA_ACTION, OpenItem.ACTION);
+        extras.put(OpenItem.EXTRA_CAL, calendar);
+        extras.put(OpenItem.EXTRA_UID, uid);
+        extras.put(OpenItem.EXTRA_START, start);
+        if (day > 0) extras.put(AgendaWidgetProvider.EXTRA_DAY, day);
+        return extras;
+    }
+
+    /** The extras of a tap on {@code row}: its item when it names one, else its day. */
+    static Map<String, Object> tapExtras(AgendaWidgetService.Row row) {
+        if (row.isHeading()) return openDayExtras(row.day);
+        return openItemExtras(row.calendar, row.uid, row.start, row.day);
     }
 
     /** The extras of a tap on a task's check: what Done on its notification carries (DoneRequest). */

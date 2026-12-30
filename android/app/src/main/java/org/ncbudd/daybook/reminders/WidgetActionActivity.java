@@ -8,10 +8,10 @@ import android.os.Bundle;
 /**
  * Daybook: the one target of the widget list's taps (AgendaWidgetProvider) and of the launcher
  * icon's shortcuts (res/xml/shortcuts.xml). It shows nothing and
- * finishes at once. A row or heading opens the app on its day, as the template did before; a
- * task's check hands the task to the same code as Done on a notification (ReminderReceiver), and
- * the app is never brought forward for it. Not exported: only our own widget's PendingIntent
- * and our own shortcuts name it.
+ * finishes at once. An event or task row opens that item in the app (OpenItem), a day heading
+ * or an unnamed row opens its day, and a task's check hands the task to the same code as Done
+ * on a notification (ReminderReceiver), without bringing the app forward. Not exported: only
+ * our own widget's PendingIntent and our own shortcuts name it.
  */
 public class WidgetActionActivity extends Activity {
     @Override
@@ -56,6 +56,8 @@ public class WidgetActionActivity extends Activity {
 
     private void open(Intent in, String action) {
         Intent open = AgendaWidgetProvider.openApp(this);
+        // An item that is not named properly: its day.
+        if (OpenItem.ACTION.equals(action) && !OpenItem.copy(in, open)) action = AgendaWidgetProvider.ACTION_OPEN_DAY;
         if (action != null) open.putExtra(AgendaWidgetProvider.EXTRA_ACTION, action);
         if (in != null && in.hasExtra(AgendaWidgetProvider.EXTRA_DAY)) open.putExtra(AgendaWidgetProvider.EXTRA_DAY, in.getLongExtra(AgendaWidgetProvider.EXTRA_DAY, 0));
         startActivity(open);
