@@ -179,9 +179,17 @@ export function startAutoSync(): () => void {
   accounts.clear();
   feeds.clear();
   const offConnectivity = watchConnectivity();
-  const timer = setInterval(() => tick(), TICK_MS);
+  // Nothing is due while the app is off screen, so nothing looks either: a hidden page waking up every few seconds costs battery.
+  let timer: ReturnType<typeof setInterval> | undefined;
+  const look = (on: boolean) => {
+    clearInterval(timer);
+    timer = on ? setInterval(() => tick(), TICK_MS) : undefined;
+  };
+  look(typeof document === 'undefined' || document.visibilityState !== 'hidden');
   const onVisible = () => {
-    if (document.visibilityState !== 'hidden') catchUp();
+    const visible = document.visibilityState !== 'hidden';
+    look(visible);
+    if (visible) catchUp();
   };
   const onFocus = () => catchUp();
   const onOnline = () => {
@@ -198,7 +206,7 @@ export function startAutoSync(): () => void {
   const resume = isNative ? CapApp.addListener('resume', onFocus) : undefined;
   catchUp();
   const stop = () => {
-    clearInterval(timer);
+    look(false);
     offConnectivity();
     if (hasDocument) document.removeEventListener('visibilitychange', onVisible);
     if (hasWindow) {

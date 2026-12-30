@@ -54,4 +54,28 @@ describe('useNow shared clock', () => {
     addSpy.mockRestore();
     removeSpy.mockRestore();
   });
+
+  it('stands still while the page is hidden, and is right at once when it is back', () => {
+    const visibility = vi.spyOn(document, 'visibilityState', 'get').mockReturnValue('visible');
+    const turn = (state: DocumentVisibilityState) => {
+      visibility.mockReturnValue(state);
+      act(() => void document.dispatchEvent(new Event('visibilitychange')));
+    };
+    const shown = () => document.querySelector('[data-probe="1"]')!.textContent;
+    const before = vi.getTimerCount();
+    act(() => root!.render(h(ClockProbe, { id: 1 })));
+    turn('hidden');
+    expect(vi.getTimerCount()).toBe(before);
+    act(() => void vi.advanceTimersByTime(10 * 60000));
+    expect(shown()).toBe('9:0');
+    turn('visible');
+    expect(shown()).toBe('9:10');
+    // On the minute again, and one timer only.
+    act(() => void vi.advanceTimersByTime(30000));
+    expect(shown()).toBe('9:11');
+    act(() => void vi.advanceTimersByTime(60000));
+    expect(shown()).toBe('9:12');
+    expect(vi.getTimerCount()).toBe(before + 1);
+    visibility.mockRestore();
+  });
 });

@@ -40,6 +40,17 @@ interface ContactsState {
   contacts: Contact[];
   fetchedAt: number;
   loaded: boolean;
+  /** What the last download was of; the next one is left out while the server says nothing changed. */
+  seen?: Seen;
+}
+
+/** Where the address books of an account are, and their state when they were last downloaded. */
+interface Seen {
+  /** The account and server it holds for. */
+  source: string;
+  home: string;
+  /** Every book with the server's mark of its state; missing when a book had none. */
+  mark?: string;
 }
 
 export const useContacts = create<ContactsState>(() => ({ contacts: [], fetchedAt: 0, loaded: false }));
@@ -176,8 +187,18 @@ function hostOf(url: string | undefined): string {
   }
 }
 
+const sourceOf = (account: Account, origin: string) => JSON.stringify([account.id, account.username ?? '', origin]);
+
 /** Downloads every address book of the account. */
 export async function fetchContacts(account: Account, origin = DEFAULT_CARDDAV): Promise<Contact[]> {
+  return (await syncContacts(account, origin)).contacts ?? [];
+}
+
+/**
+ * As above; with what the last download saw (`seen`) one request is enough to find that nothing
+ * changed since, and then there are no `contacts` in the answer.
+ */
+async function syncContacts(account: Account, origin: string, seen?: Seen): Promise<{ contacts?: Contact[]; seen: Seen }> {
   const transport = transportFor(account.useProxy);
   const user = account.username ?? '';
   const auth = basicAuth(user, account.managed ? '' : (account.password ?? ''));
@@ -186,7 +207,7 @@ export async function fetchContacts(account: Account, origin = DEFAULT_CARDDAV):
       method: 'PROPFIND',
       url,
       headers: { Authorization: auth, Depth: depth, 'Content-Type': 'application/xml; charset=utf-8' },
-      body: `<?xml version="1.0" encoding="utf-8"?><d:propfind xmlns:d="DAV:" xmlns:card="urn:ietf:params:xml:ns:carddav"><d:prop>${prop}</d:prop></d:propfind>`,
+      body: `<?xml version="1.0" encoding="utf-8"?><d:propfind xmlns:d="DAV:" xmlns:card="urn:ietf:params:xml:ns:carddav" xmlns:cs="http://calendarserver.org/ns/"><d:prop>${prop}</d:prop></d:propfind>`,
     });
     if (res.status === 401) throw new Error('Fastmail refused the login for contacts (does the app password include contacts?)');
     if (res.status >= 400 || res.status < 200 || res.status >= 300) throw new Error(`Fastmail answered ${res.status} for the contacts`);
@@ -206,21 +227,39 @@ export async function fetchContacts(account: Account, origin = DEFAULT_CARDDAV):
     if (url.origin !== rootOrigin) throw new Error('Fastmail pointed the contacts at another server; not following it');
     return url.toString();
   };
-  const principal = hrefIn(await propfind(root, '<d:current-user-principal/>', '0'), 'current-user-principal');
-  if (!principal) throw new Error('Fastmail did not say where the contacts are');
-  const homeHref = hrefIn(await propfind(onServer(principal, root), '<card:addressbook-home-set/>', '0'), 'addressbook-home-set');
-  if (!homeHref) throw new Error('Fastmail did not say where the address books are');
-  const home = onServer(homeHref, root);
-  const listing = await propfind(home, '<d:resourcetype/>', '1');
-  const books: string[] = [];
-  for (const block of listing.split(/<(?:\w+:)?response[\s>]/).slice(1)) {
-    // An address book by its resource type, not by a word in its path.
-    if (!/<(?:\w+:)?addressbook(?:\s[^>]*)?\/?>/i.test(block)) continue;
-    const href = /<(?:\w+:)?href>([^<]+)<\/(?:\w+:)?href>/.exec(block)?.[1];
-    if (href) books.push(onServer(decodeXml(href), home));
+  const findHome = async () => {
+    const principal = hrefIn(await propfind(root, '<d:current-user-principal/>', '0'), 'current-user-principal');
+    if (!principal) throw new Error('Fastmail did not say where the contacts are');
+    const homeHref = hrefIn(await propfind(onServer(principal, root), '<card:addressbook-home-set/>', '0'), 'addressbook-home-set');
+    if (!homeHref) throw new Error('Fastmail did not say where the address books are');
+    return onServer(homeHref, root);
+  };
+  /** The address books of `home`, each with the server's mark of its state (when it has one). */
+  const booksIn = async (home: string) => {
+    const books: { url: string; ctag?: string }[] = [];
+    for (const block of (await propfind(home, '<d:resourcetype/><cs:getctag/>', '1')).split(/<(?:\w+:)?response[\s>]/).slice(1)) {
+      // An address book by its resource type, not by a word in its path.
+      if (!/<(?:\w+:)?addressbook(?:\s[^>]*)?\/?>/i.test(block)) continue;
+      const href = /<(?:\w+:)?href>([^<]+)<\/(?:\w+:)?href>/.exec(block)?.[1];
+      const ctag = /<(?:\w+:)?getctag(?:\s[^>]*)?>([^<]+)</.exec(block)?.[1].trim();
+      if (href) books.push({ url: onServer(decodeXml(href), home), ctag });
+    }
+    return books;
+  };
+  const source = sourceOf(account, origin);
+  let home = seen?.source === source ? seen.home : undefined;
+  // Moved, or not there any more: looked for again, from the start.
+  let books = home ? await booksIn(home).catch(() => []) : [];
+  if (!home || !books.length) {
+    home = await findHome();
+    books = await booksIn(home);
   }
+  // Asked before the cards: a change made in between only costs another download the next time.
+  const mark = books.length && books.every((b) => b.ctag) ? JSON.stringify(books.map((b) => [b.url, b.ctag])) : undefined;
+  const now: Seen = { source, home, mark };
+  if (mark && seen?.source === source && seen.mark === mark) return { seen: now };
   const contacts: Contact[] = [];
-  for (const book of books) {
+  for (const { url: book } of books) {
     const res = await transport({
       method: 'REPORT',
       url: book,
@@ -235,7 +274,7 @@ export async function fetchContacts(account: Account, origin = DEFAULT_CARDDAV):
     }
     if (contacts.length >= MAX_CONTACTS) break;
   }
-  return contacts.slice(0, MAX_CONTACTS);
+  return { contacts: contacts.slice(0, MAX_CONTACTS), seen: now };
 }
 
 let loading: Promise<void> | null = null;
@@ -251,11 +290,11 @@ export function loadContacts(force = false, maxAge = REFRESH_MS): Promise<void> 
   loading = (async () => {
     try {
       if (!useContacts.getState().loaded) {
-        const cached = await loadValue<{ contacts: Contact[]; fetchedAt: number; v?: number }>(CACHE_KEY);
+        const cached = await loadValue<{ contacts: Contact[]; fetchedAt: number; v?: number; seen?: Seen }>(CACHE_KEY);
         // A copy from before birthdays were kept is used, but fetched again at once.
-        useContacts.setState({ contacts: Array.isArray(cached?.contacts) ? cached.contacts : [], fetchedAt: cached?.v === CACHE_VERSION ? (cached.fetchedAt ?? 0) : 0, loaded: true });
+        useContacts.setState({ contacts: Array.isArray(cached?.contacts) ? cached.contacts : [], fetchedAt: cached?.v === CACHE_VERSION ? (cached.fetchedAt ?? 0) : 0, seen: cached?.v === CACHE_VERSION ? cached.seen : undefined, loaded: true });
       }
-      const { fetchedAt, contacts: had } = useContacts.getState();
+      const { fetchedAt, contacts: had, seen } = useContacts.getState();
       // An empty copy (a first try that failed half-way) is tried again sooner.
       if (!force && Date.now() - fetchedAt < (had.length ? maxAge : 2 * 60 * 1000)) return;
       if (typeof navigator !== 'undefined' && navigator.onLine === false) return;
@@ -268,11 +307,13 @@ export function loadContacts(force = false, maxAge = REFRESH_MS): Promise<void> 
           .then((s) => (s as { carddavOrigin?: string }).carddavOrigin ?? DEFAULT_CARDDAV)
           .catch(() => DEFAULT_CARDDAV);
       }
-      const contacts = await fetchContacts(account, origin);
+      // Asked for by hand, everything is downloaded, whatever the server says of its state.
+      const fresh = await syncContacts(account, origin, !force && had.length ? seen : undefined);
       if (contactsAccount()?.id !== account.id) return;
       const at = Date.now();
-      useContacts.setState({ contacts, fetchedAt: at, loaded: true });
-      await saveValue(CACHE_KEY, { contacts, fetchedAt: at, v: CACHE_VERSION });
+      const contacts = fresh.contacts ?? had;
+      useContacts.setState({ contacts, fetchedAt: at, seen: fresh.seen, loaded: true });
+      await saveValue(CACHE_KEY, { contacts, fetchedAt: at, v: CACHE_VERSION, seen: fresh.seen });
     } catch (err) {
       console.warn('Contacts not refreshed', err instanceof Error ? err.message : err);
     }
@@ -286,7 +327,7 @@ export function loadContacts(force = false, maxAge = REFRESH_MS): Promise<void> 
 // Removing the Fastmail account takes its contacts (and with them the birthdays calendar's source) off the device too.
 onAccountRemoved(() => {
   if (contactsAccount()) return;
-  useContacts.setState({ contacts: [], fetchedAt: 0 });
+  useContacts.setState({ contacts: [], fetchedAt: 0, seen: undefined });
   void saveValue(CACHE_KEY, { contacts: [], fetchedAt: 0, v: CACHE_VERSION }).catch(() => {});
 });
 

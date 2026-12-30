@@ -5,6 +5,7 @@ interface Clock {
   first?: ReturnType<typeof setTimeout>;
   timer?: ReturnType<typeof setInterval>;
   onVisible: () => void;
+  stop: () => void;
 }
 
 /** Shared refcounted clocks per interval so N subscribers share one timer and one visibility listener. */
@@ -18,19 +19,31 @@ function subscribeClock(intervalMs: number, listener: (now: Date) => void): () =
       const now = new Date();
       for (const fn of listeners) fn(now);
     };
-    const onVisible = () => {
-      if (document.visibilityState === 'visible') tick();
+    const stop = () => {
+      if (entry.first !== undefined) clearTimeout(entry.first);
+      if (entry.timer !== undefined) clearInterval(entry.timer);
+      entry.first = entry.timer = undefined;
     };
-    const entry: Clock = { listeners, onVisible };
-    // Align the first tick with the next minute boundary.
-    entry.first = setTimeout(
-      () => {
-        entry.first = undefined;
-        tick();
-        entry.timer = setInterval(tick, intervalMs);
-      },
-      intervalMs - (Date.now() % intervalMs),
-    );
+    const start = () => {
+      stop();
+      // Align the first tick with the next minute boundary.
+      entry.first = setTimeout(
+        () => {
+          entry.first = undefined;
+          tick();
+          entry.timer = setInterval(tick, intervalMs);
+        },
+        intervalMs - (Date.now() % intervalMs),
+      );
+    };
+    // A page nobody sees does not wake up every minute to draw a clock; back on screen it is right at once.
+    const onVisible = () => {
+      if (document.visibilityState === 'hidden') return stop();
+      tick();
+      start();
+    };
+    const entry: Clock = { listeners, onVisible, stop };
+    if (document.visibilityState !== 'hidden') start();
     document.addEventListener('visibilitychange', onVisible);
     clock = entry;
     clocks.set(intervalMs, clock);
@@ -39,8 +52,7 @@ function subscribeClock(intervalMs: number, listener: (now: Date) => void): () =
   return () => {
     clock.listeners.delete(listener);
     if (clock.listeners.size > 0) return;
-    if (clock.first !== undefined) clearTimeout(clock.first);
-    if (clock.timer !== undefined) clearInterval(clock.timer);
+    clock.stop();
     document.removeEventListener('visibilitychange', clock.onVisible);
     clocks.delete(intervalMs);
   };

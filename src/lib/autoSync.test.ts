@@ -138,9 +138,22 @@ describe('a CalDAV server', () => {
     show();
     await wait(0);
     expect(syncsOf('dav')).toEqual([0, 121]);
-    // The schedule is looked at every 5 seconds.
+    // Looked at every 5 seconds again since it came back.
     await wait(35_000);
-    expect(syncsOf('dav')).toEqual([0, 121, 155]);
+    expect(syncsOf('dav')).toEqual([0, 121, 151]);
+  });
+
+  it('leaves no timer running while the app is hidden', async () => {
+    const auto = await load([{ id: 'dav' }]);
+    const before = vi.getTimerCount();
+    stop = auto.startAutoSync();
+    await wait(0);
+    expect(vi.getTimerCount()).toBe(before + 1);
+    hide();
+    expect(vi.getTimerCount()).toBe(before);
+    show();
+    show();
+    expect(vi.getTimerCount()).toBe(before + 1);
   });
 
   it('is asked again soon after the clock was put back', async () => {
