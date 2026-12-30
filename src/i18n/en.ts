@@ -44,6 +44,7 @@ export const en = {
   'nav.shortcuts': 'Keyboard shortcuts',
   'nav.view': 'View',
   'nav.goToDate': 'Go to date',
+  'nav.print': 'Print',
   'nav.tools': 'Tools',
   'view.day': 'Day',
   'view.days': '{n} days',
@@ -97,6 +98,7 @@ export const en = {
   'grid.more': '+{n} more',
   'grid.noTitle': '(no title)',
   'grid.agendaEmpty': 'Nothing scheduled for the next 60 days',
+  'print.empty': 'Nothing planned.',
 
   // Popover
   'event.edit': 'Edit',

@@ -9,6 +9,7 @@ import { useSettings, VIEWS } from '@/store/settings';
 import { useUi, type SettingsSection } from '@/store/ui';
 import { openNewTask, startNewEvent } from './actions';
 import { parseJumpDate } from './dateJump';
+import { isNative } from './platform';
 import { openQuickAddEvent } from '@/daybook/QuickAddEvent';
 
 export interface Command {
@@ -103,6 +104,10 @@ export function buildCommands(t: TFunction): Command[] {
   ];
   for (const v of VIEWS) {
     out.push({ id: `view.${v.id}`, group: view, label: t('palette.showView', { view: t(`view.${v.id}`, { n: customDays }) }), keywords: 'switch view', hint: v.key, run: () => ui.setView(v.id) });
+  }
+  // Android's WebView cannot print, so the command exists on the web only.
+  if (!isNative) {
+    out.push({ id: 'print', group: view, label: t('nav.print'), keywords: 'paper pdf page', hint: 'Ctrl P', run: () => window.print() });
   }
   out.push(
     { id: 'create.event', group: create, label: t('sidebar.newEvent'), keywords: 'add create', hint: 'N', run: () => startNewEvent() },

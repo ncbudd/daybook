@@ -47,6 +47,7 @@ import { useUpdateCheck } from '@/daybook/UpdateUi';
 import { loadContacts } from '@/daybook/contacts';
 import { QuickAddEventHost } from '@/daybook/QuickAddEvent';
 import { CommandPaletteHost } from '@/components/CommandPalette';
+import { PrintHost } from '@/daybook/print/PrintHost';
 import { useNextEvent } from '@/hooks/useNextEvent';
 
 // The welcome screen shows once, on a first run without the Daybook server: a file of its own.
@@ -291,6 +292,7 @@ function Shell() {
       <Later />
       <QuickAddEventHost />
       <CommandPaletteHost />
+      <PrintHost />
     </div>
   );
 }

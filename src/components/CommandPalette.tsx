@@ -6,7 +6,7 @@
 // closes and the focus goes back to where it was.
 import { useEffect, useId, useMemo, useRef, useState } from 'react';
 import { createPortal } from 'react-dom';
-import { Command as CommandIcon, X } from 'lucide-react';
+import { Command as CommandIcon, Printer, X } from 'lucide-react';
 import { useT } from '@/i18n';
 import { useFormat } from '@/hooks/useFormat';
 import { useVisibleHeight } from '@/hooks/useVisibleHeight';
@@ -193,6 +193,7 @@ function CommandPalette({ onClose }: { onClose: () => void }) {
                   onClick={() => run(c)}
                   className={`flex w-full items-center gap-3 rounded-lg px-3 py-2 text-left tiny:py-1 ${current === i ? 'bg-bg-weak' : ''}`}
                 >
+                  {c.id === 'print' && <Printer size={16} className="text-text-weak shrink-0" aria-hidden />}
                   {c.color && <span className="size-2.5 shrink-0 rounded-full" style={{ background: calendarColor(c.color) }} aria-hidden />}
                   <span className="min-w-0 flex-1 truncate">{c.label}</span>
                   {c.hint && (

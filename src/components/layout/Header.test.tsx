@@ -85,6 +85,17 @@ describe('Header on a wide screen', () => {
     expect((await openMore(bar)).join()).toContain('Keyboard shortcuts');
   });
 
+  it('offers Print in the Settings menu on the web and calls window.print', async () => {
+    const print = vi.spyOn(window, 'print').mockImplementation(() => {});
+    const bar = await header();
+    const items = await openMore(bar);
+    expect(items).toContain('Print');
+    const button = [...document.querySelectorAll<HTMLElement>('[role="menuitem"]')].find((b) => b.textContent?.includes('Print'))!;
+    flushSync(() => button.click());
+    expect(print).toHaveBeenCalledTimes(1);
+    print.mockRestore();
+  });
+
   it('keeps the views in a menu and Tasks in the bar on a tablet', async () => {
     width = 800;
     const bar = await header();
@@ -115,9 +126,9 @@ describe('Header on a phone', () => {
     expect(marked.map((b) => b.getAttribute('aria-label'))).toEqual(['More']);
   });
 
-  it('holds Tasks, Year, Settings and Commands in More, and the shortcuts only with a keyboard', async () => {
+  it('holds Tasks, Year, Settings, Print and Commands in More, and the shortcuts only with a keyboard', async () => {
     let bar = await header();
-    expect(await openMore(bar)).toEqual(['Tasks', 'Year', 'Settings', 'Commands']);
+    expect(await openMore(bar)).toEqual(['Tasks', 'Year', 'Settings', 'Print', 'Commands']);
     flushSync(() => document.querySelectorAll<HTMLElement>('[role="menuitem"]')[2].click());
     expect(useUi.getState().settings).toBe('general');
     expect(useUi.getState().settingsList).toBe(true);
@@ -125,7 +136,7 @@ describe('Header on a phone', () => {
     root!.unmount();
     useKeyboardUiState.setState({ hardware: true });
     bar = await header();
-    expect(await openMore(bar)).toEqual(['Tasks', 'Year', 'SettingsS', 'Commands', 'Keyboard shortcuts?']);
+    expect(await openMore(bar)).toEqual(['Tasks', 'Year', 'SettingsS', 'PrintCtrl P', 'Commands', 'Keyboard shortcuts?']);
   });
 
   it('opens the tasks from More, with their count and a dot on More when one is overdue', async () => {

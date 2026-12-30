@@ -1,6 +1,6 @@
 import { useEffect, useLayoutEffect, useMemo, useRef, useState, type ReactNode } from 'react';
 import { isSameDay, isSameMonth, isSameYear } from 'date-fns';
-import { CalendarRange, ChevronLeft, ChevronRight, ChevronDown, Menu as MenuIcon, MoreVertical, PanelLeftOpen, Plus, Search, Settings, ListTodo, Keyboard, Server, Command } from 'lucide-react';
+import { CalendarRange, ChevronLeft, ChevronRight, ChevronDown, Menu as MenuIcon, MoreVertical, PanelLeftOpen, Plus, Printer, Search, Settings, ListTodo, Keyboard, Server, Command } from 'lucide-react';
 import { useUi } from '@/store/ui';
 import { useSettings, VIEWS, type ViewType } from '@/store/settings';
 import { UpdateDot, useUpdateMenuItems } from '@/daybook/UpdateUi';
@@ -22,6 +22,7 @@ import { MiniCalendar } from './MiniCalendar';
 import { DateJump } from './DateJump';
 import { useNextEvent } from '@/hooks/useNextEvent';
 import { DATE_PICKER_ATTR } from '@/lib/commands';
+import { isNative } from '@/lib/platform';
 import { openCommandPalette } from '@/components/CommandPalette';
 import { isOpenTask } from '@/lib/ical/tasks';
 
@@ -258,6 +259,8 @@ export function Header() {
           { label: t('nav.settings'), icon: <Settings size={16} />, hint: 'S', onSelect: () => openSettings('general') },
           { label: t('settings.section.appearance'), icon: <span className="bg-primary block h-3 w-3 rounded-full" />, onSelect: () => openSettings('appearance') },
           { label: t('sidebar.addAccount'), icon: <Server size={16} />, onSelect: () => useUi.getState().openAccountDialog(true) },
+          // Android's WebView cannot print, so the entry is offered on the web only.
+          ...(!isNative ? [{ label: t('nav.print'), icon: <Printer size={16} />, hint: 'Ctrl P', onSelect: () => window.print() }] : []),
           // The list of shortcuts is of use only with a keyboard.
           ...(keys
             ? [
@@ -346,6 +349,7 @@ function PhoneHeader({ title, todayShown }: { title: ReactNode; todayShown: bool
           // Year left the bottom bar for the N-days view (ViewBar).
           { label: t('view.year'), icon: <CalendarRange size={16} />, checked: view === 'year', onSelect: () => setView('year') },
           { label: t('nav.settings'), icon: <Settings size={16} />, hint: 'S', onSelect: () => openSettings('general', { list: true }) },
+          ...(!isNative ? [{ label: t('nav.print'), icon: <Printer size={16} />, hint: 'Ctrl P', onSelect: () => window.print() }] : []),
           // A touch way into the command palette (the shortcut is for a keyboard).
           { label: t('palette.commands'), icon: <Command size={16} />, onSelect: openCommandPalette },
           ...(keys ? [{ label: t('nav.shortcuts'), icon: <Keyboard size={16} />, hint: '?', onSelect: () => useUi.getState().setShortcutsOpen(true) }] : []),

@@ -102,6 +102,21 @@ describe('buildCommands', () => {
     useSettings.setState({ tasksPanelOpen: true });
     expect(find('go.tasks').label).toBe('Hide tasks panel');
   });
+
+  it('offers Print on the web and calls window.print', () => {
+    const print = vi.fn();
+    const prev = (globalThis as { window?: unknown }).window;
+    (globalThis as { window?: unknown }).window = { print };
+    try {
+      const cmd = find('print');
+      expect(cmd.label).toBe('Print');
+      cmd.run();
+      expect(print).toHaveBeenCalledTimes(1);
+    } finally {
+      if (prev === undefined) delete (globalThis as { window?: unknown }).window;
+      else (globalThis as { window?: unknown }).window = prev;
+    }
+  });
 });
 
 describe('queryCommands / paletteItems', () => {

@@ -1,0 +1,69 @@
+// Mounts the paper layout into document.body synchronously on beforeprint and
+// removes it on afterprint. Preloads PrintView once idle so Ctrl+P needs no
+// async wait when the browser asks for the page.
+import { useEffect, useRef, useState, type ComponentType } from 'react';
+import { createPortal, flushSync } from 'react-dom';
+import { isNative } from '@/lib/platform';
+
+type Load = () => Promise<ComponentType>;
+
+const loadPrintView: Load = () => import('./PrintView').then((m) => m.PrintView);
+
+function scheduleIdle(fn: () => void): () => void {
+  if (typeof window.requestIdleCallback === 'function') {
+    const id = window.requestIdleCallback(fn, { timeout: 2000 });
+    return () => window.cancelIdleCallback(id);
+  }
+  const id = window.setTimeout(fn, 0);
+  return () => window.clearTimeout(id);
+}
+
+export function PrintHost({ load = loadPrintView }: { load?: Load }) {
+  const [View, setView] = useState<ComponentType | null>(null);
+  const [printing, setPrinting] = useState(false);
+  const viewRef = useRef<ComponentType | null>(null);
+
+  useEffect(() => {
+    if (isNative) return;
+    let gone = false;
+    const cancelIdle = scheduleIdle(() => {
+      void load()
+        .then((loaded) => {
+          if (gone) return;
+          viewRef.current = loaded;
+          setView(() => loaded);
+        })
+        .catch(() => {
+          // Offline on a first load without the chunk cached: leave printing alone rather than crashing.
+        });
+    });
+
+    const onBeforePrint = () => {
+      if (!viewRef.current) return;
+      document.body.dataset.printing = '';
+      flushSync(() => setPrinting(true));
+    };
+    const onAfterPrint = () => {
+      delete document.body.dataset.printing;
+      flushSync(() => setPrinting(false));
+    };
+
+    window.addEventListener('beforeprint', onBeforePrint);
+    window.addEventListener('afterprint', onAfterPrint);
+    return () => {
+      gone = true;
+      cancelIdle();
+      window.removeEventListener('beforeprint', onBeforePrint);
+      window.removeEventListener('afterprint', onAfterPrint);
+      delete document.body.dataset.printing;
+    };
+  }, [load]);
+
+  if (isNative || !printing || !View) return null;
+  return createPortal(
+    <div id="print-root">
+      <View />
+    </div>,
+    document.body,
+  );
+}
