@@ -28,7 +28,7 @@ afterEach(() => {
   useData.setState({ calendars: [], objects: {} });
 });
 
-const headings = () => [...document.querySelectorAll('section > button')].map((b) => b.textContent?.replace(/\d+$/, ''));
+const headings = () => [...document.querySelectorAll('section > div > button:first-child')].map((b) => b.textContent?.replace(/\d+$/, ''));
 
 describe('the tasks panel over midnight', () => {
   it('moves a task due yesterday from Today to Overdue without a change in the store', () => {

@@ -14,7 +14,7 @@ import { isSameDay } from '@/lib/date';
 import { downloadText } from '@/lib/importExport';
 import { findMeetingLink, type MeetingLink } from '@/lib/meeting';
 import { describeMilestone, describeSince, milestoneOf, titleWithYears } from '@/lib/milestone';
-import { externalLink } from '@/lib/externalLink';
+import { externalLink, withScheme } from '@/lib/externalLink';
 import { IconButton } from '@/components/ui/Button';
 import { IconRow } from '@/components/ui/Controls';
 import { Menu } from '@/components/ui/Menu';
@@ -200,7 +200,7 @@ function PopoverBody({ onClose }: { onClose: () => void }) {
   }
 
   const copyDetails = async () => {
-    const lines = [data.title, when, data.location, data.description].filter(Boolean).join('\n');
+    const lines = [data.title, when, data.location, data.url, data.description].filter(Boolean).join('\n');
     try {
       await navigator.clipboard.writeText(lines);
       toast(t('event.copied'), 'success');
@@ -372,7 +372,7 @@ function PopoverBody({ onClose }: { onClose: () => void }) {
         {data.url && (
           <IconRow icon={<Link2 size={18} />} align="text">
             {/* The URL comes from calendar data: only web links elsewhere become clickable. */}
-            <LinkOrText url={data.url} className="text-primary break-all hover:underline" />
+            <LinkOrText url={withScheme(data.url)} className="text-primary break-all hover:underline" />
           </IconRow>
         )}
         {data.description && (

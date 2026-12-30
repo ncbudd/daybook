@@ -72,7 +72,7 @@ function show(tasks: T[], smartList: 'today' | 'upcoming' | 'anytime' | 'done' =
 const text = () => document.body.textContent ?? '';
 const segment = (name: RegExp) => [...document.querySelectorAll<HTMLButtonElement>('[role=group] button')].find((b) => name.test(b.getAttribute('aria-label') ?? ''))!;
 const click = (el: Element) => flushSync(() => (el as HTMLElement).click());
-const headings = () => [...document.querySelectorAll('section > button')].map((b) => b.textContent);
+const headings = () => [...document.querySelectorAll('section > div > button:first-child')].map((b) => b.textContent);
 
 describe('the tasks panel lists', () => {
   it('shows four lists with the number of tasks in each, and Today first by default', () => {

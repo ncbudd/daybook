@@ -1,9 +1,24 @@
 import { describe, expect, it } from 'vitest';
-import { externalLink, MAX_LINK_LENGTH } from './externalLink';
+import { externalLink, MAX_LINK_LENGTH, withScheme } from './externalLink';
 import { splitLinks } from './describe';
 
 const web = { native: false, appHost: 'calendar.example.com' };
 const app = { native: true, appHost: 'localhost' };
+
+describe('withScheme', () => {
+  it('adds the https:// people leave out', () => {
+    expect(withScheme('example.com', web)).toBe('https://example.com');
+    expect(withScheme(' www.example.com/tickets?id=4#seat ', web)).toBe('https://www.example.com/tickets?id=4#seat');
+    expect(withScheme('example.com:8443/x', web)).toBe('https://example.com:8443/x');
+    expect(withScheme('caf\u00e9.example', web)).toBe('https://caf\u00e9.example');
+  });
+
+  it('leaves everything else as it was', () => {
+    for (const text of ['', 'https://example.com', 'http://example.com', 'mailto:a@example.com', 'a@example.com', 'javascript:alert(1)', 'Room 4.02', '192.168.1.5/x', 'user:pass@example.com', 'calendar.example.com', 'see example.com']) {
+      expect(withScheme(text, web)).toBe(text);
+    }
+  });
+});
 
 describe('externalLink', () => {
   it('lets web pages elsewhere through, as the browser will open them', () => {

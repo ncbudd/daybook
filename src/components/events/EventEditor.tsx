@@ -9,6 +9,7 @@ import { defaultAlarmsFor, sameAlarms } from '@/lib/calendarAlarms';
 import { isRangeInvalid } from '@/lib/eventTimes';
 import { localTimezone } from '@/lib/ical/timezone';
 import { presetRule } from '@/lib/ical/recurrence';
+import { withScheme } from '@/lib/externalLink';
 import type { EventData, EventStatus } from '@/lib/ical/types';
 import { Modal } from '@/components/ui/Modal';
 import { Button } from '@/components/ui/Button';
@@ -107,7 +108,9 @@ function EditorForm({ state }: { state: EventEditorState }) {
     savingRef.current = true;
     setSaving(true);
     try {
-      await saveEvent(state, data, calendarId, close);
+      // A link typed here gets the https:// left out of it; one the event had stays as it was written.
+      const link = data.url && data.url !== state.data.url ? withScheme(data.url) : data.url;
+      await saveEvent(state, link === data.url ? data : { ...data, url: link }, calendarId, close);
     } finally {
       savingRef.current = false;
       setSaving(false);
@@ -253,7 +256,7 @@ function EditorForm({ state }: { state: EventEditorState }) {
         </Row>
 
         <Row icon={<Link2 size={18} />} label={t('editor.url')}>
-          <input className="field" type="url" value={data.url ?? ''} onChange={(e) => set({ url: e.target.value || undefined })} placeholder="https://" aria-label={t('editor.url')} />
+          <input className="field" type="text" inputMode="url" autoCapitalize="none" autoCorrect="off" spellCheck={false} value={data.url ?? ''} onChange={(e) => set({ url: e.target.value || undefined })} placeholder="https://" aria-label={t('editor.url')} />
         </Row>
 
         <Row icon={<Tag size={18} />} label={t('editor.categories')}>

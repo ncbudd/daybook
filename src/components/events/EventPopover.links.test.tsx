@@ -70,6 +70,11 @@ describe('links in the event popover', () => {
     expect(text).toContain(capContent);
   });
 
+  it('links an address that was typed without https://', () => {
+    open({ url: 'www.example.com/tickets' });
+    expect(links()).toEqual(['https://www.example.com/tickets']);
+  });
+
   it('does not turn such a place into a map search either', () => {
     open({ location: 'HTTPS://localhost/_capacitor_file_/x' });
     expect(links()).toEqual([]);

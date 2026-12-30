@@ -31,6 +31,15 @@ export function movedTaskData(task: TaskData, due: Date, allDay: boolean): TaskD
   return { ...task, due, dueAllDay: allDay, start };
 }
 
+/**
+ * An overdue task put on `day`: as {@link onDay}, but one whose time of day has passed today is due today without a
+ * time, or it would be overdue again at once.
+ */
+export function caughtUp(task: Task, day: Date, now = new Date()): { due: Date; allDay: boolean } {
+  const at = onDay(task, day);
+  return at.allDay || at.due > now ? at : { due: startOfDay(day), allDay: true };
+}
+
 /** On `day`: a day-long task stays day-long, a timed one keeps its time of day. */
 function onDay(task: Task, day: Date): { due: Date; allDay: boolean } {
   if (!task.due || task.dueAllDay) return { due: startOfDay(day), allDay: true };

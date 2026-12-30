@@ -1,5 +1,5 @@
 import { useEffect, useMemo, useRef, useState } from 'react';
-import { X, Plus, ChevronDown, ListTodo, CheckCircle2, ArrowUpDown } from 'lucide-react';
+import { X, Plus, ChevronDown, ListTodo, CheckCircle2, ArrowUpDown, CalendarArrowDown } from 'lucide-react';
 import { useTasks, useCalendarMap } from '@/hooks/useCalendarData';
 import { useIsCompact } from '@/hooks/useMediaQuery';
 import { useSettings } from '@/store/settings';
@@ -9,7 +9,7 @@ import { useT } from '@/i18n';
 import { isOpenTask, MAX_TASK_DEPTH, taskKey, taskTree } from '@/lib/ical/tasks';
 import { quickParse } from '@/lib/quickParse';
 import { normalizeItemColor } from '@/lib/color';
-import { defaultTaskListId, deleteTask, openEditTask, openNewTask, quickAddTask, toggleTask } from '@/lib/actions';
+import { catchUpTasks, defaultTaskListId, deleteTask, openEditTask, openNewTask, quickAddTask, toggleTask } from '@/lib/actions';
 import { isTaskCardOpen, openTaskCard } from '@/daybook/TaskCard';
 import { isModalOpen } from '@/components/ui/Modal';
 import { keyboardPhone, useKeyboardPhone } from '@/hooks/useKeyboardPhone';
@@ -25,7 +25,7 @@ import { useFormat } from '@/hooks/useFormat';
 import { useNow } from '@/hooks/useNow';
 import { isSameDay } from '@/lib/date';
 import { addDays } from 'date-fns';
-import { SMART_LISTS, TASK_SORTS, buildGroups, listCounts, smartListOf, smartListOr, sortBy, taskSortOr, type SmartList, type TaskGroup } from '@/daybook/taskLists';
+import { SMART_LISTS, TASK_SORTS, buildGroups, listCounts, overdueTasks, smartListOf, smartListOr, sortBy, taskSortOr, type SmartList, type TaskGroup } from '@/daybook/taskLists';
 
 export function TasksPanel() {
   const open = useSettings((s) => s.tasksPanelOpen);
@@ -167,6 +167,13 @@ function PanelContent() {
     );
   };
 
+  // Those on screen under Overdue, with their subtasks that are overdue too; not the ones that cannot be changed.
+  const late = useMemo(() => (smartList === 'today' ? overdueTasks(filtered, now).filter((x) => !calendarMap.get(x.calendarId)?.readOnly) : []), [filtered, smartList, now, calendarMap]);
+  const catchUp = (days: 0 | 1) => {
+    const today = new Date();
+    void catchUpTasks(late, new Date(today.getFullYear(), today.getMonth(), today.getDate() + days), (n) => (n === 1 ? t(days ? 'tasks.movedOneTomorrow' : 'tasks.movedOneToday') : t(days ? 'tasks.movedTomorrow' : 'tasks.movedToday', { n })));
+  };
+
   const filterName = listFilter === 'all' ? t('tasks.allLists') : calendarMap.get(listFilter)?.name;
   const openCount = counts.today + counts.upcoming + counts.anytime;
   const groupTitle = (g: TaskGroup): string => {
@@ -283,16 +290,33 @@ function PanelContent() {
             )}
             {groups.map((g) => (
               <section key={g.id} className="mb-1">
-                <button
-                  type="button"
-                  className={`hover:bg-bg-weak pointer-coarse:min-h-11 kp:min-h-7! kp:py-0.5 flex w-full items-center gap-1.5 rounded-lg px-3 py-1.5 text-left text-[0.75rem] font-semibold tracking-wide uppercase ${g.kind === 'overdue' ? 'text-danger' : 'text-text-weak'}`}
-                  onClick={() => setCollapsed((c) => ({ ...c, [g.id]: !c[g.id] }))}
-                  aria-expanded={!collapsed[g.id]}
-                >
-                  <ChevronDown size={14} className={`transition-transform ${collapsed[g.id] ? '-rotate-90' : ''}`} />
-                  {groupTitle(g)}
-                  <span className="text-text-hint font-normal">{g.tasks.length}</span>
-                </button>
+                <div className="flex items-center">
+                  <button
+                    type="button"
+                    className={`hover:bg-bg-weak pointer-coarse:min-h-11 kp:min-h-7! kp:py-0.5 flex min-w-0 flex-1 items-center gap-1.5 rounded-lg px-3 py-1.5 text-left text-[0.75rem] font-semibold tracking-wide uppercase ${g.kind === 'overdue' ? 'text-danger' : 'text-text-weak'}`}
+                    onClick={() => setCollapsed((c) => ({ ...c, [g.id]: !c[g.id] }))}
+                    aria-expanded={!collapsed[g.id]}
+                  >
+                    <ChevronDown size={14} className={`transition-transform ${collapsed[g.id] ? '-rotate-90' : ''}`} />
+                    {groupTitle(g)}
+                    <span className="text-text-hint font-normal">{g.tasks.length}</span>
+                  </button>
+                  {g.kind === 'overdue' && late.length > 0 && (
+                    <Menu
+                      placement="bottom-end"
+                      trigger={
+                        <button type="button" aria-label={t('tasks.moveAllOverdue')} className="hover:bg-bg-weak text-text-weak mr-1 flex shrink-0 items-center gap-1.5 rounded-lg px-2 py-1 text-[0.8125rem] font-medium pointer-coarse:min-h-11 kp:min-h-7! kp:py-0.5">
+                          <CalendarArrowDown size={14} aria-hidden />
+                          {t('tasks.moveAll')}
+                        </button>
+                      }
+                      items={[
+                        { label: t('tasks.toToday'), onSelect: () => catchUp(0) },
+                        { label: t('tasks.toTomorrow'), onSelect: () => catchUp(1) },
+                      ]}
+                    />
+                  )}
+                </div>
                 {!collapsed[g.id] && g.tasks.map((task) => renderTask(task, 0))}
               </section>
             ))}

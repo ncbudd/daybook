@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import type { Task } from '@/lib/ical/types';
-import { dropOnDay, movedTaskData, snoozeChoices } from './taskSchedule';
+import { caughtUp, dropOnDay, movedTaskData, snoozeChoices } from './taskSchedule';
 
 function task(over: Partial<Task> = {}): Task {
   return {
@@ -52,6 +52,22 @@ describe('snoozeChoices', () => {
     expect(snoozeChoices(task({ due: at(2026, 11, 9), dueAllDay: true }), at(2026, 11, 8, 21)).map((x) => x.id)).toEqual(['nextWeek']);
     const mon = snoozeChoices(task(), at(2026, 11, 9, 9));
     expect(mon.find((x) => x.id === 'nextWeek')!.due).toEqual(at(2026, 11, 16));
+  });
+});
+
+describe('caughtUp', () => {
+  // Thursday 5 November 2026, 14:30.
+  const now = at(2026, 11, 5, 14, 30);
+
+  it('keeps a day-long task day-long, and a time of day that is still to come', () => {
+    expect(caughtUp(task({ due: at(2026, 11, 2) }), at(2026, 11, 5), now)).toEqual({ due: at(2026, 11, 5), allDay: true });
+    expect(caughtUp(task({ due: at(2026, 11, 2, 18), dueAllDay: false }), at(2026, 11, 5), now)).toEqual({ due: at(2026, 11, 5, 18), allDay: false });
+  });
+
+  it('puts one whose time has passed today on today without a time, and on tomorrow with it', () => {
+    const late = task({ due: at(2026, 11, 5, 9), dueAllDay: false });
+    expect(caughtUp(late, at(2026, 11, 5), now)).toEqual({ due: at(2026, 11, 5), allDay: true });
+    expect(caughtUp(late, at(2026, 11, 6), now)).toEqual({ due: at(2026, 11, 6, 9), allDay: false });
   });
 });
 

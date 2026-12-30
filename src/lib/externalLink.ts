@@ -35,6 +35,16 @@ function isLoopback(host: string): boolean {
 }
 
 /**
+ * An address as people type it, "example.com/tickets" or "www.example.com", with the https:// it needs to be a link.
+ * Anything that has a scheme already, or is no web address, comes back as it was.
+ */
+export function withScheme(text: string, context?: LinkContext): string {
+  const typed = text.trim();
+  if (!/^[\p{L}\p{N}-]+(?:\.[\p{L}\p{N}-]+)*\.\p{L}{2,}(?::\d{1,5})?(?:[/?#]\S*)?$/u.test(typed)) return text;
+  return externalLink(`https://${typed}`, context) ? `https://${typed}` : text;
+}
+
+/**
  * The address to link to for `text`, or nothing when it must stay plain text:
  * not a URL, not http(s), with a user name or password, longer than
  * `MAX_LINK_LENGTH`, on the app's own host, or (in the apps) on a loopback or

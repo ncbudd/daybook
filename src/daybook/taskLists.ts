@@ -125,6 +125,12 @@ export function buildGroups(tasks: readonly Task[], list: SmartList, now: Date, 
   return order.filter((k) => map.get(k)!.length).map((k) => ({ id: k, kind: k, tasks: map.get(k)! }));
 }
 
+/** The open tasks of `tasks` that are overdue at `now`, subtasks too. */
+export function overdueTasks(tasks: readonly Task[], now: Date): Task[] {
+  const open = tasks.filter((x) => smartListOf(x, now) === 'today');
+  return buildGroups(open, 'today', now).find((g) => g.kind === 'overdue')?.tasks ?? [];
+}
+
 function doneNewestFirst(a: Task, b: Task): number {
   return ((b.completedAt ?? b.modified)?.getTime() ?? 0) - ((a.completedAt ?? a.modified)?.getTime() ?? 0);
 }

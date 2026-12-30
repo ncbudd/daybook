@@ -15,7 +15,7 @@ import { completedCopy, createTaskIcs, emptyTask, readTask, setTaskCompleted, ta
 import { localTimezone } from './ical/timezone';
 import { isSameDay, nextSlot } from './date';
 import { undoable } from './undoStack';
-import { movedTaskData } from '@/daybook/taskSchedule';
+import { caughtUp, movedTaskData } from '@/daybook/taskSchedule';
 import type { EditScope, EventData, Occurrence, PartStat, Task, TaskData } from './ical/types';
 
 const toast = (...args: Parameters<ReturnType<typeof useUi.getState>['toast']>) => useUi.getState().toast(...args);
@@ -571,6 +571,25 @@ export async function moveTask(shown: Task, due: Date, allDay: boolean, message:
   try {
     const ics = moveTaskIcs(obj, movedTaskData(task, due, allDay));
     await applyWithUndo([{ type: 'update', url: obj.url, etag: obj.etag, data: ics }], message);
+    return true;
+  } catch (err) {
+    toast(errorMessage(err), 'error');
+    return false;
+  }
+}
+
+/** Daybook: puts overdue tasks on `day` together, with one Undo for them all. */
+export async function catchUpTasks(tasks: readonly Task[], day: Date, message: (n: number) => string): Promise<boolean> {
+  const now = new Date();
+  try {
+    const ops = tasks.flatMap((task): WriteOp[] => {
+      const obj = getParsedObject(task.objectUrl);
+      if (!obj) return [];
+      const { due, allDay } = caughtUp(task, day, now);
+      return [{ type: 'update', url: obj.url, etag: obj.etag, data: moveTaskIcs(obj, movedTaskData(task, due, allDay)) }];
+    });
+    if (!ops.length) return false;
+    await applyWithUndo(ops, message(ops.length));
     return true;
   } catch (err) {
     toast(errorMessage(err), 'error');
