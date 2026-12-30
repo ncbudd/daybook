@@ -1,4 +1,4 @@
-import { useEffect, useMemo, useState } from 'react';
+import { useMemo, useState } from 'react';
 import { addDays, addMonths, isSameMonth, startOfDay, startOfMonth, startOfWeek } from 'date-fns';
 import { ChevronLeft, ChevronRight } from 'lucide-react';
 import { useFormat } from '@/hooks/useFormat';
@@ -26,7 +26,12 @@ export function MiniCalendar({ selected, highlight, onSelect, tone = 'frame', mi
   const t = useT();
 
   // Every new Date brings its month back, the same day again too (Today, after paging away). A caller keeps its Date between renders.
-  useEffect(() => setMonth(startOfMonth(selected)), [selected]);
+  // Set while drawing, not in an effect: that ran once more after the first drawing and undid a quick click on an arrow.
+  const [monthOf, setMonthOf] = useState(selected);
+  if (monthOf !== selected) {
+    setMonthOf(selected);
+    setMonth(startOfMonth(selected));
+  }
 
   const days = useMemo(() => {
     const start = startOfWeek(month, { weekStartsOn });

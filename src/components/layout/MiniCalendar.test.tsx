@@ -93,6 +93,26 @@ describe('MiniCalendar on a touch screen', () => {
 });
 
 describe('MiniCalendar, paging', () => {
+  it('keeps a click made the moment it appears', async () => {
+    const host = document.body.appendChild(document.createElement('div'));
+    // Runs right after the first drawing, before any effect of it.
+    const clicked = new Promise<void>((done) => {
+      const seen = new MutationObserver(() => {
+        const next = host.querySelector<HTMLButtonElement>('button[aria-label="Next"]');
+        if (!next) return;
+        seen.disconnect();
+        next.click();
+        done();
+      });
+      seen.observe(host, { childList: true, subtree: true });
+    });
+    root = createRoot(host);
+    root.render(h(MiniCalendar, { selected: new Date(2026, 9, 20), onSelect: vi.fn() }));
+    await clicked;
+    await new Promise((r) => setTimeout(r, 50));
+    expect(host.textContent).toContain('November');
+  });
+
   it('stays on the month paged to when it is drawn again, and comes back for Today', async () => {
     const selected = new Date(2026, 9, 20);
     const { host } = await show({ selected });
