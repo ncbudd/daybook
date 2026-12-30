@@ -77,7 +77,7 @@ export function ErrorScreen({ kind, code, onReload = reload }: { kind: FailureKi
   // The page replaced whatever had the focus; a screen reader starts here.
   useEffect(() => heading.current?.focus(), []);
   return (
-    <div className={`bg-frame text-frame-text pt-safe flex h-full overflow-y-auto text-pretty ${TOUCH_AREA}`}>
+    <div className={`bg-frame text-frame-text pt-safe status-bar-cover flex h-full overflow-y-auto text-pretty ${TOUCH_AREA}`}>
       <main className="m-auto w-full max-w-[28rem] px-4 py-10">
         <section aria-labelledby="app-failure-title" className="bg-bg text-text border-border-weak rounded-2xl border p-5 sm:p-8">
           <span aria-hidden className="bg-primary-weak text-primary flex h-11 w-11 items-center justify-center rounded-full">

@@ -339,6 +339,15 @@ select.field {
 .pt-safe {
   padding-top: var(--safe-top);
 }
+/* On a page that scrolls as a whole: a strip in the page's colour under the phone's clock, or the text runs through it. */
+.status-bar-cover::before {
+  content: '';
+  position: fixed;
+  inset: 0 0 auto;
+  z-index: 10;
+  height: var(--safe-top);
+  background: inherit;
+}
 .pb-safe {
   padding-bottom: var(--safe-bottom);
 }

@@ -48,7 +48,7 @@ function Frame({ children }: { children: React.ReactNode }) {
   useDefaultTheme();
   return (
     // It scrolls on its own, as the body does not.
-    <div className="bg-frame text-frame-text pt-safe flex h-full overflow-y-auto p-4">
+    <div className="bg-frame text-frame-text pt-safe status-bar-cover flex h-full overflow-y-auto p-4">
       <main className="bg-bg text-text border-border-weak m-auto w-full max-w-sm rounded-xl border p-6 shadow-sm">{children}</main>
     </div>
   );

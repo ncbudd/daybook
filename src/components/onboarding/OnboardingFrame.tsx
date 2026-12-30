@@ -40,7 +40,7 @@ export function OnboardingFrame({
 }) {
   const t = useT();
   // Pretty wrapping is inherited: no word is left alone on the last line of a paragraph.
-  const page = `bg-frame text-frame-text pt-safe h-full overflow-y-auto text-pretty ${TOUCH_AREA}`;
+  const page = `bg-frame text-frame-text pt-safe status-bar-cover h-full overflow-y-auto text-pretty ${TOUCH_AREA}`;
   if (bare) return <div className={page}>{children}</div>;
   return (
     <div className={page}>
