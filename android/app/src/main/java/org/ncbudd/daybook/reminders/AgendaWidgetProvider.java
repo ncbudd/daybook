@@ -86,9 +86,9 @@ public class AgendaWidgetProvider extends AppWidgetProvider {
     }
 
     /**
-     * Daybook: the midnight alarm (WidgetTicker) and a change of the date, the
-     * clock or the zone redraw every widget: its heading and its "Today" are
-     * only true for the day they were drawn on.
+     * Daybook: the redraw alarm (WidgetTicker) and a change of the date, the
+     * clock or the zone redraw every widget: its heading, its "Today" and its
+     * finished events are only true for the moment they were drawn.
      */
     @Override
     public void onReceive(Context context, Intent intent) {
@@ -98,7 +98,8 @@ public class AgendaWidgetProvider extends AppWidgetProvider {
             // The cached zone may still be the old one in this process.
             if (Intent.ACTION_TIMEZONE_CHANGED.equals(action)) TimeZone.setDefault(null);
             refresh(context);
-            WidgetTicker.arm(context);
+            // If all widgets are gone, refresh returns early without re-arming; cancel any leftover tick.
+            if (!hasWidgets(context)) WidgetTicker.cancel(context);
             return;
         }
         super.onReceive(context, intent);
@@ -119,7 +120,7 @@ public class AgendaWidgetProvider extends AppWidgetProvider {
         WidgetTicker.arm(context);
     }
 
-    /** Draws every widget again: the agenda changed, or the day did. */
+    /** Draws every widget again: the agenda changed, an event ended, or the day did. */
     public static void refresh(Context context) {
         AppWidgetManager manager = AppWidgetManager.getInstance(context);
         if (manager == null) return;
@@ -132,6 +133,8 @@ public class AgendaWidgetProvider extends AppWidgetProvider {
         if (ids == null || ids.length == 0) return;
         for (int id : ids) manager.updateAppWidget(id, views(context, id));
         manager.notifyAppWidgetViewDataChanged(ids, R.id.widget_list);
+        // The agenda may have gained or lost an event ending today; arm does not refresh.
+        WidgetTicker.arm(context);
     }
 
     private static RemoteViews views(Context context, int id) {

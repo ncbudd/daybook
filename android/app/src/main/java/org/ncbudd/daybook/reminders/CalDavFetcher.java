@@ -3,7 +3,10 @@ package org.ncbudd.daybook.reminders;
 import org.xmlpull.v1.XmlPullParser;
 
 import java.io.IOException;
+import java.io.InterruptedIOException;
 import java.io.StringReader;
+import java.net.SocketException;
+import java.net.UnknownHostException;
 import java.nio.charset.StandardCharsets;
 import java.text.SimpleDateFormat;
 import java.util.ArrayList;
@@ -27,14 +30,22 @@ import org.ncbudd.daybook.util.NoCredentials;
 
 /** Fetches calendar data for reminders with CalDAV calendar-query REPORTs. */
 final class CalDavFetcher implements ReminderSyncWorker.CalendarSource {
+    private static final String DAV = "DAV:";
     private static final String CALDAV = "urn:ietf:params:xml:ns:caldav";
+    private static final String CALENDAR_SERVER = "http://calendarserver.org/ns/";
     private static final MediaType XML = MediaType.parse("application/xml; charset=utf-8");
+    private static final String STATE_BODY = "<?xml version=\"1.0\" encoding=\"utf-8\"?>"
+        + "<d:propfind xmlns:d=\"" + DAV + "\" xmlns:cs=\"" + CALENDAR_SERVER + "\">"
+        + "<d:prop><cs:getctag/><d:sync-token/></d:prop>"
+        + "</d:propfind>";
     /**
      * Ten weeks of one calendar, expanded, is far below this. The text is held
      * several times over while it is parsed, so the limit is what keeps a
      * hostile server from running the background refresh out of memory.
      */
     static final long MAX_BODY_BYTES = 8L * 1024 * 1024;
+    /** A Depth 0 PROPFIND for ctag and sync-token is a few hundred bytes; this bounds a hostile answer. */
+    static final long MAX_STATE_BYTES = 64L * 1024;
 
     /**
      * Shared by every calendar and every run, so they share one connection
@@ -97,6 +108,26 @@ final class CalDavFetcher implements ReminderSyncWorker.CalendarSource {
         return report(calendarUrl, body);
     }
 
+    /**
+     * The calendar's ctag and sync-token: the same as before, nothing in it changed. Null from a server that does
+     * not say. One that cannot be reached, or refuses the password, fails here: the download would as well.
+     */
+    @Override
+    public String state(String calendarUrl) throws IOException {
+        HttpUrl target = NoCredentials.parse(calendarUrl);
+        if (target == null) throw new IOException("Invalid calendar address");
+        try {
+            return parseState(exchange(client, auth, target, "PROPFIND", "0", STATE_BODY, MAX_STATE_BYTES));
+        } catch (InterruptedIOException | SocketException | UnknownHostException e) {
+            throw e;
+        } catch (HttpStatusException e) {
+            if (e.code == 401) throw e;
+            return null;
+        } catch (IOException e) {
+            return null;
+        }
+    }
+
     /** Same scheme, host and port: the only place a redirect may take the password to. */
     static boolean sameOrigin(HttpUrl a, HttpUrl b) {
         return a.scheme().equals(b.scheme()) && a.host().equals(b.host()) && a.port() == b.port();
@@ -127,12 +158,16 @@ final class CalDavFetcher implements ReminderSyncWorker.CalendarSource {
      * {@link HttpStatusException}. Daybook: shared with TaskCompleter.
      */
     static String report(OkHttpClient client, String auth, HttpUrl target, String body, long maxBytes) throws IOException {
+        return exchange(client, auth, target, "REPORT", "1", body, maxBytes);
+    }
+
+    private static String exchange(OkHttpClient client, String auth, HttpUrl target, String method, String depth, String body, long maxBytes) throws IOException {
         for (int hop = 0; hop < 4; hop++) {
             Request request = new Request.Builder()
                 .url(target)
                 .header("Authorization", auth)
-                .header("Depth", "1")
-                .method("REPORT", RequestBody.create(body.getBytes(StandardCharsets.UTF_8), XML))
+                .header("Depth", depth)
+                .method(method, RequestBody.create(body.getBytes(StandardCharsets.UTF_8), XML))
                 .build();
             try (Response res = client.newCall(request).execute()) {
                 int code = res.code();
@@ -150,6 +185,70 @@ final class CalDavFetcher implements ReminderSyncWorker.CalendarSource {
             }
         }
         throw new IOException("Too many redirects");
+    }
+
+    /**
+     * Reads cs:getctag and d:sync-token from a PROPFIND multistatus answer,
+     * taking only propstats whose status is 200 (or omitted). Returns null
+     * when both are missing or blank, otherwise ctag + newline + token.
+     */
+    static String parseState(String xml) throws IOException {
+        if (hasDoctype(xml)) throw new IOException("Invalid multistatus");
+        String ctag = "";
+        String token = "";
+        try {
+            XmlPullParser p = XmlParsers.newParser();
+            p.setFeature(XmlPullParser.FEATURE_PROCESS_NAMESPACES, true);
+            p.setInput(new StringReader(xml));
+            boolean inPropstat = false;
+            String psCtag = "";
+            String psToken = "";
+            String psStatus = null;
+            int event;
+            while ((event = p.next()) != XmlPullParser.END_DOCUMENT) {
+                if (event == XmlPullParser.START_TAG) {
+                    String ns = p.getNamespace();
+                    String name = p.getName();
+                    if (DAV.equals(ns) && "propstat".equals(name)) {
+                        inPropstat = true;
+                        psCtag = "";
+                        psToken = "";
+                        psStatus = null;
+                    } else if (inPropstat && CALENDAR_SERVER.equals(ns) && "getctag".equals(name)) {
+                        String text = p.nextText();
+                        if (text != null) {
+                            text = text.trim();
+                            if (!text.isEmpty()) psCtag = text;
+                        }
+                    } else if (inPropstat && DAV.equals(ns) && "sync-token".equals(name)) {
+                        String text = p.nextText();
+                        if (text != null) {
+                            text = text.trim();
+                            if (!text.isEmpty()) psToken = text;
+                        }
+                    } else if (inPropstat && DAV.equals(ns) && "status".equals(name)) {
+                        psStatus = p.nextText();
+                    }
+                } else if (event == XmlPullParser.END_TAG && DAV.equals(p.getNamespace()) && "propstat".equals(p.getName())) {
+                    if (isOkStatus(psStatus)) {
+                        if (!psCtag.isEmpty()) ctag = psCtag;
+                        if (!psToken.isEmpty()) token = psToken;
+                    }
+                    inPropstat = false;
+                }
+            }
+        } catch (Exception e) {
+            throw new IOException("Invalid multistatus");
+        }
+        return ctag.isEmpty() && token.isEmpty() ? null : ctag + "\n" + token;
+    }
+
+    private static boolean isOkStatus(String status) {
+        if (status == null) return true;
+        String trimmed = status.trim();
+        if (trimmed.isEmpty()) return true;
+        String[] parts = trimmed.split("\\s+");
+        return parts.length == 1 ? "200".equals(parts[0]) : "200".equals(parts[1]);
     }
 
     static List<String> parseCalendarData(String xml) throws IOException {

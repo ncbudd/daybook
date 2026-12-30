@@ -115,9 +115,11 @@ public final class PhoneCalendarMirror {
      */
     static List<Row> rowsOf(List<String> icsList, String untitled, String hiddenTitle, Set<String> self) {
         Map<String, Row> rows = new LinkedHashMap<>();
-        Set<String> hidden = new HashSet<>();
         for (String ics : icsList) {
-            for (IcsMini.Component cal : IcsMini.parse(ics)) {
+            // Each text is one event with its exceptions: what hides one of them hides all of it.
+            List<IcsMini.Component> parsed = IcsMini.parse(ics);
+            Set<String> hidden = new HashSet<>();
+            for (IcsMini.Component cal : parsed) {
                 for (IcsMini.Component ev : cal.all("VEVENT")) {
                     String uid = ev.text("UID");
                     if (uid != null && !uid.isEmpty() && ReminderSyncWorker.flagged(ev, ReminderSyncWorker.HIDDEN, ReminderSyncWorker.LEGACY_HIDDEN)) {
@@ -125,9 +127,7 @@ public final class PhoneCalendarMirror {
                     }
                 }
             }
-        }
-        for (String ics : icsList) {
-            for (IcsMini.Component cal : IcsMini.parse(ics)) {
+            for (IcsMini.Component cal : parsed) {
                 for (IcsMini.Component ev : cal.all("VEVENT")) {
                     if (ev.prop("RRULE") != null) return null;
                     if ("CANCELLED".equalsIgnoreCase(ev.text("STATUS")) || ReminderSyncWorker.declinedBy(ev, self)) continue;
@@ -213,25 +213,53 @@ public final class PhoneCalendarMirror {
         return out;
     }
 
+    /** A calendar of the Daybook account as Android has it. */
+    static final class OwnCalendar {
+        final long id;
+        final String name;
+        final int color;
+        final int access;
+        final int visible;
+        final int syncEvents;
+
+        OwnCalendar(long id, String name, int color, int access, int visible, int syncEvents) {
+            this.id = id;
+            this.name = name;
+            this.color = color;
+            this.access = access;
+            this.visible = visible;
+            this.syncEvents = syncEvents;
+        }
+
+        /** Whether it is as the copy wants it: writing it again would wake every app that watches the phone's calendar. */
+        boolean is(String name, int color) {
+            return name.equals(this.name) && color == this.color && access == CalendarContract.Calendars.CAL_ACCESS_READ && visible == 1 && syncEvents == 1;
+        }
+    }
+
     /**
      * The Android calendars of the Daybook account, by the app calendar key
      * they mirror. A second calendar of the same key (made by two runs at
      * once, before the lock) is removed with its events.
      */
-    private static Map<String, Long> ownCalendars(ContentResolver cr) {
+    private static Map<String, OwnCalendar> ownCalendars(ContentResolver cr) {
         List<String> syncIds = new ArrayList<>();
         List<Long> ids = new ArrayList<>();
+        Map<Long, OwnCalendar> byId = new HashMap<>();
         try (Cursor c = cr.query(CalendarContract.Calendars.CONTENT_URI,
-            new String[] {CalendarContract.Calendars._ID, CalendarContract.Calendars._SYNC_ID},
+            new String[] {CalendarContract.Calendars._ID, CalendarContract.Calendars._SYNC_ID, CalendarContract.Calendars.CALENDAR_DISPLAY_NAME, CalendarContract.Calendars.CALENDAR_COLOR,
+                CalendarContract.Calendars.CALENDAR_ACCESS_LEVEL, CalendarContract.Calendars.VISIBLE, CalendarContract.Calendars.SYNC_EVENTS},
             CalendarContract.Calendars.ACCOUNT_NAME + "=? AND " + CalendarContract.Calendars.ACCOUNT_TYPE + "=?",
             new String[] {ACCOUNT_NAME, ACCOUNT_TYPE}, CalendarContract.Calendars._ID + " ASC")) {
             while (c != null && c.moveToNext()) {
                 syncIds.add(String.valueOf(c.getString(1)));
                 ids.add(c.getLong(0));
+                byId.put(c.getLong(0), new OwnCalendar(c.getLong(0), c.getString(2), c.getInt(3), c.getInt(4), c.getInt(5), c.getInt(6)));
             }
         }
         List<Long> extra = new ArrayList<>();
-        Map<String, Long> out = dedupeCalendars(syncIds, ids, extra);
+        Map<String, OwnCalendar> out = new LinkedHashMap<>();
+        for (Map.Entry<String, Long> e : dedupeCalendars(syncIds, ids, extra).entrySet()) out.put(e.getKey(), byId.get(e.getValue()));
         for (Long id : extra) {
             try {
                 cr.delete(asSyncAdapter(CalendarContract.Calendars.CONTENT_URI), CalendarContract.Calendars._ID + "=?", new String[] {String.valueOf(id)});
@@ -250,17 +278,19 @@ public final class PhoneCalendarMirror {
         }
     }
 
-    private static long ensureCalendar(ContentResolver cr, Map<String, Long> own, String key, String name, String color) {
+    private static long ensureCalendar(ContentResolver cr, Map<String, OwnCalendar> own, String key, String name, String color) {
+        if (name.isEmpty()) name = "Daybook";
+        OwnCalendar there = own.get(key);
+        if (there != null && there.is(name, colorOf(color))) return there.id;
         ContentValues v = new ContentValues();
-        v.put(CalendarContract.Calendars.CALENDAR_DISPLAY_NAME, name.isEmpty() ? "Daybook" : name);
+        v.put(CalendarContract.Calendars.CALENDAR_DISPLAY_NAME, name);
         v.put(CalendarContract.Calendars.CALENDAR_COLOR, colorOf(color));
         v.put(CalendarContract.Calendars.CALENDAR_ACCESS_LEVEL, CalendarContract.Calendars.CAL_ACCESS_READ);
         v.put(CalendarContract.Calendars.VISIBLE, 1);
         v.put(CalendarContract.Calendars.SYNC_EVENTS, 1);
-        Long id = own.get(key);
-        if (id != null) {
-            cr.update(asSyncAdapter(CalendarContract.Calendars.CONTENT_URI), v, CalendarContract.Calendars._ID + "=?", new String[] {String.valueOf(id)});
-            return id;
+        if (there != null) {
+            cr.update(asSyncAdapter(CalendarContract.Calendars.CONTENT_URI), v, CalendarContract.Calendars._ID + "=?", new String[] {String.valueOf(there.id)});
+            return there.id;
         }
         v.put(CalendarContract.Calendars.ACCOUNT_NAME, ACCOUNT_NAME);
         v.put(CalendarContract.Calendars.ACCOUNT_TYPE, ACCOUNT_TYPE);
@@ -354,12 +384,17 @@ public final class PhoneCalendarMirror {
 
     /** As above; hidden events are copied as {@code hiddenTitle}. */
     public static int run(Context context, JSONArray calendars, ReminderSyncWorker.CalendarSources sources, BooleanSupplier stopped, List<String> errors, String hiddenTitle) {
+        return run(context, calendars, sources, stopped, errors, hiddenTitle, null);
+    }
+
+    /** As above; with {@code marks}, a calendar that is as it was at its last whole copy is not downloaded. */
+    static int run(Context context, JSONArray calendars, ReminderSyncWorker.CalendarSources sources, BooleanSupplier stopped, List<String> errors, String hiddenTitle, RefreshMarks marks) {
         synchronized (MIRROR_LOCK) {
-            return runLocked(context, calendars, sources, stopped, errors, hiddenTitle);
+            return runLocked(context, calendars, sources, stopped, errors, hiddenTitle, marks);
         }
     }
 
-    private static int runLocked(Context context, JSONArray calendars, ReminderSyncWorker.CalendarSources sources, BooleanSupplier stopped, List<String> errors, String hiddenTitle) {
+    private static int runLocked(Context context, JSONArray calendars, ReminderSyncWorker.CalendarSources sources, BooleanSupplier stopped, List<String> errors, String hiddenTitle, RefreshMarks marks) {
         if (!hasPermission(context)) {
             record(context, 0, "Calendar permission not granted");
             return 0;
@@ -370,7 +405,7 @@ public final class PhoneCalendarMirror {
             return 0;
         }
         ContentResolver cr = context.getContentResolver();
-        Map<String, Long> own;
+        Map<String, OwnCalendar> own;
         try {
             own = ownCalendars(cr);
         } catch (RuntimeException e) {
@@ -397,6 +432,15 @@ public final class PhoneCalendarMirror {
             wanted.add(key);
             try {
                 ReminderSyncWorker.CalendarSource source = sources.open(cal.optString("username"), cal.optString("password"));
+                String fingerprint = null;
+                if (marks != null) {
+                    fingerprint = marks.fingerprint(source.state(cal.optString("url")), ReminderSyncWorker.startOfDay(now), cal, hiddenTitle);
+                    OwnCalendar there = own.get(key);
+                    if (marks.unchanged(RefreshMarks.PHONE_CALENDAR, key, fingerprint, there == null ? null : String.valueOf(there.id))) {
+                        total += marks.count(RefreshMarks.PHONE_CALENDAR, key);
+                        continue;
+                    }
+                }
                 List<Row> rows = rowsOf(source.events(cal.optString("url"), now - PAST_MS, now + AHEAD_MS), untitled, hiddenTitle, ReminderSyncWorker.emailsOf(cal.optJSONArray("selfEmails")));
                 if (rows == null) {
                     failures.add(cal.optString("name", "?") + ": the server did not expand repeating events");
@@ -407,9 +451,16 @@ public final class PhoneCalendarMirror {
                     off = true;
                     break;
                 }
+                // Half a copy (stopped, or refused by Android) must not pass for a whole one.
+                if (marks != null) marks.forget(RefreshMarks.PHONE_CALENDAR, key);
                 long id = ensureCalendar(cr, own, key, cal.optString("name"), cal.optString("color"));
                 if (id < 0) throw new IllegalStateException("Android did not create the calendar");
-                total += replaceEvents(cr, id, rows);
+                int copied = replaceEvents(cr, id, rows);
+                total += copied;
+                if (marks != null) {
+                    marks.stage(RefreshMarks.PHONE_CALENDAR, key, fingerprint, String.valueOf(id), copied);
+                    marks.commit();
+                }
             } catch (Exception | StackOverflowError | OutOfMemoryError e) {
                 String message = e.getMessage();
                 failures.add(cal.optString("name", "?") + ": " + (message != null && !message.isEmpty() ? message : "copy failed"));
@@ -421,10 +472,10 @@ public final class PhoneCalendarMirror {
             return 0;
         }
         if (!stopped.getAsBoolean()) {
-            for (Map.Entry<String, Long> e : own.entrySet()) {
+            for (Map.Entry<String, OwnCalendar> e : own.entrySet()) {
                 if (wanted.contains(e.getKey())) continue;
                 try {
-                    cr.delete(asSyncAdapter(CalendarContract.Calendars.CONTENT_URI), CalendarContract.Calendars._ID + "=?", new String[] {String.valueOf(e.getValue())});
+                    cr.delete(asSyncAdapter(CalendarContract.Calendars.CONTENT_URI), CalendarContract.Calendars._ID + "=?", new String[] {String.valueOf(e.getValue().id)});
                 } catch (RuntimeException ex) {
                     failures.add("A calendar that is no longer shown could not be removed");
                 }

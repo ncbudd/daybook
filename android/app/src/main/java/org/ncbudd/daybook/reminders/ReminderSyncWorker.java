@@ -1,6 +1,7 @@
 package org.ncbudd.daybook.reminders;
 
 import android.content.Context;
+import android.content.SharedPreferences;
 import android.util.Log;
 
 import androidx.annotation.NonNull;
@@ -19,6 +20,7 @@ import org.json.JSONObject;
 
 import java.io.IOException;
 import java.util.ArrayList;
+import java.util.Arrays;
 import java.util.Collections;
 import java.util.HashMap;
 import java.util.HashSet;
@@ -65,6 +67,8 @@ public class ReminderSyncWorker extends Worker {
     /** The 30-minute job. Its own name, so that an older one is replaced once and this one is then kept (KEEP) instead of restarted at every app start. */
     private static final String PERIODIC_30 = "daybook-reminder-sync-30m";
     private static final String ONCE = "daybook-reminder-sync-now";
+    private static final String WORKER_PREFS = "daybook_worker";
+    private static final String KEY_CLEANED_VERSION = "legacy_work_cleaned_version";
     /** More reminders than this for one calendar within the horizon is not a real calendar; the rest is ignored. */
     static final int MAX_REMINDERS = 5000;
     /**
@@ -113,6 +117,11 @@ public class ReminderSyncWorker extends Worker {
         return out;
     }
 
+    /** Whether the one-time cancellation of older builds' jobs still needs to run for {@code installedVersion}. */
+    static boolean needsLegacyWorkCleanup(long cleanedVersion, long installedVersion) {
+        return installedVersion <= 0 || cleanedVersion != installedVersion;
+    }
+
     public static void ensurePeriodic(Context context) {
         Constraints constraints = new Constraints.Builder().setRequiredNetworkType(NetworkType.CONNECTED).build();
         // Daybook: every 30 minutes (was hourly), so the phone calendar copy Android Auto reads stays fresh.
@@ -120,13 +129,19 @@ public class ReminderSyncWorker extends Worker {
             .setConstraints(constraints)
             .build();
         WorkManager work = WorkManager.getInstance(context);
-        work.cancelUniqueWork(PERIODIC);
-        work.cancelUniqueWork(PERIODIC_30_OLD);
-        work.cancelUniqueWork(ONCE_OLD);
-        // WorkManager tags every job with its worker's class name: whatever the builds before the package
-        // rename still have queued (a refresh, a task Done) names a class that is gone and could only fail.
-        work.cancelAllWorkByTag(OLD_PACKAGE + ".reminders.ReminderSyncWorker");
-        work.cancelAllWorkByTag(OLD_PACKAGE + ".reminders.TaskDoneWorker");
+        long version = RefreshMarks.appVersion(context);
+        SharedPreferences prefs = context.getApplicationContext().getSharedPreferences(WORKER_PREFS, Context.MODE_PRIVATE);
+        // Once per version: at every app start it cost five writes to WorkManager's database.
+        if (needsLegacyWorkCleanup(prefs.getLong(KEY_CLEANED_VERSION, -1L), version)) {
+            work.cancelUniqueWork(PERIODIC);
+            work.cancelUniqueWork(PERIODIC_30_OLD);
+            work.cancelUniqueWork(ONCE_OLD);
+            // WorkManager tags every job with its worker's class name: whatever the builds before the package
+            // rename still have queued (a refresh, a task Done) names a class that is gone and could only fail.
+            work.cancelAllWorkByTag(OLD_PACKAGE + ".reminders.ReminderSyncWorker");
+            work.cancelAllWorkByTag(OLD_PACKAGE + ".reminders.TaskDoneWorker");
+            if (version > 0) prefs.edit().putLong(KEY_CLEANED_VERSION, version).apply();
+        }
         // KEEP: UPDATE restarted the 30-minute timer at every app start, so someone opening the app often rarely got a background run.
         work.enqueueUniquePeriodicWork(PERIODIC_30, ExistingPeriodicWorkPolicy.KEEP, request);
     }
@@ -190,20 +205,25 @@ public class ReminderSyncWorker extends Worker {
         List<String> errors = new ArrayList<>();
         List<String> log = new ArrayList<>();
         int refreshed = 0;
+        RefreshMarks marks = RefreshMarks.open(context);
+        // One question per calendar for the reminders and the phone calendar copy together.
+        CalendarSources sources = cacheState(CalDavFetcher::new);
 
         if (calendars != null) {
             String failed = context.getString(R.string.reminder_sync_calendar_failed);
             // Daybook: the same download also brings the home-screen widget and the morning summary up to date.
             Map<String, List<AgendaStore.Item>> agenda = new HashMap<>();
             Map<String, StandingFindings> standing = new HashMap<>();
-            refreshed += refreshCalDav(remindersOn ? store : null, calendars, CalDavFetcher::new, now, horizon, untitled, hiddenTitle, failed, this::isStopped, errors, log, agenda, standing, leaveNow);
+            refreshed += refreshCalDav(remindersOn ? store : null, calendars, sources, now, horizon, untitled, hiddenTitle, failed, this::isStopped, errors, log, agenda, standing, leaveNow, marks);
             for (String line : log) Log.w(TAG, line);
+            boolean dealt = true;
             // Daybook: persistent notifications whose items the server shows dealt with go.
             if (!standing.isEmpty()) {
                 try {
                     ReminderNotifier.cancelDealtWith(context, StandingStore.get(context).removeWhere(r -> dealtWith(standing, r)));
                 } catch (VaultException e) {
-                    // They stay until the next refresh or the app.
+                    // They stay until the next refresh or the app; so that refresh must not take these calendars for unchanged.
+                    dealt = false;
                 }
                 ReminderNotifier.cancelCompletedTasks(context, standing);
             }
@@ -212,6 +232,7 @@ public class ReminderSyncWorker extends Worker {
                 for (Map.Entry<String, StandingFindings> e : standing.entrySet()) waiting.put(e.getKey(), e.getValue().waiting);
                 AgendaStore.replaceCalendars(context, agenda, waiting, now);
             }
+            if (dealt) marks.commit();
             if (remindersOn) try {
                 refreshSummary(store, config, now, began);
             } catch (VaultException e) {
@@ -222,7 +243,7 @@ public class ReminderSyncWorker extends Worker {
         ReminderScheduler.rescheduleAll(context);
         if (phoneCalendar && !isStopped()) {
             try {
-                int copied = PhoneCalendarMirror.run(context, config.optJSONArray("calendars"), CalDavFetcher::new, this::isStopped, errors, hiddenTitle);
+                int copied = PhoneCalendarMirror.run(context, config.optJSONArray("calendars"), sources, this::isStopped, errors, hiddenTitle, marks);
                 Log.i(TAG, "Phone calendar copy: " + copied + " instances");
                 if (copied > 0) refreshed++;
             } catch (RuntimeException e) {
@@ -252,10 +273,45 @@ public class ReminderSyncWorker extends Worker {
         List<String> events(String calendarUrl, long from, long to) throws IOException;
 
         List<String> tasks(String calendarUrl) throws IOException;
+
+        /** Daybook: the server's mark of the calendar's state, another one after every change in it; null when it gives none. */
+        default String state(String calendarUrl) throws IOException {
+            return null;
+        }
     }
 
     interface CalendarSources {
         CalendarSource open(String username, String password);
+    }
+
+    /**
+     * Daybook: {@code sources}, asking each calendar for its {@link CalendarSource#state} once. The first answer stands
+     * for the whole run: it is from before every download, so a change in between is noticed the next time.
+     */
+    static CalendarSources cacheState(CalendarSources sources) {
+        Map<List<String>, String> known = new HashMap<>();
+        return (username, password) -> {
+            CalendarSource inner = sources.open(username, password);
+            String user = username == null ? "" : username;
+            return new CalendarSource() {
+                @Override
+                public List<String> events(String calendarUrl, long from, long to) throws IOException {
+                    return inner.events(calendarUrl, from, to);
+                }
+
+                @Override
+                public List<String> tasks(String calendarUrl) throws IOException {
+                    return inner.tasks(calendarUrl);
+                }
+
+                @Override
+                public String state(String calendarUrl) throws IOException {
+                    List<String> key = Arrays.asList(user, calendarUrl);
+                    if (!known.containsKey(key)) known.put(key, inner.state(calendarUrl));
+                    return known.get(key);
+                }
+            };
+        };
     }
 
     /**
@@ -349,9 +405,14 @@ public class ReminderSyncWorker extends Worker {
 
     /** Daybook: notes in {@code f} what {@code ics} says about persistent events. */
     static void noteStandingEvents(StandingFindings f, String ics, Set<String> self) {
+        noteStandingEvents(f, IcsMini.parse(ics), self);
+    }
+
+    /** As above, of a text that is parsed already. */
+    static void noteStandingEvents(StandingFindings f, List<IcsMini.Component> calendars, Set<String> self) {
         Set<String> persistent = new HashSet<>();
         Set<String> live = new HashSet<>();
-        for (IcsMini.Component cal : IcsMini.parse(ics)) {
+        for (IcsMini.Component cal : calendars) {
             for (IcsMini.Component ev : cal.all("VEVENT")) {
                 String uid = ev.text("UID");
                 if (uid == null || uid.isEmpty()) continue;
@@ -365,7 +426,12 @@ public class ReminderSyncWorker extends Worker {
 
     /** Daybook: notes in {@code f} the open tasks (and persistent open tasks) of {@code ics}. */
     static void noteStandingTasks(StandingFindings f, String ics) {
-        for (IcsMini.Component cal : IcsMini.parse(ics)) {
+        noteStandingTasks(f, IcsMini.parse(ics));
+    }
+
+    /** As above, of a text that is parsed already. */
+    static void noteStandingTasks(StandingFindings f, List<IcsMini.Component> calendars) {
+        for (IcsMini.Component cal : calendars) {
             for (IcsMini.Component todo : cal.all("VTODO")) {
                 if (todo.prop("RECURRENCE-ID") != null || todo.prop("COMPLETED") != null) continue;
                 String status = todo.text("STATUS");
@@ -395,6 +461,16 @@ public class ReminderSyncWorker extends Worker {
     static int refreshCalDav(ReminderStore store, JSONArray calendars, CalendarSources sources, long now, long horizon,
                              String untitled, String hiddenTitle, String failed, BooleanSupplier stopped, List<String> errors, List<String> log,
                              Map<String, List<AgendaStore.Item>> agenda, Map<String, StandingFindings> standing, String leaveNow) {
+        return refreshCalDav(store, calendars, sources, now, horizon, untitled, hiddenTitle, failed, stopped, errors, log, agenda, standing, leaveNow, null);
+    }
+
+    /**
+     * As above; Daybook: with {@code marks}, a calendar that is as it was at its last whole download, on the server
+     * and here, is not downloaded. The caller commits the marks once the agenda and the notifications are done.
+     */
+    static int refreshCalDav(ReminderStore store, JSONArray calendars, CalendarSources sources, long now, long horizon,
+                             String untitled, String hiddenTitle, String failed, BooleanSupplier stopped, List<String> errors, List<String> log,
+                             Map<String, List<AgendaStore.Item>> agenda, Map<String, StandingFindings> standing, String leaveNow, RefreshMarks marks) {
         long dayStart = startOfDay(now);
         long agendaEnd = addDays(dayStart, AgendaStore.DAYS);
         // Look past the horizon by the longest common lead time (4 weeks).
@@ -412,6 +488,17 @@ public class ReminderSyncWorker extends Worker {
                 CalendarSource source = sources.open(cal.optString("username"), cal.optString("password"));
                 List<Reminder> reminders = new ArrayList<>();
                 List<AgendaStore.Item> items = agenda != null && cal.optBoolean("shown", true) ? new ArrayList<>() : null;
+                String fingerprint = null;
+                // With changes the app has not sent yet, what is here is part the app's: downloaded as ever.
+                if (marks != null && waitingUids(cal).isEmpty()) {
+                    // Asked before the download: a change made during it only costs another one the next time.
+                    fingerprint = marks.fingerprint(source.state(cal.optString("url")), dayStart, cal, horizon, store != null, items != null);
+                    String held = held(store == null ? "" : store.refreshStamp(key), items == null ? 0 : marks.agenda.wholeSince(key));
+                    if (marks.unchanged(RefreshMarks.REMINDERS, key, fingerprint, held)) {
+                        refreshed++;
+                        continue;
+                    }
+                }
                 String color = cal.optString("color");
                 boolean expanded = true;
                 JSONArray comps = cal.optJSONArray("components");
@@ -421,9 +508,10 @@ public class ReminderSyncWorker extends Worker {
                 found.waiting.addAll(waitingUids(cal));
                 if (events) {
                     for (String ics : source.events(cal.optString("url"), eventsQueryFrom(now), to)) {
-                        if (!collectEvents(key, ics, now, now + horizon, untitled, hiddenTitle, self, leaveNow, reminders)) expanded = false;
-                        if (items != null) collectAgendaEvents(key, color, ics, dayStart, agendaEnd, untitled, hiddenTitle, self, items);
-                        noteStandingEvents(found, ics, self);
+                        List<IcsMini.Component> parsed = IcsMini.parse(ics);
+                        if (!collectEvents(key, parsed, now, now + horizon, untitled, hiddenTitle, self, leaveNow, reminders)) expanded = false;
+                        if (items != null) collectAgendaEvents(key, color, parsed, dayStart, agendaEnd, untitled, hiddenTitle, self, items);
+                        noteStandingEvents(found, parsed, self);
                     }
                     found.eventsListed = true;
                     found.eventsFrom = now;
@@ -432,17 +520,21 @@ public class ReminderSyncWorker extends Worker {
                 if (tasks) {
                     boolean readOnly = cal.optBoolean("readOnly", false);
                     for (String ics : source.tasks(cal.optString("url"))) {
-                        collectTasks(key, ics, now, now + horizon, untitled, readOnly, reminders);
-                        if (items != null) collectAgendaTasks(key, color, ics, agendaEnd, untitled, readOnly, items);
-                        noteStandingTasks(found, ics);
+                        List<IcsMini.Component> parsed = IcsMini.parse(ics);
+                        collectTasks(key, parsed, now, now + horizon, untitled, readOnly, reminders);
+                        if (items != null) collectAgendaTasks(key, color, parsed, agendaEnd, untitled, readOnly, items);
+                        noteStandingTasks(found, parsed);
                     }
                     found.tasksListed = true;
                 }
                 // What the app wrote meanwhile is newer than this download, for the agenda and the notifications on screen as well.
-                boolean current = store == null || (expanded ? store.replaceSet(key, reminders, "worker", found.waiting, since) : !store.appWroteAfter(key, since));
+                String stamp = store == null ? "" : expanded ? store.replaceSetStamped(key, reminders, "worker", found.waiting, since) : null;
+                boolean current = stamp != null || (!expanded && !store.appWroteAfter(key, since));
                 if (standing != null && current) standing.put(key, found);
                 if (expanded) {
                     if (items != null && current) agenda.put(key, items);
+                    // The agenda is written after this, as of now: until then (or if it is refused) the mark does not hold.
+                    if (marks != null) marks.stage(RefreshMarks.REMINDERS, key, fingerprint, held(stamp, items == null ? 0 : now), 0);
                     refreshed++;
                 } else {
                     // Server ignored <expand>: keep the app's (fully expanded) reminders.
@@ -458,6 +550,11 @@ public class ReminderSyncWorker extends Worker {
             }
         }
         return refreshed;
+    }
+
+    /** What the phone holds of a calendar: the set of reminders by its stamp, and the refresh the agenda's items are of. Null when the reminders are not a refresh's. */
+    private static String held(String stamp, long agendaSince) {
+        return stamp == null ? null : stamp + "/" + agendaSince;
     }
 
     /**
@@ -495,10 +592,14 @@ public class ReminderSyncWorker extends Worker {
      * gets a "Leave now" reminder titled by {@code leaveNow} (see leaveNowReminder).
      */
     static boolean collectEvents(String calendarKey, String ics, long from, long to, String untitled, String hiddenTitle, Set<String> self, String leaveNow, List<Reminder> out) {
+        return collectEvents(calendarKey, IcsMini.parse(ics), from, to, untitled, hiddenTitle, self, leaveNow, out);
+    }
+
+    /** As above, of a text that is parsed already. */
+    static boolean collectEvents(String calendarKey, List<IcsMini.Component> calendars, long from, long to, String untitled, String hiddenTitle, Set<String> self, String leaveNow, List<Reminder> out) {
         boolean expanded = true;
         // A fixed-time alarm of a series is one notification, not one per instance.
         Map<String, Integer> absolute = new HashMap<>();
-        List<IcsMini.Component> calendars = IcsMini.parse(ics);
         Set<String> hidden = new HashSet<>();
         Set<String> persistent = new HashSet<>();
         for (IcsMini.Component cal : calendars) {
@@ -627,7 +728,12 @@ public class ReminderSyncWorker extends Worker {
 
     /** As above; when {@code readOnly} is true, task reminders must not offer Done. */
     static void collectTasks(String calendarKey, String ics, long from, long to, String untitled, boolean readOnly, List<Reminder> out) {
-        for (IcsMini.Component cal : IcsMini.parse(ics)) {
+        collectTasks(calendarKey, IcsMini.parse(ics), from, to, untitled, readOnly, out);
+    }
+
+    /** As above, of a text that is parsed already. */
+    static void collectTasks(String calendarKey, List<IcsMini.Component> calendars, long from, long to, String untitled, boolean readOnly, List<Reminder> out) {
+        for (IcsMini.Component cal : calendars) {
             for (IcsMini.Component todo : cal.all("VTODO")) {
                 try {
                     collectTask(calendarKey, todo, from, to, untitled, readOnly, out);
@@ -712,7 +818,11 @@ public class ReminderSyncWorker extends Worker {
 
     /** As above, without the invitations the user declined. */
     static void collectAgendaEvents(String calendarKey, String color, String ics, long from, long to, String untitled, String hiddenTitle, Set<String> self, List<AgendaStore.Item> out) {
-        List<IcsMini.Component> calendars = IcsMini.parse(ics);
+        collectAgendaEvents(calendarKey, color, IcsMini.parse(ics), from, to, untitled, hiddenTitle, self, out);
+    }
+
+    /** As above, of a text that is parsed already. */
+    static void collectAgendaEvents(String calendarKey, String color, List<IcsMini.Component> calendars, long from, long to, String untitled, String hiddenTitle, Set<String> self, List<AgendaStore.Item> out) {
         Set<String> hidden = new HashSet<>();
         for (IcsMini.Component cal : calendars) {
             for (IcsMini.Component ev : cal.all("VEVENT")) {
@@ -756,7 +866,12 @@ public class ReminderSyncWorker extends Worker {
 
     /** As above; when {@code readOnly} is true, the UID is omitted so widgets and summaries offer no Done button. */
     static void collectAgendaTasks(String calendarKey, String color, String ics, long to, String untitled, boolean readOnly, List<AgendaStore.Item> out) {
-        for (IcsMini.Component cal : IcsMini.parse(ics)) {
+        collectAgendaTasks(calendarKey, color, IcsMini.parse(ics), to, untitled, readOnly, out);
+    }
+
+    /** As above, of a text that is parsed already. */
+    static void collectAgendaTasks(String calendarKey, String color, List<IcsMini.Component> calendars, long to, String untitled, boolean readOnly, List<AgendaStore.Item> out) {
+        for (IcsMini.Component cal : calendars) {
             for (IcsMini.Component todo : cal.all("VTODO")) {
                 if (out.size() >= AgendaStore.MAX_ITEMS) return;
                 try {

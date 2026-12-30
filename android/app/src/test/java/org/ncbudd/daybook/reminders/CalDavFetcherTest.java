@@ -2,6 +2,7 @@ package org.ncbudd.daybook.reminders;
 
 import static org.junit.Assert.assertEquals;
 import static org.junit.Assert.assertFalse;
+import static org.junit.Assert.assertNull;
 import static org.junit.Assert.assertTrue;
 import static org.junit.Assert.fail;
 
@@ -137,6 +138,119 @@ public class CalDavFetcherTest {
                 fail("Accepted the answer");
             } catch (BoundedBody.TooLargeException expected) {
             }
+        }
+    }
+
+    @Test
+    public void parsesStateFromMultistatus() throws Exception {
+        String ctagOnly = "<?xml version=\"1.0\" encoding=\"utf-8\"?>"
+            + "<d:multistatus xmlns:d=\"DAV:\" xmlns:cs=\"http://calendarserver.org/ns/\">"
+            + "<d:response><d:href>/cal/</d:href>"
+            + "<d:propstat><d:prop><cs:getctag>ctag-1</cs:getctag></d:prop><d:status>HTTP/1.1 200 OK</d:status></d:propstat>"
+            + "</d:response></d:multistatus>";
+        assertEquals("ctag-1\n", CalDavFetcher.parseState(ctagOnly));
+
+        String tokenOnly = "<d:multistatus xmlns:d=\"DAV:\">"
+            + "<d:response><d:href>/cal/</d:href>"
+            + "<d:propstat><d:prop><d:sync-token>https://dav.example.org/sync/42</d:sync-token></d:prop><d:status>HTTP/1.1 200 OK</d:status></d:propstat>"
+            + "</d:response></d:multistatus>";
+        assertEquals("\nhttps://dav.example.org/sync/42", CalDavFetcher.parseState(tokenOnly));
+
+        String both = "<d:multistatus xmlns:d=\"DAV:\" xmlns:cs=\"http://calendarserver.org/ns/\">"
+            + "<d:response><d:href>/cal/</d:href>"
+            + "<d:propstat><d:prop><cs:getctag>ctag-2</cs:getctag><d:sync-token>tok-9</d:sync-token></d:prop><d:status>HTTP/1.1 200 OK</d:status></d:propstat>"
+            + "</d:response></d:multistatus>";
+        assertEquals("ctag-2\ntok-9", CalDavFetcher.parseState(both));
+
+        // Status before prop, or omitted status, is still accepted when valid.
+        String noStatus = "<d:multistatus xmlns:d=\"DAV:\" xmlns:cs=\"http://calendarserver.org/ns/\">"
+            + "<d:response><d:propstat><d:prop><cs:getctag>c3</cs:getctag></d:prop></d:propstat>"
+            + "<d:propstat><d:status>HTTP/1.1 200 OK</d:status><d:prop><d:sync-token>t3</d:sync-token></d:prop></d:propstat>"
+            + "</d:response></d:multistatus>";
+        assertEquals("c3\nt3", CalDavFetcher.parseState(noStatus));
+
+        // Missing or blank values yield null.
+        String neither = "<d:multistatus xmlns:d=\"DAV:\" xmlns:cs=\"http://calendarserver.org/ns/\">"
+            + "<d:response><d:propstat><d:prop><cs:getctag>   </cs:getctag><d:sync-token/></d:prop><d:status>HTTP/1.1 200 OK</d:status></d:propstat>"
+            + "</d:response></d:multistatus>";
+        assertNull(CalDavFetcher.parseState(neither));
+
+        // A 404 propstat is ignored; a 200 propstat beside it still counts.
+        String only404 = "<d:multistatus xmlns:d=\"DAV:\" xmlns:cs=\"http://calendarserver.org/ns/\">"
+            + "<d:response><d:propstat><d:prop><cs:getctag>ignored</cs:getctag><d:sync-token>ignored</d:sync-token></d:prop>"
+            + "<d:status>HTTP/1.1 404 Not Found</d:status></d:propstat></d:response></d:multistatus>";
+        assertNull(CalDavFetcher.parseState(only404));
+
+        String mixed = "<d:multistatus xmlns:d=\"DAV:\" xmlns:cs=\"http://calendarserver.org/ns/\">"
+            + "<d:response>"
+            + "<d:propstat><d:prop><cs:getctag>ctag-ok</cs:getctag></d:prop><d:status>HTTP/1.1 200 OK</d:status></d:propstat>"
+            + "<d:propstat><d:prop><d:sync-token>not-found</d:sync-token></d:prop><d:status>HTTP/1.1 404 Not Found</d:status></d:propstat>"
+            + "</d:response></d:multistatus>";
+        assertEquals("ctag-ok\n", CalDavFetcher.parseState(mixed));
+    }
+
+    @Test
+    public void stateRefusesADoctype() {
+        String xml = "<?xml version=\"1.0\"?><!DOCTYPE x><d:multistatus xmlns:d=\"DAV:\"/>";
+        try {
+            CalDavFetcher.parseState(xml);
+            fail("Accepted DOCTYPE in state");
+        } catch (IOException expected) {
+            assertEquals("Invalid multistatus", expected.getMessage());
+        }
+    }
+
+    @Test(timeout = 10000)
+    public void stateUsesPropfindAndLimitsTheAnswerTo64Kb() throws Exception {
+        String xml = "<d:multistatus xmlns:d=\"DAV:\" xmlns:cs=\"http://calendarserver.org/ns/\">"
+            + "<d:response><d:propstat><d:prop><cs:getctag>c1</cs:getctag><d:sync-token>t1</d:sync-token></d:prop>"
+            + "<d:status>HTTP/1.1 200 OK</d:status></d:propstat></d:response></d:multistatus>";
+        try (RawServer server = new RawServer(c -> {
+            c.readRequest();
+            c.write("HTTP/1.1 207 Multi-Status\r\nContent-Type: application/xml\r\nContent-Length: " + xml.length() + "\r\n\r\n" + xml);
+        })) {
+            assertEquals("c1\nt1", new CalDavFetcher("user", "secret").state(server.url("/cal/")));
+            assertEquals(1, server.count("PROPFIND"));
+            assertTrue(server.requests.get(0).startsWith("PROPFIND /cal/ "));
+        }
+
+        byte[] huge = new byte[70 * 1024];
+        Arrays.fill(huge, (byte) 'x');
+        try (RawServer server = new RawServer(c -> {
+            c.readRequest();
+            c.write("HTTP/1.1 207 Multi-Status\r\nContent-Type: application/xml\r\nContent-Length: " + huge.length + "\r\n\r\n");
+            c.write(huge);
+        })) {
+            // No usable answer: the calendar is downloaded, as from a server that does not say.
+            assertNull(new CalDavFetcher("user", "secret").state(server.url("/cal/")));
+        }
+    }
+
+    @Test(timeout = 10000)
+    public void stateFailsOnlyWhereTheDownloadWouldFailToo() throws Exception {
+        try (RawServer server = new RawServer(c -> {
+            c.readRequest();
+            c.write("HTTP/1.1 405 Method Not Allowed\r\nContent-Length: 0\r\n\r\n");
+        })) {
+            assertNull(new CalDavFetcher("user", "secret").state(server.url("/cal/")));
+        }
+        try (RawServer server = new RawServer(c -> {
+            c.readRequest();
+            c.write("HTTP/1.1 401 Unauthorized\r\nContent-Length: 0\r\n\r\n");
+        })) {
+            new CalDavFetcher("user", "secret").state(server.url("/cal/"));
+            fail("A refused password taken for an answer");
+        } catch (CalDavFetcher.HttpStatusException expected) {
+            assertEquals(401, expected.code);
+        }
+        String gone;
+        try (RawServer server = new RawServer(c -> {})) {
+            gone = server.url("/cal/");
+        }
+        try {
+            new CalDavFetcher("user", "secret").state(gone);
+            fail("No server taken for an answer");
+        } catch (java.net.ConnectException expected) {
         }
     }
 }

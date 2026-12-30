@@ -340,6 +340,24 @@ public class ReminderStore {
         }
     }
 
+    /**
+     * Daybook: as above; what names the set then stored ({@link #refreshStamp}), or null when the app's was kept.
+     * Both under one lock: another refresh may be writing too.
+     */
+    String replaceSetStamped(String calendarKey, List<Reminder> items, String source, Set<String> waiting, long since) throws VaultException {
+        synchronized (LOCK) {
+            return replaceSet(calendarKey, items, source, waiting, since) ? refreshStamp(calendarKey) : null;
+        }
+    }
+
+    /** Daybook: names the calendar's set as a background refresh wrote it; null when there is none, or the app wrote it. */
+    String refreshStamp(String calendarKey) throws VaultException {
+        synchronized (LOCK) {
+            ReminderSet set = loadSets().get(calendarKey);
+            return set == null || !"worker".equals(set.source) ? null : set.updatedAt + "|" + set.serverAt;
+        }
+    }
+
     /** Whether the app wrote the calendar's set after {@code since}, or handed over its sets without it (it was removed). */
     boolean appWroteAfter(String calendarKey, long since) throws VaultException {
         synchronized (LOCK) {

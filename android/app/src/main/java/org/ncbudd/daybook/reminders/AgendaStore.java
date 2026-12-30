@@ -38,6 +38,8 @@ public final class AgendaStore {
     private static List<Item> cached;
     /** By calendar, when the background refresh began whose items these are; the app's own are not in it. */
     private static Map<String, Long> cachedServerAt = Collections.emptyMap();
+    /** The calendars whose items here are those of one background refresh, whole and untouched since, and when it began ({@link #wholeSince}). */
+    private static Map<String, Long> cachedWhole = Collections.emptyMap();
     /** When the app last wrote the agenda, in this process (one that ended took its refresh with it). */
     private static long appWroteAt;
 
@@ -175,7 +177,12 @@ public final class AgendaStore {
             List<Item> now = read(context);
             if (now == null) return;
             List<Item> next = without(now, calendar, uid, due);
-            if (next.size() != now.size()) store(context, next, cachedServerAt);
+            if (next.size() != now.size()) {
+                // A Done that never goes through has to come back with the next refresh, though the server's calendar did not change.
+                Map<String, Long> whole = new HashMap<>(cachedWhole);
+                whole.remove(calendar);
+                store(context, next, cachedServerAt, whole);
+            }
         }
         AgendaWidgetProvider.refresh(context);
     }
@@ -211,6 +218,7 @@ public final class AgendaStore {
                 String json = vault.getString(VAULT_AGENDA);
                 JSONObject root = json == null ? new JSONObject() : new JSONObject(json);
                 cachedServerAt = times(root.optJSONObject("serverAt"));
+                cachedWhole = times(root.optJSONObject("whole"));
                 cached = parse(root.optJSONArray("items"));
             } catch (VaultException e) {
                 return null;
@@ -251,7 +259,7 @@ public final class AgendaStore {
             }
             behind = !kept.isEmpty();
             noteAppWrite(now);
-            store(context, merged(items, kept, changed), serverAt);
+            store(context, merged(items, kept, changed), serverAt, Collections.emptyMap());
         }
         AgendaWidgetProvider.refresh(context);
         return behind;
@@ -297,9 +305,33 @@ public final class AgendaStore {
             List<Item> next = merged(current, fresh, waiting);
             Map<String, Long> serverAt = new HashMap<>(cachedServerAt);
             for (String calendar : fresh.keySet()) serverAt.put(calendar, since);
-            store(context, next, serverAt);
+            store(context, next, serverAt, whole(cachedWhole, fresh.keySet(), waiting, since, next.size() >= MAX_ITEMS));
         }
         AgendaWidgetProvider.refresh(context);
+    }
+
+    /**
+     * {@link #cachedWhole} after a refresh begun at {@code since} replaced the items of {@code fresh}: not those of a
+     * calendar with changes still {@code waiting}, and of none when the list is {@code cut} at its longest.
+     */
+    static Map<String, Long> whole(Map<String, Long> was, Set<String> fresh, Map<String, Set<String>> waiting, long since, boolean cut) {
+        Map<String, Long> out = new HashMap<>();
+        if (cut) return out;
+        out.putAll(was);
+        for (String calendar : fresh) {
+            Set<String> uids = waiting.get(calendar);
+            if (uids == null || uids.isEmpty()) out.put(calendar, since);
+            else out.remove(calendar);
+        }
+        return out;
+    }
+
+    /** When the background refresh began whose items of {@code calendar} the agenda holds, all of them and nothing else; 0 when it does not. */
+    static long wholeSince(Context context, String calendar) {
+        synchronized (LOCK) {
+            Long since = read(context) == null ? null : cachedWhole.get(calendar);
+            return since == null ? 0 : since;
+        }
     }
 
     static List<Item> merged(List<Item> current, Map<String, List<Item>> fresh) {
@@ -364,8 +396,13 @@ public final class AgendaStore {
         }
     }
 
-    private static void store(Context context, List<Item> items, Map<String, Long> serverAt) {
+    private static void store(Context context, List<Item> items, Map<String, Long> serverAt, Map<String, Long> wholeBefore) {
         List<Item> kept = withoutDone(items, PendingDone.peek(context));
+        Map<String, Long> whole = new HashMap<>(wholeBefore);
+        if (kept.size() != items.size()) {
+            Set<Item> left = new HashSet<>(kept);
+            for (Item item : items) if (!left.contains(item)) whole.remove(item.calendar);
+        }
         List<Item> list = new ArrayList<>(kept.size() > MAX_ITEMS ? kept.subList(0, MAX_ITEMS) : kept);
         sort(list);
         JSONArray arr = new JSONArray();
@@ -375,9 +412,11 @@ public final class AgendaStore {
             root.put("items", arr);
             root.put("updatedAt", System.currentTimeMillis());
             root.put("serverAt", new JSONObject(serverAt));
+            root.put("whole", new JSONObject(whole));
             SecretVault.get(context).putString(VAULT_AGENDA, root.toString());
             cached = list;
             cachedServerAt = serverAt;
+            cachedWhole = whole;
         } catch (JSONException | VaultException e) {
             // Kept as it was; the next write tries again.
         }
