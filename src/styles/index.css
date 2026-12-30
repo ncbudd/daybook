@@ -395,6 +395,11 @@ select.field {
     -webkit-print-color-adjust: exact;
   }
 
+  /* Room for the outer lines of a table, half of which lie outside it. */
+  .print-sheet {
+    padding: 0 1px;
+  }
+
   .print-header {
     display: flex;
     justify-content: space-between;
@@ -441,6 +446,8 @@ select.field {
 
   .print-month-table {
     width: 100%;
+    /* Fills a landscape page (A4 is the lower one); a fuller month grows past it. */
+    height: 450pt;
     table-layout: fixed;
     border-collapse: collapse;
   }
@@ -454,6 +461,7 @@ select.field {
   }
 
   .print-weekday-head {
+    height: 1pt;
     border: 0.75pt solid #cccccc;
     padding: 3pt 4pt;
     text-align: left;
@@ -533,7 +541,9 @@ select.field {
     height: 4.5pt;
     border-radius: 50%;
     flex-shrink: 0;
-    align-self: center;
+    /* Level with the first line of a title that wraps. */
+    align-self: flex-start;
+    margin-top: calc(0.625em - 2.25pt);
   }
 
   .print-time {
@@ -557,11 +567,13 @@ select.field {
 
   .print-columns-table {
     width: 100%;
+    height: 450pt;
     table-layout: fixed;
     border-collapse: collapse;
   }
 
   .print-col-head {
+    height: 1pt;
     border: 0.75pt solid #cccccc;
     padding: 4pt 5pt;
     text-align: left;
@@ -683,7 +695,7 @@ select.field {
   }
 
   .print-list-time {
-    width: 82pt;
+    width: 108pt;
     flex-shrink: 0;
     font-size: 8.5pt;
     color: #444444;
@@ -720,7 +732,7 @@ select.field {
   .print-year-grid {
     display: grid;
     grid-template-columns: repeat(4, minmax(0, 1fr));
-    gap: 8pt 12pt;
+    gap: 16pt 18pt;
   }
 
   .print-year-month {
@@ -730,7 +742,7 @@ select.field {
 
   .print-year-month-title {
     margin: 0 0 2pt 0;
-    font-size: 8.5pt;
+    font-size: 11pt;
     font-weight: 700;
     color: #000000;
   }
@@ -739,7 +751,7 @@ select.field {
     display: grid;
     grid-template-columns: repeat(7, 1fr);
     text-align: center;
-    font-size: 6.5pt;
+    font-size: 8pt;
     font-weight: 600;
     color: #555555;
     border-bottom: 0.5pt solid #cccccc;
@@ -751,8 +763,8 @@ select.field {
     display: grid;
     grid-template-columns: repeat(7, 1fr);
     text-align: center;
-    font-size: 7.5pt;
-    line-height: 1.45;
+    font-size: 9.5pt;
+    line-height: 1.7;
     font-variant-numeric: tabular-nums;
   }
 
@@ -774,7 +786,8 @@ select.field {
     border: 1pt solid #000000;
     border-radius: 1pt;
     flex-shrink: 0;
-    align-self: center;
+    align-self: flex-start;
+    margin-top: calc(0.64em - 3.75pt);
   }
 
   .print-empty {

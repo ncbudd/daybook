@@ -264,7 +264,9 @@ describe('PrintView layouts and data rules', () => {
     await mountHost();
     let printRoot = triggerBeforePrint();
     expect(printRoot.querySelector('style[data-print-page]')!.textContent).toContain('size: portrait');
-    expect(printRoot.querySelector('h2.print-day-heading')).not.toBeNull();
+    // The one day is the title, said once.
+    expect(printRoot.querySelector('h1')!.textContent).toBe('Tuesday, December 15, 2026');
+    expect(printRoot.querySelector('h2')).toBeNull();
     expect(printRoot.textContent).toContain('Dentist');
     expect(printRoot.textContent).toContain('Main street 5');
     expect(printRoot.querySelector('.print-notes')!.textContent).toContain('Bring card');
@@ -281,8 +283,14 @@ describe('PrintView layouts and data rules', () => {
     expect(printRoot.querySelector('style[data-print-page]')!.textContent).toContain('size: portrait');
     expect(printRoot.textContent).toContain('Dentist');
     expect(printRoot.textContent).toContain('Main street 5');
+    expect(printRoot.querySelector('h2.print-day-heading')!.textContent).toContain('December 15, 2026');
     expect(printRoot.querySelector('.print-notes')).toBeNull();
     expect(printRoot.textContent).not.toContain('Bring card');
+    triggerAfterPrint();
+
+    // A week has its first and last day in the title.
+    useUi.setState({ view: 'week', date: new Date(2026, 11, 30) });
+    expect(triggerBeforePrint().querySelector('h1')!.textContent).toMatch(/^Dec 2\d, 2026 – Jan \d, 2027$/);
   });
 
   it('renders Year in landscape with 12 months and bold days that have events', async () => {

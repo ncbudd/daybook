@@ -27,6 +27,7 @@ import {
 } from './printData';
 
 const MAX_LEGEND_CALENDARS = 8;
+const FULL_DATE = { weekday: 'long', day: 'numeric', month: 'long', year: 'numeric' } as const;
 
 function itemColor(item: PrintItem, calendars: Map<string, Calendar>): string {
   if (item.kind === 'task') return calendarColor(calendars.get(item.task.calendarId)?.color ?? DEFAULT_TASK_COLOR, DEFAULT_TASK_COLOR);
@@ -259,7 +260,7 @@ function PrintList({
   days,
   grouped,
   calendars,
-  showNotes,
+  single,
   showWeekNumbers,
   fmt,
   t,
@@ -267,7 +268,8 @@ function PrintList({
   days: Date[];
   grouped: Map<string, PrintItem[]>;
   calendars: Map<string, Calendar>;
-  showNotes: boolean;
+  /** One day: its date is the page's title, and there is room for the notes. */
+  single: boolean;
   showWeekNumbers: boolean;
   fmt: Formatter;
   t: TFunction;
@@ -284,10 +286,12 @@ function PrintList({
     <div className="print-days">
       {sections.map(({ day, key, items }) => (
         <section key={key} data-day={key} className="print-day-section">
-          <h2 className="print-day-heading">
-            <span>{fmt.date(day, { weekday: 'long', day: 'numeric', month: 'long', year: 'numeric' })}</span>
-            {showWeekNumbers && <span className="print-heading-week">{t('grid.week')}{getISOWeek(day)}</span>}
-          </h2>
+          {!single && (
+            <h2 className="print-day-heading">
+              <span>{fmt.date(day, FULL_DATE)}</span>
+              {showWeekNumbers && <span className="print-heading-week">{t('grid.week')}{getISOWeek(day)}</span>}
+            </h2>
+          )}
           <ul className="print-list">
             {items.map((item) => {
               const color = itemColor(item, calendars);
@@ -295,7 +299,7 @@ function PrintList({
               const time = formatItemTime(item, day, fmt, t, 'range');
               const title = item.kind === 'task' ? item.task.title || t('grid.noTitle') : shownTitle(item.occ, t);
               const location = item.kind === 'event' && !item.occ.hidden ? item.occ.location : '';
-              const notes = showNotes ? (item.kind === 'task' ? item.task.description.trim() : item.occ.hidden ? '' : item.occ.description.trim()) : '';
+              const notes = single ? (item.kind === 'task' ? item.task.description.trim() : item.occ.hidden ? '' : item.occ.description.trim()) : '';
               return (
                 <li key={itemKey(item, key)} className="print-list-item print-exact" style={{ borderLeftColor: color }}>
                   <div className="print-list-time">{time}</div>
@@ -402,7 +406,9 @@ export function PrintView() {
   const legend = useMemo(() => shownCalendars(allCalendars, showTasksInCalendar), [allCalendars, showTasksInCalendar]);
 
   const orientation = pageOrientation(view);
-  const title = fmt.title(view, range, date);
+  // On paper there is no going back a week to see which one it is: the title has the days and the year.
+  const dated = (d: Date) => fmt.date(d, { month: 'short', day: 'numeric', year: 'numeric' });
+  const title = view === 'day' ? fmt.date(date, FULL_DATE) : (view === 'week' || view === 'days') && days.length > 1 ? `${dated(days[0])} – ${dated(days[days.length - 1])}` : fmt.title(view, range, date);
 
   return (
     <>
@@ -420,7 +426,7 @@ export function PrintView() {
             days={view === 'day' ? [startOfDay(date)] : days}
             grouped={grouped}
             calendars={calendars}
-            showNotes={view === 'day'}
+            single={view === 'day'}
             showWeekNumbers={showWeekNumbers}
             fmt={fmt}
             t={t}
