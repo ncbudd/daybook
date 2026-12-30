@@ -54,6 +54,9 @@
   --sidebar-width: 272px;
   --safe-top: env(safe-area-inset-top, 0px);
   --safe-bottom: env(safe-area-inset-bottom, 0px);
+  /* A phone held sideways: the camera or the system's buttons at a side. */
+  --safe-left: env(safe-area-inset-left, 0px);
+  --safe-right: env(safe-area-inset-right, 0px);
 }
 
 :root[data-serif] .db-serif {
@@ -338,6 +341,9 @@ select.field {
 }
 .pb-safe {
   padding-bottom: var(--safe-bottom);
+}
+.px-safe {
+  padding-inline: var(--safe-left) var(--safe-right);
 }
 
 /* Daybook: on a touch screen the pages a swipe moves are layers of their own from the start, so the

@@ -1,7 +1,8 @@
 import type { CSSProperties } from 'react';
-import { calendarColor, readableTextOn, solidColor, withAlpha } from '@/lib/color';
+import { calendarColor, contrastRatio, mixHex, readableTextOn, solidColor, withAlpha } from '@/lib/color';
 import type { PartStat } from '@/lib/ical/types';
 import type { EventStyle } from '@/store/settings';
+import { PICKABLE_THEMES } from '@/theme/themes';
 
 export interface ChipColors {
   style: CSSProperties;
@@ -21,6 +22,32 @@ const stripes = (a: string, b: string) => `repeating-linear-gradient(135deg, ${a
 /** `c` as a tint over the page: `percent` of the colour, the rest the page's background. */
 const tint = (c: string, percent: number) => `color-mix(in srgb, ${c} ${percent}%, var(--bg))`;
 
+/** The least a chip's text may stand out from its block (WCAG AA is 4.5; one swatch on one theme has 4.47). */
+const READABLE = 4.45;
+
+/**
+ * Daybook's own colours read well as a block with their text in the same
+ * colour, and as a 45% tint under the page's text. A colour another app gave
+ * an event or a calendar may be so bright, or so dark, that it does not on a
+ * light page or on a dark one. Such a colour gets the page's own text, and a
+ * lighter tint. The same answer for every theme, as the page's colours are
+ * only known to the style sheet.
+ */
+const extremes = new Map<string, { tonal: boolean; faded: boolean }>();
+function extreme(color: string): { tonal: boolean; faded: boolean } {
+  let known = extremes.get(color);
+  if (!known) {
+    const pages = PICKABLE_THEMES.map((theme) => theme.tokens);
+    known = {
+      tonal: pages.some((p) => contrastRatio(mixHex(p.text, color, 0.55), mixHex(p.bg, color, 0.3)) < READABLE),
+      faded: pages.some((p) => contrastRatio(p.text, mixHex(p.bg, color, 0.45)) < READABLE),
+    };
+    if (extremes.size > 500) extremes.clear();
+    extremes.set(color, known);
+  }
+  return known;
+}
+
 /**
  * Visual style of an event block for the chosen event style. Invitations show
  * their state: hollow until answered, striped
@@ -30,7 +57,7 @@ const tint = (c: string, percent: number) => `color-mix(in srgb, ${c} ${percent}
  *
  * Past and declined events step back by colour, never by transparency, so
  * their text keeps its contrast: a filled block becomes a 45% tint of its
- * colour, a tonal or soft one an 18% tint, both with the page's own text; an
+ * colour (25% of one that would hide the text), a tonal or soft one an 18% tint, both with the page's own text; an
  * outline fades to half its colour, with the weaker text.
  */
 export function chipColors(color: string, eventStyle: EventStyle, state: ChipState = {}): ChipColors {
@@ -52,8 +79,10 @@ export function chipColors(color: string, eventStyle: EventStyle, state: ChipSta
     else style.boxShadow = `inset 0 0 0 1.5px ${edge}`;
   } else if (eventStyle === 'filled') {
     if (faded) {
-      style = { background: tentative ? stripes(tint(c, 45), tint(c, 30)) : tint(c, 45), color: 'var(--text)' };
-      subClass = 'opacity-85';
+      const [strong, light] = extreme(own).faded ? [25, 15] : [45, 30];
+      style = { background: tentative ? stripes(tint(c, strong), tint(c, light)) : tint(c, strong), color: 'var(--text)' };
+      // The time as strong as the title here too: dimmed, it would fall under 4.5:1 on some colours.
+      subClass = '';
     } else {
       // The second line (the time) in the same colour: dimmed, it would fall under 4.5:1.
       style = { background: tentative ? stripes(c, withAlpha(own, 0.75)) : c, color: readableTextOn(own) };
@@ -65,7 +94,7 @@ export function chipColors(color: string, eventStyle: EventStyle, state: ChipSta
     } else {
       style = {
         background: tentative ? stripes(tint(c, 30), tint(c, 16)) : tint(c, 30),
-        color: `color-mix(in srgb, ${c} 55%, var(--text))`,
+        color: extreme(own).tonal ? 'var(--text)' : `color-mix(in srgb, ${c} 55%, var(--text))`,
       };
       subClass = '';
     }

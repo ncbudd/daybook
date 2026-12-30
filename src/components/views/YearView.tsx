@@ -65,8 +65,8 @@ export function YearView() {
   const months = Array.from({ length: 12 }, (_, i) => addMonths(year, i));
 
   return (
-    // On a phone two months side by side, and room at the bottom to scroll December out from under the new-event button.
-    <div ref={scroller} className="relative h-full overflow-y-auto p-3 pb-20 sm:p-6">
+    // On a phone two months side by side, and room at the bottom to scroll December out from under the new-event button (a keyboard phone has none).
+    <div ref={scroller} className="relative h-full overflow-y-auto p-3 pb-20 sm:p-6 kp:p-2">
       <div ref={grid} data-year-grid className={`grid ${phone ? 'grid-cols-2 gap-x-4 gap-y-5' : 'grid-cols-1 gap-x-10 gap-y-6 sm:grid-cols-2 lg:grid-cols-3 xl:grid-cols-4'}`}>
         {months.map((m) => {
           const start = startOfWeek(m, { weekStartsOn });

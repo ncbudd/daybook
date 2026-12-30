@@ -69,7 +69,7 @@ describe('past and declined events', () => {
     expect(chipColors('#1d6cd6', 'filled', { past: true })).toEqual({
       style: { background: 'color-mix(in srgb, #1d6cd6 45%, var(--bg))', color: 'var(--text)' },
       textClass: '',
-      subClass: 'opacity-85',
+      subClass: '',
     });
     // Striped for "maybe", with the same tint.
     expect(String(chipColors('#1d6cd6', 'filled', { past: true, tentative: true }).style.background)).toMatch(/^repeating-linear-gradient\(135deg, color-mix\(in srgb, #1d6cd6 45%, var\(--bg\)\)/);
@@ -110,6 +110,25 @@ describe('chip text on the palette', () => {
             const text = resolve(String(s.color), theme);
             // 4.45 rather than 4.5: mint's tonal chip on Evergreen reads at 4.47 (found when the old themes were removed; a colour change is for the owner to decide).
             expect(contrastRatio(text, solid), `${id} ${style} ${JSON.stringify(state)} in ${theme}`).toBeGreaterThanOrEqual(4.45);
+          }
+        }
+      }
+    }
+  });
+
+  it('reads on the colours other apps give too, however bright or dark, in every style and theme', () => {
+    const colors = ['#ffeb3b', '#cddc39', '#00e5ff', '#ffffff', '#000000', '#000080', '#ff0000', '#0000ff', '#1badf8', '#00ff00', '#ff9500', '#ff00ff', '#cc73e1', 'yellow', 'navy'];
+    for (const theme of themes) {
+      for (const value of colors) {
+        for (const style of STYLES) {
+          for (const state of [{}, { past: true }, { reply: 'DECLINED' as const }]) {
+            const { style: s, subClass } = chipColors(value, style, state);
+            const bg = resolve(String(s.background), theme);
+            const solid = /^rgba/.test(bg) ? mixHex(resolve('var(--bg)', theme), value, Number(/([\d.]+)\)$/.exec(bg)![1])) : bg;
+            const at = `${value} ${style} ${JSON.stringify(state)} in ${theme}`;
+            expect(contrastRatio(resolve(String(s.color), theme), solid), at).toBeGreaterThanOrEqual(4.45);
+            // Its second line (the time): never made transparent.
+            expect(subClass, at).not.toMatch(/opacity/);
           }
         }
       }

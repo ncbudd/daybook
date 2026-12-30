@@ -166,7 +166,7 @@ export function UpdateRow() {
                 : `You have the latest version (${info.installedName}).`
               : 'Daybook updates itself from your own server, updates.ncbudd.org.'}
           </div>
-          {error && <div className="text-danger text-[0.8125rem]">{error}</div>}
+          {error && <div role="alert" className="text-danger text-[0.8125rem]">{error}</div>}
         </div>
         {info?.available ? (
           <Button size="sm" variant="primary" loading={busy} icon={<Download size={14} />} onClick={runInstall}>

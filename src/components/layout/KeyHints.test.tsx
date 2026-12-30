@@ -6,6 +6,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 const quickAdd = vi.hoisted(() => vi.fn());
 vi.mock('@/daybook/QuickAddEvent', () => ({ openQuickAddEvent: quickAdd }));
 
+import { useSettings } from '@/store/settings';
 import { useUi } from '@/store/ui';
 import { KeyHints } from './KeyHints';
 
@@ -33,9 +34,18 @@ describe('the line of keys under the calendar', () => {
     expect(bar().textContent).toContain('J K select');
   });
 
+  it('names the arrows in the year, which turn its page', async () => {
+    await act(async () => useUi.setState({ view: 'year' }));
+    expect(bar().textContent).toContain('← → page');
+  });
+
   it('works for a finger too', async () => {
     await act(async () => button('N add').click());
     expect(quickAdd).toHaveBeenCalled();
+    useSettings.setState({ tasksPanelOpen: false });
+    await act(async () => button('G tasks').click());
+    expect(useSettings.getState().tasksPanelOpen).toBe(true);
+    useSettings.setState({ tasksPanelOpen: false });
     await act(async () => button('? keys').click());
     expect(useUi.getState().shortcutsOpen).toBe(true);
     await act(async () => button('Week').click());

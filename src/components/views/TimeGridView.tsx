@@ -49,6 +49,13 @@ type Drag =
   | { kind: 'move'; occ: Occurrence; grabOffsetMin: number; dayOffset: number; day: number; dayDate: Date; min: number; duration: number }
   | { kind: 'resize'; occ: Occurrence; endMin: number; day: number };
 
+/** Whether a drag would show, and end, just where another does. */
+function sameDrag(a: Drag, b: Drag): boolean {
+  if (a.kind === 'create') return b.kind === 'create' && a.curMin === b.curMin && a.curDay === b.curDay && a.day === b.day && a.anchorMin === b.anchorMin;
+  if (a.kind === 'move') return b.kind === 'move' && a.occ === b.occ && a.min === b.min && a.day === b.day && a.dayDate.getTime() === b.dayDate.getTime();
+  return b.kind === 'resize' && a.occ === b.occ && a.endMin === b.endMin;
+}
+
 interface Pending {
   pointerId: number;
   x: number;
@@ -109,6 +116,8 @@ function allDayBox(b: { startCol: number; span: number; lane: number }, n: numbe
  */
 const MIN_SIDE_BY_SIDE = 48;
 const CASCADE_STEP = 7;
+/** The lowest an item may be (px) to have a handle that a finger can resize it by. */
+const TOUCH_RESIZE_MIN = 36;
 /** A stacked item's outline in the page's colour, so that it stands apart from the one behind it. */
 const STACKED = 'rounded-md shadow-[0_0_0_1.5px_var(--color-bg)]';
 
@@ -263,7 +272,16 @@ export function TimeGridView({ days, peers = null }: { days: Date[]; peers?: { b
   const [drag, setDrag] = useState<Drag | null>(null);
   const pending = useRef<Pending | null>(null);
   const dragRef = useRef<Drag | null>(null);
-  dragRef.current = drag;
+  /**
+   * Known to the handlers at once, not only after the next render: the first move of a finger that
+   * picked an event up must already be kept from scrolling the page or pulling it down to refresh.
+   * The same place again (the pointer moved within one step) changes nothing and draws nothing.
+   */
+  const changeDrag = (next: Drag | null) => {
+    if (next && dragRef.current && sameDrag(next, dragRef.current)) return;
+    dragRef.current = next;
+    setDrag(next);
+  };
   /** What a tap (a press that did not move) was on, opened by the click that follows it. */
   const tap = useRef<Pending['target'] | null>(null);
   /** The long press that picks an event up with a finger. */
@@ -281,13 +299,13 @@ export function TimeGridView({ days, peers = null }: { days: Date[]; peers?: { b
     if (calendars.get(occ.calendarId)?.readOnly) return false;
     const startDay = Math.max(0, differenceInCalendarDays(occ.start, days[0]));
     if (p.target.resize) {
-      setDrag({ kind: 'resize', occ, endMin: minutesOfDay(occ.end) || 1440, day: startDay });
+      changeDrag({ kind: 'resize', occ, endMin: minutesOfDay(occ.end) || 1440, day: startDay });
     } else {
       const dayOffset = differenceInCalendarDays(days[p.target.day], startOfDay(occ.start));
       const occStartMin = minutesOfDay(occ.start);
       const dayDate = startOfDay(occ.start);
       const day = days.findIndex((x) => isSameDay(x, dayDate));
-      setDrag({
+      changeDrag({
         kind: 'move',
         occ,
         grabOffsetMin: dayOffset * 1440 + p.target.min - occStartMin,
@@ -367,8 +385,9 @@ export function TimeGridView({ days, peers = null }: { days: Date[]; peers?: { b
       return;
     }
     if (target.kind === 'event') {
-      // Daybook: a stack of items too narrow to sit side by side opens its day, where they do.
-      if (target.el.hasAttribute('data-stacked')) {
+      // Daybook: a stack of items too narrow to sit side by side opens its day, where they do
+      // (or, with too many for that as well, where each opens by its own edge).
+      if (days.length > 1 && target.el.hasAttribute('data-stacked')) {
         useUi.getState().goTo(target.occ.start, 'day');
         return;
       }
@@ -403,25 +422,25 @@ export function TimeGridView({ days, peers = null }: { days: Date[]; peers?: { b
       if (Math.hypot(e.clientX - p.x, e.clientY - p.y) < DRAG_THRESHOLD) return;
       if (p.target.kind === 'empty') {
         const anchor = Math.floor(p.target.min / SNAP) * SNAP;
-        setDrag({ kind: 'create', day: p.target.day, anchorMin: anchor, curMin: anchor + SNAP, curDay: p.target.day });
+        changeDrag({ kind: 'create', day: p.target.day, anchorMin: anchor, curMin: anchor + SNAP, curDay: p.target.day });
       } else {
         startDrag(p);
       }
       return;
     }
-    if (current.kind === 'create') setDrag({ ...current, curMin: roundToStep(cell.min, SNAP), curDay: cell.day });
+    if (current.kind === 'create') changeDrag({ ...current, curMin: roundToStep(cell.min, SNAP), curDay: cell.day });
     else if (current.kind === 'move') {
       if (current.dayOffset > 0) {
         const raw = roundToStep(cell.min - current.grabOffsetMin, SNAP);
         const dayShift = Math.floor(raw / 1440);
         const dayDate = addDays(startOfDay(days[cell.day]), dayShift);
         const day = days.findIndex((x) => isSameDay(x, dayDate));
-        setDrag({ ...current, day, dayDate, min: raw - dayShift * 1440 });
+        changeDrag({ ...current, day, dayDate, min: raw - dayShift * 1440 });
       } else {
-        setDrag({ ...current, day: cell.day, dayDate: startOfDay(days[cell.day]), min: dragStartMinute(cell.min, current.grabOffsetMin, SNAP) });
+        changeDrag({ ...current, day: cell.day, dayDate: startOfDay(days[cell.day]), min: dragStartMinute(cell.min, current.grabOffsetMin, SNAP) });
       }
     }
-    else setDrag({ ...current, endMin: Math.max(roundToStep(cell.min, SNAP), minutesOfDay(current.occ.start) + SNAP) });
+    else changeDrag({ ...current, endMin: Math.max(roundToStep(cell.min, SNAP), minutesOfDay(current.occ.start) + SNAP) });
   };
 
   const finish = (e: ReactPointerEvent<HTMLDivElement>, cancelled = false) => {
@@ -430,7 +449,7 @@ export function TimeGridView({ days, peers = null }: { days: Date[]; peers?: { b
     if (!p || p.pointerId !== e.pointerId) return;
     pending.current = null;
     const d = dragRef.current;
-    setDrag(null);
+    changeDrag(null);
     if (cancelled) return;
 
     if (!d) {
@@ -498,7 +517,7 @@ export function TimeGridView({ days, peers = null }: { days: Date[]; peers?: { b
       if (e.key === 'Escape' && !e.defaultPrevented) {
         e.preventDefault();
         pending.current = null;
-        setDrag(null);
+        changeDrag(null);
         setStripSel(null);
       }
     };
@@ -509,6 +528,22 @@ export function TimeGridView({ days, peers = null }: { days: Date[]; peers?: { b
   // ---------------------------------------------------------------------------
   // Rendering helpers
 
+  /** What a screen reader says of an event: its title, when it is, how it stands and where. */
+  const spoken = (occ: Occurrence, time: string) => {
+    const day = (d: Date) => fmt.date(d, { weekday: 'long', month: 'long', day: 'numeric' });
+    const last = occ.allDay ? addDays(occ.end, -1) : occ.start;
+    const state = occ.status === 'CANCELLED' ? t('event.cancelled') : occ.selfStatus === 'DECLINED' ? t('rsvp.status.DECLINED') : '';
+    return [
+      shownTitle(occ, t),
+      last > occ.start && !isSameDay(last, occ.start) ? `${day(occ.start)} – ${day(last)}` : day(occ.start),
+      time,
+      state,
+      occ.status === 'TENTATIVE' ? t('event.tentative') : '',
+      occ.hidden ? '' : occ.location,
+    ]
+      .filter(Boolean)
+      .join(', ');
+  };
   const colorOf = (occ: Occurrence) => eventColor(occ.color, calendars.get(occ.calendarId)?.color);
   // A phone's week needs every pixel for its seven days: the hour labels take a narrower gutter.
   const gutter = settings.showSecondaryTimezone ? 'w-[104px]' : phone ? 'w-11' : 'w-14 sm:w-16';
@@ -580,9 +615,9 @@ export function TimeGridView({ days, peers = null }: { days: Date[]; peers?: { b
         </div>
       </div>
 
-      {/* All-day strip */}
-      <div className="border-border-weak flex shrink-0 border-b" style={{ scrollbarGutter: 'stable', overflowY: 'hidden', overflowX: 'hidden' }}>
-        <div className={`${gutter} text-text-hint flex shrink-0 flex-col items-center justify-start px-1 pt-1.5 text-center text-[0.6875rem] leading-tight`}>
+      {/* All-day strip. Opened up it takes at most this much of the height and scrolls: a week full of all-day items leaves the hours their room. */}
+      <div data-all-day-strip className="border-border-weak flex shrink-0 border-b" style={{ scrollbarGutter: 'stable', overflowY: allDayExpanded ? 'auto' : 'hidden', overflowX: 'hidden', maxHeight: allDayExpanded ? '45%' : undefined }}>
+        <div className={`${gutter} text-text-hint sticky top-0 flex shrink-0 flex-col items-center justify-start self-start px-1 pt-1.5 text-center text-[0.6875rem] leading-tight`}>
           <span>{t('grid.allDay')}</span>
           {laneCount > maxLanes && (
             <button
@@ -684,6 +719,7 @@ export function TimeGridView({ days, peers = null }: { days: Date[]; peers?: { b
                     key={occ.key}
                     type="button"
                     data-occ={occ.key}
+                    aria-label={spoken(occ, t('grid.allDay'))}
                     className="absolute text-left"
                     style={style}
                     // Daybook: Alt+←/→ moves it a day (src/daybook/keyMove.ts).
@@ -857,7 +893,7 @@ export function TimeGridView({ days, peers = null }: { days: Date[]; peers?: { b
                           data-occ={occ.key}
                           role="button"
                           tabIndex={0}
-                          aria-label={`${shownTitle(occ, t)}, ${fmt.date(occ.start, { weekday: 'long', month: 'long', day: 'numeric' })}, ${fmt.timeRange(occ.start, occ.end)}${occ.status === 'CANCELLED' ? `, ${t('event.cancelled')}` : occ.selfStatus === 'DECLINED' ? `, ${t('rsvp.status.DECLINED')}` : ''}${occ.status === 'TENTATIVE' ? `, ${t('event.tentative')}` : ''}${occ.location && !occ.hidden ? `, ${occ.location}` : ''}`}
+                          aria-label={spoken(occ, fmt.timeRange(occ.start, occ.end))}
                           onKeyDown={(e) => {
                             // Daybook: Alt+arrows move it, Shift+Alt+↑/↓ resize it (src/daybook/keyMove.ts).
                             if (handleKeyMove(e, occ, { resizable }) || handleEventKeys(e, occ)) return;
@@ -892,10 +928,11 @@ export function TimeGridView({ days, peers = null }: { days: Date[]; peers?: { b
                             phone={phone}
                           />
                           {resizable && (
-                            // A finger needs a taller handle; it shows while the event is held.
+                            // A finger needs a taller handle; it shows while the event is held. On a short item it
+                            // would be half of it, and a finger that means to move the item would resize it: none there.
                             <div
                               data-resize
-                              className={`absolute inset-x-0 bottom-0 h-2 cursor-ns-resize opacity-0 group-hover:opacity-100 pointer-coarse:h-3 ${beingDragged ? 'pointer-coarse:opacity-100' : ''} `}
+                              className={`absolute inset-x-0 bottom-0 h-2 cursor-ns-resize opacity-0 group-hover:opacity-100 ${height < TOUCH_RESIZE_MIN ? 'pointer-coarse:hidden' : 'pointer-coarse:h-3'} ${beingDragged ? 'pointer-coarse:opacity-100' : ''} `}
                               style={{ color: chipColors(colorOf(occ), settings.eventStyle, { past: settings.dimPastEvents && occ.end < now, tentative: occ.status === 'TENTATIVE', cancelled: occ.status === 'CANCELLED', reply: occ.selfStatus }).style.color }}
                             >
                               {/* In the chip's own text colour, so it shows on light and dark chips alike. */}

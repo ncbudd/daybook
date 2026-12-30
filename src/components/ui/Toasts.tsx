@@ -162,7 +162,7 @@ export function Toasts() {
     <div
       ref={box}
       style={offset ? { top: offset } : undefined}
-      className="pointer-events-none fixed inset-x-0 top-0 z-[70] flex flex-col items-center gap-2 p-4 pt-[calc(1rem+var(--safe-top))] sm:top-auto sm:bottom-0 sm:items-start sm:pt-4 sm:pb-[calc(1rem+var(--safe-bottom))] sm:pl-6"
+      className="pointer-events-none fixed inset-x-0 top-0 z-[70] flex flex-col items-center gap-2 p-4 pt-[calc(1rem+var(--safe-top))] sm:top-auto sm:bottom-0 sm:items-start sm:pt-4 sm:pb-[calc(1rem+var(--safe-bottom))] sm:pl-[calc(1.5rem+var(--safe-left))]"
     >
       {/* Inside the box, which stays usable over Settings (Settings marks what is under it inert). Their text is written by useAnnouncements. */}
       <div ref={polite} className="sr-only" aria-live="polite" aria-atomic="true" data-live="polite" />

@@ -1,4 +1,4 @@
-import { useEffect, useMemo, useRef, type PointerEvent as ReactPointerEvent, type RefObject } from 'react';
+import { useEffect, useMemo, useRef } from 'react';
 import { autoUpdate, flip, offset, shift, useFloating, FloatingPortal, size } from '@floating-ui/react';
 import { Pencil, Trash2, Copy, X, MapPin, Users, Bell, CalendarDays as CalendarIcon, AlignLeft, Link2, MoreHorizontal, Download, ClipboardCopy, CircleSlash, Eye, EyeOff, Video, MailQuestion } from 'lucide-react';
 import { markDismissedPointer, useUi } from '@/store/ui';
@@ -20,8 +20,7 @@ import { IconRow } from '@/components/ui/Controls';
 import { Menu } from '@/components/ui/Menu';
 import { useBackdropDismiss } from '@/components/ui/backdrop';
 import { keepInViewport, placedStyle, popIn } from '@/components/ui/floating';
-import { EASE_OUT, animatePeriod, prefersReducedMotion } from '@/hooks/usePeriodTransition';
-import { VelocityTracker } from '@/hooks/useSwipePager';
+import { useSheetDrag } from '@/components/ui/sheetDrag';
 import { canDeleteItems, useData } from '@/store/data';
 import { eventColor, normalizeItemColor } from '@/lib/color';
 import { OutboxMark } from '@/daybook/OutboxUi';
@@ -111,7 +110,7 @@ export function EventPopover() {
             role="dialog"
             aria-modal="true"
             aria-label={titleWithYears(popover.occurrence)}
-            className={`animate-slide-up bg-bg-elevated pb-safe absolute inset-x-0 bottom-0 max-h-[85%] overflow-y-auto rounded-t-2xl ${TOUCH_AREA}`}
+            className={`animate-slide-up bg-bg-elevated pb-safe px-safe absolute inset-x-0 bottom-0 max-h-[85%] overflow-y-auto rounded-t-2xl ${TOUCH_AREA}`}
             onClick={(e) => e.stopPropagation()}
           >
             {/* The handle: pulled down, the sheet goes. */}
@@ -141,59 +140,6 @@ export function EventPopover() {
       </div>
     </FloatingPortal>
   );
-}
-
-/** A sheet pulled down this far, or flicked down this fast (px/ms), closes. */
-export const SHEET_CLOSE_PX = 96;
-export const SHEET_CLOSE_SPEED = 0.5;
-
-/** Whether a sheet let go after being pulled down `dy` px at `vy` px/ms closes. */
-export function sheetCloses(dy: number, vy: number): boolean {
-  return dy > SHEET_CLOSE_PX || vy > SHEET_CLOSE_SPEED;
-}
-
-/**
- * Pulling the sheet down by its handle: the sheet follows the pointer (not
- * above where it rests), and closes when let go far enough down or with a
- * flick; otherwise it springs back.
- */
-function useSheetDrag(sheet: RefObject<HTMLDivElement | null>, close: () => void) {
-  const start = useRef<{ id: number; y: number; tracker: VelocityTracker } | null>(null);
-  const offset = (e: ReactPointerEvent) => Math.max(0, e.clientY - (start.current?.y ?? e.clientY));
-  return {
-    onPointerDown: (e: ReactPointerEvent<HTMLDivElement>) => {
-      if (e.button !== 0) return;
-      start.current = { id: e.pointerId, y: e.clientY, tracker: new VelocityTracker() };
-      start.current.tracker.add(e.clientY, e.timeStamp);
-      e.currentTarget.setPointerCapture?.(e.pointerId);
-    },
-    onPointerMove: (e: ReactPointerEvent<HTMLDivElement>) => {
-      if (start.current?.id !== e.pointerId || !sheet.current) return;
-      start.current.tracker.add(e.clientY, e.timeStamp);
-      if (!prefersReducedMotion()) sheet.current.style.transform = `translateY(${offset(e)}px)`;
-    },
-    onPointerUp: (e: ReactPointerEvent<HTMLDivElement>) => {
-      const s = start.current;
-      if (s?.id !== e.pointerId) return;
-      const dy = offset(e);
-      start.current = null;
-      const el = sheet.current;
-      if (sheetCloses(dy, s.tracker.velocity())) {
-        if (el && !prefersReducedMotion()) {
-          const out = animatePeriod(el, [{ transform: `translateY(${dy}px)` }, { transform: 'translateY(100%)' }], { duration: 160, easing: 'ease-in', fill: 'forwards' });
-          if (out) return void out.finished.then(close, close);
-        }
-        return close();
-      }
-      if (!el) return;
-      el.style.transform = '';
-      if (dy && !prefersReducedMotion()) animatePeriod(el, [{ transform: `translateY(${dy}px)` }, { transform: 'none' }], { duration: 180, easing: EASE_OUT });
-    },
-    onPointerCancel: () => {
-      start.current = null;
-      if (sheet.current) sheet.current.style.transform = '';
-    },
-  };
 }
 
 const REPLIES: { status: PartStat; label: MessageKey; active: string }[] = [

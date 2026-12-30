@@ -203,7 +203,7 @@ export function Modal({ open, onClose, dismissible = true, title, children, foot
   return createPortal(
     <div
       ref={backdrop}
-      className={`animate-fade fixed inset-0 z-50 flex items-center justify-center p-3 sm:p-6 short:p-0! ${sheet ? 'max-sm:p-0' : 'short:pt-[var(--safe-top)]!'}`}
+      className={`animate-fade fixed inset-0 z-50 flex items-center justify-center p-3 sm:p-6 short:py-0! short:pr-[var(--safe-right)]! short:pl-[var(--safe-left)]! ${sheet ? 'max-sm:p-0' : 'short:pt-[var(--safe-top)]!'}`}
       style={{ background: 'var(--backdrop)' }}
       onMouseDown={(e) => {
         if (e.target !== e.currentTarget) return;

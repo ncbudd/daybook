@@ -211,7 +211,8 @@ export function TimeField({
             aria-label={label}
             style={placedStyle(floatingStyles, isPositioned)}
             className={`${popIn(isPositioned)} bg-bg-elevated border-border-weak shadow-elevated text-text z-[60] overflow-y-auto rounded-xl border py-1`}
-            {...getFloatingProps()}
+            // Keeps the focus in the field: neither picking a time nor a press on the list's edge or its scroll bar counts as leaving it.
+            {...getFloatingProps({ onPointerDown: (e) => e.preventDefault() })}
           >
             {options.map((m, i) => (
               <li
@@ -219,8 +220,6 @@ export function TimeField({
                 id={`${listId}-${i}`}
                 role="option"
                 aria-selected={m === current}
-                // Keeps the focus in the field, so picking does not count as leaving it.
-                onPointerDown={(e) => e.preventDefault()}
                 onMouseEnter={() => setActive(i)}
                 onClick={() => choose(m)}
                 className={`flex cursor-pointer items-baseline gap-2 px-3 py-1.5 whitespace-nowrap tabular-nums ${i === active ? 'bg-bg-weak' : ''} ${m === current ? 'text-primary font-semibold' : ''}`}

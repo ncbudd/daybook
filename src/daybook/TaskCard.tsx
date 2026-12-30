@@ -17,6 +17,7 @@ import { DEFAULT_TASK_COLOR, calendarColor } from '@/lib/color';
 import type { Task } from '@/lib/ical/types';
 import { BACK_DEPTH, useBackButtonLayer } from '@/components/onboarding/back';
 import { useBackdropDismiss } from '@/components/ui/backdrop';
+import { useSheetDrag } from '@/components/ui/sheetDrag';
 import { usePanelFocus } from '@/components/ui/panelFocus';
 import { isModalOpen } from '@/components/ui/Modal';
 import { useKeyboardUi } from '@/hooks/useKeyboardUi';
@@ -89,6 +90,7 @@ function TaskCardView({ task, shownDue, anchor }: { task: Task; shownDue?: Date;
   }, [anchor, refs]);
 
   const card = useRef<HTMLDivElement | null>(null);
+  const drag = useSheetDrag(card, closeTaskCard);
   usePanelFocus(card, closeTaskCard);
   useEffect(() => {
     const onDown = (e: PointerEvent) => {
@@ -112,10 +114,11 @@ function TaskCardView({ task, shownDue, anchor }: { task: Task; shownDue?: Date;
             role="dialog"
             aria-modal="true"
             aria-label={task.title || t('grid.noTitle')}
-            className={`animate-slide-up bg-bg-elevated pb-safe absolute inset-x-0 bottom-0 max-h-[85%] overflow-y-auto rounded-t-2xl ${TOUCH_AREA}`}
+            className={`animate-slide-up bg-bg-elevated pb-safe px-safe absolute inset-x-0 bottom-0 max-h-[85%] overflow-y-auto rounded-t-2xl ${TOUCH_AREA}`}
             onClick={(e) => e.stopPropagation()}
           >
-            <div aria-hidden className="flex h-5 justify-center pt-2">
+            {/* The handle: pulled down, the sheet goes, as an event's does. */}
+            <div data-sheet-handle aria-hidden className="flex h-5 cursor-grab touch-none justify-center pt-2 active:cursor-grabbing" {...drag}>
               <div className="bg-border h-1 w-10 rounded-full" />
             </div>
             {body}

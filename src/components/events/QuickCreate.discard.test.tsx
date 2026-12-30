@@ -71,6 +71,34 @@ describe('Quick Create with something typed', () => {
     expect(useUi.getState().eventEditor).not.toBeNull();
   });
 
+  it('asks only: the button pressed outside is not pressed as well', async () => {
+    await open();
+    await type('Dentist');
+    const settings = document.body.appendChild(document.createElement('button'));
+    let pressed = 0;
+    settings.addEventListener('click', () => pressed++);
+    const click = () => settings.dispatchEvent(new MouseEvent('click', { bubbles: true, cancelable: true, detail: 1 }));
+    await act(async () => {
+      settings.dispatchEvent(new PointerEvent('pointerdown', { bubbles: true, cancelable: true }));
+      click();
+    });
+    expect(useUi.getState().confirmPrompt).not.toBeNull();
+    expect(pressed).toBe(0);
+    // Only that one click.
+    click();
+    expect(pressed).toBe(1);
+  });
+
+  it('leaves a toast usable, its Undo above all', async () => {
+    await open();
+    await type('Dentist');
+    const toast = document.body.appendChild(document.createElement('div'));
+    toast.dataset.toast = 'info';
+    await act(async () => void toast.dispatchEvent(new PointerEvent('pointerdown', { bubbles: true, cancelable: true })));
+    expect(useUi.getState().confirmPrompt).toBeNull();
+    expect(useUi.getState().quickCreate).not.toBeNull();
+  });
+
   it('stays open when the question is answered no', async () => {
     await open();
     await type('Dentist');

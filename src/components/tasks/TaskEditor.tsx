@@ -5,7 +5,7 @@ import { calendarsFor, canDeleteItems, useData } from '@/store/data';
 import { useT } from '@/i18n';
 import { useTasks } from '@/hooks/useCalendarData';
 import { deleteTask, openEditTask, saveTask } from '@/lib/actions';
-import { minutesOfDay, setMinutesOfDay } from '@/lib/date';
+import { isSameDay, minutesOfDay, setMinutesOfDay } from '@/lib/date';
 import type { Task, TaskData } from '@/lib/ical/types';
 import { createTaskIcs, emptyTask } from '@/lib/ical/tasks';
 import { DEFAULT_TASK_COLOR, normalizeItemColor, readableText } from '@/lib/color';
@@ -20,6 +20,7 @@ import { TaskItem } from './TaskItem';
 import { useDiscardGuard } from '@/components/ui/discardGuard';
 import { ScheduleTask } from '@/daybook/ScheduleTask';
 import { startAfterDue } from '@/daybook/taskLists';
+import { movedTaskData } from '@/daybook/taskSchedule';
 
 export function TaskEditor() {
   const state = useUi((s) => s.taskEditor);
@@ -242,13 +243,21 @@ function TaskForm({ state }: { state: TaskEditorState }) {
               </button>
             )}
           </div>
-          {!data.due && (
+          {/* With a due date too: an overdue task is put on another day with one tap. Its time, its repeating and its reminders stay. */}
+          {!data.completed && !list?.readOnly && (
             <div className="mt-2 flex flex-wrap gap-1.5">
               {[0, 1, 7].map((n) => {
                 const now = new Date();
                 const d = new Date(now.getFullYear(), now.getMonth(), now.getDate() + n);
+                if (data.due && isSameDay(data.due, d)) return null;
+                const timed = !!data.due && !data.dueAllDay;
                 return (
-                  <button key={n} type="button" className={`border-border hover:bg-bg-weak ${TOUCH_MIN} rounded-full border px-3 py-1 text-[0.8125rem]`} onClick={() => set({ due: d, dueAllDay: true })}>
+                  <button
+                    key={n}
+                    type="button"
+                    className={`border-border hover:bg-bg-weak ${TOUCH_MIN} rounded-full border px-3 py-1 text-[0.8125rem]`}
+                    onClick={() => setData((was) => movedTaskData(was, timed ? setMinutesOfDay(d, minutesOfDay(was.due!)) : d, !timed))}
+                  >
                     {n === 0 ? t('tasks.group.today') : n === 1 ? t('tasks.group.tomorrow') : t('tasks.nextWeek')}
                   </button>
                 );

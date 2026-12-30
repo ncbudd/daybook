@@ -290,9 +290,11 @@ describe('Importing a file', () => {
       file.text = () => Promise.resolve(FILE);
       Object.defineProperty(input, 'files', { configurable: true, value: [file] });
       input.dispatchEvent(new Event('change', { bubbles: true }));
-      await vi.waitFor(() => expect(useUi.getState().toasts).toHaveLength(1));
+      // Its own message: one of the test before may still be coming on a busy computer.
+      const told = () => useUi.getState().toasts.find((x) => x.kind === 'info');
+      await vi.waitFor(() => expect(told()).toBeDefined());
       expect(importObjects.mock.calls[0][1]).toHaveLength(1);
-      expect(useUi.getState().toasts[0]).toMatchObject({ kind: 'info', message: 'Imported 1, left out 1: this calendar cannot hold tasks. Import the file into a task list too.' });
+      expect(told()).toMatchObject({ message: 'Imported 1, left out 1: this calendar cannot hold tasks. Import the file into a task list too.' });
     } finally {
       useData.setState({ calendars: [], importObjects: real });
     }

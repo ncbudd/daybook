@@ -143,10 +143,13 @@ function QuickCreateForm({ qc }: { qc: QuickCreateState }) {
       if (dialog.current?.contains(target) || target.closest('[role="menu"],[role="dialog"],[role="listbox"]')) return;
       const grid = !!target.closest('.time-grid-bg,[data-day]');
       // Clicking the grid again is handled by the grid itself, unless there is something to lose:
-      // then the press only asks, and neither it nor its click reaches what is under it.
+      // then the press only asks, and neither it nor its click reaches what is under it (a button
+      // of the header opened Settings under the question, with the form still over them).
       if (grid && !dirtyRef.current) return;
       markDismissedPointer(e);
-      if (grid) {
+      if (dirtyRef.current) {
+        // A toast stays usable: its Undo is not a way out of the form.
+        if (target.closest('[data-toast]')) return;
         e.stopPropagation();
         swallowClick();
       }
@@ -271,7 +274,7 @@ function QuickCreateForm({ qc }: { qc: QuickCreateState }) {
             aria-modal="true"
             aria-label={t('editor.create')}
             data-form-layer
-            className={`animate-slide-up bg-bg-elevated pb-safe absolute inset-x-0 bottom-0 max-h-[92%] overflow-y-auto rounded-t-2xl ${TOUCH_AREA}`}
+            className={`animate-slide-up bg-bg-elevated pb-safe px-safe absolute inset-x-0 bottom-0 max-h-[92%] overflow-y-auto rounded-t-2xl ${TOUCH_AREA}`}
             onClick={(e) => e.stopPropagation()}
           >
             <div className="flex items-center justify-between pt-2 pr-2 pl-4">

@@ -249,7 +249,7 @@ function QuickAddEventDialog({ onClose }: { onClose: () => void }) {
             Listening… tap the mic when you’re done
           </p>
         )}
-        {micError && <p className="text-danger mt-1.5 text-[0.8125rem]">{micError}</p>}
+        {micError && <p role="alert" className="text-danger mt-1.5 text-[0.8125rem]">{micError}</p>}
       </form>
       <div className="sr-only" aria-live="polite">
         {spoken}

@@ -75,6 +75,22 @@ describe('the task editor start date', () => {
     expect(save().disabled).toBe(false);
   });
 
+  it('puts an overdue task on another day with one tap, and keeps its time, repeating, reminders and head start', () => {
+    const rrule = { freq: 'WEEKLY' } as never;
+    const alarms = [{ minutesBefore: 10 }] as never;
+    open({ start: new Date(2026, 10, 4), due: new Date(2026, 10, 5, 14, 30), dueAllDay: false, rrule, alarms });
+    const pills = () => [...document.querySelectorAll('button')].map((b) => b.textContent!.trim()).filter((x) => /^(Today|Tomorrow|In a week)$/.test(x));
+    expect(pills()).toEqual(['Today', 'Tomorrow', 'In a week']);
+    flushSync(() => [...document.querySelectorAll('button')].find((b) => b.textContent!.trim() === 'Tomorrow')!.click());
+    expect(byLabel(/^Due[^:]*: Nov 10, 2026/)).toBeTruthy();
+    expect(byLabel(/^Start[^:]*: Nov 9, 2026/)).toBeTruthy();
+    expect(document.querySelector<HTMLInputElement>('input[role=combobox]')!.value).toMatch(/^2:30/);
+    // The day it is on already is not offered.
+    expect(pills()).toEqual(['Today', 'In a week']);
+    expect(document.querySelector('[role=alert]')).toBeNull();
+    expect(document.body.textContent).toMatch(/week/i);
+  });
+
   it('has Schedule, which gives the task the time picked', () => {
     open({});
     flushSync(() => byLabel(/^Schedule$/)!.click());

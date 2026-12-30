@@ -48,6 +48,18 @@ function inertBehind(dialog: HTMLElement): () => void {
   return () => made.forEach((el) => el.removeAttribute('inert'));
 }
 
+/**
+ * Where a chosen event is shown on the page now, scrolled into view: its details open beside it.
+ * Undefined when the view shows it nowhere (behind "+3 more", say). The days beside the page do not count.
+ */
+function chipAnchor(key: string): { x: number; y: number; width: number; height: number } | undefined {
+  const chip = [...document.querySelectorAll<HTMLElement>('main [data-occ]')].find((el) => el.dataset.occ === key && !el.closest('[inert]'));
+  if (!chip) return undefined;
+  chip.scrollIntoView?.({ block: 'center' });
+  const { x, y, width, height } = chip.getBoundingClientRect();
+  return width && height ? { x, y, width, height } : undefined;
+}
+
 function SearchPanel() {
   const t = useT();
   const fmt = useFormat();
@@ -118,7 +130,7 @@ function SearchPanel() {
     }
     ui.goTo(item.e.start, ui.view === 'year' || ui.view === 'agenda' ? 'week' : ui.view);
     setTimeout(() => {
-      ui.openPopover({ occurrence: item.e, anchor: { x: window.innerWidth / 2 - 190, y: 120, width: 0, height: 0 }, viaKeyboard });
+      ui.openPopover({ occurrence: item.e, anchor: chipAnchor(item.e.key) ?? { x: window.innerWidth / 2 - 190, y: 120, width: 0, height: 0 }, viaKeyboard });
     }, 50);
   };
 
@@ -132,7 +144,7 @@ function SearchPanel() {
 
   return createPortal(
     // The height is the visible part of the page, so that the results keep the room an on-screen keyboard leaves.
-    <div className="animate-fade fixed inset-0 z-50 flex items-start justify-center p-3 pt-[8vh] short:p-0! short:pt-[var(--safe-top)]!" style={{ background: 'var(--backdrop)', height: visible }} onMouseDown={(e) => e.target === e.currentTarget && close()}>
+    <div className="animate-fade fixed inset-0 z-50 flex items-start justify-center p-3 pt-[8vh] short:py-0! short:pr-[var(--safe-right)]! short:pl-[var(--safe-left)]! short:pt-[var(--safe-top)]!" style={{ background: 'var(--backdrop)', height: visible }} onMouseDown={(e) => e.target === e.currentTarget && close()}>
       <div
         ref={dialogRef}
         className="animate-pop bg-bg-elevated text-text shadow-elevated flex max-h-[80vh] w-full max-w-[640px] flex-col overflow-hidden rounded-2xl short:max-h-full! short:rounded-none"

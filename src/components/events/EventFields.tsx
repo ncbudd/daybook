@@ -1,6 +1,6 @@
 // The rows of an event form, shared by the quick-create popover and the full
 // editor so both look and behave the same.
-import { useEffect, useId, useMemo, useRef, useState, type ReactNode } from 'react';
+import { useEffect, useId, useLayoutEffect, useMemo, useRef, useState, type ReactNode } from 'react';
 import { AlignLeft, CalendarDays, Cake, ChevronDown, Clock, Eye, EyeOff, MapPin, PartyPopper, Repeat, Text, UserRound, Users, X } from 'lucide-react';
 import { useT } from '@/i18n';
 import { useFormat } from '@/hooks/useFormat';
@@ -401,7 +401,8 @@ export function LocationRow({ data, set }: RowProps) {
 export function DescriptionRow({ data, set, rows = 2 }: RowProps & { rows?: number }) {
   const t = useT();
   const ref = useRef<HTMLTextAreaElement>(null);
-  useEffect(() => {
+  // Before it is drawn: a long text would open two lines high and jump.
+  useLayoutEffect(() => {
     const el = ref.current;
     if (!el) return;
     el.style.height = 'auto';

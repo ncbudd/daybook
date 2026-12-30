@@ -6,7 +6,8 @@ import { afterEach, beforeAll, beforeEach, describe, expect, it, vi } from 'vite
 import type { Occurrence } from '@/lib/ical/types';
 import { useSettings } from '@/store/settings';
 import { useUi } from '@/store/ui';
-import { EventPopover, sheetCloses, SHEET_CLOSE_PX } from './EventPopover';
+import { sheetCloses, SHEET_CLOSE_PX } from '@/components/ui/sheetDrag';
+import { EventPopover } from './EventPopover';
 
 vi.mock('@/hooks/useCalendarData', () => ({
   useCalendarMap: () => new Map([['work', { id: 'work', name: 'Work', color: '#0a7268', readOnly: false }]]),

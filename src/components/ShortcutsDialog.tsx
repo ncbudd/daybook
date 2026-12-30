@@ -43,7 +43,7 @@ const GROUPS: { title: MessageKey; items: { keys: string[]; label: MessageKey }[
 
 /** The keys of a keyboard phone (useShortcuts.ts `phoneKey`), short enough for its whole screen. */
 const PHONE_KEYS: { keys: string; label: MessageKey }[] = [
-  { keys: 'A D X W M', label: 'keys.views' },
+  { keys: 'A D X W M Y', label: 'keys.views' },
   { keys: '← →', label: 'keys.page' },
   { keys: 'J K', label: 'keys.select' },
   { keys: 'Enter', label: 'keys.open' },

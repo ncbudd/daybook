@@ -42,9 +42,10 @@ export function KeyHints() {
   if (onEvent) hints.push({ keys: 'Enter', label: t('hint.open') }, { keys: 'E', label: t('hint.edit') }, { keys: '⌫', label: t('hint.delete') });
   else {
     if (view === 'month') hints.push({ keys: '← → ↑ ↓', label: t('hint.day') });
-    else if (view !== 'agenda' && view !== 'year') hints.push({ keys: '← →', label: t('hint.page') });
+    else if (view !== 'agenda') hints.push({ keys: '← →', label: t('hint.page') });
     if (view !== 'year') hints.push({ keys: 'J K', label: t('hint.select') });
     hints.push({ keys: 'N', label: t('hint.add'), run: openQuickAddEvent });
+    hints.push({ keys: 'G', label: t('nav.tasks').toLowerCase(), run: () => useSettings.getState().update({ tasksPanelOpen: true }) });
   }
   const hint = (h: (typeof hints)[number]) => {
     const text = (

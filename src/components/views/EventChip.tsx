@@ -174,6 +174,8 @@ export function TaskChip({
         {/* A button so the keyboard reaches the task; its click is the chip's, which opens the card. */}
         <Title {...titleProps} className={`${CLIP_FADE} flex-1 text-left ${completed ? 'line-through' : ''}`}>
           {title}
+          {/* The line through it is only seen. */}
+          {completed && <span className="sr-only"> (done)</span>}
         </Title>
       </div>
     );

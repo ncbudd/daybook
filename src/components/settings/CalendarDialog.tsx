@@ -138,7 +138,7 @@ function CalendarForm({ calendarId, kind }: { calendarId?: string; kind: 'events
           </>
         )}
         {showAlarms && <CalendarAlarmsFields value={alarms} onChange={setAlarms} />}
-        {error && <p className="text-danger text-[0.8125rem]">{error}</p>}
+        {error && <p role="alert" className="text-danger text-[0.8125rem]">{error}</p>}
         <button type="submit" hidden />
       </form>
     </Modal>

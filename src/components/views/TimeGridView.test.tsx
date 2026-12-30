@@ -193,7 +193,110 @@ describe('dragging an event to the edge of its day', () => {
   });
 });
 
+describe('more items at once than fit side by side', () => {
+  // jsdom has no widths of its own; the columns share this one.
+  beforeEach(() => void vi.spyOn(HTMLElement.prototype, 'clientWidth', 'get').mockReturnValue(WIDTH));
+  afterEach(() => void vi.restoreAllMocks());
+  const crowd = () => (data.occurrences = Array.from({ length: 20 }, (_, i) => occurrence(`e${i}`, 'work', new Date(2026, 9, 14, 9), new Date(2026, 9, 14, 10))));
+  const tapOn = (host: HTMLElement, key: string) => {
+    const id = ids++;
+    pointer('pointerdown', chip(host, key), 50, ON_STANDUP.y, 'touch', id);
+    pointer('pointerup', chip(host, key), 50, ON_STANDUP.y, 'touch', id);
+    click(chip(host, key), 50, ON_STANDUP.y);
+  };
+
+  it('open their day from the week', () => {
+    crowd();
+    const host = grid();
+    expect(chip(host, 'e3').hasAttribute('data-stacked')).toBe(true);
+    tapOn(host, 'e3');
+    expect(useUi.getState()).toMatchObject({ view: 'day', popover: null });
+  });
+
+  it('open their own details in the day itself, which has no further day to go to', () => {
+    crowd();
+    const host = document.body.appendChild(document.createElement('div'));
+    root = createRoot(host);
+    flushSync(() => root!.render(h(TimeGridView, { days: [days[2]] })));
+    expect(chip(host, 'e3').hasAttribute('data-stacked')).toBe(true);
+    tapOn(host, 'e3');
+    expect(useUi.getState().popover?.occurrence.key).toBe('e3');
+  });
+});
+
+describe('an all-day event', () => {
+  it('says its days, its state and its place to a screen reader', () => {
+    data.occurrences = [{ ...occurrence('trip', 'work', new Date(2026, 9, 13), new Date(2026, 9, 16)), allDay: true, location: 'Lisbon', status: 'TENTATIVE' } as Occurrence];
+    const label = chip(grid(), 'trip').getAttribute('aria-label');
+    expect(label).toMatch(/^trip, Tuesday, October 13 – Thursday, October 15, All day, .*Lisbon$/);
+  });
+
+  it('of one day says that day once', () => {
+    data.occurrences = [{ ...occurrence('off', 'work', new Date(2026, 9, 13), new Date(2026, 9, 14)), allDay: true }];
+    expect(chip(grid(), 'off').getAttribute('aria-label')).toBe('off, Tuesday, October 13, All day');
+  });
+});
+
+describe('the strip of all-day events, opened up', () => {
+  it('scrolls instead of taking the room of the hours', () => {
+    data.occurrences = Array.from({ length: 30 }, (_, i) => ({ ...occurrence(`a${i}`, 'work', new Date(2026, 9, 13), new Date(2026, 9, 14)), allDay: true }));
+    const host = grid();
+    const strip = host.querySelector<HTMLElement>('[data-all-day-strip]')!;
+    expect(strip.style.maxHeight).toBe('');
+    act(() => host.querySelector<HTMLElement>('[data-more]')!.click());
+    expect([strip.style.maxHeight, strip.style.overflowY]).toEqual(['45%', 'auto']);
+    expect(host.querySelectorAll('[data-all-day] [data-occ]')).toHaveLength(30);
+  });
+});
+
+describe('the handle that resizes an event', () => {
+  it('is not there for a finger on a short event, which it would half cover', () => {
+    data.occurrences = [occurrence('short', 'work', new Date(2026, 9, 14, 9), new Date(2026, 9, 14, 9, 30)), occurrence('long', 'work', new Date(2026, 9, 15, 9), new Date(2026, 9, 15, 10))];
+    const host = grid();
+    expect(chip(host, 'short').querySelector('[data-resize]')!.className).toContain('pointer-coarse:hidden');
+    expect(chip(host, 'long').querySelector('[data-resize]')!.className).not.toContain('pointer-coarse:hidden');
+  });
+});
+
+describe('a drag in the time grid', () => {
+  it('is drawn again only when it reaches another place', () => {
+    const host = grid();
+    const id = ids++;
+    const el = chip(host, 'standup');
+    pointer('pointerdown', el, ON_STANDUP.x, ON_STANDUP.y, 'mouse', id);
+    pointer('pointermove', el, ON_STANDUP.x, ON_STANDUP.y + 28, 'mouse', id);
+    pointer('pointermove', el, ON_STANDUP.x, ON_STANDUP.y + 28, 'mouse', id);
+    let changes = 0;
+    const watch = new MutationObserver((list) => (changes += list.length));
+    watch.observe(host, { childList: true, subtree: true, attributes: true, characterData: true });
+    for (let i = 1; i <= 4; i++) pointer('pointermove', el, ON_STANDUP.x + i, ON_STANDUP.y + 28 + i, 'mouse', id);
+    changes += watch.takeRecords().length;
+    expect(changes).toBe(0);
+    pointer('pointermove', el, ON_STANDUP.x, ON_STANDUP.y + 56, 'mouse', id);
+    changes += watch.takeRecords().length;
+    expect(changes).toBeGreaterThan(0);
+    watch.disconnect();
+    pointer('pointerup', el, ON_STANDUP.x, ON_STANDUP.y + 56, 'mouse', id);
+    expect(actions.moveOccurrence).toHaveBeenCalledWith(data.occurrences[0], new Date(2026, 9, 14, 10), new Date(2026, 9, 14, 11), false);
+  });
+});
+
 describe('a long press in the time grid', () => {
+  it('keeps the very first move from scrolling or refreshing the page, before anything was drawn', () => {
+    vi.useFakeTimers();
+    const host = grid();
+    const id = ids++;
+    pointer('pointerdown', chip(host, 'standup'), ON_STANDUP.x, ON_STANDUP.y, 'touch', id);
+    const first = new Event('touchmove', { bubbles: true, cancelable: true });
+    act(() => {
+      vi.advanceTimersByTime(LONG_PRESS_MS);
+      // Within the same act nothing has been rendered yet.
+      chip(host, 'standup').dispatchEvent(first);
+    });
+    expect(first.defaultPrevented).toBe(true);
+    pointer('pointerup', chip(host, 'standup'), ON_STANDUP.x, ON_STANDUP.y, 'touch', id);
+  });
+
   it('picks the event up, and the finger moves it in steps of 15 minutes', () => {
     vi.useFakeTimers();
     const host = grid();

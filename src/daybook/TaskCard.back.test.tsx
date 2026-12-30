@@ -48,6 +48,25 @@ describe('the back button', () => {
     expect(document.querySelector('[role="dialog"]')).toBeNull();
   });
 
+  it('is not the only way: the handle pulled down closes the card, let go sooner it stays', () => {
+    HTMLElement.prototype.setPointerCapture = () => {};
+    flushSync(() => root!.render(h(TaskCardHost)));
+    flushSync(() => openTaskCard(readTask(getParsedObject(raw.url)!)!));
+    const pull = (to: number) => {
+      const handle = document.querySelector('[data-sheet-handle]')!;
+      const fire = (type: string, y: number) => handle.dispatchEvent(new PointerEvent(type, { bubbles: true, clientY: y, pointerId: 3, pointerType: 'touch', button: 0, isPrimary: true }));
+      act(() => {
+        fire('pointerdown', 100);
+        fire('pointermove', to);
+        fire('pointerup', to);
+      });
+    };
+    pull(100);
+    expect(document.querySelector('[role="dialog"]')).not.toBeNull();
+    pull(400);
+    expect(document.querySelector('[role="dialog"]')).toBeNull();
+  });
+
   it('is not answered by a card that is not there (the calendar behind keeps its own back)', () => {
     flushSync(() => root!.render(h(TaskCardHost)));
     expect(handleBackButton()).toBe(false);
