@@ -14,6 +14,7 @@ import type { EventData, EventStatus } from '@/lib/ical/types';
 import { Modal } from '@/components/ui/Modal';
 import { Button } from '@/components/ui/Button';
 import { IconRow as Row } from '@/components/ui/Controls';
+import { TagField } from '@/components/ui/TagField';
 import { CalendarRow, DateTimeRow, DescriptionRow, LocationRow, MilestoneRow, ParticipantsRow, TitleRow } from './EventFields';
 import { RecurrenceFields } from './RecurrenceFields';
 import { TravelTimeRow } from './TravelTimeRow';
@@ -61,8 +62,9 @@ function EditorForm({ state }: { state: EventEditorState }) {
   // Bumped when a birth date makes the event yearly: the repeat control then starts again from the rule.
   const [repeatSet, setRepeatSet] = useState(0);
   const [showTz, setShowTz] = useState(!first.data.allDay && first.data.timezone !== localTimezone() && first.data.timezone !== 'floating');
-  // Kept as typed: the parsed list would drop the comma the moment it is entered.
-  const [categories, setCategories] = useState(first.data.categories.join(', '));
+  const [tagDraft, setTagDraft] = useState(false);
+  const flushTagsRef = useRef<(() => void) | null>(null);
+  const dataRef = useRef(data);
   const timezones = useMemo(allTimezones, []);
   const calendar = calendars.find((c) => c.id === calendarId);
 
@@ -72,14 +74,19 @@ function EditorForm({ state }: { state: EventEditorState }) {
   // existing event's are never touched. A draft that comes with others than
   // the defaults counts as changed.
   const [alarmsTouched, setAlarmsTouched] = useState(() => state.mode !== 'create' || !sameAlarms(first.data.alarms, defaultAlarmsFor(first.calendarId, first.data.allDay)));
+  const updateData = (fn: (d: EventData) => EventData) => {
+    const next = fn(dataRef.current);
+    dataRef.current = next;
+    setData(next);
+  };
   const set = (patch: Partial<EventData>) =>
-    setData((d) => {
+    updateData((d) => {
       const allDayChanged = patch.allDay !== undefined && patch.allDay !== d.allDay;
       return { ...d, ...patch, ...(allDayChanged && !alarmsTouched ? { alarms: defaultAlarmsFor(calendarId, patch.allDay!) } : {}) };
     });
   const chooseCalendar = (id: string) => {
     setCalendarId(id);
-    if (!alarmsTouched) setData((d) => ({ ...d, alarms: defaultAlarmsFor(id, d.allDay) }));
+    if (!alarmsTouched) updateData((d) => ({ ...d, alarms: defaultAlarmsFor(id, d.allDay) }));
   };
   // Daybook: a new event's title suggests past ones and fills in what they had (src/daybook/titleSuggest.tsx).
   const titleSuggest = useTitleAutofill({
@@ -92,25 +99,28 @@ function EditorForm({ state }: { state: EventEditorState }) {
     apply: ({ patch, calendarId: id }) => {
       if (id) setCalendarId(id);
       if (patch.alarms) setAlarmsTouched(true);
-      setData((d) => ({ ...d, ...patch }));
+      updateData((d) => ({ ...d, ...patch }));
     },
   });
   const invalid = isRangeInvalid(data);
   // The fields show the device's own time whatever the zone: said, with the time in that zone, where the two differ.
   const elsewhere = !data.allDay && !invalid && data.timezone !== 'floating' ? timeInZone(data, fmt, t) : '';
   // Daybook: closing with changes asks first, and so does a form opened again after its save was refused.
-  const dirty = !!state.typed || !!state.draft || JSON.stringify(data) !== JSON.stringify(state.data) || calendarId !== state.calendarId || categories !== state.data.categories.join(', ');
+  const dirty = !!state.typed || !!state.draft || JSON.stringify(data) !== JSON.stringify(state.data) || calendarId !== state.calendarId || tagDraft;
   const requestClose = useDiscardGuard(dirty, close);
 
   const submit = async () => {
     // Enter and Ctrl+Enter bypass the disabled button; a prompt may be open.
     if (invalid || calendar?.readOnly || savingRef.current || useUi.getState().scopePrompt || useUi.getState().confirmPrompt) return;
+    // Commit any half-typed tag before reading the latest form data.
+    flushTagsRef.current?.();
     savingRef.current = true;
     setSaving(true);
     try {
       // A link typed here gets the https:// left out of it; one the event had stays as it was written.
-      const link = data.url && data.url !== state.data.url ? withScheme(data.url) : data.url;
-      await saveEvent(state, link === data.url ? data : { ...data, url: link }, calendarId, close);
+      const { url } = dataRef.current;
+      const link = url && url !== state.data.url ? withScheme(url) : url;
+      await saveEvent(state, link === url ? dataRef.current : { ...dataRef.current, url: link }, calendarId, close);
     } finally {
       savingRef.current = false;
       setSaving(false);
@@ -260,20 +270,13 @@ function EditorForm({ state }: { state: EventEditorState }) {
         </Row>
 
         <Row icon={<Tag size={18} />} label={t('editor.categories')}>
-          <input
-            className="field"
-            value={categories}
-            onChange={(e) => {
-              setCategories(e.target.value);
-              set({
-                categories: e.target.value
-                  .split(',')
-                  .map((s) => s.trim())
-                  .filter(Boolean),
-              });
-            }}
+          <TagField
+            value={data.categories}
+            onChange={(categories) => set({ categories })}
+            label={t('editor.categories')}
             placeholder={t('editor.categoriesHint')}
-            aria-label={t('editor.categories')}
+            flushRef={flushTagsRef}
+            onDraftChange={setTagDraft}
           />
         </Row>
         <button type="submit" hidden />

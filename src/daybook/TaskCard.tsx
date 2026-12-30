@@ -6,7 +6,7 @@
 import { useEffect, useMemo, useRef } from 'react';
 import { create } from 'zustand';
 import { autoUpdate, flip, offset, shift, useFloating, FloatingPortal } from '@floating-ui/react';
-import { AlarmClock, AlignLeft, CalendarDays, Check, ListTodo, Pencil, Repeat, Trash2, Undo2, X } from 'lucide-react';
+import { AlarmClock, AlignLeft, CalendarDays, Check, ListTodo, Pencil, Repeat, Tag, Trash2, Undo2, X } from 'lucide-react';
 import { useTasks, useCalendarMap } from '@/hooks/useCalendarData';
 import { useFormat } from '@/hooks/useFormat';
 import { useIsMobile } from '@/hooks/useMediaQuery';
@@ -23,8 +23,10 @@ import { isModalOpen } from '@/components/ui/Modal';
 import { useKeyboardUi } from '@/hooks/useKeyboardUi';
 import { keepInViewport, placedStyle, popIn } from '@/components/ui/floating';
 import { IconButton } from '@/components/ui/Button';
-import { TOUCH_AREA } from '@/components/ui/touch';
+import { TOUCH_AREA, TOUCH_HIT } from '@/components/ui/touch';
+import { useUi } from '@/store/ui';
 import { useT } from '@/i18n';
+import { tagSearchToken } from './tags';
 
 interface CardState {
   /** The task's object URL (the card follows the task through edits). */
@@ -210,6 +212,27 @@ function CardBody({ task, shownDue }: { task: Task; shownDue?: Date }) {
         <div className="mt-3 flex items-start gap-3 text-[0.875rem]">
           <AlignLeft size={14} aria-hidden className="text-text-weak mt-1 ml-[1px] shrink-0" />
           <p className="min-w-0 flex-1 break-words whitespace-pre-wrap">{task.description}</p>
+        </div>
+      )}
+      {task.categories.length > 0 && (
+        <div className="mt-3 flex items-start gap-3">
+          <Tag size={14} aria-hidden className="text-text-weak mt-1 ml-[1px] shrink-0" />
+          <div className="flex min-w-0 flex-1 flex-wrap gap-1.5">
+            {task.categories.map((tag, i) => (
+              <button
+                key={`${tag}-${i}`}
+                type="button"
+                aria-label={t('tags.searchBy', { tag })}
+                className={`bg-bg-weak text-text-weak hover:bg-bg-strong hover:text-text ${TOUCH_HIT} pointer-coarse:min-w-11 inline-flex max-w-full items-center justify-center rounded-full px-2.5 py-0.5 text-xs break-all transition-colors`}
+                onClick={() => {
+                  closeTaskCard();
+                  useUi.getState().setSearch(true, tagSearchToken(tag));
+                }}
+              >
+                {tag}
+              </button>
+            ))}
+          </div>
         </div>
       )}
       {list && (

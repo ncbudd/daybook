@@ -21,7 +21,7 @@ export const eventToolsEn = {
   'search.filter.custom': 'Between dates',
   'search.filter.from': 'From',
   'search.filter.to': 'To',
-  'search.tokens': 'Also: in:calendar, before:2024-01-01, after:2019-06-01',
+  'search.tokens': 'Also: tag:work, in:calendar, before:2024-01-01, after:2019-06-01',
   'search.more': 'Showing the first {n}. Add a word or a filter to narrow it down.',
   'search.repeats': 'Repeats',
 

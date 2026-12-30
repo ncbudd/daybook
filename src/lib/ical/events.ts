@@ -291,6 +291,7 @@ function toOccurrence(
   if (e <= s) e = new Date(s.getTime() + (start.isDate ? DAY_MS : 0));
   const rid = serializeRid(recurrenceId, master);
   const alarms = readAlarms(comp, start, false, end);
+  const categories = readCategories(comp);
   return {
     key: rid ? `${obj.url}#${rid}` : obj.url,
     objectUrl: obj.url,
@@ -318,6 +319,7 @@ function toOccurrence(
     persistent: readPersistent(master ?? comp),
     // Daybook: the instance's own, like its place (an override carries its own copy).
     ...travelOf(comp),
+    ...(categories.length ? { categories } : {}),
   };
 }
 

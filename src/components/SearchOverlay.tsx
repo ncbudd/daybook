@@ -10,6 +10,8 @@ import { useCalendarMap, useSelfEmails, useTasks } from '@/hooks/useCalendarData
 import { openEditTask } from '@/lib/actions';
 import { eventColor, normalizeItemColor } from '@/lib/color';
 import { shownTitle } from '@/lib/hidden';
+import { fold } from '@/lib/fold';
+import { knownFoldedTags } from '@/daybook/tags';
 // Daybook: the whole history, filters, the match marked (ENH-5).
 import { clearSearchCache, NO_FILTERS, parseQuery, searchable, searchEvents, searchTasks, type SearchFilters } from '@/lib/searchIndex';
 import { Highlight, SearchFilterBar } from './SearchFilterBar';
@@ -107,8 +109,13 @@ function SearchPanel() {
   const parsed = useMemo(() => parseQuery(deferredQuery, calendars), [deferredQuery, calendars]);
   const results = useMemo(() => {
     const now = new Date();
-    const found = searchEvents({ calendars, objects, self, now, query: parsed, filters });
-    return { events: found.events, more: found.more, tasks: searchTasks(tasks, calendars, parsed, filters, now) };
+    let knownTags: Set<string> | undefined;
+    if (parsed.tags?.length) {
+      knownTags = knownFoldedTags(objects);
+      for (const task of tasks) for (const tag of task.categories) knownTags.add(fold(tag.trim()));
+    }
+    const found = searchEvents({ calendars, objects, self, now, query: parsed, filters, knownTags });
+    return { events: found.events, more: found.more, tasks: searchTasks(tasks, calendars, parsed, filters, now, undefined, knownTags) };
   }, [parsed, filters, calendars, objects, tasks, self]);
 
   const flat = [...results.events.map((e) => ({ kind: 'event' as const, e })), ...results.tasks.map((task) => ({ kind: 'task' as const, task }))];

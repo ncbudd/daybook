@@ -132,6 +132,8 @@ export interface Occurrence {
   persistent?: boolean;
   /** Minutes it takes to get there (EventData.travel). */
   travel?: number;
+  /** Tags (CATEGORIES) of this event or override, when it has any. */
+  categories?: string[];
 }
 
 export type TaskStatus = 'NEEDS-ACTION' | 'IN-PROCESS' | 'COMPLETED' | 'CANCELLED';

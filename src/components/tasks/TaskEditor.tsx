@@ -1,5 +1,5 @@
 import { useEffect, useMemo, useRef, useState } from 'react';
-import { CalendarClock, CalendarPlus, Check, Flag, AlignLeft, ListTodo, Repeat, Bell, ListTree, X, Gauge, Plus } from 'lucide-react';
+import { CalendarClock, CalendarPlus, Check, Flag, AlignLeft, ListTodo, Repeat, Bell, ListTree, X, Gauge, Plus, Tag } from 'lucide-react';
 import { errorMessage, useUi, type TaskEditorState } from '@/store/ui';
 import { calendarsFor, canDeleteItems, useData } from '@/store/data';
 import { useT } from '@/i18n';
@@ -13,6 +13,7 @@ import { Modal } from '@/components/ui/Modal';
 import { TOUCH_MIN } from '@/components/ui/touch';
 import { Button } from '@/components/ui/Button';
 import { IconRow as Row, SegmentedControl, Toggle } from '@/components/ui/Controls';
+import { TagField } from '@/components/ui/TagField';
 import { DateField, TimeField } from '@/components/ui/DateTimeFields';
 import { RecurrenceFields } from '@/components/events/RecurrenceFields';
 import { AlarmFields, PersistentToggle } from '@/components/events/AlarmFields';
@@ -53,10 +54,18 @@ function TaskForm({ state }: { state: TaskEditorState }) {
   const [saving, setSaving] = useState(false);
   const savingRef = useRef(false);
   const [subtaskInput, setSubtaskInput] = useState('');
-  const set = (patch: Partial<TaskData>) => setData((d) => ({ ...d, ...patch }));
+  const [tagDraft, setTagDraft] = useState(false);
+  const flushTagsRef = useRef<(() => void) | null>(null);
+  const dataRef = useRef(data);
+  const updateData = (fn: (d: TaskData) => TaskData) => {
+    const next = fn(dataRef.current);
+    dataRef.current = next;
+    setData(next);
+  };
+  const set = (patch: Partial<TaskData>) => updateData((d) => ({ ...d, ...patch }));
   const list = calendars.find((c) => c.id === calendarId);
   // Daybook: closing with changes asks first.
-  const dirty = !!state.typed || !!state.draft || JSON.stringify(data) !== JSON.stringify(state.data) || calendarId !== state.calendarId || subtaskInput.trim() !== '';
+  const dirty = !!state.typed || !!state.draft || JSON.stringify(data) !== JSON.stringify(state.data) || calendarId !== state.calendarId || subtaskInput.trim() !== '' || tagDraft;
   const requestClose = useDiscardGuard(dirty, close);
   const pendingSubtask = useRef<Task | null>(null);
   const confirmOpenSubtask = useDiscardGuard(dirty, () => {
@@ -79,13 +88,16 @@ function TaskForm({ state }: { state: TaskEditorState }) {
 
   const submit = async () => {
     // Enter and Ctrl+Enter bypass the disabled button.
-    if (savingRef.current || !data.title.trim() || list?.readOnly || badStart || useUi.getState().confirmPrompt) return;
+    if (savingRef.current || !dataRef.current.title.trim() || list?.readOnly || badStart || useUi.getState().confirmPrompt) return;
+    // Commit any half-typed tag before reading the latest form data.
+    flushTagsRef.current?.();
     savingRef.current = true;
     setSaving(true);
     try {
       // A subtask typed but not entered yet is meant too; one that cannot be added keeps the form open.
       if (state.mode === 'edit' && !(await addSubtask())) return;
-      await saveTask(state, { ...data, title: data.title.trim() }, calendarId, close);
+      const current = dataRef.current;
+      await saveTask(state, { ...current, title: current.title.trim() }, calendarId, close);
     } finally {
       savingRef.current = false;
       setSaving(false);
@@ -256,7 +268,7 @@ function TaskForm({ state }: { state: TaskEditorState }) {
                     key={n}
                     type="button"
                     className={`border-border hover:bg-bg-weak ${TOUCH_MIN} rounded-full border px-3 py-1 text-[0.8125rem]`}
-                    onClick={() => setData((was) => movedTaskData(was, timed ? setMinutesOfDay(d, minutesOfDay(was.due!)) : d, !timed))}
+                    onClick={() => updateData((was) => movedTaskData(was, timed ? setMinutesOfDay(d, minutesOfDay(was.due!)) : d, !timed))}
                   >
                     {n === 0 ? t('tasks.group.today') : n === 1 ? t('tasks.group.tomorrow') : t('tasks.nextWeek')}
                   </button>
@@ -352,6 +364,17 @@ function TaskForm({ state }: { state: TaskEditorState }) {
 
         <Row icon={<AlignLeft size={18} />}>
           <textarea className="field min-h-24 resize-y" rows={3} value={data.description} onChange={(e) => set({ description: e.target.value })} placeholder={t('tasks.notes')} aria-label={t('tasks.notes')} />
+        </Row>
+
+        <Row icon={<Tag size={18} />} label={t('editor.categories')}>
+          <TagField
+            value={data.categories}
+            onChange={(categories) => set({ categories })}
+            label={t('editor.categories')}
+            placeholder={t('editor.categoriesHint')}
+            flushRef={flushTagsRef}
+            onDraftChange={setTagDraft}
+          />
         </Row>
 
         <Row icon={<ListTree size={18} />}>

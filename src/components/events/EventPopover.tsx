@@ -1,6 +1,6 @@
 import { useEffect, useMemo, useRef } from 'react';
 import { autoUpdate, flip, offset, shift, useFloating, FloatingPortal, size } from '@floating-ui/react';
-import { Pencil, Trash2, Copy, X, MapPin, Users, Bell, CalendarDays as CalendarIcon, AlignLeft, Link2, MoreHorizontal, Download, ClipboardCopy, CircleSlash, Eye, EyeOff, Video, MailQuestion } from 'lucide-react';
+import { Pencil, Trash2, Copy, X, MapPin, Users, Bell, CalendarDays as CalendarIcon, AlignLeft, Link2, MoreHorizontal, Download, ClipboardCopy, CircleSlash, Eye, EyeOff, Video, MailQuestion, Tag } from 'lucide-react';
 import { markDismissedPointer, useUi } from '@/store/ui';
 import { useT, type MessageKey } from '@/i18n';
 import { useFormat } from '@/hooks/useFormat';
@@ -29,7 +29,8 @@ import { isNative } from '@/lib/platform';
 import { useSettings } from '@/store/settings';
 import { isModalOpen } from '@/components/ui/Modal';
 import { usePanelFocus } from '@/components/ui/panelFocus';
-import { TOUCH_AREA } from '@/components/ui/touch';
+import { TOUCH_AREA, TOUCH_HIT } from '@/components/ui/touch';
+import { tagSearchToken } from '@/daybook/tags';
 import { eventToolItems, TravelLine } from './eventToolsMenu';
 
 export function EventPopover() {
@@ -388,6 +389,26 @@ function PopoverBody({ onClose }: { onClose: () => void }) {
                 ),
               )}
             </p>
+          </IconRow>
+        )}
+        {!!data.categories?.length && (
+          <IconRow icon={<Tag size={18} />} label={t('editor.categories')} align="text">
+            <div className="flex flex-wrap gap-1.5">
+              {data.categories.map((tag, i) => (
+                <button
+                  key={`${tag}-${i}`}
+                  type="button"
+                  aria-label={t('tags.searchBy', { tag })}
+                  className={`bg-bg-weak text-text-weak hover:bg-bg-strong hover:text-text ${TOUCH_HIT} pointer-coarse:min-w-11 inline-flex max-w-full items-center justify-center rounded-full px-2.5 py-0.5 text-xs break-all transition-colors`}
+                  onClick={() => {
+                    onClose();
+                    useUi.getState().setSearch(true, tagSearchToken(tag));
+                  }}
+                >
+                  {tag}
+                </button>
+              ))}
+            </div>
           </IconRow>
         )}
       </div>

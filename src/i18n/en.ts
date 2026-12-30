@@ -184,8 +184,10 @@ export const en = {
   'editor.noCalendar': 'Create a calendar first',
   'editor.moreOptions': 'More options',
   'editor.status': 'Status',
-  'editor.categories': 'Categories',
-  'editor.categoriesHint': 'Comma separated',
+  'editor.categories': 'Tags',
+  'editor.categoriesHint': 'Add a tag',
+  'editor.removeTag': 'Remove tag {tag}',
+  'tags.searchBy': 'Search tag {tag}',
 
   'repeat.none': 'Does not repeat',
   'repeat.daily': 'Every day',

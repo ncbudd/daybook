@@ -5,14 +5,15 @@
 // wherever it lies; a repeating one shows its next date, or else the most
 // recent one found (around now, then from the series' start), within the filters.
 //
-// Filters: the kind (events, tasks), a calendar, a stretch of time; the same
-// can be typed: in:work (a calendar by the start of its name), is:event,
+// Filters: the kind (events, tasks), a calendar, tags, a stretch of time; the same
+// can be typed: in:work (a calendar by the start of its name), tag:work, is:event,
 // is:task, before:2024-01-01, after:2019-06-01.
 import { addDays, addYears } from 'date-fns';
 import { fold } from './fold';
 import { expandEvent } from './ical/events';
 import { mayOverlap, parseObject, type ParsedObject, type RawObject } from './ical/parse';
 import type { Occurrence, Task } from './ical/types';
+import { clearTagsCache, knownFoldedTags, objectCategories } from '@/daybook/tags';
 import type { Calendar } from '@/store/data';
 
 export type SearchKind = 'all' | 'events' | 'tasks';
@@ -36,6 +37,8 @@ export interface ParsedQuery {
   kind?: SearchKind;
   /** in:… names these calendars (all whose name starts with it, or contains it). */
   calendarIds?: string[];
+  /** tag:… keeps only items carrying every one of these tags (folded). */
+  tags?: string[];
   after?: Date;
   before?: Date;
 }
@@ -69,6 +72,9 @@ export function parseQuery(raw: string, calendars: readonly Pick<Calendar, 'id' 
       }
     } else if (k === 'is' && /^(event|events|task|tasks)$/i.test(value)) {
       out.kind = /^event/i.test(value) ? 'events' : 'tasks';
+      continue;
+    } else if (k === 'tag' && value.trim()) {
+      (out.tags ??= []).push(fold(value.trim()));
       continue;
     } else if ((k === 'before' || k === 'after') && parseDay(value)) {
       out[k] = parseDay(value);
@@ -117,23 +123,26 @@ const MAX_FOLDED = 30000;
 export function foldedData(key: string, data: string): string {
   const hit = foldedCache.get(key);
   if (hit && hit.data === data) return hit.folded;
-  const folded = fold(plainText(data));
+  const cats = objectCategories(key, data);
+  const base = plainText(data);
+  const folded = fold(cats.length ? `${base} ${cats.join(' ').replace(/\n/g, ' ')}` : base);
   if (foldedCache.size >= MAX_FOLDED) foldedCache.clear();
   foldedCache.set(key, { data, folded });
   return folded;
 }
 
-/** Forgets the folded texts (an account removed: its text must not stay in memory). */
+/** Forgets the folded texts and cached tags (an account removed: its text must not stay in memory). */
 export function clearSearchCache(): void {
   foldedCache.clear();
+  clearTagsCache();
 }
 
-/** An occurrence's own folded text (title, place, description); a single event's occurrence is kept by the parser, and so is this. */
+/** An occurrence's own folded text (title, place, description, tags); a single event's occurrence is kept by the parser, and so is this. */
 const occText = new WeakMap<Occurrence, string>();
 export function occurrenceText(o: Occurrence): string {
   let text = occText.get(o);
   if (text === undefined) {
-    text = fold(`${o.title} ${o.location} ${o.description}`);
+    text = fold(`${o.title} ${o.location} ${o.description} ${(o.categories ?? []).join(' ')}`);
     occText.set(o, text);
   }
   return text;
@@ -152,10 +161,22 @@ function repeats(obj: ParsedObject): boolean {
   return !!master && (master.hasProperty('rrule') || master.hasProperty('rdate'));
 }
 
-/** Whether there is anything to search for: two letters, or no words at all but a filter, which lists what it leaves ("is:task", a chosen calendar). */
+/** Whether there is anything to search for: two letters, or no words at all but a filter, which lists what it leaves ("is:task", "tag:work", a chosen calendar). */
 export function searchable(query: ParsedQuery, filters: SearchFilters): boolean {
   if (query.text) return query.text.length >= 2;
-  return !!(query.kind || query.calendarIds || query.after || query.before || filters.calendarId || filters.kind !== 'all' || (filters.when === 'custom' ? filters.from || filters.to : filters.when !== 'any'));
+  return !!(query.kind || query.calendarIds || query.tags?.length || query.after || query.before || filters.calendarId || filters.kind !== 'all' || (filters.when === 'custom' ? filters.from || filters.to : filters.when !== 'any'));
+}
+
+type TagMatcher = (tags: readonly string[]) => boolean;
+
+/** Exact tag match (ignoring case and accents) when any known tag equals the wanted value, otherwise prefix match. */
+function makeTagMatcher(wanted: readonly string[], known: ReadonlySet<string>): TagMatcher {
+  const checks = wanted.map((value) => ({ value, exact: known.has(value) }));
+  return (tags) => {
+    if (!tags.length) return false;
+    const folded = tags.map((t) => fold(t.trim()));
+    return checks.every((c) => (c.exact ? folded.some((t) => t === c.value) : folded.some((t) => t.startsWith(c.value))));
+  };
 }
 
 /** The occurrence a result shows: the next one to come, else the most recent. */
@@ -176,13 +197,16 @@ function shown(occs: Occurrence[], now: Date): Occurrence | undefined {
  * ahead), then from the start of the series, then before `to`: never
  * expanded over its whole history.
  */
-export function matchingOccurrence(obj: ParsedObject, query: string, now: Date, self?: ReadonlySet<string>, from?: Date, to?: Date): Occurrence | undefined {
+export function matchingOccurrence(obj: ParsedObject, query: string, now: Date, self?: ReadonlySet<string>, from?: Date, to?: Date, tagMatch?: TagMatcher): Occurrence | undefined {
   const lo = from ?? FAR_PAST;
   const hi = to ?? FAR_FUTURE;
   const match = (a: Date, b: Date): Occurrence | undefined => {
     if (a >= b) return undefined;
     try {
-      return shown(expandEvent(obj, a, b, self).filter((o) => matchesAll(occurrenceText(o), query)), now);
+      return shown(
+        expandEvent(obj, a, b, self).filter((o) => matchesAll(occurrenceText(o), query) && (!tagMatch || tagMatch(o.categories ?? []))),
+        now,
+      );
     } catch {
       return undefined;
     }
@@ -214,6 +238,8 @@ export interface EventSearch {
   query: ParsedQuery;
   filters: SearchFilters;
   limit?: number;
+  /** Folded set of all known tags across events and tasks (computed from `objects` when omitted). */
+  knownTags?: ReadonlySet<string>;
 }
 
 /** The calendars a search looks in: the one chosen, those in:… names, or every visible one. */
@@ -227,20 +253,25 @@ function searched(calendars: readonly Calendar[], kind: 'VEVENT' | 'VTODO', filt
 }
 
 /** The events matching, sorted (those to come first, soonest first; then the past, latest first), at most `limit`, and whether there were more. */
-export function searchEvents({ calendars, objects, self, now, query, filters, limit = 50 }: EventSearch): { events: Occurrence[]; more: boolean } {
+export function searchEvents({ calendars, objects, self, now, query, filters, limit = 50, knownTags }: EventSearch): { events: Occurrence[]; more: boolean } {
   const kind = query.kind ?? filters.kind;
   if (kind === 'tasks' || !searchable(query, filters)) return { events: [], more: false };
   const { from, to } = filterRange(filters, query, now);
   const words = query.text.split(/\s+/).filter(Boolean);
+  const wantedTags = query.tags ?? [];
+  const tagMatch = wantedTags.length ? makeTagMatcher(wantedTags, knownTags ?? knownFoldedTags(objects)) : undefined;
   const events: Occurrence[] = [];
   for (const cal of searched(calendars, 'VEVENT', filters, query)) {
     for (const raw of Object.values(objects[cal.id] ?? {})) {
-      const text = foldedData(`${cal.id}|${raw.url}`, raw.data);
+      const key = `${cal.id}|${raw.url}`;
+      const text = foldedData(key, raw.data);
       if (!words.every((w) => text.includes(w))) continue; // cheap prefilter
+      if (wantedTags.length && !wantedTags.every((t) => text.includes(t))) continue; // cheap prefilter
+      if (tagMatch && !tagMatch(objectCategories(key, raw.data))) continue;
       if (!mayOverlap(raw, from?.getTime() ?? -Infinity, to?.getTime() ?? Infinity)) continue;
       const obj = parseObject(raw);
       if (obj?.kind !== 'event') continue;
-      const occ = matchingOccurrence(obj, query.text, now, self.get(cal.accountId), from, to);
+      const occ = matchingOccurrence(obj, query.text, now, self.get(cal.accountId), from, to, tagMatch);
       if (occ) events.push(occ);
     }
   }
@@ -253,17 +284,33 @@ export function searchEvents({ calendars, objects, self, now, query, filters, li
   return { events: events.slice(0, limit), more: events.length > limit };
 }
 
-/** The tasks matching: by title and notes, in the calendars searched, due within the stretch of time (one without a date only without one). `tasks` holds those of hidden lists too. */
-export function searchTasks(tasks: readonly Task[], calendars: readonly Calendar[], query: ParsedQuery, filters: SearchFilters, now: Date, limit = 30): Task[] {
+function foldedTaskTags(tasks: readonly Task[]): Set<string> {
+  const out = new Set<string>();
+  for (const task of tasks) for (const tag of task.categories) out.add(fold(tag.trim()));
+  return out;
+}
+
+/** The tasks matching: by title, notes and tags, in the calendars searched, due within the stretch of time (one without a date only without one). `tasks` holds those of hidden lists too. */
+export function searchTasks(
+  tasks: readonly Task[],
+  calendars: readonly Calendar[],
+  query: ParsedQuery,
+  filters: SearchFilters,
+  now: Date,
+  limit = 30,
+  knownTags?: ReadonlySet<string>,
+): Task[] {
   const kind = query.kind ?? filters.kind;
   if (kind === 'events' || !searchable(query, filters)) return [];
   const { from, to } = filterRange(filters, query, now);
   const allowed = new Set(searched(calendars, 'VTODO', filters, query).map((c) => c.id));
+  const tagMatch = query.tags?.length ? makeTagMatcher(query.tags, knownTags ?? foldedTaskTags(tasks)) : undefined;
   // One due on a day is due until that day is over.
   const within = (due: Date, allDay: boolean) => (allDay ? (!from || addDays(due, 1) > from) && (!to || addDays(due, 1) <= to) : (!from || due >= from) && (!to || due < to));
   return tasks
     .filter((x) => allowed.has(x.calendarId))
     .filter((x) => (from || to ? !!x.due && within(x.due, x.dueAllDay) : true))
-    .filter((x) => matchesAll(fold(`${x.title} ${x.description}`), query.text))
+    .filter((x) => !tagMatch || tagMatch(x.categories))
+    .filter((x) => matchesAll(fold(`${x.title} ${x.description} ${x.categories.join(' ')}`), query.text))
     .slice(0, limit);
 }

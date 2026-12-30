@@ -4,7 +4,8 @@ import { parseObject, type RawObject } from './ical/parse';
 import { emptyTask } from './ical/tasks';
 import type { EventData, Task } from './ical/types';
 import { fold, foldWithMap, splitMatch } from './fold';
-import { filterRange, foldedData, matchingOccurrence, NO_FILTERS, parseDay, parseQuery, searchable, searchEvents, searchTasks, type SearchFilters } from './searchIndex';
+import { clearSearchCache, filterRange, foldedData, matchingOccurrence, NO_FILTERS, parseDay, parseQuery, searchable, searchEvents, searchTasks, type SearchFilters } from './searchIndex';
+import { objectCategories } from '@/daybook/tags';
 import type { Calendar } from '@/store/data';
 
 const NOW = new Date(2026, 10, 9, 12);
@@ -207,5 +208,107 @@ describe('searching tasks', () => {
     const objs = objects([['home', event()], ['work', event({ title: 'Review' })]]);
     expect(search('in:work', objs).events).toHaveLength(1);
     expect(search('', objs).events).toEqual([]);
+  });
+});
+
+describe('searching by tags', () => {
+  const task = (title: string, calendarId: string, categories: string[], due?: Date): Task => ({
+    ...emptyTask({ title, due, dueAllDay: true, categories }),
+    objectUrl: `local://${calendarId}/${title}.ics`,
+    calendarId,
+    etag: '"1"',
+    isRecurring: false,
+  });
+
+  it('parses single, quoted, and multiple tag: tokens alongside other filters and words', () => {
+    const q = parseQuery('trip tag:Work tag:"Two Words" in:work is:event after:2025-01-01', CALENDARS);
+    expect(q).toEqual({
+      text: 'trip',
+      tags: ['work', 'two words'],
+      calendarIds: ['work'],
+      kind: 'events',
+      after: new Date(2025, 0, 1),
+    });
+    expect(parseQuery('tag: tag:""', CALENDARS)).toEqual({ text: 'tag: tag:""' });
+    expect(searchable(parseQuery('tag:work'), NO_FILTERS)).toBe(true);
+    expect(searchable(parseQuery('tag:w'), NO_FILTERS)).toBe(true);
+    expect(searchable(parseQuery('x tag:work'), NO_FILTERS)).toBe(false);
+  });
+
+  it('matches exact tags (ignoring case and accents) when known, else tags beginning with it', () => {
+    const objs = objects([
+      ['home', event({ title: 'Sprint', categories: ['Work'] })],
+      ['home', event({ title: 'Carpentry', categories: ['Workshop'] })],
+      ['home', event({ title: 'Coffee', categories: ['Café'] })],
+      ['home', event({ title: 'Lunch', categories: ['Cafeteria'] })],
+      ['home', event({ title: 'Review', categories: ['Two Words', 'Work'] })],
+    ]);
+    // 'work' is a known tag: only exact matches, not 'Workshop'.
+    expect(search('tag:work', objs).events.map((e) => e.title)).toEqual(['Sprint', 'Review']);
+    // 'wor' is not a known tag: falls back to tags starting with 'wor'.
+    expect(search('tag:wor', objs).events.map((e) => e.title)).toEqual(['Sprint', 'Carpentry', 'Review']);
+    // 'shop' does not begin 'Workshop'.
+    expect(search('tag:shop', objs).events).toEqual([]);
+    // Accent-insensitive exact match vs prefix match.
+    expect(search('tag:cafe', objs).events.map((e) => e.title)).toEqual(['Coffee']);
+    expect(search('tag:caf', objs).events.map((e) => e.title)).toEqual(['Coffee', 'Lunch']);
+    // Quoted multi-word tag and multiple tag: tokens (all must match).
+    expect(search('tag:"two words"', objs).events.map((e) => e.title)).toEqual(['Review']);
+    expect(search('tag:work tag:"two words"', objs).events.map((e) => e.title)).toEqual(['Review']);
+    expect(search('tag:work tag:cafe', objs).events).toEqual([]);
+  });
+
+  it('combines tag: with in:, is:, before:, after: and words, and finds items by plain words matching tags', () => {
+    const objs = objects([
+      ['home', event({ title: 'Flight', categories: ['travel', 'urgent'], start: new Date(2026, 11, 1, 9), end: new Date(2026, 11, 1, 11) })],
+      ['work', event({ title: 'Hotel', categories: ['travel'], start: new Date(2020, 5, 1, 9), end: new Date(2020, 5, 1, 10) })],
+    ]);
+    // Plain word finds items by their tags too.
+    expect(search('travel', objs).events.map((e) => e.title)).toEqual(['Flight', 'Hotel']);
+    // Combined filters.
+    expect(search('flight tag:travel in:home is:event after:2026-01-01', objs).events.map((e) => e.title)).toEqual(['Flight']);
+    expect(search('tag:travel before:2021-01-01', objs).events.map((e) => e.title)).toEqual(['Hotel']);
+
+    const tasks = [
+      task('Pack bags', 'home', ['Travel', 'Urgent'], new Date(2026, 11, 2)),
+      task('Book train', 'work', ['Travel-plans'], new Date(2020, 5, 2)),
+      task('Read book', 'home', ['Two Words']),
+    ];
+    expect(searchTasks(tasks, CALENDARS, parseQuery('travel', CALENDARS), NO_FILTERS, NOW).map((x) => x.title)).toEqual(['Pack bags', 'Book train']);
+    expect(searchTasks(tasks, CALENDARS, parseQuery('tag:travel', CALENDARS), NO_FILTERS, NOW).map((x) => x.title)).toEqual(['Pack bags']);
+    expect(searchTasks(tasks, CALENDARS, parseQuery('tag:trav', CALENDARS), NO_FILTERS, NOW).map((x) => x.title)).toEqual(['Pack bags', 'Book train']);
+    expect(searchTasks(tasks, CALENDARS, parseQuery('tag:travel tag:urgent', CALENDARS), NO_FILTERS, NOW).map((x) => x.title)).toEqual(['Pack bags']);
+    expect(searchTasks(tasks, CALENDARS, parseQuery('tag:"two words"', CALENDARS), NO_FILTERS, NOW).map((x) => x.title)).toEqual(['Read book']);
+    expect(searchTasks(tasks, CALENDARS, parseQuery('tag:trav in:work is:task before:2021-01-01', CALENDARS), NO_FILTERS, NOW).map((x) => x.title)).toEqual(['Book train']);
+  });
+
+  it('keeps foldedData cheap without losing parameterized/folded/escaped tags, and clearSearchCache clears tag cache too', () => {
+    const ics = [
+      'BEGIN:VCALENDAR',
+      'VERSION:2.0',
+      'BEGIN:VEVENT',
+      'UID:u-param',
+      'DTSTART:20261110T090000Z',
+      'DTEND:20261110T100000Z',
+      'SUMMARY:Check-in',
+      'CATEGORIES;LANGUAGE=en:tra',
+      ' vel,a\\, b',
+      'END:VEVENT',
+      'END:VCALENDAR',
+      '',
+    ].join('\r\n');
+    const objs: Record<string, Record<string, RawObject>> = { home: { 'local://home/p.ics': { url: 'local://home/p.ics', etag: '"1"', calendarId: 'home', data: ics } } };
+    const text = foldedData('home|local://home/p.ics', ics);
+    expect(text).toContain('travel');
+    expect(text).toContain('a, b');
+    expect(text).not.toContain('categories');
+    expect(text).not.toContain('language');
+    expect(search('tag:travel', objs).events.map((e) => e.title)).toEqual(['Check-in']);
+    expect(search('travel', objs).events.map((e) => e.title)).toEqual(['Check-in']);
+
+    const cached = objectCategories('home|local://home/p.ics', ics);
+    expect(objectCategories('home|local://home/p.ics', ics)).toBe(cached);
+    clearSearchCache();
+    expect(objectCategories('home|local://home/p.ics', ics)).not.toBe(cached);
   });
 });
