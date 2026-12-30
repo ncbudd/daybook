@@ -49,6 +49,10 @@ Daybook is a modified version of [Calendar CE](https://github.com/sysoppl/Calend
 - Day, week, month, year and agenda views, and a custom 2 to 7 day view. Swipe between periods on a phone.
 - Drag to create, move and resize events. Quick create in place, or the full editor for repeat rules, reminders, time
   zones and guests.
+- Quick add: one line such as `Piano every tue and thu 5pm until june #family` becomes an event, or a task, with a
+  preview before you save.
+- Tags on events and tasks, with suggestions; tap a tag to find everything that has it.
+- A clean print view of the day, week, month, year or agenda.
 - Suggestions as you type: places from your contacts, past events and an address search; guests from your Fastmail
   contacts. Tapping an address opens the phone's maps app.
 - Birthdays from your contacts, as a read-only calendar kept on the device.
@@ -59,10 +63,11 @@ Daybook is a modified version of [Calendar CE](https://github.com/sysoppl/Calend
 **Tasks**
 - Fastmail tasks beside your events, and in a task list: Today, Upcoming, Anytime and Done.
 - A start date keeps a task out of Today until its day. Schedule suggests free times within your working hours.
+- Move all overdue tasks to today or tomorrow at once.
 - A task's card lets you complete, edit or snooze it. Repeating tasks move on to their next date.
 
 **Android**
-- Home-screen widget with today and the week ahead.
+- Home-screen widget with today and the week ahead: a tap opens the event or task. In the phone's own colors, if you like.
 - A morning summary notification, and reminders that fire on time with the app closed, with Snooze and Dismiss.
 - A read-only copy of your calendars in the phone's own calendar, for Android Auto and other apps.
 - Updates itself from Daybook's update feed, signed with its key.
