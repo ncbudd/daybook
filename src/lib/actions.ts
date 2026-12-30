@@ -431,13 +431,13 @@ export function defaultTaskListId(): string | undefined {
   return (writable.find((c) => c.id === preferred) ?? writable.find((c) => c.visible) ?? writable[0])?.id;
 }
 
-export function openNewTask(over: Partial<TaskData> = {}, calendarId?: string) {
+export function openNewTask(over: Partial<TaskData> = {}, calendarId?: string, options?: { typed?: boolean }) {
   const listId = calendarId ?? defaultTaskListId();
   if (!listId) {
     toast(t('tasks.noLists'), 'error');
     return;
   }
-  useUi.getState().openTaskEditor({ mode: 'create', calendarId: listId, data: emptyTask(over) });
+  useUi.getState().openTaskEditor({ mode: 'create', calendarId: listId, data: emptyTask(over), ...(options?.typed ? { typed: true } : {}) });
 }
 
 export function openEditTask(shown: Task) {
@@ -446,7 +446,7 @@ export function openEditTask(shown: Task) {
   useUi.getState().openTaskEditor({ mode: 'edit', calendarId: task.calendarId, objectUrl: task.objectUrl, data: { ...task }, opened: currentRaw(task.objectUrl)?.data });
 }
 
-export async function quickAddTask(title: string, calendarId: string, due?: Date, more: Partial<Pick<TaskData, 'dueAllDay' | 'priority' | 'alarms'>> = {}): Promise<boolean> {
+export async function quickAddTask(title: string, calendarId: string, due?: Date, more: Partial<Pick<TaskData, 'dueAllDay' | 'priority' | 'alarms' | 'rrule'>> = {}): Promise<boolean> {
   const data = emptyTask({ title, due, dueAllDay: true, ...more });
   try {
     await useData.getState().applyOps([{ type: 'create', calendarId, uid: data.uid, data: createTaskIcs(data) }]);

@@ -7,7 +7,7 @@ import { calendarsFor, useData } from '@/store/data';
 import { useUi } from '@/store/ui';
 import { useT } from '@/i18n';
 import { isOpenTask, MAX_TASK_DEPTH, taskKey, taskTree } from '@/lib/ical/tasks';
-import { quickParse } from '@/lib/quickParse';
+import { parseQuickTask } from '@/daybook/quickTask';
 import { normalizeItemColor } from '@/lib/color';
 import { catchUpTasks, defaultTaskListId, deleteTask, openEditTask, openNewTask, quickAddTask, toggleTask } from '@/lib/actions';
 import { isTaskCardOpen, openTaskCard } from '@/daybook/TaskCard';
@@ -136,21 +136,25 @@ function PanelContent() {
     return { groups: buildGroups(roots, smartList, now, sort), childrenOf, counts };
   }, [filtered, smartList, sort, now]);
 
+  const writableLists = useMemo(() => taskLists.filter((c) => !c.readOnly), [taskLists]);
   const targetList = listFilter !== 'all' ? listFilter : defaultTaskListId();
   const writableTarget = targetList && !calendarMap.get(targetList)?.readOnly;
 
   const submit = async () => {
     const text = input.trim();
     if (!text || !targetList) return;
-    const parsed = quickParse(text);
+    // Without the event fallback so everything quickParse reads today stays the same; an unknown #name stays in the title.
+    const parsed = parseQuickTask(text, writableLists, new Date(), { eventFallback: false, keepUnknownList: true });
+    const destId = parsed.list?.id ?? targetList;
     setInput('');
     // Added in Today without a date it is for today, or it would vanish into Anytime.
     const due = parsed.due ?? (smartList === 'today' ? new Date(new Date().getFullYear(), new Date().getMonth(), new Date().getDate()) : undefined);
-    const ok = await quickAddTask(parsed.title || text, targetList, due, { dueAllDay: !parsed.timed, priority: parsed.priority ?? 0, alarms: parsed.alarms ?? [] });
+    const ok = await quickAddTask(parsed.title || text, destId, due, { dueAllDay: !parsed.timed, priority: parsed.priority, alarms: parsed.alarms, rrule: parsed.rrule });
     if (!ok) return setInput(text);
     // One that goes to another list than the one on screen would seem lost: said where it went.
     const list = smartListOf({ due, completed: false, status: 'NEEDS-ACTION' }, new Date());
     if (list !== smartList) useUi.getState().toast(t('tasks.addedTo', { list: t(`tasks.list.${list}` as 'tasks.list.today') }), 'success');
+    else if (listFilter !== 'all' && destId !== listFilter && parsed.list) useUi.getState().toast(t('tasks.addedTo', { list: parsed.list.name }), 'success');
   };
 
   // `above` holds the keys of the tasks this one is shown under, so no path through the tree comes back to one.

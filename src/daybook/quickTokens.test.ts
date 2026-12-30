@@ -147,3 +147,145 @@ describe('parseQuickLine', () => {
     expect(line('#work !5m').title).toBe('');
   });
 });
+
+describe('extended repeat phrases and end dates', () => {
+  it('reads several days of the week and every weekend', () => {
+    expect(line('Gym every tue and thu 6pm')).toMatchObject({
+      title: 'Gym',
+      start: at(2026, 10, 5, 18, 0),
+      rrule: { freq: 'WEEKLY', interval: 1, byDay: ['TU', 'TH'] },
+    });
+    expect(line('Class every mon, wed and fri 10am')).toMatchObject({
+      title: 'Class',
+      // 10am already passed on Wed Nov 4 (NOW is 10:15), so Friday Nov 6 is first.
+      start: at(2026, 10, 6, 10, 0),
+      rrule: { freq: 'WEEKLY', interval: 1, byDay: ['MO', 'WE', 'FR'] },
+    });
+    expect(line('Class every mon, wed and fri 11am').start).toEqual(at(2026, 10, 4, 11, 0));
+    expect(line('Gym every tue/thu 6pm').rrule).toEqual({ freq: 'WEEKLY', interval: 1, byDay: ['TU', 'TH'] });
+    expect(line('Gym on every tue and thu 6pm')).toMatchObject({
+      title: 'Gym',
+      start: at(2026, 10, 5, 18, 0),
+      rrule: { freq: 'WEEKLY', interval: 1, byDay: ['TU', 'TH'] },
+    });
+    expect(line('Gym every week on tue and thu 6pm').rrule).toEqual({ freq: 'WEEKLY', interval: 1, byDay: ['TU', 'TH'] });
+    expect(line('Hike every weekend 9am')).toMatchObject({
+      title: 'Hike',
+      start: at(2026, 10, 7, 9, 0),
+      rrule: { freq: 'WEEKLY', interval: 1, byDay: ['SA', 'SU'] },
+    });
+  });
+
+  it('reads monthly by day and monthly by weekday position', () => {
+    expect(line('Rent every 1st')).toMatchObject({
+      title: 'Rent',
+      start: at(2026, 11, 1),
+      end: at(2026, 11, 2),
+      allDay: true,
+      understood: true,
+      rrule: { freq: 'MONTHLY', interval: 1, byMonthDay: [1] },
+    });
+    expect(line('Pay bill every 15th')).toMatchObject({
+      title: 'Pay bill',
+      start: at(2026, 10, 15),
+      allDay: true,
+      rrule: { freq: 'MONTHLY', interval: 1, byMonthDay: [15] },
+    });
+    expect(line('Pay bill every month on the 15th')).toMatchObject({
+      title: 'Pay bill',
+      start: at(2026, 10, 15),
+      rrule: { freq: 'MONTHLY', interval: 1, byMonthDay: [15] },
+    });
+    // November has 30 days, so every 31st skips to December 31.
+    expect(line('Summary every 31st').start).toEqual(at(2026, 11, 31));
+    expect(line('Book club every first monday 7pm')).toMatchObject({
+      title: 'Book club',
+      start: at(2026, 11, 7, 19, 0),
+      allDay: false,
+      rrule: { freq: 'MONTHLY', interval: 1, byDay: ['1MO'] },
+    });
+    expect(line('Sync every 2nd tuesday of the month 10am')).toMatchObject({
+      title: 'Sync',
+      start: at(2026, 10, 10, 10, 0),
+      rrule: { freq: 'MONTHLY', interval: 1, byDay: ['2TU'] },
+    });
+    expect(line('Retro every last friday 4pm')).toMatchObject({
+      title: 'Retro',
+      start: at(2026, 10, 27, 16, 0),
+      rrule: { freq: 'MONTHLY', interval: 1, byDay: ['-1FR'] },
+    });
+    expect(line('Retro every last friday of the month')).toMatchObject({
+      title: 'Retro',
+      start: at(2026, 10, 27),
+      allDay: true,
+      rrule: { freq: 'MONTHLY', interval: 1, byDay: ['-1FR'] },
+    });
+    expect(extractQuickTokens('Check every 32nd').repeat).toBeUndefined();
+  });
+
+  it('lets an explicit date win over the repeat start, and counts today only while its time is ahead', () => {
+    expect(line('Gym nov 10 every tue and thu 6pm')).toMatchObject({
+      title: 'Gym',
+      start: at(2026, 10, 10, 18, 0),
+      rrule: { freq: 'WEEKLY', interval: 1, byDay: ['TU', 'TH'] },
+    });
+    expect(line('Rent jan 1 every 1st').start).toEqual(at(2027, 0, 1));
+    const tueMorning = new Date(2026, 10, 3, 10, 15);
+    const tueEvening = new Date(2026, 10, 3, 19, 0);
+    expect(parseQuickLine('Gym every tue and thu 6pm', CALS, tueMorning).start).toEqual(at(2026, 10, 3, 18, 0));
+    expect(parseQuickLine('Gym every tue and thu 6pm', CALS, tueEvening).start).toEqual(at(2026, 10, 5, 18, 0));
+  });
+
+  it('reads until end dates only when the line has a repeat, inclusive of the end day', () => {
+    expect(line('Gym every tue and thu 6pm until dec 20')).toMatchObject({
+      title: 'Gym',
+      start: at(2026, 10, 5, 18, 0),
+      rrule: { freq: 'WEEKLY', interval: 1, byDay: ['TU', 'TH'], until: new Date(2026, 11, 20, 23, 59, 59) },
+    });
+    expect(line('Rent every 1st until june')).toMatchObject({
+      title: 'Rent',
+      allDay: true,
+      rrule: { freq: 'MONTHLY', interval: 1, byMonthDay: [1], until: new Date(2027, 5, 30, 23, 59, 59) },
+    });
+    expect(line('Standup every weekday 9am until 6/1')).toMatchObject({
+      title: 'Standup',
+      rrule: { freq: 'WEEKLY', interval: 1, byDay: ['MO', 'TU', 'WE', 'TH', 'FR'], until: new Date(2027, 5, 1, 23, 59, 59) },
+    });
+    // "until" followed by a time range end is still a time range, not a recurrence end.
+    expect(line('Standup every weekday 9am until 10am')).toMatchObject({
+      title: 'Standup',
+      start: at(2026, 10, 5, 9, 0),
+      end: at(2026, 10, 5, 10, 0),
+      rrule: { freq: 'WEEKLY', interval: 1, byDay: ['MO', 'TU', 'WE', 'TH', 'FR'] },
+    });
+    expect(line('Standup every weekday 9am until 10am').rrule?.until).toBeUndefined();
+  });
+
+  it('does not read plain titles or bare frequency words as repeats or dates', () => {
+    expect(line('Weekly report fri')).toMatchObject({ title: 'Weekly report', start: at(2026, 10, 6), rrule: undefined });
+    expect(line('Daily log tomorrow')).toMatchObject({ title: 'Daily log', start: at(2026, 10, 5), rrule: undefined });
+    expect(line('Monthly budget nov 10')).toMatchObject({ title: 'Monthly budget', start: at(2026, 10, 10), rrule: undefined });
+    expect(line('Every breath you take')).toMatchObject({ title: 'Every breath you take', understood: false, rrule: undefined });
+    expect(line('Review every document fri')).toMatchObject({ title: 'Review every document', start: at(2026, 10, 6), rrule: undefined });
+    expect(line('Everyday carry list')).toMatchObject({ title: 'Everyday carry list', understood: false, rrule: undefined });
+    expect(line('Until dawn movie fri 8pm')).toMatchObject({ title: 'Until dawn movie', start: at(2026, 10, 6, 20, 0), rrule: undefined });
+  });
+
+  it('keeps URL extraction working alongside tokens', () => {
+    expect(line('Dentist fri 3pm https://example.com/x #work !15m')).toMatchObject({
+      title: 'Dentist',
+      start: at(2026, 10, 6, 15, 0),
+      url: 'https://example.com/x',
+      calendar: { id: 'a|work', name: 'Work' },
+      alarms: [15],
+    });
+  });
+});
+
+describe('every other weekday', () => {
+  it('repeats every two weeks from the next one', () => {
+    // Wednesday 30 December 2026.
+    const line = parseQuickLine('Trash every other friday 7am', [], new Date(2026, 11, 30, 12));
+    expect(line).toMatchObject({ title: 'Trash', start: new Date(2027, 0, 1, 7), rrule: { freq: 'WEEKLY', interval: 2, byDay: ['FR'] } });
+  });
+});

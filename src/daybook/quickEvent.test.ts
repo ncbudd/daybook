@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { parseQuickEvent } from './quickEvent';
+import { parseDateOnly, parseQuickEvent } from './quickEvent';
 
 // Wednesday, November 4th 2026, 10:15 in the morning.
 const NOW = new Date(2026, 10, 4, 10, 15);
@@ -209,5 +209,65 @@ describe('a date, a time or a length after an @ place', () => {
     ['Lunch @ Panera 3p to 4p tomorrow', at(2026, 10, 5, 15)],
   ])('still reads what is no name as the date or the time: %s', (line, start) => {
     expect(p(line)).toMatchObject({ title: 'Lunch', start, location: 'Panera' });
+  });
+});
+
+describe('web addresses and place option', () => {
+  it('takes an http or https address out of the title into url before dates and places are read', () => {
+    expect(p('Dentist fri 3pm https://example.com/x')).toMatchObject({
+      title: 'Dentist',
+      start: at(2026, 10, 6, 15),
+      url: 'https://example.com/x',
+    });
+    expect(p('Call fri 3pm http://example.com/room/12:30/4pm')).toMatchObject({
+      title: 'Call',
+      start: at(2026, 10, 6, 15),
+      url: 'http://example.com/room/12:30/4pm',
+    });
+    // Digits inside the URL must not be read as a time or date.
+    expect(p('Read notes https://example.com/2026/11/12/14:30')).toMatchObject({
+      title: 'Read notes',
+      url: 'https://example.com/2026/11/12/14:30',
+      understood: false,
+    });
+    expect(p('Meeting at the cafe https://example.com/map fri 3pm')).toMatchObject({
+      title: 'Meeting',
+      location: 'the cafe',
+      start: at(2026, 10, 6, 15),
+      url: 'https://example.com/map',
+    });
+  });
+
+  it('leaves addresses refused by externalLink in the title', () => {
+    for (const bad of ['javascript:alert(1)', 'ftp://example.com/file', 'https://user:pass@example.com/x']) {
+      const e = p(`Check ${bad} fri 3pm`);
+      expect(e.url).toBeUndefined();
+      expect(e.title).toBe(`Check ${bad}`);
+      expect(e.start).toEqual(at(2026, 10, 6, 15));
+    }
+    expect(parseDateOnly('nov 20 https://example.com/x', NOW)).toBeNull();
+  });
+
+  it('keeps places in the title when place reading is switched off', () => {
+    const noPlaces = (s: string) => parseQuickEvent(s, NOW, 60, undefined, { places: false, urls: false });
+    expect(noPlaces('Pick up bread at the cafe nov 12')).toMatchObject({
+      title: 'Pick up bread at the cafe',
+      start: at(2026, 10, 12),
+      allDay: true,
+      location: '',
+      understood: true,
+    });
+    expect(noPlaces('Pick up bread @ the cafe 3pm')).toMatchObject({
+      title: 'Pick up bread @ the cafe',
+      start: at(2026, 10, 4, 15),
+      allDay: false,
+      location: '',
+      understood: true,
+    });
+    expect(noPlaces('Pick up bread at the cafe')).toMatchObject({
+      title: 'Pick up bread at the cafe',
+      location: '',
+      understood: false,
+    });
   });
 });

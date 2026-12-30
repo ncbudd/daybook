@@ -6,21 +6,28 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { useData, type Calendar } from '@/store/data';
 import { useSettings } from '@/store/settings';
 import { useKeyboardUiState } from '@/hooks/useKeyboardUi';
+import { useUi } from '@/store/ui';
 import { QuickAddEventHost, openQuickAddEvent } from './QuickAddEvent';
 
 const save = vi.hoisted(() => vi.fn((_state: unknown, _data: unknown, _calendar: string, close: () => void) => (close(), Promise.resolve(true))));
-vi.mock('@/lib/actions', async (orig) => ({ ...(await orig<typeof import('@/lib/actions')>()), saveEvent: save }));
+const addTask = vi.hoisted(() => vi.fn((..._args: unknown[]) => Promise.resolve(true)));
+const newTask = vi.hoisted(() => vi.fn((..._args: unknown[]) => {}));
+vi.mock('@/lib/actions', async (orig) => ({ ...(await orig<typeof import('@/lib/actions')>()), saveEvent: save, quickAddTask: addTask, openNewTask: newTask }));
 
 (globalThis as { IS_REACT_ACT_ENVIRONMENT?: boolean }).IS_REACT_ACT_ENVIRONMENT = true;
 
 let root: Root | null = null;
 
 const cal = (id: string, name: string, color: string): Calendar => ({ id, accountId: 'a', name, color, components: ['VEVENT'], readOnly: false, visible: true, order: id === 'a|personal' ? 0 : 1 });
+const list = (id: string, name: string, color: string, readOnly = false): Calendar => ({ id, accountId: 'a', name, color, components: ['VTODO'], readOnly, visible: true, order: id === 'a|tasks' ? 0 : 1 });
 
 beforeEach(() => {
   save.mockClear();
-  useSettings.setState({ defaultCalendarId: 'a|personal', defaultEventDuration: 60, defaultAlarms: [10], calendarAlarms: {} });
+  addTask.mockReset().mockResolvedValue(true);
+  newTask.mockClear();
+  useSettings.setState({ defaultCalendarId: 'a|personal', defaultTaskListId: 'a|tasks', defaultEventDuration: 60, defaultAlarms: [10], calendarAlarms: {} });
   useData.setState({ calendars: [cal('a|personal', 'Personal', '#336699'), cal('a|work', 'Work', '#aa3333')] });
+  useUi.setState({ toasts: [] });
   document.body.innerHTML = '<div id="root"></div>';
 });
 afterEach(() => {
@@ -41,7 +48,9 @@ async function type(input: HTMLInputElement, value: string) {
   });
 }
 const text = (sel: string) => document.querySelector(sel)?.textContent ?? null;
-const addButton = () => [...document.querySelectorAll('button')].find((b) => b.textContent === 'Add event') as HTMLButtonElement;
+const button = (label: string) => [...document.querySelectorAll('button')].find((b) => b.textContent === label) as HTMLButtonElement | undefined;
+const addButton = () => button('Add event')!;
+const modeButton = (label: 'Event' | 'Task') => [...document.querySelectorAll<HTMLButtonElement>('[role=group] button')].find((b) => b.textContent === label);
 
 describe('Quick add event: calendar, reminder and repeat', () => {
   it('names the calendar the event goes to, the default one when none is given', async () => {
@@ -88,6 +97,127 @@ describe('Quick add event: calendar, reminder and repeat', () => {
     expect(data.alarms).toEqual([10]);
     expect(data.rrule).toBeUndefined();
   });
+
+  it('shows a web address as truncated text and saves it on the event, while keeping unsafe ones in the title', async () => {
+    const input = await open();
+    expect(document.querySelector('h2')?.textContent).toBe('Quick add');
+    await type(input, 'Dentist fri 3pm https://example.com/x');
+    const urlRow = document.querySelector('[data-quick-url]')!;
+    expect(urlRow.textContent).toBe('https://example.com/x');
+    expect(urlRow.querySelector('a')).toBeNull();
+    expect(urlRow.querySelector('.truncate')?.textContent).toBe('https://example.com/x');
+    await act(async () => addButton().click());
+    const data = (save.mock.calls[0] as unknown as [unknown, { title: string; url?: string }])[1];
+    expect(data.title).toBe('Dentist');
+    expect(data.url).toBe('https://example.com/x');
+
+    // Reopen and test an address on localhost (refused by externalLink in jsdom).
+    await act(async () => openQuickAddEvent());
+    const input2 = document.getElementById('quick-add-event-input') as HTMLInputElement;
+    await type(input2, 'Check http://localhost/secret fri 3pm');
+    expect(document.querySelector('[data-quick-url]')).toBeNull();
+    expect(document.querySelector('.bg-bg-weak .font-semibold')?.textContent).toBe('Check http://localhost/secret');
+  });
+});
+
+describe('Quick add task mode', () => {
+  beforeEach(() => {
+    useData.setState({
+      calendars: [
+        cal('a|personal', 'Personal', '#336699'),
+        cal('a|work', 'Work', '#aa3333'),
+        list('a|tasks', 'Tasks', '#2d772a'),
+        list('a|home', 'Home', '#b45309'),
+      ],
+    });
+  });
+
+  it('hides the mode control when there is no writable task list, and opens on Event when there is', async () => {
+    useData.setState({ calendars: [cal('a|personal', 'Personal', '#336699'), list('a|ro', 'Read-only', '#2d772a', true)] });
+    await open();
+    expect(document.querySelector('[role=group]')).toBeNull();
+
+    act(() => root?.unmount());
+    root = null;
+    useData.setState({ calendars: [cal('a|personal', 'Personal', '#336699'), list('a|tasks', 'Tasks', '#2d772a')] });
+    await open();
+    expect(modeButton('Event')?.getAttribute('aria-pressed')).toBe('true');
+    expect(modeButton('Task')?.getAttribute('aria-pressed')).toBe('false');
+  });
+
+  it('switches to task mode on the control or on todo:, to-do: and task: prefixes', async () => {
+    const input = await open();
+    await act(async () => modeButton('Task')!.click());
+    expect(input.placeholder).toBe('Water the plants every fri #home');
+    expect(text('[data-quick-hint]')).toContain('#list');
+    expect(button('Add task')).toBeDefined();
+
+    await act(async () => modeButton('Event')!.click());
+    await type(input, 'TODO: Water the plants every fri #home');
+    expect(modeButton('Task')?.getAttribute('aria-pressed')).toBe('true');
+    expect(text('[data-quick-title]')).toBe('Water the plants');
+    expect(text('[data-quick-list]')).toBe('List: Home');
+    expect(text('[data-quick-repeat]')).toContain('Repeat:');
+  });
+
+  it('previews title, No date, list, repeat, reminders and priority, and announces them for screen readers', async () => {
+    vi.useFakeTimers();
+    try {
+      const input = await open();
+      await act(async () => modeButton('Task')!.click());
+      await type(input, 'Buy milk #nope !!');
+      expect(text('[data-quick-title]')).toBe('Buy milk');
+      expect(text('[data-quick-due]')).toBe('No date');
+      expect(text('[data-quick-list]')).toBe('No list called "nope": using Tasks');
+      expect(text('[data-quick-priority]')).toBe('Priority: High');
+
+      await act(async () => {
+        vi.advanceTimersByTime(700);
+      });
+      const live = document.querySelector('[aria-live="polite"]')?.textContent ?? '';
+      expect(live).toContain('Buy milk');
+      expect(live).toContain('No date');
+      expect(live).toContain('No list called "nope": using Tasks');
+      expect(live).toContain('Priority: High');
+    } finally {
+      vi.useRealTimers();
+    }
+  });
+
+  it('saves via quickAddTask, toasts the list name and closes; keeps open with text on failure', async () => {
+    const input = await open();
+    await type(input, 'task: Water plants every fri #home !1d !!');
+    await act(async () => button('Add task')!.click());
+    expect(addTask).toHaveBeenCalledOnce();
+    const [title, listId, due, more] = addTask.mock.calls[0] as unknown as [string, string, Date, { dueAllDay: boolean; priority: number; alarms: number[]; rrule?: { freq: string; byDay?: string[] } }];
+    expect(title).toBe('Water plants');
+    expect(listId).toBe('a|home');
+    expect(due).toBeInstanceOf(Date);
+    expect(more).toMatchObject({ dueAllDay: true, priority: 1, alarms: [1440], rrule: { freq: 'WEEKLY', byDay: ['FR'] } });
+    expect(useUi.getState().toasts.at(-1)).toMatchObject({ message: 'Added to Home', kind: 'success' });
+    expect(document.getElementById('quick-add-event-input')).toBeNull();
+
+    // Failure keeps dialog open with the text intact, and reopens on Event mode.
+    addTask.mockResolvedValueOnce(false);
+    await act(async () => openQuickAddEvent());
+    expect(modeButton('Event')?.getAttribute('aria-pressed')).toBe('true');
+    const input2 = document.getElementById('quick-add-event-input') as HTMLInputElement;
+    await type(input2, 'to-do: Call clinic');
+    await act(async () => button('Add task')!.click());
+    expect(document.getElementById('quick-add-event-input')).not.toBeNull();
+    expect(input2.value).toBe('to-do: Call clinic');
+  });
+
+  it('opens the prefilled task editor on More options', async () => {
+    const input = await open();
+    await type(input, 'todo: Pay bills every 1st #home !!');
+    await act(async () => button('More options')!.click());
+    expect(newTask).toHaveBeenCalledOnce();
+    expect(newTask.mock.calls[0][0]).toMatchObject({ title: 'Pay bills', priority: 1, rrule: { freq: 'MONTHLY', byMonthDay: [1] } });
+    expect(newTask.mock.calls[0][1]).toBe('a|home');
+    expect(newTask.mock.calls[0][2]).toEqual({ typed: true });
+    expect(document.getElementById('quick-add-event-input')).toBeNull();
+  });
 });
 
 describe('Quick add event on a keyboard phone', () => {
@@ -125,11 +255,24 @@ describe('Quick add event on a keyboard phone', () => {
     expect(text('[data-quick-calendar]')).toContain('Calendar: Personal');
   });
 
+  it('Tab goes from task list to task list in task mode, and adds to the chosen list', async () => {
+    useData.setState({
+      calendars: [cal('a|personal', 'Personal', '#336699'), list('a|tasks', 'Tasks', '#2d772a'), list('a|home', 'Home', '#b45309')],
+    });
+    const input = await open();
+    await type(input, 'todo: Buy soap');
+    expect(text('[data-quick-list]')).toContain('List: Tasks (default)');
+    await tab(input);
+    expect(text('[data-quick-list]')).toContain('List: Home');
+    await act(async () => button('Add task')!.click());
+    expect(addTask.mock.calls[0][1]).toBe('a|home');
+  });
+
   it('leaves the buttons out under an on-screen keyboard, for the preview', async () => {
     tiny = true;
     const input = await open();
     await type(input, 'Lunch tomorrow noon');
-    expect(addButton()).toBeUndefined();
+    expect(button('Add event')).toBeUndefined();
     await act(async () => void input.dispatchEvent(new KeyboardEvent('keydown', { key: 'Enter', bubbles: true, cancelable: true })));
     await act(async () => input.form?.requestSubmit?.());
     expect(save).toHaveBeenCalled();

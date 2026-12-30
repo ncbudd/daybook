@@ -1,12 +1,13 @@
-// Daybook: "Quick add event": one line, a preview of what was understood,
-// Enter to save (offline too: it goes through the same outbox as any edit).
-// Opened from the New event menu or with the Q key.
+// Daybook: "Quick add": one line for an event or a task, a preview of what was
+// understood, Enter to save (offline too: it goes through the same outbox as
+// any edit). Opened from the New event menu or with the Q key.
 import { useEffect, useMemo, useRef, useState } from 'react';
-import { Bell, CalendarClock, MapPin, Mic, Repeat, Sparkles } from 'lucide-react';
+import { Bell, CalendarClock, Flag, Link2, MapPin, Mic, Repeat, Sparkles } from 'lucide-react';
 import { Button } from '@/components/ui/Button';
+import { SegmentedControl } from '@/components/ui/Controls';
 import { Modal } from '@/components/ui/Modal';
 import { useDiscardGuard } from '@/components/ui/discardGuard';
-import { defaultEventCalendarId, newEventDraft, saveEvent } from '@/lib/actions';
+import { defaultEventCalendarId, defaultTaskListId, newEventDraft, openNewTask, quickAddTask, saveEvent } from '@/lib/actions';
 import { defaultAlarmsFor } from '@/lib/calendarAlarms';
 import { calendarColor } from '@/lib/color';
 import { describeAlarm, describeRule } from '@/lib/describe';
@@ -16,8 +17,9 @@ import { useUi } from '@/store/ui';
 import { useFormat, type Formatter } from '@/hooks/useFormat';
 import { useKeyboardPhone } from '@/hooks/useKeyboardPhone';
 import { useMediaQuery } from '@/hooks/useMediaQuery';
-import { useT } from '@/i18n';
+import { useT, type TFunction } from '@/i18n';
 import { parseQuickLine } from './quickTokens';
+import { hasTaskPrefix, parseQuickTask, stripTaskPrefix } from './quickTask';
 import { speechAvailable, startListening, type Listening } from './speech';
 
 export const QUICK_ADD_EVENT = 'daybook:quick-add-event';
@@ -25,6 +27,8 @@ export const QUICK_ADD_EVENT = 'daybook:quick-add-event';
 export function openQuickAddEvent(): void {
   window.dispatchEvent(new Event(QUICK_ADD_EVENT));
 }
+
+type QuickMode = 'event' | 'task';
 
 /** In the app's language and 12/24-hour setting, as everywhere else. */
 function describeWhen(fmt: Formatter, start: Date, end: Date, allDay: boolean): string {
@@ -36,6 +40,19 @@ function describeWhen(fmt: Formatter, start: Date, end: Date, allDay: boolean): 
   }
   const sameDay = start.toDateString() === end.toDateString();
   return sameDay ? `${day(start)} · ${time(start)} – ${time(end)}` : `${day(start)} ${time(start)} – ${day(end)} ${time(end)}`;
+}
+
+function describeTaskDue(fmt: Formatter, due: Date | undefined, timed: boolean, noDate: string): string {
+  if (!due) return noDate;
+  const day = fmt.date(due, { weekday: 'short', month: 'short', day: 'numeric' });
+  return timed ? `${day} · ${fmt.time(due)}` : day;
+}
+
+function priorityLabel(priority: number, t: TFunction): string {
+  if (!priority) return '';
+  if (priority <= 4) return t('tasks.priority.high');
+  if (priority === 5) return t('tasks.priority.medium');
+  return t('tasks.priority.low');
 }
 
 export function QuickAddEventHost() {
@@ -50,28 +67,41 @@ export function QuickAddEventHost() {
 
 function QuickAddEventDialog({ onClose }: { onClose: () => void }) {
   const [text, setText] = useState('');
+  const [chosenMode, setChosenMode] = useState<QuickMode>('event');
   const [busy, setBusy] = useState(false);
   const busyRef = useRef(false);
   const minutes = useSettings((s) => s.defaultEventDuration);
   const fmt = useFormat();
   const t = useT();
   const allCalendars = useData((s) => s.calendars);
-  // The calendars an event can go to (#name matches these).
+  // The calendars and task lists an item can go to (#name matches these).
   const writable = useMemo(() => calendarsFor('VEVENT', allCalendars).filter((c) => !c.readOnly), [allCalendars]);
-  const parsed = useMemo(() => (text.trim() ? parseQuickLine(text, writable, new Date(), minutes) : null), [text, minutes, writable]);
+  const writableLists = useMemo(() => calendarsFor('VTODO', allCalendars).filter((c) => !c.readOnly), [allCalendars]);
+  const canAddTask = writableLists.length > 0;
+  // A leading "todo:", "to-do:" or "task:" forces task mode while it is there.
+  const mode: QuickMode = canAddTask && (hasTaskPrefix(text) || chosenMode === 'task') ? 'task' : 'event';
+  const taskInput = stripTaskPrefix(text).trim();
+  const parsed = useMemo(() => (mode === 'event' && text.trim() ? parseQuickLine(text, writable, new Date(), minutes) : null), [mode, text, minutes, writable]);
+  const parsedTask = useMemo(() => (mode === 'task' && taskInput ? parseQuickTask(text, writableLists, new Date()) : null), [mode, text, taskInput, writableLists]);
   // Daybook: chosen with Tab on a keyboard phone, where a # takes two keys.
   const keyboardPhone = useKeyboardPhone();
   const tiny = useMediaQuery('(max-height: 220px)');
   const [picked, setPicked] = useState<string | null>(null);
-  // Where the event goes: the calendar named with #, else the one chosen, else the default one.
+  const [pickedList, setPickedList] = useState<string | null>(null);
+  // Where the event or task goes: the one named with #, else the one chosen with Tab, else the default.
   const target = writable.find((c) => c.id === (parsed?.calendar?.id ?? picked ?? defaultEventCalendarId()));
   const nextCalendar = () => setPicked(writable[(writable.findIndex((c) => c.id === target?.id) + 1) % writable.length].id);
+  const targetList = writableLists.find((c) => c.id === (parsedTask?.list?.id ?? pickedList ?? defaultTaskListId()));
+  const nextList = () => setPickedList(writableLists[(writableLists.findIndex((c) => c.id === targetList?.id) + 1) % writableLists.length].id);
+
+  const taskTitle = parsedTask ? parsedTask.title || taskInput : '';
+  const ready = mode === 'task' ? !!(parsedTask && targetList) : !!parsed;
 
   const draftFor = () => {
     if (!parsed) return null;
     const draft = newEventDraft(parsed.start, parsed.end, parsed.allDay);
     if (!draft) return null;
-    draft.data = { ...draft.data, title: parsed.title || text.trim(), location: parsed.location };
+    draft.data = { ...draft.data, title: parsed.title || text.trim(), location: parsed.location, ...(parsed.url ? { url: parsed.url } : {}) };
     const into = parsed.calendar?.id ?? picked;
     if (into) {
       draft.calendarId = into;
@@ -83,8 +113,29 @@ function QuickAddEventDialog({ onClose }: { onClose: () => void }) {
   };
 
   const add = async () => {
+    if (busyRef.current) return;
+    if (mode === 'task') {
+      if (!parsedTask || !targetList) return;
+      busyRef.current = true;
+      setBusy(true);
+      try {
+        const ok = await quickAddTask(taskTitle, targetList.id, parsedTask.due, {
+          dueAllDay: !parsedTask.timed,
+          priority: parsedTask.priority,
+          alarms: parsedTask.alarms,
+          rrule: parsedTask.rrule,
+        });
+        if (!ok) return;
+        useUi.getState().toast(t('tasks.addedTo', { list: targetList.name }), 'success');
+        onClose();
+      } finally {
+        busyRef.current = false;
+        setBusy(false);
+      }
+      return;
+    }
     const draft = draftFor();
-    if (!draft || busyRef.current) return;
+    if (!draft) return;
     busyRef.current = true;
     setBusy(true);
     try {
@@ -99,9 +150,20 @@ function QuickAddEventDialog({ onClose }: { onClose: () => void }) {
   const alarmText = parsed?.alarms.map((m) => describeAlarm(m, parsed.allDay, t, fmt)).join(', ') ?? '';
   const repeatText = parsed?.rrule ? describeRule(parsed.rrule, t, fmt) : '';
   const calendarText = !target ? '' : parsed?.unknownCalendar ? t('quick.calendarUnknown', { name: parsed.unknownCalendar, fallback: target.name }) : parsed?.calendar || picked ? t('quick.calendarLine', { name: target.name }) : t('quick.calendarDefault', { name: target.name });
-  const summary = parsed
-    ? `${parsed.title || text.trim()}, ${describeWhen(fmt, parsed.start, parsed.end, parsed.allDay)}${parsed.location ? `, ${parsed.location}` : ''}${calendarText ? `, ${calendarText}` : ''}${repeatText ? `, ${t('quick.repeatLine', { rule: repeatText })}` : ''}${alarmText ? `, ${t('quick.reminderLine', { when: alarmText })}` : ''}`
+  const eventSummary = parsed
+    ? `${parsed.title || text.trim()}, ${describeWhen(fmt, parsed.start, parsed.end, parsed.allDay)}${parsed.location ? `, ${parsed.location}` : ''}${parsed.url ? `, ${parsed.url}` : ''}${calendarText ? `, ${calendarText}` : ''}${repeatText ? `, ${t('quick.repeatLine', { rule: repeatText })}` : ''}${alarmText ? `, ${t('quick.reminderLine', { when: alarmText })}` : ''}`
     : '';
+
+  const taskDueText = parsedTask ? describeTaskDue(fmt, parsedTask.due, parsedTask.timed, t('tasks.group.noDate')) : '';
+  const taskRepeatText = parsedTask?.rrule ? describeRule(parsedTask.rrule, t, fmt) : '';
+  const taskAlarmText = parsedTask?.alarms.map((m) => describeAlarm(m, !parsedTask.timed, t, fmt)).join(', ') ?? '';
+  const taskPriorityText = parsedTask ? priorityLabel(parsedTask.priority, t) : '';
+  const listText = !targetList ? '' : parsedTask?.unknownList ? t('quick.listUnknown', { name: parsedTask.unknownList, fallback: targetList.name }) : parsedTask?.list || pickedList ? t('quick.listLine', { name: targetList.name }) : t('quick.listDefault', { name: targetList.name });
+  const taskSummary = parsedTask
+    ? `${taskTitle}, ${taskDueText}${listText ? `, ${listText}` : ''}${taskRepeatText ? `, ${t('quick.repeatLine', { rule: taskRepeatText })}` : ''}${taskAlarmText ? `, ${t('quick.reminderLine', { when: taskAlarmText })}` : ''}${taskPriorityText ? `, ${t('quick.priorityLine', { level: taskPriorityText })}` : ''}`
+    : '';
+
+  const summary = mode === 'task' ? taskSummary : eventSummary;
   const [spoken, setSpoken] = useState('');
   useEffect(() => {
     const timer = setTimeout(() => setSpoken(summary), 600);
@@ -148,7 +210,7 @@ function QuickAddEventDialog({ onClose }: { onClose: () => void }) {
     setListening(true);
     setLevel(0);
     try {
-      const s = await startListening({ partial: (words) => alive.current && setText(join(words.trim())), level: (v) => alive.current && setLevel(v) }, 'Say the event');
+      const s = await startListening({ partial: (words) => alive.current && setText(join(words.trim())), level: (v) => alive.current && setLevel(v) }, mode === 'task' ? t('quick.sayTask') : 'Say the event');
       // The dialog closed while it started: do not leave the microphone open.
       if (!alive.current) {
         s.cancel();
@@ -178,6 +240,23 @@ function QuickAddEventDialog({ onClose }: { onClose: () => void }) {
   const dismiss = useDiscardGuard(text.trim() !== '', onClose);
 
   const more = () => {
+    if (mode === 'task') {
+      if (!parsedTask || !targetList) return;
+      onClose();
+      openNewTask(
+        {
+          title: taskTitle,
+          due: parsedTask.due,
+          dueAllDay: !parsedTask.timed,
+          priority: parsedTask.priority,
+          alarms: parsedTask.alarms,
+          rrule: parsedTask.rrule,
+        },
+        targetList.id,
+        { typed: true },
+      );
+      return;
+    }
     const draft = draftFor();
     if (!draft) return;
     onClose();
@@ -188,21 +267,37 @@ function QuickAddEventDialog({ onClose }: { onClose: () => void }) {
     <Modal
       open
       onClose={() => void dismiss()}
-      title="Quick add event"
+      title={t('quick.title')}
       size="md"
       initialFocus="#quick-add-event-input"
       // An on-screen keyboard over a keyboard phone leaves 140 px: the preview needs them more than the buttons (Enter adds).
       footer={keyboardPhone && tiny ? undefined : (
         <div className="flex w-full flex-wrap justify-end gap-2">
-          <Button variant="ghost" onClick={more} disabled={!parsed}>
-            More options
+          <Button variant="ghost" onClick={more} disabled={!ready}>
+            {t('editor.moreOptions')}
           </Button>
-          <Button variant="primary" onClick={() => void add()} loading={busy} disabled={!parsed}>
-            Add event
+          <Button variant="primary" onClick={() => void add()} loading={busy} disabled={!ready}>
+            {mode === 'task' ? t('quick.addTask') : t('quick.addEvent')}
           </Button>
         </div>
       )}
     >
+      {canAddTask && (
+        <div className="mb-3 short:mb-1.5">
+          <SegmentedControl<QuickMode>
+            label={t('quick.mode')}
+            value={mode}
+            onChange={(next) => {
+              setChosenMode(next);
+              document.getElementById('quick-add-event-input')?.focus();
+            }}
+            options={[
+              { value: 'event', label: t('quick.mode.event') },
+              { value: 'task', label: t('quick.mode.task') },
+            ]}
+          />
+        </div>
+      )}
       <form
         onSubmit={(e) => {
           e.preventDefault();
@@ -210,7 +305,7 @@ function QuickAddEventDialog({ onClose }: { onClose: () => void }) {
         }}
       >
         <label htmlFor="quick-add-event-input" className="sr-only">
-          Event
+          {mode === 'task' ? t('quick.mode.task') : t('quick.mode.event')}
         </label>
         <div className="relative">
           <input
@@ -219,12 +314,19 @@ function QuickAddEventDialog({ onClose }: { onClose: () => void }) {
             value={text}
             onChange={(e) => setText(e.target.value)}
             onKeyDown={(e) => {
-              if (!keyboardPhone || e.key !== 'Tab' || e.shiftKey || !parsed || parsed.calendar || writable.length < 2) return;
+              if (!keyboardPhone || e.key !== 'Tab' || e.shiftKey) return;
+              if (mode === 'task') {
+                if (!parsedTask || parsedTask.list || writableLists.length < 2) return;
+                e.preventDefault();
+                nextList();
+                return;
+              }
+              if (!parsed || parsed.calendar || writable.length < 2) return;
               e.preventDefault();
               nextCalendar();
             }}
             readOnly={listening}
-            placeholder={listening ? 'Listening…' : 'Lunch with Ola fri 12:30 at Panera'}
+            placeholder={listening ? 'Listening…' : mode === 'task' ? t('quick.taskPlaceholder') : 'Lunch with Ola fri 12:30 at Panera'}
             autoComplete="off"
             enterKeyHint="done"
           />
@@ -255,9 +357,49 @@ function QuickAddEventDialog({ onClose }: { onClose: () => void }) {
         {spoken}
       </div>
       <div className="mt-3 min-h-16 text-[0.8125rem] short:mt-1.5 short:min-h-0">
-        {parsed ? (
+        {mode === 'task' ? (
+          parsedTask ? (
+            <div className="bg-bg-weak flex flex-col gap-1.5 rounded-xl p-3 short:gap-1 short:p-2">
+              <span data-quick-title className="font-semibold">{taskTitle}</span>
+              <span data-quick-due className="text-text-weak flex items-center gap-1.5">
+                <CalendarClock size={14} aria-hidden />
+                {taskDueText}
+              </span>
+              {targetList && (
+                <span data-quick-list className={`flex items-center gap-1.5 short:order-first ${parsedTask.unknownList ? 'text-warning' : 'text-text-weak'}`}>
+                  <span className="size-2.5 shrink-0 rounded-full" style={{ background: calendarColor(targetList.color) }} aria-hidden />
+                  {listText}
+                  {keyboardPhone && !parsedTask.list && writableLists.length > 1 && <kbd className="bg-bg border-border-weak ml-auto rounded border px-1 font-mono text-[0.6875rem]">Tab</kbd>}
+                </span>
+              )}
+              {taskRepeatText && (
+                <span data-quick-repeat className="text-text-weak flex items-center gap-1.5 short:order-first">
+                  <Repeat size={14} aria-hidden />
+                  {t('quick.repeatLine', { rule: taskRepeatText })}
+                </span>
+              )}
+              {taskAlarmText && (
+                <span data-quick-alarm className="text-text-weak flex items-center gap-1.5 short:order-first">
+                  <Bell size={14} aria-hidden />
+                  {t('quick.reminderLine', { when: taskAlarmText })}
+                </span>
+              )}
+              {taskPriorityText && (
+                <span data-quick-priority className="text-text-weak flex items-center gap-1.5 short:order-first">
+                  <Flag size={14} aria-hidden />
+                  {t('quick.priorityLine', { level: taskPriorityText })}
+                </span>
+              )}
+            </div>
+          ) : (
+            <p data-quick-hint className="text-text-weak flex items-start gap-1.5">
+              <Sparkles size={14} className="mt-0.5 shrink-0" aria-hidden />
+              {t('quick.taskHint')}
+            </p>
+          )
+        ) : parsed ? (
           <div className="bg-bg-weak flex flex-col gap-1.5 rounded-xl p-3 short:gap-1 short:p-2">
-            <span className="font-semibold">{parsed.title || text.trim()}</span>
+            <span data-quick-title className="font-semibold">{parsed.title || text.trim()}</span>
             <span className="text-text-weak flex items-center gap-1.5">
               <CalendarClock size={14} aria-hidden />
               {describeWhen(fmt, parsed.start, parsed.end, parsed.allDay)}
@@ -267,6 +409,12 @@ function QuickAddEventDialog({ onClose }: { onClose: () => void }) {
               <span className="text-text-weak flex items-center gap-1.5">
                 <MapPin size={14} aria-hidden />
                 {parsed.location}
+              </span>
+            )}
+            {parsed.url && (
+              <span data-quick-url className="text-text-weak flex min-w-0 items-center gap-1.5">
+                <Link2 size={14} className="shrink-0" aria-hidden />
+                <span className="truncate">{parsed.url}</span>
               </span>
             )}
             {target && (
@@ -290,7 +438,7 @@ function QuickAddEventDialog({ onClose }: { onClose: () => void }) {
             )}
           </div>
         ) : (
-          <p className="text-text-weak flex items-start gap-1.5">
+          <p data-quick-hint className="text-text-weak flex items-start gap-1.5">
             <Sparkles size={14} className="mt-0.5 shrink-0" aria-hidden />
             Type it the way you’d say it: a day (fri, tomorrow, nov 12, 11/12), a time (3pm, 3-4:30pm, noon), a length (for 2h) and a place (at Panera, @ 123 Main St). {t('quick.tokensHint')}
           </p>

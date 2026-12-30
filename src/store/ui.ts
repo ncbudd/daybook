@@ -88,6 +88,8 @@ export interface TaskEditorState {
   data: TaskData & Pick<Partial<Task>, 'ruleDate'>;
   calendarId: string;
   objectUrl?: string;
+  /** `data` holds what was typed in the form this one was opened from: closing asks even with nothing changed here. */
+  typed?: boolean;
   /** As for an event. */
   opened?: string;
   draft?: { data: TaskData; calendarId: string };

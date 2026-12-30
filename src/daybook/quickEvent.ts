@@ -6,14 +6,25 @@
 // English, with US-style dates (month first: 11/12 is November 12th). Whatever
 // is not a date, a time, a length or a place stays in the title.
 
+import { externalLink } from '@/lib/externalLink';
+
 export interface QuickEvent {
   title: string;
   start: Date;
   end: Date;
   allDay: boolean;
   location: string;
+  /** First http(s) address accepted by `externalLink`, taken out before dates and places. */
+  url?: string;
   /** Whether a date or time was found at all (otherwise start is just "next hour"). */
   understood: boolean;
+}
+
+export interface QuickEventOptions {
+  /** Whether to read "@ ..." and trailing "at ..." as a place (default true). Off for tasks, which have no place field. */
+  places?: boolean;
+  /** Whether to extract an http(s) URL into `url` (default true). Off for tasks and date-only parsing. */
+  urls?: boolean;
 }
 
 const MONTHS: Record<string, number> = {
@@ -81,7 +92,7 @@ function guessHour(c: Clock): number {
  */
 export function parseDateOnly(input: string, now = new Date()): Date | null {
   const out: { date: Date | null; title: string } = { date: null, title: '' };
-  parseQuickEvent(input, now, 60, out);
+  parseQuickEvent(input, now, 60, out, { urls: false });
   // Words left over mean it is not just a date.
   return out.title ? null : out.date;
 }
@@ -119,9 +130,16 @@ function placeLast(text: string, now: Date): string {
   return text;
 }
 
-export function parseQuickEvent(input: string, now = new Date(), defaultMinutes = 60, out?: { date: Date | null; title: string }): QuickEvent {
-  // "1 p.m." (as speech input writes it) reads as "1 pm".
-  let text = ` ${input.trim().replace(/\b([ap])\.\s?m\.?(?=\s|$)/gi, '$1m').replace(/\s+/g, ' ')} `;
+export function parseQuickEvent(
+  input: string,
+  now = new Date(),
+  defaultMinutes = 60,
+  out?: { date: Date | null; title: string },
+  options?: QuickEventOptions,
+): QuickEvent {
+  const places = options?.places ?? true;
+  const urls = options?.urls ?? true;
+  let text = ` ${input.trim().replace(/\s+/g, ' ')} `;
   const today = day0(now);
   let date: Date | null = null;
   let endDate: Date | null = null;
@@ -129,6 +147,7 @@ export function parseQuickEvent(input: string, now = new Date(), defaultMinutes 
   let endClock: Clock | null = null;
   let minutes: number | null = null;
   let location = '';
+  let url: string | undefined;
   /**
    * Takes the first match `use` accepts. With `notAfterAt`, a match right after
    * "at" or "@" is passed over: there it begins a place ("at 5th Street Dental",
@@ -150,6 +169,18 @@ export function parseQuickEvent(input: string, now = new Date(), defaultMinutes 
     }
   };
 
+  // Web address first, before dates, times and places so digits in it are never read as a time.
+  if (urls) {
+    take(/\s(https?:\/\/\S+?)[.,;:!?]?(?=\s)/i, (m) => {
+      const href = externalLink(m[1]);
+      if (!href) return false;
+      url = href;
+      return true;
+    });
+  }
+  // "1 p.m." (as speech input writes it) reads as "1 pm".
+  text = text.replace(/\b([ap])\.\s?m\.?(?=\s|$)/gi, '$1m');
+
   // Length: "for 2h", "for 90 min", "for 1.5 hours".
   take(/\sfor\s(\d+(?:\.\d+)?)\s?(h|hr|hrs|hour|hours|m|min|mins|minute|minutes)\b/i, (m) => {
     const n = Number(m[1]);
@@ -159,15 +190,17 @@ export function parseQuickEvent(input: string, now = new Date(), defaultMinutes 
     return true;
   });
 
-  text = placeLast(text, now);
-  // A place: "@ somewhere" anywhere, else a trailing "at <not a time>".
-  // "Meeting @ 3pm" names a time, not a place.
-  take(/\s@\s?([^@]+?)\s*$/i, (m) => {
-    const v = m[1].trim();
-    if (TIME_ONLY.test(v)) return false;
-    location = v;
-    return !!location;
-  });
+  if (places) {
+    text = placeLast(text, now);
+    // A place: "@ somewhere" anywhere, else a trailing "at <not a time>".
+    // "Meeting @ 3pm" names a time, not a place.
+    take(/\s@\s?([^@]+?)\s*$/i, (m) => {
+      const v = m[1].trim();
+      if (TIME_ONLY.test(v)) return false;
+      location = v;
+      return !!location;
+    });
+  }
 
   // Date range first: "nov 20-23" is days, not 20:00–23:00.
   // Across months too: "dec 30-jan 2" ends in the next year.
@@ -309,7 +342,7 @@ export function parseQuickEvent(input: string, now = new Date(), defaultMinutes 
 
   // A place written as a trailing "at …" that was not a time.
   // A number may start it ("at 456 Oak Ave", "at 5th Street Dental"); a bare time or number does not.
-  if (!location)
+  if (places && !location)
     take(/\sat\s([^@]+?)\s*$/i, (m) => {
       const v = m[1].trim();
       if (!v || TIME_ONLY.test(v) || /^\d+$/.test(v)) return false;
@@ -323,6 +356,7 @@ export function parseQuickEvent(input: string, now = new Date(), defaultMinutes 
     out.title = title;
   }
   const understood = !!(date || startClock);
+  const urlPart = url ? { url } : {};
   const sc = startClock as Clock | null;
   const ec = endClock as Clock | null;
 
@@ -330,13 +364,13 @@ export function parseQuickEvent(input: string, now = new Date(), defaultMinutes 
     if (date) {
       const s = date as Date;
       const e = endDate ? addDays(endDate as Date, 1) : minutes && minutes >= 24 * 60 ? addDays(s, Math.round(minutes / 1440)) : addDays(s, 1);
-      return { title, start: s, end: e, allDay: true, location, understood };
+      return { title, start: s, end: e, allDay: true, location, ...urlPart, understood };
     }
     // Nothing to go by: the next whole hour.
     const s = new Date(now);
     s.setMinutes(0, 0, 0);
     s.setHours(s.getHours() + 1);
-    return { title, start: s, end: new Date(s.getTime() + (minutes ?? defaultMinutes) * 60000), allDay: false, location, understood };
+    return { title, start: s, end: new Date(s.getTime() + (minutes ?? defaultMinutes) * 60000), allDay: false, location, ...urlPart, understood };
   }
 
   const startHour = guessHour(sc);
@@ -368,5 +402,5 @@ export function parseQuickEvent(input: string, now = new Date(), defaultMinutes 
     const days = Math.round((Date.UTC(last.getFullYear(), last.getMonth(), last.getDate()) - Date.UTC(base.getFullYear(), base.getMonth(), base.getDate())) / 86400000);
     end = new Date(end.getFullYear(), end.getMonth(), end.getDate() + days, end.getHours(), end.getMinutes());
   }
-  return { title, start, end, allDay: false, location, understood };
+  return { title, start, end, allDay: false, location, ...urlPart, understood };
 }

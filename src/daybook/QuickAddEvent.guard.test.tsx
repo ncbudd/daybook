@@ -4,6 +4,7 @@ import { act, createElement as h, Fragment } from 'react';
 import { createRoot, type Root } from 'react-dom/client';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { EventEditor } from '@/components/events/EventEditor';
+import { TaskEditor } from '@/components/tasks/TaskEditor';
 import { useData, type Calendar } from '@/store/data';
 import { useSettings } from '@/store/settings';
 import { useUi } from '@/store/ui';
@@ -17,23 +18,24 @@ vi.mock('./speech', () => speech);
 
 let root: Root | null = null;
 const cal: Calendar = { id: 'a|personal', accountId: 'a', name: 'Personal', color: '#336699', components: ['VEVENT'], readOnly: false, visible: true, order: 0 };
+const taskList: Calendar = { id: 'a|tasks', accountId: 'a', name: 'Tasks', color: '#2d772a', components: ['VTODO'], readOnly: false, visible: true, order: 1 };
 
 beforeEach(() => {
   speech.startListening.mockReset();
-  useSettings.setState({ defaultCalendarId: 'a|personal', defaultEventDuration: 60, defaultAlarms: [10], calendarAlarms: {} });
-  useData.setState({ calendars: [cal] });
+  useSettings.setState({ defaultCalendarId: 'a|personal', defaultTaskListId: 'a|tasks', defaultEventDuration: 60, defaultAlarms: [10], calendarAlarms: {} });
+  useData.setState({ calendars: [cal, taskList] });
   useUi.setState({ confirmPrompt: null });
   document.body.innerHTML = '<div id="root"></div>';
 });
 afterEach(() => {
   act(() => root?.unmount());
   root = null;
-  useUi.setState({ confirmPrompt: null, eventEditor: null });
+  useUi.setState({ confirmPrompt: null, eventEditor: null, taskEditor: null });
 });
 
 async function open() {
   root = createRoot(document.getElementById('root')!);
-  await act(async () => root!.render(h(Fragment, null, h(QuickAddEventHost), h(EventEditor))));
+  await act(async () => root!.render(h(Fragment, null, h(QuickAddEventHost), h(EventEditor), h(TaskEditor))));
   await act(async () => openQuickAddEvent());
   return document.getElementById('quick-add-event-input') as HTMLInputElement;
 }
@@ -65,6 +67,16 @@ describe('Quick add closing', () => {
     await escape();
     expect(useUi.getState().confirmPrompt).not.toBeNull();
     expect(useUi.getState().eventEditor).not.toBeNull();
+  });
+
+  it('asks in the task editor too, when More options fills it from quick add', async () => {
+    const input = await open();
+    await type(input, 'todo: Water plants every fri');
+    await act(async () => [...document.querySelectorAll('button')].find((b) => b.textContent === 'More options')!.click());
+    expect(useUi.getState().taskEditor?.data.title).toBe('Water plants');
+    await escape();
+    expect(useUi.getState().confirmPrompt).not.toBeNull();
+    expect(useUi.getState().taskEditor).not.toBeNull();
   });
 
   it('closes at once when nothing was typed', async () => {

@@ -141,6 +141,45 @@ describe('the tasks panel lists', () => {
     }
   });
 
+  it('reads #list and repeat phrases in the add line, keeping unknown #names in the title and keeping quickParse behavior', async () => {
+    const { applyOps } = useData.getState();
+    const opsLog: { calendarId: string; data: string }[] = [];
+    const home: Calendar = { id: 'local|home', accountId: 'local', remoteId: 'home', name: 'Home', color: '#b45309', components: ['VTODO'], readOnly: false, visible: true, order: 1 };
+    useData.setState({ applyOps: ((ops: { calendarId: string; data: string }[]) => Promise.resolve(opsLog.push(...ops) && [])) as never });
+    try {
+      useSettings.setState({ tasksPanelOpen: true, tasksSmartList: 'anytime', tasksSort: 'date', defaultTaskListId: list.id });
+      useData.setState({ calendars: [list, home], objects: { [list.id]: {}, [home.id]: {} } });
+      root = createRoot(document.body.appendChild(document.createElement('div')));
+      flushSync(() => root!.render(h(TasksPanel)));
+
+      const submitLine = async (value: string) => {
+        const input = document.querySelector<HTMLInputElement>('[data-task-add]')!;
+        Object.getOwnPropertyDescriptor(HTMLInputElement.prototype, 'value')!.set!.call(input, value);
+        flushSync(() => input.dispatchEvent(new Event('input', { bubbles: true })));
+        input.form!.requestSubmit();
+        await new Promise((r) => setTimeout(r, 0));
+      };
+
+      await submitLine('Water plants every tue and thu until dec 20 #home');
+      expect(opsLog[0].calendarId).toBe(home.id);
+      expect(opsLog[0].data).toMatch(/^SUMMARY:Water plants\r?$/m);
+      expect(opsLog[0].data).toMatch(/^DUE;VALUE=DATE:20261110\r?$/m);
+      expect(opsLog[0].data).toMatch(/^RRULE:FREQ=WEEKLY;BYDAY=TU,TH;UNTIL=20261220\r?$/m);
+
+      // Unknown #name stays in the title because there is no preview.
+      await submitLine('Fix bug #nope');
+      expect(opsLog[1].calendarId).toBe(list.id);
+      expect(opsLog[1].data).toMatch(/^SUMMARY:Fix bug #nope\r?$/m);
+
+      // No parseQuickEvent fallback: bare time without a day stays in the title.
+      await submitLine('Call clinic 3pm');
+      expect(opsLog[2].data).toMatch(/^SUMMARY:Call clinic 3pm\r?$/m);
+      expect(opsLog[2].data).not.toMatch(/^DUE/m);
+    } finally {
+      useData.setState({ applyOps });
+    }
+  });
+
   it('remembers the list chosen in the settings', () => {
     show([{ title: 'Someday' }], 'anytime');
     expect(segment(/^Anytime/).getAttribute('aria-pressed')).toBe('true');
