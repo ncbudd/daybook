@@ -43,7 +43,7 @@ You need Docker with the Compose plugin, a Fastmail account with an app password
    }
    ```
 
-   Keep `CALENDAR_TRUST_PROXY=1` in `.env` for one proxy on the same machine.
+   Keep `CALENDAR_TRUST_PROXY=1` in `.env` for one proxy on the same machine. Static files are compressed with Brotli or gzip by Daybook itself, so the proxy needs no compression settings.
 
 7. Open your address in a browser and sign in.
 

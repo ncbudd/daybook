@@ -1,9 +1,10 @@
 import { readdirSync, readFileSync } from 'node:fs';
 import { mkdir, mkdtemp, open, rm, stat, symlink, utimes, writeFile, type FileHandle } from 'node:fs/promises';
-import { request, type IncomingHttpHeaders, type Server } from 'node:http';
+import { request, type IncomingHttpHeaders, type IncomingMessage, type Server, type ServerResponse } from 'node:http';
 import type { AddressInfo } from 'node:net';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
+import zlib from 'node:zlib';
 import { afterAll, afterEach, beforeAll, describe, expect, it, vi } from 'vitest';
 import { appUrl, resolveLinks, resolvePublicConfig } from './publicConfig.mjs';
 import { contentSecurityPolicy, hstsFromEnv, PERMISSIONS_POLICY, securityHeaders } from './securityHeaders.mjs';
@@ -118,6 +119,7 @@ describe('server', () => {
     status: number;
     headers: IncomingHttpHeaders;
     body: string;
+    raw: Buffer;
   }
 
   /** `path` goes on the wire as it is: no client-side normalisation. */
@@ -126,7 +128,10 @@ describe('server', () => {
       const req = request({ host: '127.0.0.1', port: options.port ?? port, path, method: options.method ?? 'GET', headers: options.headers }, (res) => {
         const chunks: Buffer[] = [];
         res.on('data', (c: Buffer) => chunks.push(c));
-        res.on('end', () => resolve({ status: res.statusCode ?? 0, headers: res.headers, body: Buffer.concat(chunks).toString() }));
+        res.on('end', () => {
+          const raw = Buffer.concat(chunks);
+          resolve({ status: res.statusCode ?? 0, headers: res.headers, body: raw.toString(), raw });
+        });
       });
       req.on('error', reject);
       req.end();
@@ -444,6 +449,396 @@ describe('server', () => {
       expect(count()).toBe(5);
       expect((await fetch('/a.txt')).body).toBe('aaaaaa');
       expect(count()).toBe(6);
+    });
+  });
+
+  describe('compression', () => {
+    const bigText = (label: string, size = 2048) => `${label}: `.repeat(Math.ceil(size / (label.length + 2))).slice(0, size);
+
+    async function serveFiles(files: Record<string, string | Buffer>, options: { cacheBytes?: number; headers?: Record<string, string>; links?: Record<string, string> } = {}) {
+      const root = await mkdtemp(join(dir, 'compress-'));
+      for (const [name, content] of Object.entries(files)) {
+        const full = join(root, name);
+        await mkdir(join(full, '..'), { recursive: true });
+        await writeFile(full, content);
+      }
+      const s = createAppServer({ root, ...options });
+      const at = await listen(s);
+      return {
+        root,
+        port: at,
+        fetch: (path: string, opts: { method?: string; headers?: Record<string, string> } = {}) => get(path, { ...opts, port: at }),
+        close: () => {
+          s.closeAllConnections();
+          s.close();
+        },
+      };
+    }
+
+    it('compresses eligible static types and leaves small and binary files uncompressed', async () => {
+      const extensions = ['.js', '.mjs', '.css', '.html', '.svg', '.json', '.map', '.webmanifest', '.txt', '.xml', '.ico'];
+      const files: Record<string, string | Buffer> = {
+        'small.js': 'x'.repeat(1023),
+        'exact.js': 'x'.repeat(1024),
+        'photo.png': Buffer.alloc(2048, 0x41),
+        'icon.webp': Buffer.alloc(2048, 0x42),
+        'font.woff2': Buffer.alloc(2048, 0x43),
+        'font.woff': Buffer.alloc(2048, 0x44),
+      };
+      for (const ext of extensions) files[`sample${ext}`] = bigText(`sample${ext}`);
+
+      const srv = await serveFiles(files);
+      try {
+        for (const ext of extensions) {
+          const expected = Buffer.from(files[`sample${ext}`]);
+          const br = await srv.fetch(`/sample${ext}`, { headers: { 'accept-encoding': 'br' } });
+          expect(br.status, ext).toBe(200);
+          expect(br.headers['content-encoding'], ext).toBe('br');
+          expect(br.headers['content-length'], ext).toBe(String(br.raw.length));
+          expect(zlib.brotliDecompressSync(br.raw), ext).toEqual(expected);
+
+          const gz = await srv.fetch(`/sample${ext}`, { headers: { 'accept-encoding': 'gzip' } });
+          expect(gz.status, ext).toBe(200);
+          expect(gz.headers['content-encoding'], ext).toBe('gzip');
+          expect(gz.headers['content-length'], ext).toBe(String(gz.raw.length));
+          expect(zlib.gunzipSync(gz.raw), ext).toEqual(expected);
+        }
+
+        const exact = await srv.fetch('/exact.js', { headers: { 'accept-encoding': 'br' } });
+        expect(exact.headers['content-encoding']).toBe('br');
+        expect(zlib.brotliDecompressSync(exact.raw).toString()).toBe(files['exact.js']);
+
+        const small = await srv.fetch('/small.js', { headers: { 'accept-encoding': 'br, gzip' } });
+        expect(small.headers['content-encoding']).toBeUndefined();
+        expect(small.body).toBe(files['small.js']);
+        expect(small.headers.vary).toBe('Accept-Encoding');
+
+        for (const name of ['photo.png', 'icon.webp', 'font.woff2', 'font.woff']) {
+          const res = await srv.fetch(`/${name}`, { headers: { 'accept-encoding': 'br, gzip' } });
+          expect(res.headers['content-encoding'], name).toBeUndefined();
+          expect(res.headers.vary, name).toBeUndefined();
+          expect(res.raw, name).toEqual(files[name]);
+        }
+      } finally {
+        srv.close();
+      }
+    });
+
+    it('negotiates coding from Accept-Encoding weights, exclusions, case and wildcards', async () => {
+      const srv = await serveFiles({ 'app.js': bigText('negotiate') });
+      try {
+        const cases: Array<[string | undefined, string | undefined]> = [
+          [undefined, undefined],
+          ['', undefined],
+          ['   ', undefined],
+          ['gzip, br', 'br'],
+          ['GZIP, BR', 'br'],
+          ['br;q=0.5, gzip;q=0.9', 'gzip'],
+          ['br;q=0.8, gzip;q=0.8', 'br'],
+          ['br;q=0, gzip', 'gzip'],
+          ['br;q=0, gzip;q=0', undefined],
+          ['*', 'br'],
+          ['br;q=0, *', 'gzip'],
+          ['*;q=0', undefined],
+          ['gzip;q=0.5, *;q=0.8', 'br'],
+          ['br;q=0.5, *;q=0.8', 'gzip'],
+          ['gzip;q=0.5, *;q=0', 'gzip'],
+          ['br;q=0.000, gzip;q=0.001', 'gzip'],
+          ['br;q=invalid, gzip', 'gzip'],
+          ['deflate', undefined],
+          ['identity;q=1, br;q=0.5, gzip;q=0.5', undefined],
+        ];
+        for (const [accept, expected] of cases) {
+          const headers: Record<string, string> = accept === undefined ? {} : { 'accept-encoding': accept };
+          const res = await srv.fetch('/app.js', { headers });
+          expect(res.status, String(accept)).toBe(200);
+          expect(res.headers['content-encoding'], String(accept)).toBe(expected);
+        }
+      } finally {
+        srv.close();
+      }
+    });
+
+    it('compresses asynchronously once per version, shares concurrent runs, and tunes options for assets', async () => {
+      const srv = await serveFiles({
+        'app.js': bigText('regular-file', 4096),
+        'assets/chunk-abc123.js': bigText('asset-file', 4096),
+      });
+      const brSyncSpy = vi.spyOn(zlib, 'brotliCompressSync');
+      const gzSyncSpy = vi.spyOn(zlib, 'gzipSync');
+      const brSpy = vi.spyOn(zlib, 'brotliCompress');
+      const gzSpy = vi.spyOn(zlib, 'gzip');
+      try {
+        const concurrent = await Promise.all(Array.from({ length: 8 }, () => srv.fetch('/app.js', { headers: { 'accept-encoding': 'br' } })));
+        expect(brSpy).toHaveBeenCalledTimes(1);
+        for (const res of concurrent) {
+          expect(res.status).toBe(200);
+          expect(res.headers['content-encoding']).toBe('br');
+          expect(res.headers.etag).toBe(concurrent[0].headers.etag);
+          expect(zlib.brotliDecompressSync(res.raw).toString()).toBe(bigText('regular-file', 4096));
+        }
+        const regularOpts = (brSpy.mock.calls[0] as unknown[])[1] as { params: Record<number, number> };
+        expect(regularOpts.params[zlib.constants.BROTLI_PARAM_QUALITY]).toBe(5);
+        expect(regularOpts.params[zlib.constants.BROTLI_PARAM_SIZE_HINT]).toBeUndefined();
+
+        // Repeated request uses the cached compressed copy.
+        await srv.fetch('/app.js', { headers: { 'accept-encoding': 'br' } });
+        expect(brSpy).toHaveBeenCalledTimes(1);
+
+        // Non-asset gzip uses level 6; asset brotli uses quality 9 + SIZE_HINT and asset gzip uses level 9.
+        await srv.fetch('/app.js', { headers: { 'accept-encoding': 'gzip' } });
+        expect(((gzSpy.mock.calls[0] as unknown[])[1] as { level: number }).level).toBe(6);
+
+        await srv.fetch('/assets/chunk-abc123.js', { headers: { 'accept-encoding': 'br' } });
+        const assetBrOpts = (brSpy.mock.calls[1] as unknown[])[1] as { params: Record<number, number> };
+        expect(assetBrOpts.params[zlib.constants.BROTLI_PARAM_QUALITY]).toBe(9);
+        expect(assetBrOpts.params[zlib.constants.BROTLI_PARAM_SIZE_HINT]).toBe(4096);
+
+        await srv.fetch('/assets/chunk-abc123.js', { headers: { 'accept-encoding': 'gzip' } });
+        expect(((gzSpy.mock.calls[1] as unknown[])[1] as { level: number }).level).toBe(9);
+
+        // Updating the file creates a new version and re-compresses once.
+        await new Promise((resolve) => setTimeout(resolve, 20));
+        await writeFile(join(srv.root, 'app.js'), bigText('updated-file', 4096));
+        const updated = await srv.fetch('/app.js', { headers: { 'accept-encoding': 'br' } });
+        expect(brSpy).toHaveBeenCalledTimes(3);
+        expect(zlib.brotliDecompressSync(updated.raw).toString()).toBe(bigText('updated-file', 4096));
+        expect(updated.headers.etag).not.toBe(concurrent[0].headers.etag);
+
+        expect(brSyncSpy).not.toHaveBeenCalled();
+        expect(gzSyncSpy).not.toHaveBeenCalled();
+      } finally {
+        brSyncSpy.mockRestore();
+        gzSyncSpy.mockRestore();
+        brSpy.mockRestore();
+        gzSpy.mockRestore();
+        srv.close();
+      }
+    });
+
+    it('counts compressed copies toward the cache limit and handles completions after eviction', async () => {
+      const aBody = 'a'.repeat(1200);
+      const bBody = 'b'.repeat(1200);
+      const cBody = 'c'.repeat(1200);
+      const dBody = 'd'.repeat(50);
+      const srv = await serveFiles({ 'a.js': aBody, 'b.js': bBody, 'c.js': cBody, 'd.txt': dBody }, { cacheBytes: 1250 });
+      const probe = await open(join(srv.root, 'a.js'));
+      const reads = vi.spyOn(Object.getPrototypeOf(probe) as FileHandle, 'readFile');
+      await probe.close();
+      const brSpy = vi.spyOn(zlib, 'brotliCompress');
+      try {
+        // First file (1200 bytes) + its compressed copy (~30 bytes) fit in 1250 bytes.
+        const a1 = await srv.fetch('/a.js', { headers: { 'accept-encoding': 'br' } });
+        expect(a1.headers['content-encoding']).toBe('br');
+        await srv.fetch('/a.js', { headers: { 'accept-encoding': 'br' } });
+        expect(reads).toHaveBeenCalledTimes(1);
+        expect(brSpy).toHaveBeenCalledTimes(1);
+
+        // Second file evicts the first (releasing both its raw and compressed bytes).
+        await srv.fetch('/b.js', { headers: { 'accept-encoding': 'br' } });
+        expect(reads).toHaveBeenCalledTimes(2);
+        expect(brSpy).toHaveBeenCalledTimes(2);
+
+        await srv.fetch('/a.js', { headers: { 'accept-encoding': 'br' } });
+        expect(reads).toHaveBeenCalledTimes(3);
+        expect(brSpy).toHaveBeenCalledTimes(3);
+
+        // When raw + compressed exceeds maxBytes, the entry is still served compressed without breaking the limit.
+        brSpy.mockImplementationOnce(((_buf: Buffer, _opts: unknown, cb: (err: Error | null, out?: Buffer) => void) => {
+          cb(null, Buffer.alloc(100, 0x61));
+        }) as never);
+        const oversized = await srv.fetch('/c.js', { headers: { 'accept-encoding': 'br' } });
+        expect(oversized.status).toBe(200);
+        expect(oversized.headers['content-encoding']).toBe('br');
+
+        // Pause compression for c.js (returning a 100-byte compressed body), evict c.js with b.js (1200 bytes)
+        // while compression is running, then finish: c.js goes out compressed, and b.js + d.txt (1200 + 50 = 1250)
+        // both stay cached because c.js's stale compressed bytes were not counted.
+        let finishC!: () => void;
+        brSpy.mockImplementationOnce(((buf: Buffer, opts: zlib.BrotliOptions, cb: (err: Error | null, out?: Buffer) => void) => {
+          finishC = () => {
+            brSpy.mockRestore();
+            zlib.brotliCompress(buf, opts, cb);
+          };
+        }) as never);
+
+        const pendingC = srv.fetch('/c.js', { headers: { 'accept-encoding': 'br' } });
+        await vi.waitFor(() => expect(finishC).toBeTypeOf('function'));
+        await srv.fetch('/b.js', { headers: { 'accept-encoding': 'identity' } });
+        finishC();
+        const cRes = await pendingC;
+        expect(cRes.status).toBe(200);
+        expect(cRes.headers['content-encoding']).toBe('br');
+        expect(zlib.brotliDecompressSync(cRes.raw).toString()).toBe(cBody);
+
+        await srv.fetch('/d.txt');
+        const readsAfterD = reads.mock.calls.length;
+        await srv.fetch('/b.js', { headers: { 'accept-encoding': 'identity' } });
+        await srv.fetch('/d.txt');
+        expect(reads).toHaveBeenCalledTimes(readsAfterD);
+      } finally {
+        reads.mockRestore();
+        brSpy.mockRestore();
+        srv.close();
+      }
+    });
+
+    it('sends raw when compressed output is not smaller or when compression fails', async () => {
+      const text = bigText('fallback', 1500);
+      const srv = await serveFiles({ 'not-smaller.js': text, 'fails.js': text });
+      const brSpy = vi.spyOn(zlib, 'brotliCompress');
+      try {
+        // Equal or larger compressed output is discarded in favour of the raw file.
+        brSpy.mockImplementationOnce(((_buf: Buffer, _opts: unknown, cb: (err: Error | null, out?: Buffer) => void) => {
+          cb(null, Buffer.alloc(text.length, 0x7a));
+        }) as never);
+        const rawFallback = await srv.fetch('/not-smaller.js', { headers: { 'accept-encoding': 'br' } });
+        expect(rawFallback.status).toBe(200);
+        expect(rawFallback.headers['content-encoding']).toBeUndefined();
+        expect(rawFallback.headers['content-length']).toBe(String(text.length));
+        expect(rawFallback.headers.etag).toMatch(/^"[\w-]{22}"$/);
+        expect(rawFallback.headers.vary).toBe('Accept-Encoding');
+        expect(rawFallback.body).toBe(text);
+
+        // Compression failure falls back to the raw file and never sends an error.
+        brSpy.mockImplementationOnce(((_buf: Buffer, _opts: unknown, cb: (err: Error | null) => void) => {
+          cb(new Error('zlib failed'));
+        }) as never);
+        const errorFallback = await srv.fetch('/fails.js', { headers: { 'accept-encoding': 'br' } });
+        expect(errorFallback.status).toBe(200);
+        expect(errorFallback.headers['content-encoding']).toBeUndefined();
+        expect(errorFallback.headers['content-length']).toBe(String(text.length));
+        expect(errorFallback.headers.etag).toMatch(/^"[\w-]{22}"$/);
+        expect(errorFallback.headers.vary).toBe('Accept-Encoding');
+        expect(errorFallback.body).toBe(text);
+      } finally {
+        brSpy.mockRestore();
+        srv.close();
+      }
+    });
+
+    it('sets and appends Vary: Accept-Encoding without overwriting existing Vary values', async () => {
+      const files = { 'app.js': bigText('vary'), 'icon.webp': Buffer.alloc(2048, 0x45) };
+      const withOrigin = await serveFiles(files, { headers: { ...securityHeaders(), Vary: 'Origin' } });
+      const withBoth = await serveFiles(files, { headers: { ...securityHeaders(), vary: 'Origin, Accept-Encoding' } });
+      try {
+        expect((await withOrigin.fetch('/app.js', { headers: { 'accept-encoding': 'br' } })).headers.vary).toBe('Origin, Accept-Encoding');
+        const raw = await withOrigin.fetch('/app.js');
+        expect(raw.headers.vary).toBe('Origin, Accept-Encoding');
+        expect((await withOrigin.fetch('/app.js', { headers: { 'if-none-match': raw.headers.etag as string } })).headers.vary).toBe('Origin, Accept-Encoding');
+        expect((await withOrigin.fetch('/icon.webp', { headers: { 'accept-encoding': 'br' } })).headers.vary).toBe('Origin');
+
+        expect((await withBoth.fetch('/app.js', { headers: { 'accept-encoding': 'gzip' } })).headers.vary).toBe('Origin, Accept-Encoding');
+      } finally {
+        withOrigin.close();
+        withBoth.close();
+      }
+    });
+
+    it('uses per-coding ETags, answers 304 only for the coding it would send, and handles HEAD', async () => {
+      const body = bigText('etag-test', 2048);
+      const srv = await serveFiles({ 'app.js': body });
+      try {
+        const rawRes = await srv.fetch('/app.js');
+        const brRes = await srv.fetch('/app.js', { headers: { 'accept-encoding': 'br' } });
+        const gzRes = await srv.fetch('/app.js', { headers: { 'accept-encoding': 'gzip' } });
+
+        const rawTag = rawRes.headers.etag as string;
+        const brTag = brRes.headers.etag as string;
+        const gzTag = gzRes.headers.etag as string;
+        expect(rawTag).toMatch(/^"[\w-]{22}"$/);
+        expect(brTag).toBe(`${rawTag.slice(0, -1)}-br"`);
+        expect(gzTag).toBe(`${rawTag.slice(0, -1)}-gz"`);
+
+        for (const inm of [brTag, `W/${brTag}`, `${gzTag}, ${brTag}`]) {
+          const notModified = await srv.fetch('/app.js', { headers: { 'accept-encoding': 'br', 'if-none-match': inm } });
+          expect(notModified.status, inm).toBe(304);
+          expect(notModified.headers.etag, inm).toBe(brTag);
+          expect(notModified.headers.vary, inm).toBe('Accept-Encoding');
+          expect(notModified.raw.length, inm).toBe(0);
+        }
+
+        // Another coding's copy is other bytes: sent anew, as this coding.
+        for (const inm of [gzTag, rawTag, `W/${rawTag}`]) {
+          const mismatch = await srv.fetch('/app.js', { headers: { 'accept-encoding': 'br', 'if-none-match': inm } });
+          expect(mismatch.status, inm).toBe(200);
+          expect(mismatch.headers.etag, inm).toBe(brTag);
+        }
+
+        // HEAD matches GET headers without a body.
+        const headBr = await srv.fetch('/app.js', { method: 'HEAD', headers: { 'accept-encoding': 'br' } });
+        expect(headBr.status).toBe(200);
+        expect(headBr.headers['content-encoding']).toBe('br');
+        expect(headBr.headers['content-length']).toBe(brRes.headers['content-length']);
+        expect(headBr.headers.etag).toBe(brTag);
+        expect(headBr.headers.vary).toBe('Accept-Encoding');
+        expect(headBr.headers['content-type']).toBe(brRes.headers['content-type']);
+        expect(headBr.raw.length).toBe(0);
+      } finally {
+        srv.close();
+      }
+    });
+
+    it('compresses HTML pages after link injection', async () => {
+      const padding = `<!-- ${'p'.repeat(960)} -->`;
+      const html = `<!doctype html><html><head><title>Daybook</title>${padding}</head><body><div id="root"></div></body></html>`;
+      const links = { privacy: 'https://example.org/privacy', terms: '', contact: 'mailto:hello@example.org' };
+      const plain = await serveFiles({ 'index.html': html });
+      const withLinks = await serveFiles({ 'index.html': html }, { links });
+      try {
+        for (const path of ['/', '/app/settings']) {
+          const br = await withLinks.fetch(path, { headers: { 'accept-encoding': 'br' } });
+          expect(br.status, path).toBe(200);
+          expect(br.headers['content-encoding'], path).toBe('br');
+          expect(br.headers.etag, path).toMatch(/^"[\w-]{22}-br"$/);
+          const text = zlib.brotliDecompressSync(br.raw).toString();
+          expect(text, path).toContain(`<meta name="${LINKS_META}"`);
+          expect(text, path).toContain('https://example.org/privacy');
+
+          const plainBr = await plain.fetch(path, { headers: { 'accept-encoding': 'br' } });
+          expect(br.headers.etag, path).not.toBe(plainBr.headers.etag);
+        }
+      } finally {
+        plain.close();
+        withLinks.close();
+      }
+    });
+
+    it('never compresses answers from the sign-in API or the DAV proxy', async () => {
+      const payload = JSON.stringify({ ok: true, padding: 'x'.repeat(2048) });
+      const apiServer = createAppServer({
+        root: join(dir, 'dist'),
+        daybook: {
+          handleApi: async (req: IncomingMessage, res: ServerResponse) => {
+            if (!req.url?.startsWith('/api/daybook/')) return false;
+            res.setHeader('content-type', 'application/json');
+            res.end(payload);
+            return true;
+          },
+          guardProxy: async (req: IncomingMessage, res: ServerResponse, next: (req: IncomingMessage, res: ServerResponse) => unknown) => next(req, res),
+        } as never,
+        proxy: async (req, res) => {
+          if (req.url !== '/dav-proxy') return false;
+          res.setHeader('content-type', 'application/xml');
+          res.end(`<multistatus>${'x'.repeat(2048)}</multistatus>`);
+          return true;
+        },
+      });
+      try {
+        const at = await listen(apiServer);
+        const apiRes = await get('/api/daybook/session', { port: at, headers: { 'accept-encoding': 'br, gzip' } });
+        expect(apiRes.status).toBe(200);
+        expect(apiRes.headers['content-encoding']).toBeUndefined();
+        expect(apiRes.body).toBe(payload);
+
+        const proxyRes = await get('/dav-proxy', { method: 'PROPFIND', port: at, headers: { 'accept-encoding': 'br, gzip' } });
+        expect(proxyRes.status).toBe(200);
+        expect(proxyRes.headers['content-encoding']).toBeUndefined();
+        expect(proxyRes.body).toBe(`<multistatus>${'x'.repeat(2048)}</multistatus>`);
+      } finally {
+        apiServer.closeAllConnections();
+        apiServer.close();
+      }
     });
   });
 

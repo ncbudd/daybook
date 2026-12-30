@@ -9,6 +9,8 @@ import { open, realpath } from 'node:fs/promises';
 import { createServer } from 'node:http';
 import { extname, join, normalize, resolve, sep } from 'node:path';
 import { fileURLToPath } from 'node:url';
+import { promisify } from 'node:util';
+import zlib from 'node:zlib';
 import { createDaybook } from './daybook/daybook.mjs';
 import { handleDavProxy, proxyNotices } from './davProxy.mjs';
 import { resolveLinks } from './publicConfig.mjs';
@@ -63,9 +65,101 @@ async function openFile(path, realRoot) {
   return null;
 }
 
+const brotliAsync = promisify((buf, options, cb) => zlib.brotliCompress(buf, options, cb));
+const gzipAsync = promisify((buf, options, cb) => zlib.gzip(buf, options, cb));
+
+const COMPRESSIBLE_EXTENSIONS = new Set([
+  '.js',
+  '.mjs',
+  '.css',
+  '.html',
+  '.svg',
+  '.json',
+  '.map',
+  '.webmanifest',
+  '.txt',
+  '.xml',
+  '.ico',
+]);
+const MIN_COMPRESS_BYTES = 1024;
+const ETAG_SUFFIX = { br: '-br', gzip: '-gz' };
+
 function matchesEtag(header, etag) {
   if (typeof header !== 'string') return false;
-  return header.split(',').some((tag) => tag.trim() === '*' || tag.trim().replace(/^W\//, '') === etag);
+  return header.split(',').some((raw) => {
+    const tag = raw.trim();
+    return tag === '*' || tag.replace(/^W\//, '') === etag;
+  });
+}
+
+function appendVary(res, token) {
+  const current = res.getHeader('vary');
+  if (current === undefined || current === '') {
+    res.setHeader('vary', token);
+    return;
+  }
+  const list = (Array.isArray(current) ? current.join(',') : String(current))
+    .split(',')
+    .map((v) => v.trim())
+    .filter(Boolean);
+  if (!list.some((v) => v.toLowerCase() === token.toLowerCase())) list.push(token);
+  res.setHeader('vary', list.join(', '));
+}
+
+/**
+ * Picks `'br'`, `'gzip'`, or `'identity'` from Accept-Encoding: tokens are
+ * case-insensitive, q-values are honoured, q=0 excludes a coding, `*` counts
+ * for codings not named, and `br` wins over `gzip` when their q matches.
+ */
+function negotiateEncoding(header) {
+  if (Array.isArray(header)) header = header.join(',');
+  if (typeof header !== 'string' || !header.trim()) return 'identity';
+
+  const qValues = new Map();
+  for (const part of header.split(',')) {
+    const trimmed = part.trim();
+    if (!trimmed) continue;
+    const [rawToken, ...params] = trimmed.split(';');
+    const token = rawToken.trim().toLowerCase();
+    if (!token) continue;
+
+    let q = 1;
+    let valid = true;
+    for (const param of params) {
+      const eq = param.indexOf('=');
+      if (eq < 0) continue;
+      if (param.slice(0, eq).trim().toLowerCase() !== 'q') continue;
+      const val = param.slice(eq + 1).trim();
+      if (!/^(?:0(?:\.\d{1,3})?|1(?:\.0{1,3})?)$/.test(val)) {
+        valid = false;
+        break;
+      }
+      q = Number(val);
+    }
+    if (!valid) continue;
+    if (!qValues.has(token) || q > qValues.get(token)) qValues.set(token, q);
+  }
+
+  const wildcard = qValues.get('*') ?? 0;
+  const brQ = qValues.has('br') ? qValues.get('br') : wildcard;
+  const gzipQ = qValues.has('gzip') ? qValues.get('gzip') : wildcard;
+  const identityQ = qValues.has('identity') ? qValues.get('identity') : wildcard;
+
+  if (brQ <= 0 && gzipQ <= 0) return 'identity';
+  if (identityQ > brQ && identityQ > gzipQ) return 'identity';
+  return brQ >= gzipQ ? 'br' : 'gzip';
+}
+
+function compressBuffer(data, coding, isAsset) {
+  if (coding === 'br') {
+    const params = {
+      [zlib.constants.BROTLI_PARAM_QUALITY]: isAsset ? 9 : 5,
+      // Assets are hashed and immutable, so the extra hint and quality pay off across visits.
+      ...(isAsset ? { [zlib.constants.BROTLI_PARAM_SIZE_HINT]: data.length } : {}),
+    };
+    return brotliAsync(data, { params });
+  }
+  return gzipAsync(data, { level: isAsset ? 9 : 6 });
 }
 
 function sendPlain(res, status, text = '') {
@@ -101,23 +195,30 @@ export function linksInjector(links) {
 const STATIC_CACHE_BYTES = 64 * 1024 * 1024;
 
 /**
- * The contents of the static files and their validators, one copy for all
- * connections: with a copy per request, readers that stall halfway would fill
- * the memory. `load(file, inject)` takes what openFile gave, so every check of
- * the path has been made for this very request, and closes its handle. A file
- * is read again once its inode, times or size changed (the change time too: a
- * rebuilt file often keeps its size and modification time). Requests that come
- * while a file is being read wait for that one read. Beyond `maxBytes` the
- * files asked for longest ago are dropped; a larger one is never kept.
+ * The contents of the static files, their validators and their compressed copies,
+ * one entry for all connections: with a copy per request, readers that stall
+ * halfway would fill the memory. `load(file, options)` takes what openFile gave,
+ * so every check of the path has been made for this very request, and closes
+ * its handle. A file is read again once its inode, times or size changed (the
+ * change time too: a rebuilt file often keeps its size and modification time).
+ * Compressed copies are built asynchronously on first demand and shared across
+ * concurrent requests. Beyond `maxBytes` the entries asked for longest ago are
+ * dropped; a larger one is never kept.
  */
 function createFileCache(maxBytes) {
-  /** key -> { stamp, content, bytes }, the ones used last at the end; `bytes` is 0 until the file is read. */
+  /** key -> { stamp, raw, variants, bytes }, the ones used last at the end; `bytes` is 0 until the file is read. */
   const entries = new Map();
   let total = 0;
   const drop = (key, entry) => {
     if (entries.get(key) !== entry) return;
     entries.delete(key);
     total -= entry.bytes;
+  };
+  const evict = (keep) => {
+    for (const [oldKey, old] of entries) {
+      if (total <= maxBytes) break;
+      if (old !== keep && old.bytes) drop(oldKey, old);
+    }
   };
 
   async function read(handle, inject) {
@@ -132,36 +233,75 @@ function createFileCache(maxBytes) {
     return { data, etag: `"${createHash('sha256').update(data).digest('base64url').slice(0, 22)}"` };
   }
 
-  return async function load({ handle, path, stat }, inject) {
+  function getVariant(key, entry, raw, coding, isAsset) {
+    if (!entry.variants[coding]) {
+      entry.variants[coding] = (async () => {
+        let compressed;
+        try {
+          compressed = await compressBuffer(raw.data, coding, isAsset);
+        } catch {
+          // Never fail a request if compression errors; clear so a transient failure can recover.
+          delete entry.variants[coding];
+          return null;
+        }
+        if (compressed.length >= raw.data.length) return null;
+        // Only count the compressed copy if this entry is still cached; an evicted entry still serves its requester.
+        if (entries.get(key) === entry) {
+          if (entry.bytes + compressed.length > maxBytes) {
+            drop(key, entry);
+          } else {
+            entry.bytes += compressed.length;
+            total += compressed.length;
+            evict(entry);
+          }
+        }
+        return {
+          data: compressed,
+          etag: `${raw.etag.slice(0, -1)}${ETAG_SUFFIX[coding]}"`,
+          encoding: coding,
+        };
+      })();
+    }
+    return entry.variants[coding];
+  }
+
+  return async function load({ handle, path, stat }, { inject = null, compressible = false, coding = 'identity', isAsset = false } = {}) {
     const key = inject ? `${path}\0injected` : path;
     const stamp = `${stat.dev}:${stat.ino}:${stat.mtimeMs}:${stat.ctimeMs}:${stat.size}`;
-    const known = entries.get(key);
-    if (known?.stamp === stamp) {
+    let entry = entries.get(key);
+    if (entry?.stamp === stamp) {
       entries.delete(key);
-      entries.set(key, known);
+      entries.set(key, entry);
       await handle.close();
-      return known.content;
-    }
-    if (known) drop(key, known);
-    const entry = { stamp, content: read(handle, inject), bytes: 0 };
-    entries.set(key, entry);
-    try {
-      const { data } = await entry.content;
-      if (data.length > maxBytes) {
-        drop(key, entry);
-      } else if (entries.get(key) === entry) {
-        entry.bytes = data.length;
-        total += data.length;
-        for (const [oldKey, old] of entries) {
-          if (total <= maxBytes) break;
-          if (old !== entry && old.bytes) drop(oldKey, old);
+    } else {
+      if (entry) drop(key, entry);
+      const created = { stamp, bytes: 0, variants: {}, raw: null };
+      created.raw = (async () => {
+        try {
+          const content = await read(handle, inject);
+          if (content.data.length > maxBytes) {
+            drop(key, created);
+          } else if (entries.get(key) === created) {
+            created.bytes = content.data.length;
+            total += content.data.length;
+            evict(created);
+          }
+          return content;
+        } catch (err) {
+          drop(key, created);
+          throw err;
         }
-      }
-    } catch (err) {
-      drop(key, entry);
-      throw err;
+      })();
+      entries.set(key, created);
+      entry = created;
     }
-    return entry.content;
+
+    const raw = await entry.raw;
+    if (compressible && coding !== 'identity' && raw.data.length >= MIN_COMPRESS_BYTES) {
+      const variant = await getVariant(key, entry, raw, coding, isAsset);
+      if (variant) return variant;
+    }
+    return { data: raw.data, etag: raw.etag, encoding: null };
   };
 }
 
@@ -203,16 +343,28 @@ async function serveStatic(req, res, root, realRoot, headers, inject, load) {
     if (!opened) return sendPlain(res, 404, 'Not found - did you run "npm run build"?');
   }
 
-  const { data, etag } = await load(opened, extname(file).toLowerCase() === '.html' ? inject : null);
+  const ext = extname(file).toLowerCase();
+  const compressible = COMPRESSIBLE_EXTENSIONS.has(ext);
+  const isAsset = file.startsWith(join(root, 'assets') + sep);
+  const coding = compressible ? negotiateEncoding(req.headers['accept-encoding']) : 'identity';
+  const { data, etag, encoding } = await load(opened, {
+    inject: ext === '.html' ? inject : null,
+    compressible,
+    coding,
+    isAsset,
+  });
+
   res.setHeader('etag', etag);
   // Hashed assets never change; everything else (index.html, sw.js, the
   // manifest) must be revalidated so updates and fixes reach users.
-  res.setHeader('cache-control', file.startsWith(join(root, 'assets') + sep) ? 'public, max-age=31536000, immutable' : 'no-cache');
+  res.setHeader('cache-control', isAsset ? 'public, max-age=31536000, immutable' : 'no-cache');
+  if (compressible) appendVary(res, 'Accept-Encoding');
   if (matchesEtag(req.headers['if-none-match'], etag)) {
     res.statusCode = 304;
     return res.end();
   }
-  res.setHeader('content-type', MIME[extname(file).toLowerCase()] ?? 'application/octet-stream');
+  res.setHeader('content-type', MIME[ext] ?? 'application/octet-stream');
+  if (encoding) res.setHeader('content-encoding', encoding);
   res.setHeader('content-length', data.length);
   res.end(req.method === 'HEAD' ? undefined : data);
 }
@@ -247,6 +399,8 @@ export function createRequestHandler({ root = DIST, headers = securityHeaders(),
       if (daybook?.redirectDirect?.(req, res)) return;
       if (daybook && (await daybook.handleApi(req, res))) return;
       if (await relay(req, res)) return;
+      // Only static files are compressed: answers from the sign-in API and the
+      // DAV proxy can mix secrets with attacker-controlled text (BREACH).
       await serveStatic(req, res, base, resolveRealBase(), headers, inject, load);
     } catch (err) {
       console.error(err);
