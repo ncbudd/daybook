@@ -98,7 +98,7 @@ final class WidgetLook {
     /** The looks offered by the settings screen on {@code sdk}: Phone colors only from Android 12 (SDK 31) on. */
     static List<Choice> choices(int sdk) {
         List<Choice> out = new ArrayList<>();
-        out.add(new Choice(WidgetOptions.LOOK_SYSTEM, "As the phone"));
+        out.add(new Choice(WidgetOptions.LOOK_SYSTEM, "Light or dark, like the phone"));
         out.add(new Choice(WidgetOptions.LOOK_LIGHT, "Light"));
         out.add(new Choice(WidgetOptions.LOOK_DARK, "Dark"));
         if (supportsPhoneColors(sdk)) out.add(new Choice(WidgetOptions.LOOK_PHONE, "Phone colors"));

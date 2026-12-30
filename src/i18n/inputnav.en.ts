@@ -37,7 +37,7 @@ export const inputNavEn = {
   'palette.goToDate': 'Go to date...',
   'palette.searchFor': 'Search for "{q}"',
   'palette.showView': '{view} view',
-  'palette.quickAdd': 'Quick add event',
+  'palette.quickAdd': 'Quick add',
   'palette.showTasks': 'Show tasks panel',
   'palette.hideTasks': 'Hide tasks panel',
   'palette.hideCalendar': 'Hide calendar: {name}',

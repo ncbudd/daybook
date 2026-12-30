@@ -94,11 +94,19 @@ describe('the first frame', () => {
     expect(JSON.parse(read('capacitor.config.json')).backgroundColor.toUpperCase()).toBe(surface);
     for (const file of [`${RES}/values/styles.xml`, `${RES}/values-v27/styles.xml`]) {
       const styles = read(file);
-      const window = /<style name="AppTheme.NoActionBar" parent="Theme.AppCompat.Light.NoActionBar">([\s\S]*?)<\/style>/.exec(styles)?.[1] ?? '';
+      const window = /<style name="AppTheme.NoActionBar" parent="Theme.AppCompat.DayNight.NoActionBar">([\s\S]*?)<\/style>/.exec(styles)?.[1] ?? '';
       expect(window, file).toContain('<item name="android:windowBackground">@color/surface</item>');
       expect(window, file).toContain('<item name="android:windowLightStatusBar">true</item>');
     }
     expect(read(`${RES}/values-v27/styles.xml`)).toContain('<item name="android:windowLightNavigationBar">true</item>');
+    // The same colour while the phone is dark: only one file sets it.
+    const night = files(RES).filter((file) => file.includes('/values-night'));
+    expect(night.length).toBeGreaterThan(0);
+    for (const file of night) expect(read(file), file).not.toContain('name="surface"');
+  });
+
+  it('has a window theme that can be dark, without which the page never hears that the phone is', () => {
+    for (const file of [`${RES}/values/styles.xml`, `${RES}/values-v27/styles.xml`]) expect(read(file), file).toContain('<style name="AppTheme.NoActionBar" parent="Theme.AppCompat.DayNight.NoActionBar">');
   });
 
   it('shows a light splash with the icon on its paper disc, on every Android version', () => {

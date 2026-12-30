@@ -73,7 +73,7 @@ describe('Fab', () => {
     expect(button.getAttribute('aria-label')).toBe('New event');
     flushSync(() => button.click());
     const items = [...host.querySelectorAll<HTMLButtonElement>('[role="menuitem"]')];
-    expect(items.map((b) => b.textContent)).toEqual(['Quick add event', 'New task', 'New event']);
+    expect(items.map((b) => b.textContent)).toEqual(['Quick add', 'New task', 'New event']);
     flushSync(() => items[2].click());
     expect(actions.startNewEvent).toHaveBeenCalledTimes(1);
     expect(host.querySelector('[role="menu"]')).toBeNull();

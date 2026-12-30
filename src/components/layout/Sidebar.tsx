@@ -155,7 +155,7 @@ function NewButton() {
           },
           {
             // Daybook: one line, Fantastical-style.
-            label: 'Quick add event…',
+            label: 'Quick add…',
             icon: <Sparkles size={16} />,
             hint: 'Q',
             onSelect: () => {

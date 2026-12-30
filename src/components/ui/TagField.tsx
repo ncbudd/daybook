@@ -153,6 +153,7 @@ export function TagField({ value, onChange, label, placeholder, flushRef, onDraf
         placeholder={value.length ? '' : placeholder}
         aria-label={label}
         autoComplete="off"
+        autoCapitalize="none"
         {...suggestionKeys.inputProps}
         onFocus={() => setFocused(true)}
         onBlur={() => {

@@ -95,7 +95,7 @@ export function Fab() {
   };
   const options = [
     ...(hasTemplates ? [{ key: 'template', label: t('template.newFrom'), icon: <BookmarkCheck size={20} />, run: openTemplatePicker }] : []),
-    { key: 'quick', label: 'Quick add event', icon: <Sparkles size={20} />, run: openQuickAddEvent },
+    { key: 'quick', label: 'Quick add', icon: <Sparkles size={20} />, run: openQuickAddEvent },
     { key: 'task', label: t('sidebar.newTask'), icon: <ListTodo size={20} />, run: () => openNewTask() },
     { key: 'event', label: t('sidebar.newEvent'), icon: <CalendarPlus size={20} />, run: startNewEvent },
   ];

@@ -19,7 +19,7 @@ const FAB_CHOICES: { value: FabAction; label: string }[] = [
   { value: 'menu', label: 'Show a menu' },
   { value: 'event', label: 'New event' },
   { value: 'task', label: 'New task' },
-  { value: 'quick', label: 'Quick add event' },
+  { value: 'quick', label: 'Quick add' },
 ];
 
 function allTimezones(): string[] {
