@@ -2,7 +2,7 @@
 // Quick Create asks before it throws away what was typed (as the full editor does), also for Back; empty, it closes at once.
 import { act, createElement as h } from 'react';
 import { createRoot, type Root } from 'react-dom/client';
-import { afterEach, beforeAll, beforeEach, describe, expect, it } from 'vitest';
+import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, it } from 'vitest';
 import { handleBackButton } from '@/components/onboarding/back';
 import { LOCAL_ACCOUNT_ID, useData, type Calendar } from '@/store/data';
 import { DEFAULT_SETTINGS, useSettings } from '@/store/settings';
@@ -32,6 +32,9 @@ afterEach(() => {
   useUi.setState({ quickCreate: null, eventEditor: null, confirmPrompt: null });
   document.body.innerHTML = '';
 });
+
+// The press outside is waited out for a tenth of a second (swallowClick): not after the page of this file is gone.
+afterAll(() => new Promise((done) => setTimeout(done, 150)));
 
 async function open() {
   const host = document.body.appendChild(document.createElement('div'));
