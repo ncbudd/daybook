@@ -295,13 +295,13 @@ export function parseQuickEvent(
     }, true);
   }
   if (!date) {
-    take(new RegExp(`\\s(?:on\\s)?(?:the\\s)?(\\d{1,2})(?:st|nd|rd|th)?\\s(?:of\\s)?${MONTH}\\.?(?=\\s)`, 'i'), (m) => {
+    take(new RegExp(`\\s(?:on\\s)?(?:the\\s)?(\\d{1,2})(?:st|nd|rd|th)?\\s(?:of\\s)?${MONTH}\\.?(?:,?\\s(20\\d{2}))?(?=\\s)`, 'i'), (m) => {
       const month = monthOf(m[2]);
       const d = Number(m[1]);
-      if (!realDay(2024, month, d)) return false;
-      let year = today.getFullYear();
-      if (new Date(year, month, d) < today) year += 1;
-      while (!realDay(year, month, d)) year += 1;
+      if (!realDay(m[3] ? Number(m[3]) : 2024, month, d)) return false;
+      let year = m[3] ? Number(m[3]) : today.getFullYear();
+      if (!m[3] && new Date(year, month, d) < today) year += 1;
+      while (!m[3] && !realDay(year, month, d)) year += 1;
       date = new Date(year, month, d);
       return true;
     }, true);

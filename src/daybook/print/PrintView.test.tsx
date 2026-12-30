@@ -12,6 +12,7 @@ import { DEFAULT_SETTINGS, useSettings } from '@/store/settings';
 import { useUi } from '@/store/ui';
 import { applyTheme, themeById } from '@/theme/themes';
 import { useShortcuts } from '@/app/useShortcuts';
+import { printCalendar } from './print';
 import { PrintHost } from './PrintHost';
 import { PrintView } from './PrintView';
 
@@ -115,6 +116,32 @@ afterEach(() => {
 });
 
 describe('PrintHost lifecycle', () => {
+  it('waits for the paper view when Print is chosen before it is there, and tries again after a failed load', async () => {
+    const load = vi.fn<() => Promise<typeof PrintView>>(() => Promise.reject(new Error('offline')));
+    root = createRoot(document.getElementById('root')!);
+    flushSync(() => root!.render(h(PrintHost, { load })));
+    await vi.waitFor(() => expect(load).toHaveBeenCalledTimes(1));
+    await new Promise((r) => setTimeout(r, 0));
+
+    let arrived = () => {};
+    load.mockImplementation(() => new Promise((done) => (arrived = () => done(PrintView))));
+    const paper: boolean[] = [];
+    vi.spyOn(window, 'print').mockImplementation(() => {
+      window.dispatchEvent(new Event('beforeprint'));
+      paper.push(!!document.querySelector('#print-root h1'));
+      window.dispatchEvent(new Event('afterprint'));
+    });
+    printCalendar();
+    expect(load).toHaveBeenCalledTimes(2);
+    expect(paper).toEqual([]);
+    arrived();
+    await vi.waitFor(() => expect(paper).toEqual([true]));
+    // There now: printed at once.
+    printCalendar();
+    expect(paper).toEqual([true, true]);
+    expect(load).toHaveBeenCalledTimes(2);
+  });
+
   it('loads PrintView when idle, renders synchronously into #print-root on beforeprint, and removes it on afterprint', async () => {
     const load = vi.fn(() => Promise.resolve(PrintView));
     const host = document.getElementById('root')!;

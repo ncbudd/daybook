@@ -1,5 +1,6 @@
 import { afterEach, describe, expect, it } from 'vitest';
 import type { RawObject } from '@/lib/ical/parse';
+import { parseQuery } from '@/lib/searchIndex';
 import { addTags, clearTagsCache, existingTags, knownFoldedTags, MAX_TAG_LENGTH, MAX_TAGS, objectCategories, readRawCategories, suggestTags, tagSearchToken } from './tags';
 
 const raw = (calendarId: string, url: string, lines: string[]): RawObject => ({
@@ -161,5 +162,7 @@ describe('addTags and tagSearchToken', () => {
   it('formats single-word and multi-word tags for search', () => {
     expect(tagSearchToken('work')).toBe('tag:work');
     expect(tagSearchToken('two words')).toBe('tag:"two words"');
+    // Whatever the tag, its token finds it again.
+    for (const tag of ['work', 'two words', '24" monitor', '"VIP"', 'a\\b', 'back\\ slash', 'ends with \\ "', 'ends in \\']) expect(parseQuery(tagSearchToken(tag)), tag).toEqual({ text: '', tags: [tag.toLowerCase()] });
   });
 });

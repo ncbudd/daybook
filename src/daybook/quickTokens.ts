@@ -36,6 +36,8 @@ export interface QuickTokens {
   /** Minutes before the start, in the order written, without repeats. */
   alarms: number[];
   repeat?: QuickRepeat;
+  /** What followed "until", as typed. */
+  untilText?: string;
 }
 
 const DAY_NAMES: Record<string, number> = {
@@ -83,9 +85,10 @@ function parseUntilDate(phrase: string, now: Date): Date | null {
  * Extracts a repeat phrase and, when one is found, an optional "until <date>" end.
  * `keepSingleDay` leaves "on monday" in the text for standalone callers of `extractQuickTokens`.
  */
-export function extractRepeat(paddedText: string, now = new Date(), keepSingleDay = true): { text: string; repeat?: QuickRepeat } {
+export function extractRepeat(paddedText: string, now = new Date(), keepSingleDay = true): { text: string; repeat?: QuickRepeat; untilText?: string } {
   let text = paddedText;
   let repeat: QuickRepeat | undefined;
+  let untilText: string | undefined;
 
   // Repeats, the most specific phrase first. The first one found counts.
   const take = (re: RegExp, use: (m: RegExpExecArray) => { repeat: QuickRepeat; keep?: string } | null) => {
@@ -155,13 +158,28 @@ export function extractRepeat(paddedText: string, now = new Date(), keepSingleDa
       }
       if (end) {
         repeat = { ...repeat, until: endOfDayLocal(end) };
+        untilText = after.slice(0, matchedLen);
         text = `${text.slice(0, m.index)} ${after.slice(matchedLen)}`;
         break;
       }
     }
   }
 
-  return { text: squeeze(text), repeat };
+  return { text: squeeze(text), repeat, untilText };
+}
+
+/** Words that count from today, wherever the first one falls. */
+const FROM_TODAY = /\b(?:today|tonight|tomorrow|tmrw?|days?|weeks?|months?|next|this|in)\b/i;
+
+/**
+ * The repeat with an end that is not before its first day `start`, or it would never happen: a day or month typed without
+ * a year is the next one after `start`; any other end is left out, and comes back as `left` for the title.
+ */
+export function endAfterStart(repeat: QuickRepeat | undefined, untilText: string | undefined, start: Date): { repeat?: QuickRepeat; left?: string } {
+  if (!repeat?.until || !untilText || repeat.until >= start) return { repeat };
+  const next = FROM_TODAY.test(untilText) ? null : parseUntilDate(untilText.trim(), start);
+  if (next && endOfDayLocal(next) >= start) return { repeat: { ...repeat, until: endOfDayLocal(next) } };
+  return { repeat: { ...repeat, until: undefined }, left: `until ${untilText.trim()}` };
 }
 
 /** Takes the calendar, reminder and repeat tokens out of a line. */
@@ -181,7 +199,7 @@ export function extractQuickTokens(input: string, now = new Date(), options?: { 
   const alarms = reminders.found.map((r) => r.minutes);
 
   const rep = extractRepeat(text, now, options?.keepSingleDay ?? true);
-  return { text: squeeze(rep.text).trim(), calendarQuery, alarms, repeat: rep.repeat };
+  return { text: squeeze(rep.text).trim(), calendarQuery, alarms, repeat: rep.repeat, untilText: rep.untilText };
 }
 
 const fold = (s: string) =>
@@ -310,13 +328,15 @@ export function parseQuickLine(input: string, calendars: readonly { id: string; 
     }
   }
   const match = tokens.calendarQuery ? matchCalendar(tokens.calendarQuery, calendars) : undefined;
+  const { repeat, left } = endAfterStart(tokens.repeat, tokens.untilText, event.start);
+  if (left) event = { ...event, title: `${event.title} ${left}`.trim() };
   return {
     ...event,
     calendar: match && { id: match.id, name: match.name },
     calendarQuery: tokens.calendarQuery,
     unknownCalendar: tokens.calendarQuery && !match ? tokens.calendarQuery : undefined,
     alarms: tokens.alarms,
-    repeat: tokens.repeat,
-    rrule: tokens.repeat && repeatRule(tokens.repeat, event.start),
+    repeat,
+    rrule: repeat && repeatRule(repeat, event.start),
   };
 }

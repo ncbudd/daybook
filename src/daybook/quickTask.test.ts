@@ -147,6 +147,13 @@ describe('parseQuickTask', () => {
     });
   });
 
+  it('never ends a repeat before the first due date', () => {
+    expect(task('Bills every 20th until 10th', new Date(2026, 2, 5, 9))).toMatchObject({ title: 'Bills', due: at(2026, 2, 20), rrule: { until: new Date(2026, 3, 10, 23, 59, 59) } });
+    const past = task('Bills every friday until may 1 2020');
+    expect(past.title).toBe('Bills until may 1 2020');
+    expect(past.rrule!.until).toBeUndefined();
+  });
+
   it('does not read plain titles or bare frequency words as repeats or dates', () => {
     expect(task('Every breath you take')).toMatchObject({ title: 'Every breath you take', due: undefined, rrule: undefined });
     expect(task('Review every document fri')).toMatchObject({ title: 'Review every document', due: at(2026, 10, 6), rrule: undefined });

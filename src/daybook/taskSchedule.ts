@@ -25,7 +25,9 @@ export function movedTaskData(task: TaskData, due: Date, allDay: boolean): TaskD
     // By days and minutes on the clock: a day of 23 or 25 hours in between does not move it to another hour, or day.
     const moved = addDays(start, differenceInCalendarDays(due, task.due));
     const minutes = minutesOfDay(due) - minutesOfDay(task.due);
-    start = minutes ? new Date(moved.getTime() + minutes * 60000) : moved;
+    // A day-long task has no hour, and the start of a timed one at midnight is a day: an earlier time never pulls either to the day before.
+    if (allDay || (!task.dueAllDay && !minutesOfDay(start))) start = startOfDay(moved);
+    else start = minutes ? new Date(moved.getTime() + minutes * 60000) : moved;
   }
   if (start && start > due) start = due;
   return { ...task, due, dueAllDay: allDay, start };

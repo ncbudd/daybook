@@ -158,6 +158,11 @@ describe('Quick add task mode', () => {
     expect(text('[data-quick-title]')).toBe('Water the plants');
     expect(text('[data-quick-list]')).toBe('List: Home');
     expect(text('[data-quick-repeat]')).toContain('Repeat:');
+
+    // Event, with the prefix there: it goes, or the line would stay a task.
+    await act(async () => modeButton('Event')!.click());
+    expect(modeButton('Event')?.getAttribute('aria-pressed')).toBe('true');
+    expect(input.value).toBe('Water the plants every fri #home');
   });
 
   it('previews title, No date, list, repeat, reminders and priority, and announces them for screen readers', async () => {

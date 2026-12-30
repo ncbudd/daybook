@@ -167,8 +167,8 @@ export function addTags(current: readonly string[], raw: string): { tags: string
   return { tags: next, changed: next.length !== current.length };
 }
 
-/** The search query token for a tag: tag:work, or tag:"two words" when it has whitespace. */
+/** The search query token for a tag: tag:work, or tag:"two words" when it has whitespace or a quote (written \" there, and a backslash \\). */
 export function tagSearchToken(tag: string): string {
   const clean = tag.trim();
-  return /\s/.test(clean) ? `tag:"${clean.replace(/"/g, '')}"` : `tag:${clean}`;
+  return /[\s"]/.test(clean) ? `tag:"${clean.replace(/["\\]/g, '\\$&')}"` : `tag:${clean}`;
 }

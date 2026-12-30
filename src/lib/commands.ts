@@ -11,6 +11,7 @@ import { openNewTask, startNewEvent } from './actions';
 import { parseJumpDate } from './dateJump';
 import { isNative } from './platform';
 import { openQuickAddEvent } from '@/daybook/QuickAddEvent';
+import { printCalendar } from '@/daybook/print/print';
 
 export interface Command {
   id: string;
@@ -107,7 +108,7 @@ export function buildCommands(t: TFunction): Command[] {
   }
   // Android's WebView cannot print, so the command exists on the web only.
   if (!isNative) {
-    out.push({ id: 'print', group: view, label: t('nav.print'), keywords: 'paper pdf page', hint: 'Ctrl P', run: () => window.print() });
+    out.push({ id: 'print', group: view, label: t('nav.print'), keywords: 'paper pdf page', hint: 'Ctrl P', run: printCalendar });
   }
   out.push(
     { id: 'create.event', group: create, label: t('sidebar.newEvent'), keywords: 'add create', hint: 'N', run: () => startNewEvent() },

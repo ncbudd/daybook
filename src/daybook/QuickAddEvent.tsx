@@ -289,6 +289,8 @@ function QuickAddEventDialog({ onClose }: { onClose: () => void }) {
             value={mode}
             onChange={(next) => {
               setChosenMode(next);
+              // The word that asked for a task would keep it one.
+              if (next === 'event' && hasTaskPrefix(text)) setText(stripTaskPrefix(text).trimStart());
               document.getElementById('quick-add-event-input')?.focus();
             }}
             options={[

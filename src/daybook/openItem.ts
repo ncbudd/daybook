@@ -101,7 +101,8 @@ export function openItem(ref: ItemRef, wait = WAIT_MS): void {
 /** `ref` as it came from outside the page, when it names an item. */
 export function itemRef(ref: { cal?: unknown; uid?: unknown; start?: unknown; day?: unknown }): ItemRef | null {
   const { cal, uid, start, day } = ref;
-  const time = (x: unknown): x is number => typeof x === 'number' && Math.abs(x) <= 8.64e15;
+  // Between 1900 and 2200, as CalendarIntents.java: any app may send these, and no view can be drawn at the end of time.
+  const time = (x: unknown): x is number => typeof x === 'number' && x > -2208988800000 && x < 7258118400000;
   if (typeof cal !== 'string' || !cal || typeof uid !== 'string' || !uid) return null;
   return time(start) ? { cal, uid, start, ...(time(day) ? { day } : {}) } : null;
 }

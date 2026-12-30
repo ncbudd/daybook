@@ -4,6 +4,7 @@
 import { useEffect, useRef, useState, type ComponentType } from 'react';
 import { createPortal, flushSync } from 'react-dom';
 import { isNative } from '@/lib/platform';
+import { onPrint } from './print';
 
 type Load = () => Promise<ComponentType>;
 
@@ -19,27 +20,29 @@ function scheduleIdle(fn: () => void): () => void {
 }
 
 export function PrintHost({ load = loadPrintView }: { load?: Load }) {
-  const [View, setView] = useState<ComponentType | null>(null);
   const [printing, setPrinting] = useState(false);
   const viewRef = useRef<ComponentType | null>(null);
 
   useEffect(() => {
     if (isNative) return;
-    let gone = false;
-    const cancelIdle = scheduleIdle(() => {
-      void load()
+    let loading: Promise<void> | undefined;
+    const prepare = () => {
+      if (viewRef.current) return undefined;
+      loading ??= load()
         .then((loaded) => {
-          if (gone) return;
           viewRef.current = loaded;
-          setView(() => loaded);
         })
         .catch(() => {
-          // Offline on a first load without the chunk cached: leave printing alone rather than crashing.
+          // Offline before the file was cached: printing shows the screen this once, and the next try loads it again.
+          loading = undefined;
         });
-    });
+      return loading;
+    };
+    const cancelIdle = scheduleIdle(() => void prepare());
+    const takeBack = onPrint(prepare);
 
     const onBeforePrint = () => {
-      if (!viewRef.current) return;
+      if (!viewRef.current) return void prepare();
       document.body.dataset.printing = '';
       flushSync(() => setPrinting(true));
     };
@@ -51,14 +54,15 @@ export function PrintHost({ load = loadPrintView }: { load?: Load }) {
     window.addEventListener('beforeprint', onBeforePrint);
     window.addEventListener('afterprint', onAfterPrint);
     return () => {
-      gone = true;
       cancelIdle();
+      takeBack();
       window.removeEventListener('beforeprint', onBeforePrint);
       window.removeEventListener('afterprint', onAfterPrint);
       delete document.body.dataset.printing;
     };
   }, [load]);
 
+  const View = viewRef.current;
   if (isNative || !printing || !View) return null;
   return createPortal(
     <div id="print-root">

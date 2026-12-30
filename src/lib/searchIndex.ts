@@ -55,10 +55,10 @@ export function parseDay(text: string | undefined): Date | undefined {
 export function parseQuery(raw: string, calendars: readonly Pick<Calendar, 'id' | 'name'>[] = []): ParsedQuery {
   const out: ParsedQuery = { text: '' };
   const words: string[] = [];
-  // A value may be quoted: in:"work projects".
-  for (const m of raw.matchAll(/(\w+):"([^"]*)"|(\S+)/g)) {
+  // A value may be quoted: in:"work projects", with \" for a quote in it and \\ for a backslash.
+  for (const m of raw.matchAll(/(\w+):"((?:[^"\\]|\\["\\]|\\(?!["\\]))*)"|(\S+)/g)) {
     const [whole, qKey, qValue] = m;
-    const [key, value] = qKey ? [qKey, qValue] : whole.includes(':') ? [whole.slice(0, whole.indexOf(':')), whole.slice(whole.indexOf(':') + 1)] : ['', ''];
+    const [key, value] = qKey ? [qKey, qValue.replace(/\\(["\\])/g, '$1')] : whole.includes(':') ? [whole.slice(0, whole.indexOf(':')), whole.slice(whole.indexOf(':') + 1)] : ['', ''];
     const k = key.toLowerCase();
     if (k === 'in' && value) {
       const v = fold(value);

@@ -94,6 +94,16 @@ describe('movedTaskData', () => {
     expect(movedTaskData(timed, at(2027, 3, 29, 18, 30), false).start).toEqual(at(2027, 3, 28, 10, 30));
   });
 
+  it('never pulls the start to the day before when the time goes or gets earlier', () => {
+    // Start picked as a date, due the same day at 9.
+    const t = task({ start: at(2026, 12, 29), due: at(2026, 12, 29, 9), dueAllDay: false });
+    expect(movedTaskData(t, at(2026, 12, 30), true)).toMatchObject({ start: at(2026, 12, 30), due: at(2026, 12, 30), dueAllDay: true });
+    expect(movedTaskData(t, at(2026, 12, 30, 8), false)).toMatchObject({ start: at(2026, 12, 30), due: at(2026, 12, 30, 8), dueAllDay: false });
+    // A start with an hour of its own loses it with the due time, and keeps its distance in days.
+    const hours = task({ start: at(2026, 12, 28, 7), due: at(2026, 12, 29, 9), dueAllDay: false });
+    expect(movedTaskData(hours, at(2026, 12, 30), true).start).toEqual(at(2026, 12, 29));
+  });
+
   it('turns a day-long task into a timed one', () => {
     const moved = movedTaskData(task({ due: at(2026, 11, 5) }), at(2026, 11, 6, 15, 0), false);
     expect(moved).toMatchObject({ due: at(2026, 11, 6, 15, 0), dueAllDay: false, start: undefined });

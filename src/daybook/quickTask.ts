@@ -7,7 +7,7 @@
 import type { RecurrenceRule } from '@/lib/ical/types';
 import { quickParse, takeReminders } from '@/lib/quickParse';
 import { parseQuickEvent } from './quickEvent';
-import { extractRepeat, firstMatchingDay, hasSpecificDay, matchCalendar, repeatRule, type QuickRepeat } from './quickTokens';
+import { endAfterStart, extractRepeat, firstMatchingDay, hasSpecificDay, matchCalendar, repeatRule, type QuickRepeat } from './quickTokens';
 
 const TASK_PREFIX = /^\s*(?:to-?do|task):\s*/i;
 const squeeze = (s: string) => s.replace(/\s+/g, ' ');
@@ -77,7 +77,7 @@ export function parseQuickTask(
 
   // `keepSingleDay = false` so a repeat without an explicit date can start today.
   const rep = extractRepeat(text, now, false);
-  const repeat = rep.repeat;
+  let repeat = rep.repeat;
   const textWithReminders = squeeze(rep.text).trim();
 
   // Take reminders once so they also work when the due date comes from the event fallback or a repeat.
@@ -111,6 +111,9 @@ export function parseQuickTask(
     }
   }
 
+  const ended = endAfterStart(repeat, rep.untilText, due ?? day0(now));
+  repeat = ended.repeat;
+
   let alarms: number[] = [];
   if (reminders.found.length) {
     if (due) {
@@ -126,6 +129,7 @@ export function parseQuickTask(
     }
   }
 
+  if (ended.left) title = [title, ended.left].filter(Boolean).join(' ');
   const rrule = repeat && due ? repeatRule(repeat, due) : undefined;
   return {
     title,

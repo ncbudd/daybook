@@ -282,6 +282,32 @@ describe('extended repeat phrases and end dates', () => {
   });
 });
 
+describe('until', () => {
+  // Wednesday 30 December 2026.
+  const now = new Date(2026, 11, 30, 14);
+  const line = (s: string, from = now) => parseQuickLine(s, [], from);
+
+  it('never ends a repeat before it starts', () => {
+    // The day typed has passed when the first one comes: the next such day.
+    expect(line('Billing every 20th until 10th', new Date(2026, 2, 5, 9))).toMatchObject({ title: 'Billing', start: new Date(2026, 2, 20), rrule: { until: new Date(2026, 3, 10, 23, 59, 59) } });
+    expect(line('Course jan 4 2027 every monday until march', new Date(2026, 2, 1, 9))).toMatchObject({ title: 'Course', start: new Date(2027, 0, 4), rrule: { until: new Date(2027, 2, 31, 23, 59, 59) } });
+    // Today and a past year mean what they say: no end, and the words stay to be seen.
+    const today = line('Standup every day 9am until today');
+    expect(today).toMatchObject({ title: 'Standup until today', start: new Date(2026, 11, 31, 9) });
+    expect(today.rrule).toEqual(expect.objectContaining({ freq: 'DAILY' }));
+    expect(today.rrule!.until).toBeUndefined();
+    expect(line('Gym every friday until may 1 2020')).toMatchObject({ title: 'Gym until may 1 2020', start: new Date(2027, 0, 1) });
+    // Still today: it counts.
+    expect(line('Standup every day 4pm until today').rrule!.until).toEqual(new Date(2026, 11, 30, 23, 59, 59));
+  });
+
+  it('reads a year after the day and month', () => {
+    expect(line('Class every monday until 15 june 2027', new Date(2026, 2, 1, 9))).toMatchObject({ title: 'Class', rrule: { until: new Date(2027, 5, 15, 23, 59, 59) } });
+    expect(line('Party 15 june 2028')).toMatchObject({ title: 'Party', start: new Date(2028, 5, 15) });
+    expect(line('Flight 29 feb 2027').understood).toBe(false);
+  });
+});
+
 describe('every other weekday', () => {
   it('repeats every two weeks from the next one', () => {
     // Wednesday 30 December 2026.

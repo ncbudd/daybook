@@ -85,6 +85,8 @@ export function TagField({ value, onChange, label, placeholder, flushRef, onDraf
     const onSubmit = (e: SubmitEvent) => {
       const committed = commitRef.current();
       if (!committed && pendingValueRef.current === null) return;
+      // Waits for the new tags to be drawn, and once only: a submit is never held back for good.
+      if (!committed) pendingValueRef.current = null;
       e.preventDefault();
       e.stopImmediatePropagation();
       setTimeout(() => submitForm(form), 0);
@@ -111,6 +113,7 @@ export function TagField({ value, onChange, label, placeholder, flushRef, onDraf
     if (valueRef.current.some((x) => x.toLowerCase() === clean.toLowerCase())) return;
     const next = [...valueRef.current, clean];
     valueRef.current = next;
+    pendingValueRef.current = next;
     onChangeRef.current(next);
   };
   const suggestionKeys = useSuggestionKeys(items, suggestionsOpen, pickSuggestion, () => setSuggesting(false));
@@ -118,6 +121,7 @@ export function TagField({ value, onChange, label, placeholder, flushRef, onDraf
   const removeAt = (index: number) => {
     const next = valueRef.current.filter((_, i) => i !== index);
     valueRef.current = next;
+    pendingValueRef.current = next;
     onChangeRef.current(next);
   };
 

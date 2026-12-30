@@ -153,6 +153,8 @@ describe('itemRef', () => {
     expect(itemRef({ cal: 'c', uid: 'u', start: 0 })).toEqual({ cal: 'c', uid: 'u', start: 0 });
     expect(itemRef({ cal: 'c', uid: 'u', start: 0, day: 5 })).toEqual({ cal: 'c', uid: 'u', start: 0, day: 5 });
     expect(itemRef({ cal: 'c', uid: 'u', start: 0, day: 'x' })).toEqual({ cal: 'c', uid: 'u', start: 0 });
-    for (const bad of [{}, { cal: '', uid: 'u', start: 1 }, { cal: 'c', uid: 3, start: 1 }, { cal: 'c', uid: 'u' }, { cal: 'c', uid: 'u', start: NaN }, { cal: 'c', uid: 'u', start: 9e15 }]) expect(itemRef(bad)).toBeNull();
+    for (const bad of [{}, { cal: '', uid: 'u', start: 1 }, { cal: 'c', uid: 3, start: 1 }, { cal: 'c', uid: 'u' }, { cal: 'c', uid: 'u', start: NaN }, { cal: 'c', uid: 'u', start: 9e15 }, { cal: 'c', uid: 'u', start: 8.64e15 }, { cal: 'c', uid: 'u', start: -8.64e15 }]) expect(itemRef(bad)).toBeNull();
+    // A day no view can show is left out: the item's own day is used.
+    expect(itemRef({ cal: 'c', uid: 'u', start: 0, day: 8.64e15 })).toEqual({ cal: 'c', uid: 'u', start: 0 });
   });
 });

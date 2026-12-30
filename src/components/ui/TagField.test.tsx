@@ -177,6 +177,23 @@ describe('TagField chips, editing and limits', () => {
     expect(full.tags()).toEqual(twentyOne);
   });
 
+  it('still submits, once, after a tag was removed in the same moment another was added', async () => {
+    const submitted: string[][] = [];
+    const f = renderForm(['work'], { onSubmit: (t) => submitted.push(t) });
+    type(f.input(), 'urgent');
+    act(() => {
+      // A tap on the x: the field loses focus (adds what was typed) and the tag goes, before anything is drawn.
+      f.input().dispatchEvent(new FocusEvent('focusout', { bubbles: true }));
+      document.querySelector<HTMLButtonElement>('button[aria-label="Remove tag work"]')!.click();
+    });
+    expect(f.tags()).toEqual(['urgent']);
+    await act(async () => {
+      document.querySelector<HTMLButtonElement>('button[type=submit]')!.click();
+      await new Promise((r) => setTimeout(r, 30));
+    });
+    expect(submitted).toEqual([['urgent']]);
+  });
+
   it('submits on Enter when empty, commits on Ctrl/Cmd+Enter, and flushes on direct form submit', async () => {
     const submitted: string[][] = [];
     const f = renderForm(['work'], { onSubmit: (t) => submitted.push(t) });
