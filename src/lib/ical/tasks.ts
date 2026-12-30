@@ -341,7 +341,8 @@ export function moveTaskIcs(obj: ParsedObject, data: TaskData): string {
  * Toggles completion. Completing a recurring task advances it to the next
  * occurrence instead (the common behaviour of Thunderbird, Tasks.org, etc.).
  * A COUNT goes on with the instances left: those passed are used up, and the
- * task is completed once none is.
+ * task is completed once none is. Android does the same for Done on a
+ * notification (reminders/TaskRepeat.java), held to repeatingDone.test.ts.
  */
 export function setTaskCompleted(obj: ParsedObject, completed: boolean): string {
   if (completed) {

@@ -33,10 +33,15 @@ public class TaskCompleterTest {
     }
 
     @Test
-    public void leavesDoneMovedAndRepeatingTasksAlone() {
+    public void leavesDoneAndMovedTasksAloneAndTellsRepeatingOnes() {
         assertEquals("already", TaskCompleter.check(TASK, "t1", DUE + 86400000L));
         assertEquals("already", TaskCompleter.check(TASK.replace("STATUS:NEEDS-ACTION", "STATUS:CANCELLED"), "t1", DUE));
-        assertEquals("app", TaskCompleter.check(TASK.replace("SEQUENCE:2", "RRULE:FREQ=MONTHLY"), "t1", DUE));
+        String repeating = TASK.replace("SEQUENCE:2", "RRULE:FREQ=MONTHLY");
+        assertEquals("repeats", TaskCompleter.check(repeating, "t1", DUE));
+        // Moved on to its next date since the notification was shown: a Done does not take that one as well.
+        assertEquals("already", TaskCompleter.check(repeating, "t1", DUE - 86400000L));
+        // Nothing says which date was done.
+        assertEquals("app", TaskCompleter.check(repeating, "t1", Reminder.NO_START));
         assertNull(TaskCompleter.markCompleted(TASK, "other", DUE));
     }
 
@@ -54,8 +59,8 @@ public class TaskCompleterTest {
         String alarm = "BEGIN:VALARM\r\nACTION:DISPLAY\r\nTRIGGER:-PT15M\r\nEND:VALARM\r\n";
         String base = "BEGIN:VCALENDAR\r\nVERSION:2.0\r\nBEGIN:VTODO\r\nUID:t1\r\nSUMMARY:Pay rent\r\n" + alarm;
         String end = "END:VTODO\r\nEND:VCALENDAR\r\n";
-        // A repeating task with its rule after the alarm is still left to the app, not ended.
-        assertEquals("app", TaskCompleter.check(base + "DUE:20261012T070000Z\r\nRRULE:FREQ=DAILY\r\n" + end, "t1", DUE));
+        // A repeating task with its rule after the alarm moves on, and is not ended.
+        assertEquals("repeats", TaskCompleter.check(base + "DUE:20261012T070000Z\r\nRRULE:FREQ=DAILY\r\n" + end, "t1", DUE));
         assertEquals("already", TaskCompleter.check(base + "DUE:20261012T070000Z\r\nSTATUS:COMPLETED\r\n" + end, "t1", DUE));
         assertEquals("already", TaskCompleter.check(base + "DUE:20261013T070000Z\r\n" + end, "t1", DUE));
         assertNull(TaskCompleter.check(base + "DUE:20261012T070000Z\r\n" + end, "t1", DUE));

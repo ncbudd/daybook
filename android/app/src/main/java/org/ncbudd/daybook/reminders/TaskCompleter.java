@@ -11,6 +11,7 @@ import java.util.Date;
 import java.util.List;
 import java.util.Locale;
 import java.util.TimeZone;
+import java.util.UUID;
 
 import okhttp3.Credentials;
 import okhttp3.HttpUrl;
@@ -22,10 +23,11 @@ import okhttp3.Response;
 import org.ncbudd.daybook.util.NoCredentials;
 
 /**
- * Daybook: Done on a task's persistent notification, without opening the app:
- * the task is marked completed on the CalDAV server directly (TaskDoneWorker).
- * Only a plain task: a repeating one moves on to its next date, which is the
- * app's to work out, so it is left to the app ({@link Outcome#NEEDS_APP}).
+ * Daybook: Done on a task's notification, without opening the app: the task is
+ * marked completed on the CalDAV server directly (TaskDoneWorker). A repeating
+ * one moves on to its next date instead ({@link TaskRepeat}), and the date done
+ * stays behind as a completed task of its own, as when it is ticked in the app.
+ * Only a rule the phone does not know is left to the app ({@link Outcome#NEEDS_APP}).
  */
 final class TaskCompleter {
     private static final String DAV = "DAV:";
@@ -35,11 +37,11 @@ final class TaskCompleter {
     private static final long MAX_BODY = 2L * 1024 * 1024;
 
     enum Outcome {
-        /** Marked completed on the server. */
+        /** Marked completed on the server, or moved on to its next date. */
         DONE,
         /** Nothing to do: the task is gone, done already, or moved on to another date. */
         ALREADY,
-        /** A repeating task (or one this cannot change): the app does it when it next runs. */
+        /** A task this cannot change (a rule or a zone the phone does not know): the app does it when it next runs. */
         NEEDS_APP
     }
 
@@ -81,31 +83,93 @@ final class TaskCompleter {
     }
 
     /**
-     * Marks the task {@code uid} completed, when it is still open and due at
-     * {@code due}. Throws when the server cannot be reached or refuses (the
-     * worker tries again later).
+     * Marks the task {@code uid} completed, or moves it on to its next date
+     * when it repeats, when it is still open and due at {@code due}. Throws
+     * when the server cannot be reached or refuses (the worker tries again
+     * later).
      */
     Outcome complete(String calendarUrl, String uid, long due, long now) throws IOException {
         HttpUrl base = NoCredentials.parse(calendarUrl);
         if (base == null) throw new IOException("Invalid calendar address");
         freshConnection();
+        // The record of the date done, while the task itself has yet to move on.
+        HttpUrl record = null;
         for (int attempt = 0; attempt < 2; attempt++) {
             Found found = find(base, uid);
-            if (found == null) return Outcome.ALREADY;
-            String state = check(found.ics, uid, due);
-            if (state != null) return "already".equals(state) ? Outcome.ALREADY : Outcome.NEEDS_APP;
-            String changed = markCompleted(found.ics, uid, now);
-            if (changed == null) return Outcome.NEEDS_APP;
+            String state = found == null ? "already" : check(found.ics, uid, due);
+            if ("already".equals(state)) return leave(record, Outcome.ALREADY);
+            if ("app".equals(state)) return leave(record, Outcome.NEEDS_APP);
             HttpUrl target = base.resolve(found.href);
             if (target == null || !CalDavFetcher.sameOrigin(base, target)) throw new IOException("Task on another server");
-            int code = put(target, changed, found.etag);
+            String changed = null;
+            if ("repeats".equals(state)) {
+                TaskRepeat.Step step = TaskRepeat.next(found.ics, now);
+                if (step == null) return leave(record, Outcome.NEEDS_APP);
+                changed = step.ics;
+                // Before the task moves on: a try that ends in between is made up for by the next one,
+                // which finds the task still due and the record there already.
+                if (changed != null && record == null) record = putRecord(base, found.ics, uid, now);
+            }
+            // No date left, or none but this one.
+            if (changed == null) changed = markCompleted(found.ics, uid, now);
+            if (changed == null) return leave(record, Outcome.NEEDS_APP);
+            int code = put(target, changed, found.etag, false);
             if (code >= 200 && code < 300) return Outcome.DONE;
             // Changed in between (another device), or gone: read it again once.
             if (code == 412 || (code == 404 && attempt == 0)) continue;
-            if (permanent(code)) throw new PermanentException("HTTP " + code);
+            if (permanent(code)) {
+                leave(record, Outcome.NEEDS_APP);
+                throw new PermanentException("HTTP " + code);
+            }
             throw new IOException("HTTP " + code);
         }
         throw new IOException("The task kept changing");
+    }
+
+    /**
+     * The date done of a repeating task, as a completed task of its own (as
+     * completedCopy in src/lib/ical/tasks.ts). Its UID follows from the task
+     * and the date, so a second try finds the first one's instead of adding
+     * another. Returns its address when it was written now, else null: a server
+     * that refuses it does not keep the task from moving on.
+     */
+    private HttpUrl putRecord(HttpUrl base, String ics, String uid, long now) throws IOException {
+        String recordUid = recordUid(base, ics, uid);
+        String text = TaskRepeat.record(ics, recordUid, now);
+        if (text == null) return null;
+        HttpUrl target = base.newBuilder().addPathSegment(recordUid + ".ics").build();
+        int code = put(target, text, null, true);
+        if (code >= 200 && code < 300) return target;
+        if (code == 412 || permanent(code)) return null;
+        throw new IOException("HTTP " + code);
+    }
+
+    static String recordUid(HttpUrl calendar, String ics, String uid) {
+        List<String> lines = unfold(ics);
+        int[] range = taskRange(lines);
+        String due = "";
+        int depth = 0;
+        if (range != null) {
+            for (int i = range[0] + 1; i < range[1]; i++) {
+                String n = name(lines.get(i));
+                if (n.equals("BEGIN")) depth++;
+                else if (n.equals("END")) depth--;
+                else if (depth == 0 && n.equals("DUE")) due = value(lines.get(i));
+            }
+        }
+        return UUID.nameUUIDFromBytes((calendar.encodedPath() + "|" + uid + "|" + due).getBytes(StandardCharsets.UTF_8)).toString();
+    }
+
+    /** The task was not moved on here after all: whoever did it, or will, keeps the record, so the one written now goes again. */
+    private Outcome leave(HttpUrl record, Outcome outcome) {
+        if (record == null) return outcome;
+        freshConnection();
+        try (Response res = client.newCall(new Request.Builder().url(record).header("Authorization", auth).delete().build()).execute()) {
+            return outcome;
+        } catch (IOException e) {
+            // One completed task too many, at worst.
+            return outcome;
+        }
     }
 
     /**
@@ -118,17 +182,19 @@ final class TaskCompleter {
     }
 
     /**
-     * PUTs the changed task to {@code target}, following up to three
-     * redirects within the same server (the method and body are sent again);
-     * returns the final status.
+     * PUTs the changed task to {@code target}, or a new one ({@code create})
+     * where there is none yet, following up to three redirects within the
+     * same server (the method and body are sent again); returns the final
+     * status.
      */
-    private int put(HttpUrl target, String ics, String etag) throws IOException {
+    private int put(HttpUrl target, String ics, String etag, boolean create) throws IOException {
         for (int hop = 0; hop < 4; hop++) {
             Request.Builder put = new Request.Builder()
                 .url(target)
                 .header("Authorization", auth)
                 .put(RequestBody.create(ics.getBytes(StandardCharsets.UTF_8), ICS));
-            if (etag != null && !etag.isEmpty()) put.header("If-Match", etag);
+            if (create) put.header("If-None-Match", "*");
+            else if (etag != null && !etag.isEmpty()) put.header("If-Match", etag);
             freshConnection();
             try (Response res = client.newCall(put.build()).execute()) {
                 int code = res.code();
@@ -284,9 +350,10 @@ final class TaskCompleter {
     }
 
     /**
-     * Null when the task can be completed here; "already" when it is done or
-     * due at another time (moved on); "app" when it repeats or its due zone
-     * cannot be resolved here.
+     * Null when the task can be completed as it is; "repeats" when it moves on
+     * to its next date instead; "already" when it is done or due at another
+     * time (moved on); "app" when its due zone cannot be resolved here, or it
+     * repeats and nothing says which of its dates was done.
      */
     static String check(String ics, String uid, long due) {
         List<String> lines = unfold(ics);
@@ -323,9 +390,9 @@ final class TaskCompleter {
                 }
             }
         }
-        if (repeats || unresolvedZone) return "app";
+        if (unresolvedZone || (repeats && (due == Reminder.NO_START || shownDue == null))) return "app";
         if (due != Reminder.NO_START && shownDue != null && shownDue != due) return "already";
-        return null;
+        return repeats ? "repeats" : null;
     }
 
     /** A DUE line as IcsMini reads it. */
@@ -336,7 +403,7 @@ final class TaskCompleter {
         return todos.isEmpty() ? null : todos.get(0).prop("DUE");
     }
 
-    private static String utc(long millis) {
+    static String utc(long millis) {
         SimpleDateFormat f = new SimpleDateFormat("yyyyMMdd'T'HHmmss'Z'", Locale.ROOT);
         f.setTimeZone(TimeZone.getTimeZone("UTC"));
         return f.format(new Date(millis));

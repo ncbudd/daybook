@@ -134,4 +134,92 @@ public class TaskCompleterServerTest {
             }
         }
     }
+
+    // ---- a repeating task
+
+    private static final long LATER = DUE + 60000;
+
+    private static String weekly(String due, String more) {
+        return MULTISTATUS.replace("DUE:20261012T070000Z", "DUE:" + due + "\r\nRRULE:FREQ=WEEKLY" + more);
+    }
+
+    private static String uid(String due) {
+        return TaskCompleter.recordUid(okhttp3.HttpUrl.get("http://x/cal/"), "BEGIN:VTODO\r\nUID:t1\r\nDUE:" + due + "\r\nEND:VTODO\r\n", "t1");
+    }
+
+    @Test(timeout = 10000)
+    public void aRepeatingTaskMovesOnAndLeavesTheDateDoneBehind() throws Exception {
+        try (RawServer server = server(line -> line.startsWith("REPORT") ? answer(207, "Multi-Status", null, weekly("20261012T070000Z", "")) : answer(201, "Created", null, ""))) {
+            assertEquals(TaskCompleter.Outcome.DONE, completer().complete(server.url("/cal/"), "t1", DUE, LATER));
+            assertEquals(3, server.requests.size());
+            assertEquals("PUT /cal/" + uid("20261012T070000Z") + ".ics HTTP/1.1", server.requests.get(1));
+            assertEquals("PUT /cal/t1.ics HTTP/1.1", server.requests.get(2));
+        }
+    }
+
+    @Test(timeout = 10000)
+    public void aTryThatEndedHalfwayIsFinishedByTheNextOneWithoutASecondRecord() throws Exception {
+        boolean[] recorded = {false};
+        boolean[] down = {true};
+        try (RawServer server = server(line -> {
+            if (line.startsWith("REPORT")) return answer(207, "Multi-Status", null, weekly("20261012T070000Z", ""));
+            if (line.startsWith("PUT /cal/t1.ics ")) return down[0] ? answer(503, "Service Unavailable", null, "") : answer(204, "No Content", null, "");
+            if (recorded[0]) return answer(412, "Precondition Failed", null, "");
+            recorded[0] = true;
+            return answer(201, "Created", null, "");
+        })) {
+            try {
+                completer().complete(server.url("/cal/"), "t1", DUE, LATER);
+                fail("Accepted a 503");
+            } catch (IOException expected) {
+                assertTrue(!(expected instanceof TaskCompleter.PermanentException));
+            }
+            down[0] = false;
+            assertEquals(TaskCompleter.Outcome.DONE, completer().complete(server.url("/cal/"), "t1", DUE, LATER + 30000));
+            // The same address both times, and it is not taken away again.
+            assertEquals(server.requests.get(1), server.requests.get(4));
+            assertEquals(0, server.count("DELETE"));
+        }
+    }
+
+    @Test(timeout = 10000)
+    public void aTaskMovedOnElsewhereInTheMeantimeIsLeftAsItIs() throws Exception {
+        int[] reports = {0};
+        try (RawServer server = server(line -> {
+            if (line.startsWith("REPORT")) return answer(207, "Multi-Status", null, weekly(reports[0]++ == 0 ? "20261012T070000Z" : "20261019T070000Z", ""));
+            if (line.startsWith("PUT /cal/t1.ics ")) return answer(412, "Precondition Failed", null, "");
+            return answer(line.startsWith("DELETE") ? 204 : 201, "OK", null, "");
+        })) {
+            assertEquals(TaskCompleter.Outcome.ALREADY, completer().complete(server.url("/cal/"), "t1", DUE, LATER));
+            // The other device left its own record of that date.
+            assertEquals("DELETE /cal/" + uid("20261012T070000Z") + ".ics HTTP/1.1", server.requests.get(server.requests.size() - 1));
+            assertEquals(1, server.count("PUT /cal/t1.ics"));
+        }
+    }
+
+    @Test(timeout = 10000)
+    public void aRefusedRecordDoesNotKeepTheTaskFromMovingOn() throws Exception {
+        try (RawServer server = server(line -> {
+            if (line.startsWith("REPORT")) return answer(207, "Multi-Status", null, weekly("20261012T070000Z", ""));
+            return line.startsWith("PUT /cal/t1.ics ") ? answer(204, "No Content", null, "") : answer(403, "Forbidden", null, "");
+        })) {
+            assertEquals(TaskCompleter.Outcome.DONE, completer().complete(server.url("/cal/"), "t1", DUE, LATER));
+        }
+    }
+
+    @Test(timeout = 10000)
+    public void theLastDateCompletesTheTaskItself() throws Exception {
+        try (RawServer server = server(line -> line.startsWith("REPORT") ? answer(207, "Multi-Status", null, weekly("20261012T070000Z", ";COUNT=1")) : answer(204, "No Content", null, ""))) {
+            assertEquals(TaskCompleter.Outcome.DONE, completer().complete(server.url("/cal/"), "t1", DUE, LATER));
+            assertEquals(1, server.count("PUT"));
+        }
+    }
+
+    @Test(timeout = 10000)
+    public void aRuleThePhoneDoesNotKnowChangesNothingAndIsLeftToTheApp() throws Exception {
+        try (RawServer server = server(line -> line.startsWith("REPORT") ? answer(207, "Multi-Status", null, weekly("20261012T070000Z", ";BYSETPOS=1")) : answer(500, "Unexpected", null, ""))) {
+            assertEquals(TaskCompleter.Outcome.NEEDS_APP, completer().complete(server.url("/cal/"), "t1", DUE, LATER));
+            assertEquals(0, server.count("PUT"));
+        }
+    }
 }

@@ -122,8 +122,8 @@ interface RemindersPlugin {
   listSnoozed(): Promise<{ snoozed: SnoozedRecord[] }>;
   clearSnoozed(options: { keys: string[] }): Promise<void>;
   /**
-   * Daybook: tasks marked done on notifications that the phone left to the app (repeating, kept on
-   * the device). They stay queued until acknowledged with `ackPendingDone` (src/lib/pendingDone.ts).
+   * Daybook: tasks marked done on notifications that the phone left to the app (kept on the device, or
+   * a rule only the app knows). They stay queued until acknowledged with `ackPendingDone` (src/lib/pendingDone.ts).
    */
   takePendingDone(): Promise<{ items: PendingDoneItem[] }>;
   /** Daybook: removes the queued entries the app has dealt with. */

@@ -17,8 +17,8 @@ import org.ncbudd.daybook.vault.VaultException;
 
 /**
  * Daybook: tasks marked done on a notification that the phone could not
- * complete itself (repeating, kept on the device). The app reads them the
- * next time it runs (RemindersPlugin.takePendingDone, {@link #peek}) and
+ * complete itself (kept on the device, or a rule only the app knows). The app
+ * reads them the next time it runs (RemindersPlugin.takePendingDone, {@link #peek}) and
  * acknowledges each one it has dealt with (RemindersPlugin.ackPendingDone,
  * {@link #ack}). An entry stays until it is acknowledged, so a Done is not lost
  * when the app dies, or cannot find the task yet, while working through them.

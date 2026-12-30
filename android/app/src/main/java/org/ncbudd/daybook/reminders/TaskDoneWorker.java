@@ -1,6 +1,7 @@
 package org.ncbudd.daybook.reminders;
 
 import android.content.Context;
+import android.os.Build;
 import android.util.Log;
 
 import androidx.annotation.NonNull;
@@ -10,6 +11,7 @@ import androidx.work.Data;
 import androidx.work.ExistingWorkPolicy;
 import androidx.work.NetworkType;
 import androidx.work.OneTimeWorkRequest;
+import androidx.work.OutOfQuotaPolicy;
 import androidx.work.WorkManager;
 import androidx.work.Worker;
 import androidx.work.WorkerParameters;
@@ -25,13 +27,13 @@ import okhttp3.OkHttpClient;
 import org.ncbudd.daybook.vault.VaultException;
 
 /**
- * Daybook: Done on a task's persistent notification, carried out in the
- * background (the app does not open). A task of a CalDAV calendar is marked
- * completed on the server ({@link TaskCompleter}), as soon as there is a
- * network and again later if the server cannot be reached. One the phone
- * cannot finish itself (a repeating task, a calendar kept on the device, a task
- * with changes not sent yet) waits in {@link PendingDone} for the app, which
- * does it the next time it runs.
+ * Daybook: Done on a task's notification, carried out in the background (the
+ * app does not open). A task of a CalDAV calendar is marked completed on the
+ * server, or moved on to its next date ({@link TaskCompleter}), as soon as
+ * there is a network and again later if the server cannot be reached. One the
+ * phone cannot finish itself (a calendar kept on the device, a task with
+ * changes not sent yet, a rule it does not know) waits in {@link PendingDone}
+ * for the app, which does it the next time it runs.
  */
 public class TaskDoneWorker extends Worker {
     private static final String TAG = "CalendarReminders";
@@ -54,13 +56,15 @@ public class TaskDoneWorker extends Worker {
                 .putBoolean("floating", done.floating)
                 .putString("zone", done.zone)
                 .build();
-            OneTimeWorkRequest request = new OneTimeWorkRequest.Builder(TaskDoneWorker.class)
+            OneTimeWorkRequest.Builder request = new OneTimeWorkRequest.Builder(TaskDoneWorker.class)
                 .setInputData(input)
                 .setConstraints(new Constraints.Builder().setRequiredNetworkType(NetworkType.CONNECTED).build())
-                .setBackoffCriteria(BackoffPolicy.EXPONENTIAL, 30, TimeUnit.SECONDS)
-                .build();
+                .setBackoffCriteria(BackoffPolicy.EXPONENTIAL, 30, TimeUnit.SECONDS);
+            // The user waits for it: not held back by battery saver, or because the app was not opened for days.
+            // (Before Android 12 this would take a notification of its own.)
+            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S) request.setExpedited(OutOfQuotaPolicy.RUN_AS_NON_EXPEDITED_WORK_REQUEST);
             // A second tap (or a snoozed copy's Done) of the same task and due time while the first waits adds nothing.
-            WorkManager.getInstance(context).enqueueUniqueWork(done.workName(), ExistingWorkPolicy.KEEP, request);
+            WorkManager.getInstance(context).enqueueUniqueWork(done.workName(), ExistingWorkPolicy.KEEP, request.build());
             return true;
         } catch (RuntimeException e) {
             Log.w(TAG, "Task done from a notification: could not queue the job");

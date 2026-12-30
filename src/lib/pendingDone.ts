@@ -1,5 +1,5 @@
 // Daybook: Done tapped on a task's notification that the phone left to the app
-// (a repeating task, a calendar kept on the device: reminders/TaskDoneWorker.java).
+// (a calendar kept on the device, a rule the phone does not know: reminders/TaskDoneWorker.java).
 // The phone keeps each one queued (reminders/PendingDone.java) until the app
 // acknowledges it, so a Done is never lost when the app is closed, or cannot
 // find the task yet (the first sync is still running), while working through them.

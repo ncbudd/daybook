@@ -51,7 +51,7 @@ const DONE_WAIT_MS = 60_000;
 /**
  * Daybook: marks the task of a persistent notification done, with the usual
  * Undo, once the app's data is loaded: one whose Done the phone could not
- * finish itself (a repeating task, a calendar kept on the device; reminders.ts). A task that a sync is still bringing is
+ * finish itself (a calendar kept on the device, a rule it does not know; reminders.ts). A task that a sync is still bringing is
  * waited for; one that is already done (or has moved on to its next date) is
  * left alone.
  */

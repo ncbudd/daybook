@@ -129,8 +129,8 @@ public final class AgendaStore {
 
     /**
      * Daybook: {@code items} without the task the widget's check (or a notification's Done)
-     * marked done, until the app has dealt with it: a repeating task is still open on the server
-     * with its old date, and would otherwise come back with the next refresh.
+     * marked done, until the app has dealt with it: one the phone left to the app is still open on
+     * the server with its old date, and would otherwise come back with the next refresh.
      * {@code pending}: PendingDone.peek, each {id, cal, uid, due?}.
      */
     static List<Item> withoutDone(List<Item> items, JSONArray pending) {

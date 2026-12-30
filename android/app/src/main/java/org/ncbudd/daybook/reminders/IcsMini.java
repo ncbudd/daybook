@@ -216,7 +216,7 @@ public final class IcsMini {
         boolean unresolvedZone = false;
         if (m.group(7) != null) zone = TimeZone.getTimeZone("UTC");
         else if (p.param("TZID") != null) {
-            zone = zoneFor(p.param("TZID"));
+            zone = zoneOf(p.param("TZID"));
             if (zone == null) {
                 zone = TimeZone.getDefault();
                 unresolvedZone = true;
@@ -238,7 +238,7 @@ public final class IcsMini {
      * object's own VTIMEZONE, which this reader does not, so such a time (an
      * Exchange meeting, typically) keeps its instant when the device's zone changes.
      */
-    private static TimeZone zoneFor(String tzid) {
+    static TimeZone zoneOf(String tzid) {
         String id = tzid;
         // "/freeassociation.sourceforge.net/Europe/Berlin" style prefixes.
         String[] segments = tzid.split("/");
