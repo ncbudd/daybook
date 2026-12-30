@@ -11,6 +11,7 @@ import { parseQuickTask } from '@/daybook/quickTask';
 import { normalizeItemColor } from '@/lib/color';
 import { catchUpTasks, defaultTaskListId, deleteTask, openEditTask, openNewTask, quickAddTask, toggleTask } from '@/lib/actions';
 import { isTaskCardOpen, openTaskCard } from '@/daybook/TaskCard';
+import { undoLast } from '@/lib/undoStack';
 import { isModalOpen } from '@/components/ui/Modal';
 import { keyboardPhone, useKeyboardPhone } from '@/hooks/useKeyboardPhone';
 import type { Task } from '@/lib/ical/types';
@@ -47,7 +48,8 @@ export function TasksPanel() {
  * Daybook: the list's keys on a keyboard phone. J, K and the arrows go from
  * task to task, Space ticks one off, E edits it, S opens its card, where 1 to
  * 4 snooze it (TaskCard.tsx), Backspace deletes it, N goes to the line for a
- * new one and G closes the list.
+ * new one, M moves all overdue ones, U undoes the last change and G closes
+ * the list.
  */
 function onTaskKeys(e: KeyboardEvent, panel: HTMLElement, tasks: Task[], readOnly: (task: Task) => boolean, close: () => void) {
   if (!keyboardPhone() || e.defaultPrevented || isModalOpen() || isTaskCardOpen() || e.ctrlKey || e.metaKey || e.altKey || e.shiftKey) return;
@@ -66,6 +68,13 @@ function onTaskKeys(e: KeyboardEvent, panel: HTMLElement, tasks: Task[], readOnl
   else if (k === 'k' || k === 'ArrowUp') go(at < 0 ? rows[rows.length - 1] : rows[at - 1]);
   else if (k === 'g') close();
   else if (k === 'n') panel.querySelector<HTMLElement>('[data-task-add]')?.focus();
+  // The calendar's own U does not reach under this panel.
+  else if (k === 'u') undoLast();
+  else if (k === 'm' && panel.querySelector('[data-move-all]')) {
+    const button = panel.querySelector<HTMLElement>('[data-move-all]')!;
+    button.focus();
+    button.click();
+  }
   else if (task && !readOnly(task) && k === ' ') {
     // The row goes with the task: the next one takes the keyboard.
     go(rows[at + 1] ?? rows[at - 1]);
@@ -309,9 +318,10 @@ function PanelContent() {
                     <Menu
                       placement="bottom-end"
                       trigger={
-                        <button type="button" aria-label={t('tasks.moveAllOverdue')} className="hover:bg-bg-weak text-text-weak mr-1 flex shrink-0 items-center gap-1.5 rounded-lg px-2 py-1 text-[0.8125rem] font-medium pointer-coarse:min-h-11 kp:min-h-7! kp:py-0.5">
+                        <button type="button" data-move-all aria-label={t('tasks.moveAllOverdue')} className="hover:bg-bg-weak text-text-weak mr-1 flex shrink-0 items-center gap-1.5 rounded-lg px-2 py-1 text-[0.8125rem] font-medium pointer-coarse:min-h-11 kp:min-h-7! kp:py-0.5">
                           <CalendarArrowDown size={14} aria-hidden />
                           {t('tasks.moveAll')}
+                          {keyboardPhone && <span className="text-text-weak text-xs font-normal" aria-hidden>M</span>}
                         </button>
                       }
                       items={[

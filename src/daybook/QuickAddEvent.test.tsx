@@ -273,6 +273,24 @@ describe('Quick add event on a keyboard phone', () => {
     expect(addTask.mock.calls[0][1]).toBe('a|home');
   });
 
+  it('switches between event and task with one small button in the line, where the preview needs the room', async () => {
+    useData.setState({ calendars: [cal('a|personal', 'Personal', '#336699'), list('a|tasks', 'Tasks', '#2d772a')] });
+    const input = await open();
+    const small = () => document.querySelector<HTMLButtonElement>('[data-quick-switch]')!;
+    expect(document.querySelector('[role=dialog] [role=group]')).toBeNull();
+    expect(small().getAttribute('aria-label')).toBe('Type: Event');
+    await type(input, 'Buy soap');
+    await act(async () => small().click());
+    expect(small().getAttribute('aria-label')).toBe('Type: Task');
+    expect(text('[data-quick-list]')).toContain('List: Tasks');
+    expect(document.activeElement).toBe(input);
+    // Back to an event, also when the words asked for a task.
+    await type(input, 'todo: Buy soap');
+    await act(async () => small().click());
+    expect(input.value).toBe('Buy soap');
+    expect(text('[data-quick-calendar]')).toContain('Calendar: Personal');
+  });
+
   it('leaves the buttons out under an on-screen keyboard, for the preview', async () => {
     tiny = true;
     const input = await open();

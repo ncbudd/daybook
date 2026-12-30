@@ -19,6 +19,7 @@ export const inputNavEn = {
   'quick.reminderLine': 'Reminder: {when}',
   'quick.priorityLine': 'Priority: {level}',
   'quick.tokensHint': 'Add #calendar, !15m for a reminder, "every week" to repeat, or a link.',
+  'quick.todoHint': 'Start with "todo:" for a task.',
   'undo.done': 'Undone: {what}',
   'shortcuts.undo': 'Undo the last change',
   'shortcuts.palette': 'Command palette',

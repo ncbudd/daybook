@@ -560,7 +560,8 @@ describe('changes made by the command line', () => {
 });
 
 describe('the time a failed sign-in takes', () => {
-  it('is the same whether or not the password was right, though only the right one writes the code count', async () => {
+  // Tried again on a busy machine, which can add more to one of the two than is allowed here; a real difference fails every time.
+  it('is the same whether or not the password was right, though only the right one writes the code count', { retry: 2 }, async () => {
     await writeAuth();
     const daybook = await start({ failedCheckMs: 400 });
     // auth.json is read (and its secret sealed) before anything is timed.

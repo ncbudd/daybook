@@ -9,6 +9,7 @@ vi.mock('@/lib/actions', async (orig) => ({ ...(await orig<typeof import('@/lib/
 import { useKeyboardUiState } from '@/hooks/useKeyboardUi';
 import { useData, type Calendar } from '@/store/data';
 import { useSettings } from '@/store/settings';
+import { registerUndo } from '@/lib/undoStack';
 import { TasksPanel } from './TasksPanel';
 
 (globalThis as { IS_REACT_ACT_ENVIRONMENT?: boolean }).IS_REACT_ACT_ENVIRONMENT = true;
@@ -69,6 +70,30 @@ describe('the tasks panel on a keyboard phone', () => {
     (document.activeElement as HTMLElement).blur();
     await press('g');
     expect(useSettings.getState().tasksPanelOpen).toBe(false);
+  });
+
+  it('U undoes the last change, which the message above the panel offers', async () => {
+    const undo = vi.fn();
+    registerUndo('Task saved', undo);
+    await press('u');
+    expect(undo).toHaveBeenCalledOnce();
+    // Nothing is left to undo.
+    await press('u');
+    expect(undo).toHaveBeenCalledOnce();
+  });
+
+  it('M opens the menu that moves all overdue tasks, and does nothing without any', async () => {
+    await press('m');
+    expect(document.querySelector('[role=menu]')).toBeNull();
+    const late = todo('late', 'Late');
+    late.data = late.data.replace('END:VTODO', 'DUE;VALUE=DATE:20200102\r\nEND:VTODO');
+    await act(async () => {
+      useSettings.setState({ tasksSmartList: 'today' });
+      useData.setState({ objects: { [list.id]: { [late.url]: late } } });
+    });
+    expect(document.querySelector('[data-move-all]')!.textContent).toBe('Move allM');
+    await press('m');
+    expect(document.querySelector('[role=menu]')!.textContent).toContain('To tomorrow');
   });
 
   it('has no such keys on other screens', async () => {

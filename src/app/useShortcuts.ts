@@ -66,6 +66,11 @@ function anyOverlayOpen() {
 function phoneKey(k: string, e: KeyboardEvent): boolean {
   const ui = useUi.getState();
   if (e.shiftKey) return false;
+  // Without Ctrl, which a phone's keyboard may not have. Over an event's sheet too, as Ctrl+Z: the message that offers it shows there.
+  if (k === 'u') {
+    undoLast();
+    return true;
+  }
   // With an event's sheet up the keys are the sheet's; J and K, which turn the page elsewhere, do nothing.
   if (ui.popover) return k === 'j' || k === 'k';
   const month = ui.view === 'month';
@@ -82,8 +87,6 @@ function phoneKey(k: string, e: KeyboardEvent): boolean {
   // With no event further the arrow scrolls, as it always does.
   else if (k === 'ArrowDown' || k === 'ArrowUp') return selectEvent(k === 'ArrowDown' ? 1 : -1);
   else if (k === 'n') openQuickAddEvent();
-  // Without Ctrl, which a phone's keyboard may not have.
-  else if (k === 'u') undoLast();
   else return false;
   return true;
 }

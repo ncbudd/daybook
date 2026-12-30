@@ -122,6 +122,10 @@ function trapTab(e: KeyboardEvent, panel: HTMLElement) {
   moveTo(scope === panel ? edge : (panel.querySelector<HTMLElement>('[aria-expanded="true"]') ?? edge));
 }
 
+/** In a short viewport the whole panel scrolls: a strip in its own colour stays at the top, or the text would run through the phone's clock. */
+const STATUS_BAR_COVER =
+  "short:scroll-pt-[var(--safe-top)] short:before:bg-bg-elevated short:before:sticky short:before:top-0 short:before:z-10 short:before:block short:before:h-[var(--safe-top)] short:before:shrink-0 short:before:content-['']";
+
 const SIZES = { sm: 'max-w-[400px]', md: 'max-w-[520px]', lg: 'max-w-[680px]' };
 
 export function Modal({ open, onClose, dismissible = true, title, children, footer, size = 'md', fullscreenOnMobile = false, initialFocus }: ModalProps) {
@@ -219,11 +223,11 @@ export function Modal({ open, onClose, dismissible = true, title, children, foot
         aria-modal="true"
         aria-labelledby={title !== undefined ? titleId : undefined}
         tabIndex={-1}
-        className={`animate-pop bg-bg-elevated text-text shadow-elevated flex max-h-[calc(100%-2rem)] w-full flex-col overflow-hidden rounded-2xl text-pretty outline-none short:max-h-full! short:overflow-y-auto! ${sheet ? 'tiny:pt-[var(--safe-top)]' : ''} ${TOUCH_AREA} ${SIZES[size]} ${mobile}`}
+        className={`animate-pop bg-bg-elevated text-text shadow-elevated flex max-h-[calc(100%-2rem)] w-full flex-col overflow-hidden rounded-2xl text-pretty outline-none short:max-h-full! short:overflow-y-auto! ${sheet ? STATUS_BAR_COVER : ''} ${TOUCH_AREA} ${SIZES[size]} ${mobile}`}
       >
         {title !== undefined && (
           // Marked for the toasts, which keep clear of it (Toasts.tsx).
-          <div data-dialog-header className={`flex items-center gap-3 px-4 pt-4 pb-2 sm:px-6 sm:pt-5 short:pb-0! tiny:hidden ${sheet ? 'max-sm:pt-[calc(0.75rem+var(--safe-top))] short:pt-[calc(0.25rem+var(--safe-top))]!' : 'short:pt-1!'}`}>
+          <div data-dialog-header className={`flex items-center gap-3 px-4 pt-4 pb-2 sm:px-6 sm:pt-5 short:pt-1! short:pb-0! tiny:hidden ${sheet ? 'max-sm:pt-[calc(0.75rem+var(--safe-top))]' : ''}`}>
             {/* The padding stands in for the close button, so every dialog's title sits at the same height. */}
             <h2 id={titleId} className={`min-w-0 flex-1 line-clamp-2 break-words text-lg font-semibold ${dismissible ? '' : 'py-1'}`}>
               {title}

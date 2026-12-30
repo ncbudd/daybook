@@ -24,6 +24,11 @@ describe('task prefixes', () => {
 });
 
 describe('parseQuickTask', () => {
+  it('reads a time typed without a colon', () => {
+    const due = task('Call the bank tomorrow 1230pm');
+    expect([due.title, due.due!.getHours(), due.due!.getMinutes(), due.timed]).toEqual(['Call the bank', 12, 30, true]);
+  });
+
   it('picks a task list with #name and reports unknown ones by default', () => {
     expect(task('Water the plants #home')).toMatchObject({
       title: 'Water the plants',

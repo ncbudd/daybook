@@ -2,7 +2,7 @@
 // understood, Enter to save (offline too: it goes through the same outbox as
 // any edit). Opened from the New event menu or with the Q key.
 import { useEffect, useMemo, useRef, useState } from 'react';
-import { Bell, CalendarClock, Flag, Link2, MapPin, Mic, Repeat, Sparkles } from 'lucide-react';
+import { ArrowLeftRight, Bell, CalendarClock, Flag, Link2, MapPin, Mic, Repeat, Sparkles } from 'lucide-react';
 import { Button } from '@/components/ui/Button';
 import { SegmentedControl } from '@/components/ui/Controls';
 import { Modal } from '@/components/ui/Modal';
@@ -239,6 +239,15 @@ function QuickAddEventDialog({ onClose }: { onClose: () => void }) {
   // A sentence typed or dictated is asked about before it is thrown away (Escape, backdrop, Back); an empty line closes at once.
   const dismiss = useDiscardGuard(text.trim() !== '', onClose);
 
+  const switchMode = (next: QuickMode) => {
+    setChosenMode(next);
+    // The word that asked for a task would keep it one.
+    if (next === 'event' && hasTaskPrefix(text)) setText(stripTaskPrefix(text).trimStart());
+    document.getElementById('quick-add-event-input')?.focus();
+  };
+  // On a keyboard phone's short screen the preview needs the room of the switch: a small button in the line does it there.
+  const smallSwitch = keyboardPhone && canAddTask;
+
   const more = () => {
     if (mode === 'task') {
       if (!parsedTask || !targetList) return;
@@ -282,17 +291,12 @@ function QuickAddEventDialog({ onClose }: { onClose: () => void }) {
         </div>
       )}
     >
-      {canAddTask && (
+      {canAddTask && !smallSwitch && (
         <div className="mb-3 short:mb-1.5">
           <SegmentedControl<QuickMode>
             label={t('quick.mode')}
             value={mode}
-            onChange={(next) => {
-              setChosenMode(next);
-              // The word that asked for a task would keep it one.
-              if (next === 'event' && hasTaskPrefix(text)) setText(stripTaskPrefix(text).trimStart());
-              document.getElementById('quick-add-event-input')?.focus();
-            }}
+            onChange={switchMode}
             options={[
               { value: 'event', label: t('quick.mode.event') },
               { value: 'task', label: t('quick.mode.task') },
@@ -312,7 +316,7 @@ function QuickAddEventDialog({ onClose }: { onClose: () => void }) {
         <div className="relative">
           <input
             id="quick-add-event-input"
-            className={`field w-full ${canSpeak ? 'pr-12' : ''}`}
+            className={`field w-full ${smallSwitch ? (canSpeak ? 'pr-28' : 'pr-20') : canSpeak ? 'pr-12' : ''}`}
             value={text}
             onChange={(e) => setText(e.target.value)}
             onKeyDown={(e) => {
@@ -332,6 +336,18 @@ function QuickAddEventDialog({ onClose }: { onClose: () => void }) {
             autoComplete="off"
             enterKeyHint="done"
           />
+          {smallSwitch && (
+            <button
+              type="button"
+              data-quick-switch
+              onClick={() => switchMode(mode === 'task' ? 'event' : 'task')}
+              aria-label={`${t('quick.mode')}: ${mode === 'task' ? t('quick.mode.task') : t('quick.mode.event')}`}
+              className={`text-text-weak hover:text-text absolute top-1/2 flex h-10 -translate-y-1/2 items-center gap-1 rounded-lg px-1.5 text-[0.75rem] font-medium ${canSpeak ? 'right-11' : 'right-1.5'}`}
+            >
+              {mode === 'task' ? t('quick.mode.task') : t('quick.mode.event')}
+              <ArrowLeftRight size={12} aria-hidden />
+            </button>
+          )}
           {canSpeak && (
             <button
               type="button"
@@ -363,7 +379,8 @@ function QuickAddEventDialog({ onClose }: { onClose: () => void }) {
           parsedTask ? (
             <div className="bg-bg-weak flex flex-col gap-1.5 rounded-xl p-3 short:gap-1 short:p-2">
               <span data-quick-title className="font-semibold">{taskTitle}</span>
-              <span data-quick-due className="text-text-weak flex items-center gap-1.5">
+              {/* A short screen shows the start of the preview: when it is comes first there, the title is in the line above. */}
+              <span data-quick-due className="text-text-weak flex items-center gap-1.5 short:order-first">
                 <CalendarClock size={14} aria-hidden />
                 {taskDueText}
               </span>
@@ -402,7 +419,7 @@ function QuickAddEventDialog({ onClose }: { onClose: () => void }) {
         ) : parsed ? (
           <div className="bg-bg-weak flex flex-col gap-1.5 rounded-xl p-3 short:gap-1 short:p-2">
             <span data-quick-title className="font-semibold">{parsed.title || text.trim()}</span>
-            <span className="text-text-weak flex items-center gap-1.5">
+            <span data-quick-when className="text-text-weak flex items-center gap-1.5 short:order-first">
               <CalendarClock size={14} aria-hidden />
               {describeWhen(fmt, parsed.start, parsed.end, parsed.allDay)}
               {!parsed.understood && <span className="text-text-hint">(no date or time found: the next hour)</span>}
@@ -443,6 +460,7 @@ function QuickAddEventDialog({ onClose }: { onClose: () => void }) {
           <p data-quick-hint className="text-text-weak flex items-start gap-1.5">
             <Sparkles size={14} className="mt-0.5 shrink-0" aria-hidden />
             Type it the way you’d say it: a day (fri, tomorrow, nov 12, 11/12), a time (3pm, 3-4:30pm, noon), a length (for 2h) and a place (at Panera, @ 123 Main St). {t('quick.tokensHint')}
+            {canAddTask && ` ${t('quick.todoHint')}`}
           </p>
         )}
       </div>

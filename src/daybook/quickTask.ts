@@ -5,7 +5,7 @@
 //   tomorrow 3pm !15m !! date, time, reminders and priority (via quickParse,
 //                        with parseQuickEvent fallback when enabled)
 import type { RecurrenceRule } from '@/lib/ical/types';
-import { quickParse, takeReminders } from '@/lib/quickParse';
+import { quickParse, spellTimes, takeReminders } from '@/lib/quickParse';
 import { parseQuickEvent } from './quickEvent';
 import { endAfterStart, extractRepeat, firstMatchingDay, hasSpecificDay, matchCalendar, repeatRule, type QuickRepeat } from './quickTokens';
 
@@ -58,7 +58,7 @@ export function parseQuickTask(
 ): QuickTask {
   const eventFallback = options?.eventFallback ?? true;
   const keepUnknownList = options?.keepUnknownList ?? false;
-  let text = ` ${squeeze(stripTaskPrefix(input).trim())} `;
+  let text = spellTimes(` ${squeeze(stripTaskPrefix(input).trim())} `);
   let listQuery: string | undefined;
   let match: { id: string; name: string } | undefined;
 

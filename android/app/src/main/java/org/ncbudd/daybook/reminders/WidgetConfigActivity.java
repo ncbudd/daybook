@@ -93,7 +93,6 @@ public class WidgetConfigActivity extends AppCompatActivity {
         int accent = getColor(R.color.widget_accent);
 
         ScrollView scroll = new ScrollView(this);
-        scroll.setClipToPadding(false);
         scroll.setBackgroundColor(getColor(R.color.widget_bg));
         ViewCompat.setOnApplyWindowInsetsListener(scroll, (v, windowInsets) -> {
             Insets insets = windowInsets.getInsets(WindowInsetsCompat.Type.systemBars() | WindowInsetsCompat.Type.displayCutout());

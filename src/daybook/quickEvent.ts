@@ -7,6 +7,7 @@
 // is not a date, a time, a length or a place stays in the title.
 
 import { externalLink } from '@/lib/externalLink';
+import { spellTimes } from '@/lib/quickParse';
 
 export interface QuickEvent {
   title: string;
@@ -179,7 +180,7 @@ export function parseQuickEvent(
     });
   }
   // "1 p.m." (as speech input writes it) reads as "1 pm".
-  text = text.replace(/\b([ap])\.\s?m\.?(?=\s|$)/gi, '$1m');
+  text = spellTimes(text.replace(/\b([ap])\.\s?m\.?(?=\s|$)/gi, '$1m'));
 
   // Length: "for 2h", "for 90 min", "for 1.5 hours".
   take(/\sfor\s(\d+(?:\.\d+)?)\s?(h|hr|hrs|hour|hours|m|min|mins|minute|minutes)\b/i, (m) => {

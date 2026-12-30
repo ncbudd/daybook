@@ -174,6 +174,15 @@ describe('on a keyboard phone', () => {
     expect(useUi.getState().popover).not.toBeNull();
   });
 
+  it("U undoes over an event's sheet as well, where the message that offers it can show", async () => {
+    await mount();
+    const run = vi.fn();
+    registerUndo('Event saved', run);
+    useUi.setState({ popover: { occurrence: { key: 'gym', calendarId: 'c' }, anchor: { x: 0, y: 0, width: 0, height: 0 } } as never });
+    press('u');
+    expect(run).toHaveBeenCalledOnce();
+  });
+
   it('U undoes there, without Ctrl, and only there', async () => {
     await mount();
     const run = vi.fn();

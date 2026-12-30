@@ -52,6 +52,21 @@ export function takeReminders(text: string): { text: string; found: { minutes: n
   return { text: rest, found };
 }
 
+/**
+ * Puts the colon into times typed without one: "1230pm" is "12:30pm", "1130-1pm" is "11:30-1pm". Only with am or
+ * pm behind it (a bare 1230 can be anything), and only for hours a clock has. On a small keyboard ":" takes two keys.
+ */
+export function spellTimes(text: string): string {
+  const clock = (digits: string) => {
+    const m = /^(\d{1,2}):?([0-5]\d)$/.exec(digits);
+    return m && Number(m[1]) >= 1 && Number(m[1]) <= 12 ? `${Number(m[1])}:${m[2]}` : null;
+  };
+  return text.replace(/(?<![^\s@])(?:(\d{1,4})(\s?(?:am|pm)?\s?(?:[-–]|to|until)\s?))?(\d{1,4}|\d{1,2}:\d{2})(?=\s?(?:am|pm)(?:[\s,.;!?]|$))/gi, (_all: string, from: string | undefined, between: string | undefined, end: string) => {
+    const start = from ? `${from.length > 2 ? (clock(from) ?? from) : from}${between}` : '';
+    return `${start}${end.length > 2 ? (clock(end) ?? end) : end}`;
+  });
+}
+
 /** "3pm", "3:30 pm", "15:30", "at 9am": a time of day that needs no guessing. */
 function matchTime(phrase: string): { h: number; m: number } | undefined {
   const m = /^(?:at\s+)?(\d{1,2})(?::(\d{2}))?\s?(am|pm)?$/i.exec(phrase.trim());

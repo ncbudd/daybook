@@ -11,6 +11,17 @@ describe('quick event', () => {
     expect(p('Lunch with Alex fri 12:30 at Panera')).toEqual({ title: 'Lunch with Alex', start: at(2026, 10, 6, 12, 30), end: at(2026, 10, 6, 13, 30), allDay: false, location: 'Panera', understood: true });
   });
 
+  it('reads times typed without a colon, when am or pm is with them', () => {
+    expect(p('Lunch fri 1230pm at Panera')).toMatchObject({ title: 'Lunch', start: at(2026, 10, 6, 12, 30), allDay: false, location: 'Panera' });
+    expect(p('Dentist tomorrow 915 am')).toMatchObject({ title: 'Dentist', start: at(2026, 10, 5, 9, 15) });
+    expect(p('Class tomorrow 1130am-1pm')).toMatchObject({ title: 'Class', start: at(2026, 10, 5, 11, 30), end: at(2026, 10, 5, 13, 0) });
+    expect(p('Class tomorrow 1130 to 115pm')).toMatchObject({ title: 'Class', start: at(2026, 10, 5, 11, 30), end: at(2026, 10, 5, 13, 15) });
+    // No clock shows these, and a number alone can be anything.
+    expect(p('Room 1375pm tomorrow')).toMatchObject({ title: 'Room 1375pm', allDay: true });
+    expect(p('Flight 1230 tomorrow')).toMatchObject({ title: 'Flight 1230', allDay: true });
+    expect(p('Party dec 31 2026 9pm')).toMatchObject({ title: 'Party', start: at(2026, 11, 31, 21, 0) });
+  });
+
   it('reads a range with am/pm on the end only, and an @ place', () => {
     const e = p('Dentist tomorrow 3-4:15pm @ 456 Oak Ave');
     expect(e.title).toBe('Dentist');
