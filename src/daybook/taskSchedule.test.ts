@@ -70,6 +70,14 @@ describe('movedTaskData', () => {
     expect(moved.due).toEqual(at(2026, 11, 10));
   });
 
+  it('keeps the start on its day, and its hour, across the change of the clocks', () => {
+    // Berlin: 28 March 2027 has 23 hours, 31 October 2027 has 25.
+    expect(movedTaskData(task({ start: at(2027, 3, 27), due: at(2027, 3, 28) }), at(2027, 3, 29), true).start).toEqual(at(2027, 3, 28));
+    expect(movedTaskData(task({ start: at(2027, 10, 30), due: at(2027, 10, 31) }), at(2027, 11, 1), true).start).toEqual(at(2027, 10, 31));
+    const timed = task({ start: at(2027, 3, 26, 9), due: at(2027, 3, 27, 17), dueAllDay: false });
+    expect(movedTaskData(timed, at(2027, 3, 29, 18, 30), false).start).toEqual(at(2027, 3, 28, 10, 30));
+  });
+
   it('turns a day-long task into a timed one', () => {
     const moved = movedTaskData(task({ due: at(2026, 11, 5) }), at(2026, 11, 6, 15, 0), false);
     expect(moved).toMatchObject({ due: at(2026, 11, 6, 15, 0), dueAllDay: false, start: undefined });

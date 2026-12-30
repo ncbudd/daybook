@@ -8,11 +8,12 @@ interface Clock {
   stop: () => void;
 }
 
-/** Shared refcounted clocks per interval so N subscribers share one timer and one visibility listener. */
-const clocks = new Map<number, Clock>();
+/** Shared refcounted clocks per interval (and kind) so N subscribers share one timer and one visibility listener. */
+const clocks = new Map<string, Clock>();
 
-function subscribeClock(intervalMs: number, listener: (now: Date) => void): () => void {
-  let clock = clocks.get(intervalMs);
+function subscribeClock(intervalMs: number, whileHidden: boolean, listener: (now: Date) => void): () => void {
+  const key = `${intervalMs}${whileHidden ? ' hidden too' : ''}`;
+  let clock = clocks.get(key);
   if (!clock) {
     const listeners = new Set<(now: Date) => void>();
     const tick = () => {
@@ -38,15 +39,15 @@ function subscribeClock(intervalMs: number, listener: (now: Date) => void): () =
     };
     // A page nobody sees does not wake up every minute to draw a clock; back on screen it is right at once.
     const onVisible = () => {
-      if (document.visibilityState === 'hidden') return stop();
+      if (document.visibilityState === 'hidden') return whileHidden ? undefined : stop();
       tick();
       start();
     };
     const entry: Clock = { listeners, onVisible, stop };
-    if (document.visibilityState !== 'hidden') start();
+    if (whileHidden || document.visibilityState !== 'hidden') start();
     document.addEventListener('visibilitychange', onVisible);
     clock = entry;
-    clocks.set(intervalMs, clock);
+    clocks.set(key, clock);
   }
   clock.listeners.add(listener);
   return () => {
@@ -54,13 +55,13 @@ function subscribeClock(intervalMs: number, listener: (now: Date) => void): () =
     if (clock.listeners.size > 0) return;
     clock.stop();
     document.removeEventListener('visibilitychange', clock.onVisible);
-    clocks.delete(intervalMs);
+    clocks.delete(key);
   };
 }
 
-/** Current time, refreshed every `intervalMs` (default: each minute). */
-export function useNow(intervalMs = 60000): Date {
+/** Current time, refreshed every `intervalMs` (default: each minute); `whileHidden`: on a page nobody sees too (its title can still be read). */
+export function useNow(intervalMs = 60000, whileHidden = false): Date {
   const [now, setNow] = useState(() => new Date());
-  useEffect(() => subscribeClock(intervalMs, setNow), [intervalMs]);
+  useEffect(() => subscribeClock(intervalMs, whileHidden, setNow), [intervalMs, whileHidden]);
   return now;
 }

@@ -169,4 +169,18 @@ describe('contacts that have not changed', () => {
     await load();
     expect(asked()).toHaveLength(4);
   });
+
+  it('go with their account when another one is left, however fresh they are', async () => {
+    const { state, useData } = await start();
+    const { loadContacts } = await import('./contacts');
+    useData.setState({ accounts: [{ ...account, id: 'fm-2' }] });
+    const done = loadContacts();
+    expect(state().contacts).toEqual([]);
+    await done;
+    expect(asked()).toHaveLength(4);
+    expect(state().contacts).toHaveLength(1);
+    requests.length = 0;
+    await loadContacts();
+    expect(asked()).toEqual([]);
+  });
 });

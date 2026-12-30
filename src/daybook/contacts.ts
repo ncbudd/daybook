@@ -188,6 +188,7 @@ function hostOf(url: string | undefined): string {
 }
 
 const sourceOf = (account: Account, origin: string) => JSON.stringify([account.id, account.username ?? '', origin]);
+const accountOf = (seen: Seen): unknown => (JSON.parse(seen.source) as unknown[])[0];
 
 /** Downloads every address book of the account. */
 export async function fetchContacts(account: Account, origin = DEFAULT_CARDDAV): Promise<Contact[]> {
@@ -294,11 +295,14 @@ export function loadContacts(force = false, maxAge = REFRESH_MS): Promise<void> 
         // A copy from before birthdays were kept is used, but fetched again at once.
         useContacts.setState({ contacts: Array.isArray(cached?.contacts) ? cached.contacts : [], fetchedAt: cached?.v === CACHE_VERSION ? (cached.fetchedAt ?? 0) : 0, seen: cached?.v === CACHE_VERSION ? cached.seen : undefined, loaded: true });
       }
+      const account = contactsAccount();
+      const kept = useContacts.getState().seen;
+      // Those of another account (one removed since) are not this one's.
+      if (account && kept && accountOf(kept) !== account.id) useContacts.setState({ contacts: [], fetchedAt: 0, seen: undefined });
       const { fetchedAt, contacts: had, seen } = useContacts.getState();
       // An empty copy (a first try that failed half-way) is tried again sooner.
       if (!force && Date.now() - fetchedAt < (had.length ? maxAge : 2 * 60 * 1000)) return;
       if (typeof navigator !== 'undefined' && navigator.onLine === false) return;
-      const account = contactsAccount();
       if (!account) return;
       let origin = DEFAULT_CARDDAV;
       if (daybookMode().enabled && !daybookMode().offline) {
@@ -326,7 +330,7 @@ export function loadContacts(force = false, maxAge = REFRESH_MS): Promise<void> 
 
 // Removing the Fastmail account takes its contacts (and with them the birthdays calendar's source) off the device too.
 onAccountRemoved(() => {
-  if (contactsAccount()) return;
+  if (contactsAccount()) return void loadContacts();
   useContacts.setState({ contacts: [], fetchedAt: 0, seen: undefined });
   void saveValue(CACHE_KEY, { contacts: [], fetchedAt: 0, v: CACHE_VERSION }).catch(() => {});
 });

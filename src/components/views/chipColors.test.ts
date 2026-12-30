@@ -135,6 +135,13 @@ describe('chip text on the palette', () => {
     }
   });
 
+  it("leaves Daybook's own colours as they were: the text in the event's colour, and the 45% tint", () => {
+    for (const { value } of CALENDAR_COLORS) {
+      expect(String(chipColors(value, 'tonal').style.color), value).toBe(`color-mix(in srgb, ${value} 55%, var(--text))`);
+      expect(String(chipColors(value, 'filled', { past: true }).style.background), value).toBe(`color-mix(in srgb, ${value} 45%, var(--bg))`);
+    }
+  });
+
   it('keeps the filled text of every swatch at 5:1 in the default themes', () => {
     for (const { id, value } of CALENDAR_COLORS) {
       const { style } = chipColors(value, 'filled');

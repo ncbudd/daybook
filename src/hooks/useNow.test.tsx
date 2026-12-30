@@ -23,8 +23,8 @@ afterEach(() => {
   vi.useRealTimers();
 });
 
-function ClockProbe({ id }: { id: number }) {
-  const now = useNow(60000);
+function ClockProbe({ id, whileHidden }: { id: number; whileHidden?: boolean }) {
+  const now = useNow(60000, whileHidden);
   return h('span', { 'data-probe': id }, `${now.getHours()}:${now.getMinutes()}`);
 }
 
@@ -53,6 +53,16 @@ describe('useNow shared clock', () => {
 
     addSpy.mockRestore();
     removeSpy.mockRestore();
+  });
+
+  it('goes on for the title of a tab in the background, when asked to', () => {
+    const visibility = vi.spyOn(document, 'visibilityState', 'get').mockReturnValue('hidden');
+    act(() => root!.render(h('div', null, h(ClockProbe, { id: 1, whileHidden: true }), h(ClockProbe, { id: 2 }))));
+    act(() => void document.dispatchEvent(new Event('visibilitychange')));
+    act(() => void vi.advanceTimersByTime(10 * 60000));
+    expect(document.querySelector('[data-probe="1"]')!.textContent).toBe('9:10');
+    expect(document.querySelector('[data-probe="2"]')!.textContent).toBe('9:0');
+    visibility.mockRestore();
   });
 
   it('stands still while the page is hidden, and is right at once when it is back', () => {

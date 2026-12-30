@@ -233,6 +233,7 @@ public class ReminderSyncWorker extends Worker {
                 AgendaStore.replaceCalendars(context, agenda, waiting, now);
             }
             if (dealt) marks.commit();
+            else marks.discard();
             if (remindersOn) try {
                 refreshSummary(store, config, now, began);
             } catch (VaultException e) {

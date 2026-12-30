@@ -105,12 +105,13 @@ public class AgendaWidgetProvider extends AppWidgetProvider {
         super.onReceive(context, intent);
     }
 
-    /** Draws one widget again, after its settings changed. */
+    /** Draws one widget again, after its settings changed (or were chosen: a new widget may get no onUpdate before that). */
     public static void refreshOne(Context context, int id) {
         AppWidgetManager manager = AppWidgetManager.getInstance(context);
         if (manager == null) return;
         manager.updateAppWidget(id, views(context, id));
         manager.notifyAppWidgetViewDataChanged(new int[] {id}, R.id.widget_list);
+        WidgetTicker.arm(context);
     }
 
     @Override

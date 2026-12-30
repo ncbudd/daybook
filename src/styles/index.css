@@ -343,7 +343,8 @@ select.field {
   padding-bottom: var(--safe-bottom);
 }
 .px-safe {
-  padding-inline: var(--safe-left) var(--safe-right);
+  padding-left: var(--safe-left);
+  padding-right: var(--safe-right);
 }
 
 /* Daybook: on a touch screen the pages a swipe moves are layers of their own from the start, so the

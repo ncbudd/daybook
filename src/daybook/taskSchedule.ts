@@ -1,7 +1,7 @@
 // Daybook: moving a task to another day or time — the snooze choices on the
 // task card, and a task dragged from the task list (or from its place in the
 // calendar) onto a day or an hour.
-import { addDays, startOfDay } from 'date-fns';
+import { addDays, differenceInCalendarDays, startOfDay } from 'date-fns';
 import { minutesOfDay, setMinutesOfDay } from '@/lib/date';
 import type { DragEvent } from 'react';
 import type { Task, TaskData } from '@/lib/ical/types';
@@ -21,7 +21,12 @@ const LATER_UNTIL_MIN = 20 * 60;
 /** The same task, due at `due` (a day when `allDay`); its start moves with it, so it stays before the due date. */
 export function movedTaskData(task: TaskData, due: Date, allDay: boolean): TaskData {
   let start = task.start;
-  if (start && task.due) start = new Date(start.getTime() + (due.getTime() - task.due.getTime()));
+  if (start && task.due) {
+    // By days and minutes on the clock: a day of 23 or 25 hours in between does not move it to another hour, or day.
+    const moved = addDays(start, differenceInCalendarDays(due, task.due));
+    const minutes = minutesOfDay(due) - minutesOfDay(task.due);
+    start = minutes ? new Date(moved.getTime() + minutes * 60000) : moved;
+  }
   if (start && start > due) start = due;
   return { ...task, due, dueAllDay: allDay, start };
 }

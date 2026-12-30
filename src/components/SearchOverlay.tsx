@@ -53,7 +53,8 @@ function inertBehind(dialog: HTMLElement): () => void {
  * Undefined when the view shows it nowhere (behind "+3 more", say). The days beside the page do not count.
  */
 function chipAnchor(key: string): { x: number; y: number; width: number; height: number } | undefined {
-  const chip = [...document.querySelectorAll<HTMLElement>('main [data-occ]')].find((el) => el.dataset.occ === key && !el.closest('[inert]'));
+  // The month names its chips by data-keymove.
+  const chip = [...document.querySelectorAll<HTMLElement>('main [data-occ], main [data-keymove]')].find((el) => (el.dataset.occ ?? el.dataset.keymove) === key && !el.closest('[inert]'));
   if (!chip) return undefined;
   chip.scrollIntoView?.({ block: 'center' });
   const { x, y, width, height } = chip.getBoundingClientRect();

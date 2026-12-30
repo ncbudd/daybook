@@ -195,6 +195,30 @@ public class UnchangedCalendarTest {
     }
 
     @Test
+    public void isNotRememberedByALaterStepWhenTheRunDidNotFinishItsOwn() {
+        RefreshMarks marks = marks(100);
+        marks.stage(RefreshMarks.REMINDERS, WORK, "f", "1", 1);
+        marks.discard();
+        // The copy in the phone's calendar comes after the reminders and remembers its own.
+        marks.stage(RefreshMarks.PHONE_CALENDAR, WORK, "f", "1", 1);
+        marks.commit();
+        assertFalse(marks(100).unchanged(RefreshMarks.REMINDERS, WORK, "f", "1"));
+        assertTrue(marks(100).unchanged(RefreshMarks.PHONE_CALENDAR, WORK, "f", "1"));
+    }
+
+    @Test
+    public void isDownloadedAfterTheClockWasSetBack() throws Exception {
+        run();
+        JSONObject all = new JSONObject(kept.getString("marks"));
+        JSONObject mark = all.getJSONObject(all.keys().next());
+        // Downloaded at what is now an hour from now: reminders of that hour were left out as past.
+        mark.put("at", System.currentTimeMillis() + 3600_000L);
+        kept.putString("marks", all.toString());
+        assertEquals(1, run());
+        assertEquals(0, run());
+    }
+
+    @Test
     public void withChangesNotSentYetIsDownloadedEveryTime() throws Exception {
         run();
         // The flag is an old one (a page that is gone): it does not keep the calendar from being refreshed.

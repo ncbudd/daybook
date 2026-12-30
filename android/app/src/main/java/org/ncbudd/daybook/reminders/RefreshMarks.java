@@ -100,10 +100,15 @@ final class RefreshMarks {
         return sha256(all.toString());
     }
 
-    /** Whether the calendar's last download was made from {@code fingerprint}, and the phone still holds what it held then ({@code held}; null: nothing of that kind). */
+    /**
+     * Whether the calendar's last download was made from {@code fingerprint},
+     * and the phone still holds what it held then ({@code held}; null: nothing
+     * of that kind). Not after the clock was set back: the reminders between
+     * the time it is now and the time it was then were left out as past.
+     */
     boolean unchanged(String kind, String calendar, String fingerprint, String held) {
         JSONObject mark = fingerprint == null || held == null ? null : load().optJSONObject(id(kind, calendar));
-        return mark != null && fingerprint.equals(mark.optString("of")) && held.equals(mark.optString("held"));
+        return mark != null && fingerprint.equals(mark.optString("of")) && held.equals(mark.optString("held")) && mark.optLong("at") <= System.currentTimeMillis();
     }
 
     /** The number remembered with the calendar's last download. */
@@ -120,6 +125,11 @@ final class RefreshMarks {
         } catch (JSONException e) {
             // Not remembered: downloaded again next time.
         }
+    }
+
+    /** What was staged is not to be remembered, by a later {@link #commit} either. */
+    void discard() {
+        staged.clear();
     }
 
     void commit() {
